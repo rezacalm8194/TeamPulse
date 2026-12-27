@@ -18,7 +18,7 @@ const START = app.indexOf('let _stuBulkRoleMode = false;');
 const BLOCK = app.slice(START, app.indexOf('function openStudentsToolsSheet() {', START));
 
 function load(db, overrides = {}) {
-  const log = { queue: [], saves: [], confirms: [], alerts: [], toasts: [], renders: 0 };
+  const log = { queue: [], saves: [], confirms: [], alerts: [], toasts: [], dialogs: [], actions: [], renders: 0 };
   let seq = 500;
   const ctx = vm.createContext({
     console, window: { _activeDBKey: 'a' }, _db: { students: [], staff: [], _nextId: {}, ...db }, allStudents: [],
@@ -33,6 +33,9 @@ function load(db, overrides = {}) {
     _save: (...args) => log.saves.push(plain(args)),
     tpConfirm: async m => { log.confirms.push(m); return true; },
     tpAlert: async m => { log.alerts.push(m); },
+    _tpDialog: async d => { log.dialogs.push(d); log.alerts.push(d.message); return 'ok'; },
+    _tpShowActionToast: (m, label, fn, ms) => log.actions.push({ m, label, fn, ms }),
+    renderPage: async () => {},
     showToast: m => log.toasts.push(m),
     currentStudentAccountSearch: () => '', renderStudents: async () => { log.renders++; }, _paintStudentsUi: async () => {},
     _ensureCompleteBusinessParts: async () => {}, _ensureDocumentParts: async () => true,
@@ -280,6 +283,65 @@ test('suppliers page wiring: one owner-only button, bar and ticks only in select
   assert.match(tab, /\$\{roleMode \? studentsBulkRoleBarHtml\(\) : ''\}/);
   assert.match(tab, /return roleMode\s+\? `<div class="sup-mini-row sup-role-row" onclick="_stuBulkRoleToggle\(event,[\s\S]*: _supListRowHtml\('suppliers', id, '', '', head\)/);
   assert.match(supFn('renderSuppliers'), /!_stuBulkRoleHere\(\)\) _stuBulkRoleReset\(\);[\s\S]*setContent\(html\);\s+if \(typeof _stuBulkRoleSync/);
+});
+
+// ── بازگردانی انتقال به پرسنل ──
+test('undo puts the files back under new ids, in place, and removes the staff rows it made', async () => {
+  const { ctx, log } = load({
+    students: [person(1, 'الف'), person(2, 'ب', { note: 'مهم', archive_data: { شهر: 'یزد' } }), person(3, 'ج')],
+    staff: [{ id: 9, name: 'قدیمی' }], meta: { archive_last_import: { added_ids: [2, 3], updated: [{ id: 2, before: {} }] } },
+  });
+  ctx.pick(2);
+  await ctx.applyStudentsBulkRole('staff');
+  assert.deepEqual([ctx._db.students.length, ctx._db.staff.length, log.actions.length, log.dialogs.length], [2, 2, 1, 0]);
+  assert.deepEqual([log.actions[0].label, log.actions[0].ms], ['بازگردانی', 20000]);
+  const madeId = String(ctx._db.staff[1].id);
+  log.queue.length = 0;
+  await log.actions[0].fn();
+  const back = plain(ctx._db.students[1]);
+  assert.deepEqual([ctx._db.students.map(s => s.name).join(), back.note, back.archive_data], ['الف,ب,ج', 'مهم', { شهر: 'یزد' }]);
+  assert.notEqual(back.id, 2, 'the server may already have buried the old id');
+  assert.ok(ctx._db._deletedItems.students['2'], 'so its tombstone stays');
+  assert.deepEqual(plain(ctx._db.staff), [{ id: 9, name: 'قدیمی' }]);
+  assert.ok(ctx._db._deletedItems.staff[madeId]);
+  assert.deepEqual(log.queue.map(([c, op, rows]) => [c, op, rows.length]), [['staff', 'delete', 1], ['students', 'upsert', 1]]);
+  assert.deepEqual(plain(ctx._db.meta.archive_last_import), { added_ids: [back.id, 3], updated: [{ id: back.id, before: {} }] });
+  assert.match(log.toasts.at(-1), /برگردانده شد/);
+  const saves = log.saves.length;
+  await log.actions[0].fn();
+  assert.deepEqual([ctx._db.students.length, log.saves.length], [3, saves], 'only once');
+});
+
+test('undo keeps a staff member already used or edited, and never touches another workspace', () => {
+  const make = () => { const { ctx } = load({ students: [person(1, 'الف'), person(2, 'ب'), person(3, 'ج')] }); return { ctx, undo: ctx._studentsBulkMoveToStaff([1, 2, 3]).undo }; };
+  const a = make();
+  a.ctx._db.todos = [{ id: 1, assignee_id: String(a.ctx._db.staff[0].id) }];
+  a.ctx._db.staff[1].updated_at = 'edited';
+  assert.deepEqual(plain(a.ctx._undoStudentsBulkMoveToStaff(a.undo)), { restored: 3, removedStaff: 1, keptStaff: 2 });
+  assert.equal(new Set(a.ctx._db.students.map(s => s.id)).size, 3);
+  const b = make();
+  b.ctx.window._activeDBKey = 'other';
+  assert.equal(b.ctx._undoStudentsBulkMoveToStaff(b.undo), null);
+  assert.equal(b.ctx._db.students.length, 0);
+});
+
+test('with several notes the closing message itself offers undo; people with history only leave staff', async () => {
+  const { ctx, log } = load({ students: [person(1, 'الف')], payments: [{ id: 1, student_id: 1 }] }, {});
+  ctx._tpDialog = async d => { log.dialogs.push(d); return 'undo'; };
+  ctx.pick(1);
+  await ctx.applyStudentsBulkRole('staff');
+  assert.deepEqual(plain(log.dialogs[0].buttons.map(b => b.label)), ['بازگردانی', 'باشه']);
+  assert.deepEqual([plain(ctx._db.students.map(s => s.id)), ctx._db.staff.length, log.actions.length], [[1], 0, 0]);
+});
+
+test('server accepts a large staff delete only for rows a bulk step made and the client named', () => {
+  const { patchLooksDestructive } = require('../utils/deletedItems');
+  const rows = extra => ({ staff: Array.from({ length: 30 }, (_, i) => ({ id: i + 1, ...extra })) });
+  const ids = Array.from({ length: 30 }, (_, i) => String(i + 1));
+  const patch = named => ({ collections: { staff: { upsert: [], delete: ids } }, scalars: named ? { _deletedItems: { staff: Object.fromEntries(ids.map(id => [id, 'x'])) } } : {} });
+  assert.equal(patchLooksDestructive(rows({ import_batch: 'crole1' }), patch(true)), false);
+  assert.equal(patchLooksDestructive(rows({ import_batch: 'crole1' }), patch(false)), true);
+  assert.equal(patchLooksDestructive(rows({}), patch(true)), true, 'ordinary staff stay protected');
 });
 
 test('styles use logical properties only', () => {

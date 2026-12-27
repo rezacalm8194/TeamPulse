@@ -197,7 +197,7 @@ test('partner pricing falls back to retail when unset, resolves by profile/categ
   });
   vm.runInContext(extract(app, '_pkgTypeEffectivePrice'), ctx);
   vm.runInContext(extract(app, '_saleCustomerPriceTier'), ctx);
-  vm.runInContext(extract(finance, '_svcImportHeaderMap'), ctx);
+  vm.runInContext(extract(finance, '_svcImportHeadText') + '\n' + extract(finance, '_svcImportHeaderMap'), ctx);
 
   assert.equal(ctx._pkgTypeEffectivePrice({ price: 100000, partner_price: 80000 }, 'retail'), 100000);
   assert.equal(ctx._pkgTypeEffectivePrice({ price: 100000, partner_price: 80000 }, 'partner'), 80000);

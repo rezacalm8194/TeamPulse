@@ -30,7 +30,7 @@ function load(types = [], extra = {}) {
     ...['escapeHtml', '_serviceLabelKey', '_serviceMergeKey', '_normalizeCatalogSku', '_normalizeCatalogBarcode', '_applyPkgTypeBarcode', '_scannedCodeField', '_catalogCodeIndex', '_pkgTypeSku', '_pkgTypeSkuPatch', '_skuKey', '_findProductBySku', '_findProductByBarcode',
       '_pkgTypePrice', '_pkgTypeUnitKind', '_pkgTypeUnitPatch', '_pkgTypeItemKind', '_pkgTypeItemKindPatch', '_pkgTypeCategory', '_pkgTypeCategoryPatch', '_pkgTypeImage', '_pkgTypeImagePatch', '_stockQty', '_pkgTypeStockPatch', '_applyPkgTypeStockPatch', '_mergeDuplicatePackageTypes',
       '_saleMatchesSearchQuery', '_invoiceSearchKey', '_invoiceLookupRows', '_invoiceLookupMatches'].map(n => extract(app, n)),
-    ...['_svcImportNumber', '_svcImportUnit', '_svcImportHeaderMap', '_svcImportFromRows', '_svcImportMergeDups', '_importSourceOf', '_importNamesAlike', '_svcImportSecondSource', '_svcImportSkuConflicts', '_svcImportBarcodeConflictsHtml', '_svcImportRowHasSelectedChange',
+    ...['_svcImportNumber', '_svcImportUnit', '_svcImportHeadText', '_svcImportHeaderMap', '_svcImportHeaderIndex', '_svcImportCode', '_svcImportFromRows', '_svcImportMergeDups', '_importSourceOf', '_importNamesAlike', '_svcImportSecondSource', '_svcImportSkuConflicts', '_svcImportBarcodeConflictsHtml', '_svcImportRowHasSelectedChange',
       '_findDuplicateBarcodeItem', '_catalogUndoFields', '_catalogUndoPatch'].map(n => extract(finance, n)),
     `var api = {${api}};`,
   ].join('\n'), ctx);
@@ -108,9 +108,9 @@ test('a file with both columns fills both fields, and importing it again changes
   assert.deepEqual([res.added, res.updated, c._db.package_types.length], [0, 0, 3]);
 });
 
-test('a file with one of the two columns works as before', () => {
+test('a file with one of the two columns fills that field', () => {
   const c = load();
-  assert.deepEqual(imported(c, [['نام کالا', 'بارکد'], ['قهوه', EAN]]).map(r => [r.sku, r.barcode, r.hasBarcode]), [[EAN, '', true]]);
+  assert.deepEqual(imported(c, [['نام کالا', 'بارکد'], ['قهوه', EAN]]).map(r => [r.sku, r.barcode, r.hasBarcode]), [['', EAN, true]]);
   assert.deepEqual(imported(c, [['نام کالا', 'کد کالا'], ['قهوه', '1001']]).map(r => [r.sku, r.barcode, r.hasBarcode]), [['1001', '', false]]);
   const coded = load([{ id: 1, label: 'قهوه', sku: '1001', barcode: EAN, price: 1 }]);
   const [r] = imported(coded, [['نام کالا', 'بارکد', 'قیمت فروش'], ['قهوه ترک', EAN, 9]]);

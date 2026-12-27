@@ -1874,15 +1874,23 @@ const SVC_IMPORT_FIELDS = [
   ['partner_price', 'قیمت همکاری'], ['buy_price', 'قیمت خرید'], ['stock', 'موجودی'], ['min_stock', 'حداقل موجودی'], ['unit', 'واحد'], ['kind', 'نوع (کالا/خدمت)'],
 ];
 
+// متن یک خانه سرستون: ی و ک فارسی، رقم لاتین، بدون نیم‌فاصله، و «بار کد» مثل «بارکد».
+function _svcImportHeadText(c) {
+  return String(c == null ? '' : c).replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))
+    .replace(/[\u200c\u200e\u200f\s]+/g, ' ').trim().toLowerCase().replace(/بار کد/g, 'بارکد');
+}
+
 function _svcImportHeaderMap(row) {
-  const cells = (row || []).map(c => String(c == null ? '' : c).replace(/\s+/g, ' ').replace(/ي/g, 'ی').replace(/ك/g, 'ک').trim().toLowerCase());
+  const cells = Array.from(row || [], _svcImportHeadText);
+  // ردیفی که عدد دارد داده است، نه سرستون (مثل «کوچینگ | 75000000 | واحد | خدمت»)؛ مگر عنوان روشنی مثل «نام کالا» داشته باشد.
+  if (cells.some(c => /^[\d.,٬٫]*\d[\d.,٬٫]*$/.test(c)) && !cells.some(c => /^(نام|عنوان|شرح|name|title)( |$)/.test(c))) return null;
   const rules = [
     ['min_stock', c => /(حداقل موجودی|نقطه سفارش|min_?stock|reorder)/.test(c)],
     ['stock', c => /(موجودی|^stock|^qty$|^quantity$|on ?hand)/.test(c) && !/(ارزش|مبلغ|ریال|قیمت|value)/.test(c)],
     ['buy_price', c => /(قیمت خرید|فی خرید|مبلغ خرید|بهای تمام|آخرین خرید|buy_?price|cost)/.test(c)],
     ['partner_price', c => /(قیمت همکار|نرخ همکار|قیمت عمده|فی عمده|فی همکار|همکاری|partner_?price|wholesale)/.test(c)],
     ['barcode', c => /(بارکد|barcode|ean|upc)/.test(c)],
-    ['sku', c => /(کد|شناسه|sku|code)/.test(c) && !/(گروه|دسته|بارکد|barcode)/.test(c)],
+    ['sku', c => /(کد|شناسه|sku|code)/.test(c) && !/(گروه|دسته|بارکد|barcode|انبار|مالیات)/.test(c)],
     ['category', c => /(دسته|گروه|category|group)/.test(c) && !/^کد/.test(c)],
     ['price', c => /(^فی|قیمت|مبلغ|price|amount)/.test(c) && !/(خرید|مرجع|cost|buy|همکار|عمده|partner|wholesale)/.test(c)],
     ['unit', c => /(واحد|unit)/.test(c)],
@@ -1901,8 +1909,48 @@ function _svcImportHeaderMap(row) {
     const best = stocks.find(([c]) => /(پایان|فعلی|نهایی|جاری)/.test(c)) || stocks.find(([c]) => !/(اول|ابتدا)/.test(c));
     if (best) map.stock = best[1];
   }
-  if (map.barcode >= 0 && map.sku < 0) map.sku = map.barcode;
+  // «کد کالا» بر «کد فنی» و «بارکد» بر «بارکد 2» مقدم است، هر جای فایل که باشد.
+  [['sku', /^کد( کالا| محصول| جنس)?$/], ['barcode', /^بارکد( کالا| ?1)?$/]].forEach(([key, test]) => {
+    const i = map[key] >= 0 && !test.test(cells[map[key]]) ? cells.findIndex(c => test.test(c)) : -1;
+    if (i >= 0) map[key] = i;
+  });
   return map.name >= 0 ? map : null;
+}
+
+// سرستون واقعی در ۱۰ ردیف اول: بالای خروجی هلو نام فروشگاه، عنوان گزارش و تاریخ می‌آید. ‎-1 یعنی فایل سرستون ندارد.
+function _svcImportHeaderIndex(rows) {
+  let best = -1, top = 0;
+  (rows || []).slice(0, 10).forEach((row, i) => {
+    const map = _svcImportHeaderMap(row);
+    const score = map ? Object.values(map).filter(col => col >= 0).length : 0;
+    const named = score === 1 && /^(نام|عنوان|شرح) (کالا|محصول|خدمت|جنس)/.test(_svcImportHeadText(row[map.name]));
+    if (score > top && (score > 1 || i === 0 || named)) { best = i; top = score; }
+  });
+  return best;
+}
+
+// کد یا بارکد یک خانه، با همه رقم‌ها: بدون اعشار و بدون نمایش علمی.
+// bad یعنی رقم‌های آخر پیش از رسیدن فایل به ما از دست رفته (اکسل بعد از رقم پانزدهم صفر می‌گذارد و CSV را گرد ذخیره می‌کند).
+// چنین عددی ثبت نمی‌شود: اسکنر پیدایش نمی‌کند و چند کالای متفاوت هم یکی می‌شوند.
+// ruined: در همین فایل بارکد گردشده هست؛ آن وقت درست بودن رقم کنترل هم اتفاقی است (یک از هر ده تا).
+function _svcImportCode(v, isBarcode = false, ruined = false) {
+  const num = typeof v === 'number';
+  let s = num && Number.isInteger(v) ? BigInt(v).toString() : _normalizeCatalogBarcode(v).replace(/^['’]/, '').replace('٫', '.');
+  const sci = /^(\d+)(?:\.(\d*))?e(\+?)(\d{1,2})$/i.exec(s);
+  if (sci && (num || sci[2] !== undefined || sci[3])) {
+    const digits = sci[1] + (sci[2] || ''), size = sci[1].length + Number(sci[4]);
+    if (digits.length < size) return { code: '', bad: s };
+    s = digits.slice(0, size);
+  } else if (/^\d{4,}\.0+$/.test(s) || /^\d{8,}\.\d+$/.test(s)) s = s.split('.')[0];
+  else if (!num && !isBarcode) s = _normalizeCatalogSku(v).replace(/^['’]/, '');
+  if (/^[0\-_.]+$/.test(s)) return { code: '', bad: '' };
+  if (num && s.length > 15) return { code: '', bad: s };
+  if ((num || isBarcode || sci) && /^[1-9]\d{6,}0{5}$/.test(s)) {
+    // بارکد جهانی واقعی هم می‌تواند به صفر ختم شود؛ رقم کنترلش درست درمی‌آید.
+    const sum = [...s.slice(0, -1)].reverse().reduce((n, d, i) => n + Number(d) * (i % 2 ? 1 : 3), 0);
+    if (ruined || s.length > 14 || sum % 10) return { code: '', bad: s };
+  }
+  return { code: s, bad: '' };
 }
 
 // rows: array of arrays (first sheet, or pasted lines split into cells).
@@ -1911,11 +1959,17 @@ function _svcImportFromRows(rows, mapOverride, rial = false) {
   const clean = (rows || []).filter(r => Array.isArray(r) && r.some(c => String(c == null ? '' : c).trim() !== ''));
   if (!clean.length) return [];
   const empty = { name: -1, price: -1, partner_price: -1, unit: -1, kind: -1, sku: -1, barcode: -1, category: -1, stock: -1, min_stock: -1, buy_price: -1 };
-  const detected = _svcImportHeaderMap(clean[0]);
+  const headAt = _svcImportHeaderIndex(clean);
+  const detected = headAt >= 0 ? _svcImportHeaderMap(clean[headAt]) : null;
   let map = mapOverride ? { ...empty, ...mapOverride } : detected;
-  const body = detected ? clean.slice(1) : clean;
+  const body = clean.slice(headAt + 1);
   if (!map) map = { ...empty, name: 0, price: 1, unit: 2, kind: 3, sku: 4 };
   const at = (r, i) => (i >= 0 && i < r.length ? r[i] : '');
+  // کد در sku و بارکد در barcode، چه هر دو ستون باشد چه یکی. اگر «بارکد» ردیفی خالی است، از «بارکد 2» یا «بارکد فنی» خوانده می‌شود.
+  const used = Object.values(map);
+  const barcodeCols = map.barcode < 0 ? [] : [map.barcode, ...(detected ? [...clean[headAt].keys()].filter(i =>
+    !used.includes(i) && /(بارکد|barcode)/.test(_svcImportHeadText(clean[headAt][i])) && !/(گروه|دسته|نوع)/.test(_svcImportHeadText(clean[headAt][i]))) : [])];
+  const ruined = body.some(r => barcodeCols.some(i => _svcImportCode(at(r, i), true).bad));
   // عدد اعشاری (۱٫۵ کیلو) یا صفر؛ خانه خالی null یعنی «مقدار ندارد».
   const qtyOf = v => {
     const raw = String(v == null ? '' : v).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))
@@ -1925,8 +1979,6 @@ function _svcImportFromRows(rows, mapOverride, rial = false) {
   };
   const existingByName = new Map((PKG_TYPES || []).map(t => [_serviceMergeKey(t.label), t]));
   const findByCode = _catalogCodeIndex(PKG_TYPES);
-  // هر دو ستون: کد در sku و بارکد در barcode. فقط یکی: مثل همیشه در sku.
-  const bothCodes = map.barcode >= 0 && map.sku >= 0 && map.barcode !== map.sku;
   const seen = new Set();
   const safePrice = v => (typeof _pkgTypePrice === 'function' ? _pkgTypePrice(v) : Math.max(0, Math.round(Number(v) || 0)));
   return body.map((r, i) => {
@@ -1938,9 +1990,11 @@ function _svcImportFromRows(rows, mapOverride, rial = false) {
     const partner_price = map.partner_price >= 0 ? money(at(r, map.partner_price)) : 0;
     const { unit, unit_label } = _svcImportUnit(at(r, map.unit));
     const item_kind = typeof _pkgTypeItemKind === 'function' && map.kind >= 0 ? _pkgTypeItemKind(at(r, map.kind)) : '';
-    const rawBarcode = map.barcode >= 0 ? at(r, map.barcode) : '';
-    let sku = _pkgTypeSku(map.sku >= 0 ? at(r, map.sku) : rawBarcode);
-    let barcode = bothCodes ? _normalizeCatalogBarcode(rawBarcode) : '';
+    const codes = barcodeCols.map(i => _svcImportCode(at(r, i), true, ruined));
+    const readBarcode = codes.find(c => c.code) || codes.find(c => c.bad) || { code: '', bad: '' };
+    const readSku = _svcImportCode(at(r, map.sku));
+    let sku = _pkgTypeSku(readSku.code);
+    let barcode = _normalizeCatalogBarcode(readBarcode.code);
     const category = map.category >= 0 ? String(at(r, map.category) ?? '').replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/\s+/g, ' ').trim().slice(0, 40) : '';
     const stock = map.stock >= 0 ? qtyOf(at(r, map.stock)) : null;
     const minRaw = map.min_stock >= 0 ? qtyOf(at(r, map.min_stock)) : null;
@@ -1949,7 +2003,7 @@ function _svcImportFromRows(rows, mapOverride, rial = false) {
     const buy_price = map.buy_price >= 0 && _svcImportNumber(at(r, map.buy_price)) > 1 ? money(at(r, map.buy_price)) : 0;
     const byCode = findByCode(sku, barcode);
     // فایل تک‌ستونی که عددش بارکد یک کالای کددار است: کد داخلی آن کالا نباید با بارکد عوض شود.
-    if (!bothCodes && byCode.by === 'barcode') { barcode = _normalizeCatalogBarcode(sku); sku = ''; }
+    if (!barcodeCols.length && byCode.by === 'barcode') { barcode = _normalizeCatalogBarcode(sku); sku = ''; }
     const skuKey = sku ? sku.toLowerCase() : '';
     const nameKey = label ? _serviceMergeKey(label) : '';
     const exByName = nameKey ? existingByName.get(nameKey) : null;
@@ -1964,7 +2018,7 @@ function _svcImportFromRows(rows, mapOverride, rial = false) {
     const priceWarn = String(rawPrice == null ? '' : rawPrice).trim() !== '' && !price;
     return {
       row: i + 1, label: label || ex?.label || '', price, partner_price, unit, unit_label, item_kind, sku, fileSku: sku, barcode, fileBarcode: barcode, category, stock, min_stock, buy_price,
-      status, priceWarn, matchedBy, hasBarcode: !!_normalizeCatalogBarcode(rawBarcode), key: dedupeKey, nameKey,
+      status, priceWarn, matchedBy, hasBarcode: !!(barcode || readBarcode.bad), badBarcode: readBarcode.bad, badSku: readSku.bad, key: dedupeKey, nameKey,
       existingId: ex?.id ?? null,
       existingLabel: ex?.label || '',
       existingPrice: ex ? safePrice(ex.price) : 0,
@@ -2031,13 +2085,15 @@ function _svcImportSecondSource(rows, types, apart = new Map(), slot = '2') {
   const foreign = id => _importSourceOf(byId.get(String(id))?.import_batch) !== slot;
   const bySku = new Map((types || []).filter(t => t?.sku).map(t => [_pkgTypeSku(t.sku).toLowerCase(), t]));
   const names = new Set((types || []).map(t => _serviceMergeKey(t.label)));
+  // کالای بدون کد از همین نرم‌افزار، با بارکدش شناخته می‌شود تا ورود دوباره کالای تکراری نسازد.
+  const byBarcode = new Map((types || []).filter(t => t?.barcode && t.import_batch && _importSourceOf(t.import_batch) === slot).map(t => [_normalizeCatalogBarcode(t.barcode).toLowerCase(), t]));
   const seen = new Set();
   const link = (r, ex, how) => Object.assign(r, { status: 'exists', matchedBy: how, existingId: ex.id, existingLabel: ex.label || '', existingPrice: _pkgTypePrice(ex.price),
     existingUnit: ex.unit || '', existingUnitLabel: ex.unit_label || '', existingKind: ex.item_kind || '', existingSku: ex.sku || '', existingBarcode: ex.barcode || '', existingCategory: ex.category || '' });
   for (const r of rows || []) {
     if (r.status === 'invalid') continue;
-    const mine = r.sku ? bySku.get(slot + '-' + r.sku.toLowerCase()) : null;
-    if (mine) link(r, mine, 'sku');
+    const mine = r.sku ? bySku.get(slot + '-' + r.sku.toLowerCase()) : r.barcode ? byBarcode.get(r.barcode.toLowerCase()) : null;
+    if (mine) link(r, mine, r.sku ? 'sku' : 'barcode');
     else if (r.existingId != null && !foreign(r.existingId)) r.status = 'exists';
     else if (r.existingId != null) {
       r.linked = true;
@@ -2105,6 +2161,27 @@ function _svcImportBarcodeConflictsHtml({ inFile, inCatalog }, update) {
     inCatalog.length ? `<div class="svc-imp-warn-banner svc-sku-warn">⚠️ <strong>${fa(inCatalog.length)} بارکد در تیم‌پالس مال کالایی با نام دیگر است.</strong> پیش از ثبت بررسی کن.
     ${list(inCatalog.map(r => `<li>${code(r.sku)}: ردیف ${fa(r.row)} «${escapeHtml(r.label)}» با «${escapeHtml(r.owner)}» ← ${r.apart ? 'کالای جدا با همان بارکد' : update ? 'همان کالای موجود به‌روز می‌شود' : 'کالای تازه ساخته نمی‌شود'}</li>`))}</div>` : '',
   ].join('');
+}
+
+// کالای موجودی که بارکد (یا کد) ندارد و فایل آن را دارد؛ مثلاً کالاها قبلاً بدون بارکد آمده‌اند. کد یا بارکدی که کالا دارد عوض نمی‌شود.
+// کالایی که فقط با کد وصل شده و نامش بی‌ربط است پر نمی‌شود؛ هشدارش جداست.
+function _svcImportFills(r) {
+  if (r?.status !== 'exists' || (!r.barcode && !r.sku)) return null;
+  if (r.matchedBy === 'sku' && r.nameKey && !_importNamesAlike(r.label, r.existingLabel)) return null;
+  const old = _normalizeCatalogBarcode(r.existingSku).toLowerCase(), bar = (r.barcode || '').toLowerCase();
+  const inSku = !!bar && old === bar; // کالای قدیمی که بارکدش جای کد نشسته
+  const sku = !!r.sku && !r.linked && (!old || (inSku && r.sku.toLowerCase() !== old));
+  const barcode = !!bar && !r.existingBarcode && (!inSku || sku);
+  return sku || barcode ? { sku, barcode } : null;
+}
+
+function _svcImportBadCodesHtml(rows) {
+  const bad = (rows || []).filter(r => r.badBarcode || r.badSku);
+  if (!bad.length) return '';
+  const item = r => `<li>ردیف ${fa(r.row)} «${escapeHtml(r.label || '—')}»: <code dir="ltr">${escapeHtml(r.badBarcode || r.badSku)}</code></li>`;
+  return `<div class="svc-imp-warn-banner svc-bad-codes">⚠️ <strong>${bad.some(r => r.badBarcode) ? 'بارکد' : 'کد کالا'} ${fa(bad.length)} ردیف در خود فایل اکسل خراب یا گرد شده و رقم‌های آخرش از دست رفته است.</strong>
+    خود کالا وارد می‌شود، ولی این عددها ثبت نمی‌شود، چون با اسکن پیدا نمی‌شوند. از برنامه قبلی دوباره خروجی بگیر و پیش از ورود، فایل را در اکسل باز و ذخیره نکن. با ورود دوباره، بارکدها روی همین کالاها می‌نشینند.
+    <ul>${bad.slice(0, 5).map(item).join('')}</ul>${bad.length > 5 ? `<details><summary>${fa(bad.length - 5)} مورد دیگر</summary><ul>${bad.slice(5, 300).map(item).join('')}</ul></details>` : ''}</div>`;
 }
 
 function _svcImportPriceWarning(oldPrice, newPrice, lastBuyPrice) {
@@ -2190,6 +2267,10 @@ function openServicesBulkImport(opts = {}) {
     <label class="svc-opening-box" id="svc-import-zero-box" hidden>
       <input type="checkbox" id="svc-import-allow-zero" onchange="renderServicesImportPreview()">
       <span><b id="svc-import-zero-label">صفر کردن موجودیِ کالاهایی که قبلاً موجودی داشته‌اند</b><small>به‌طور پیش‌فرض خاموش است تا با ورود فایل انبار دوم (مثل چند خروجی هلو)، موجودی «۰» روی موجودی قبلی ننشیند.</small></span>
+    </label>
+    <label class="svc-opening-box" id="svc-import-fill-box" hidden>
+      <input type="checkbox" id="svc-import-fill" checked onchange="renderServicesImportPreview()">
+      <span><b id="svc-import-fill-label">گذاشتن بارکد و کد روی کالاهای موجودی که ندارند</b><small>کالای تکراری ساخته نمی‌شود. قیمت، و کد یا بارکدی که کالا از قبل دارد، دست نمی‌خورد.</small></span>
     </label>
     <div id="svc-import-preview" style="margin-top:10px"></div>
   `, [
@@ -2321,6 +2402,7 @@ function _readServicesImportOptions() {
     opening: !!openingEl?.checked && !document.getElementById('svc-import-opening-box')?.hidden,
     allowZeroOverwrite: !!allowZeroEl?.checked && !document.getElementById('svc-import-zero-box')?.hidden,
     update: !!updateEl?.checked,
+    fillCodes: !!document.getElementById('svc-import-fill')?.checked,
     addNew: addNewEl ? !!addNewEl.checked : true,
     fields: {
       price: priceEl ? !!priceEl.checked : true,
@@ -2352,6 +2434,7 @@ function _svcImportRowHasSelectedChange(r, fields) {
 function _svcImportWillAdd(r, update, opts) {
   const addNew = opts && typeof opts.addNew === 'boolean' ? opts.addNew : true;
   if (r.status === 'new') return addNew;
+  if (opts?.fillCodes && _svcImportFills(r)) return true;
   if (!update || r.status !== 'exists') return false;
   if (opts && opts.fields) return _svcImportRowHasSelectedChange(r, opts.fields);
   return !!(r.price > 0 || r.unit || r.item_kind || r.sku || r.barcode);
@@ -2371,6 +2454,13 @@ function renderServicesImportPreview(source) {
   if (openingBox) {
     if (hasStock && openingBox.hidden && !openingBox.dataset.shown) { openingBox.dataset.shown = '1'; const cb = document.getElementById('svc-import-opening'); if (cb) cb.checked = true; }
     openingBox.hidden = !hasStock;
+  }
+  const fillRows = rows.filter(_svcImportFills);
+  const fillBox = document.getElementById('svc-import-fill-box');
+  if (fillBox) {
+    fillBox.hidden = !fillRows.length;
+    const label = document.getElementById('svc-import-fill-label');
+    if (label) label.textContent = `گذاشتن بارکد و کد روی ${fa(fillRows.length)} کالای موجودی که ندارند`;
   }
   if (!rows.length) { box.innerHTML = `${_svcImportFileOptionsHtml()}${_svcImportMappingHtml()}<div class="empty" style="padding:12px">ردیفی پیدا نشد</div>`; return; }
   const { update, addNew, fields } = opts;
@@ -2399,11 +2489,14 @@ function renderServicesImportPreview(source) {
   rows.forEach(r => { c[r.status]++; });
   const newCount = addNew ? c.new : 0;
   const updCount = update ? rows.filter(r => _svcImportRowHasSelectedChange(r, fields)).length : 0;
+  const fillCount = opts.fillCodes ? fillRows.length : 0;
+  const sameCount = rows.filter(r => r.status === 'exists' && !_svcImportWillAdd(r, update, opts)).length;
+  const otherBarcode = update && fields.barcode ? 0 : rows.filter(r => r.status === 'exists' && r.barcode && r.existingBarcode && r.barcode.toLowerCase() !== r.existingBarcode.toLowerCase()).length;
   const warnRows = [];
   const rowWarnings = new Map();
   rows.forEach(r => {
     if (!_svcImportWillAdd(r, update, opts)) return;
-    if (r.status === 'exists' && !fields.price) return;
+    if (r.status === 'exists' && (!update || !fields.price)) return;
     const buy = r.existingId != null ? lastBuys.get(String(r.existingId)) : null;
     const w = _svcImportPriceWarning(r.existingPrice, r.price, buy?.price || 0);
     if (w) {
@@ -2416,6 +2509,8 @@ function renderServicesImportPreview(source) {
       ? `<span class="tag svc-imp-new">جدید</span>`
       : `<span class="tag svc-imp-skip">جدید (رد می‌شود)</span>`;
     if (r.status === 'exists') {
+      const fill = opts.fillCodes ? _svcImportFills(r) : null;
+      if (fill && !(update && _svcImportRowHasSelectedChange(r, fields))) return `<span class="tag svc-imp-upd" title="${escapeHtml(r.existingLabel)}">موجود است؛ ${fill.barcode && fill.sku ? 'بارکد و کد' : fill.barcode ? 'بارکد' : 'کد'} می‌گیرد</span>`;
       if (!update) return `<span class="tag svc-imp-skip" title="${escapeHtml(r.existingLabel)}">موجود است</span>`;
       if (_svcImportRowHasSelectedChange(r, fields)) {
         return `<span class="tag svc-imp-upd">به‌روزرسانی${r.matchedBy === 'sku' ? ' (کد)' : r.matchedBy === 'barcode' ? ' (بارکد)' : ''}</span>`;
@@ -2453,19 +2548,22 @@ function renderServicesImportPreview(source) {
       <b style="color:var(--green)">${fa(newCount)} جدید</b>
       ${updCount ? ` · <b>${fa(updCount)} به‌روزرسانی</b>` : ''}
       ${!addNew && c.new ? ` · ${fa(c.new)} جدید (رد می‌شود)` : ''}
-      ${c.exists - updCount > 0 ? ` · ${fa(c.exists - updCount)} موجود بدون تغییر` : ''}
+      ${fillCount ? ` · <b>🏷️ ${fa(fillCount)} کالای موجود بارکد یا کد می‌گیرد</b>` : ''}
+      ${sameCount ? ` · ${fa(sameCount)} موجود بدون تغییر` : ''}
       ${c.dup ? ` · ${fa(c.dup)} تکراری در فایل` : ''}
       ${c.invalid ? ` · ${fa(c.invalid)} بدون نام` : ''}
       ${stockCount ? ` · <b>📦 ${fa(stockCount)} موجودی اول دوره</b>` : ''}
     </div>
     ${warnBanner}
+    ${_svcImportBadCodesHtml(rows)}
+    ${otherBarcode ? `<div class="import-check">🏷️ ${fa(otherBarcode)} کالا در تیم‌پالس بارکد دیگری دارد و همان می‌ماند. برای جایگزینی، «به‌روزرسانی موارد موجود» و «بارکد» را تیک بزن.</div>` : ''}
     ${_svcImportSkuConflictsHtml(_svcImportSkuConflicts(rows, PKG_TYPES), update)}
     ${_svcImportBarcodeConflictsHtml(_svcImportSkuConflicts(rows, PKG_TYPES, 'barcode'), update)}
     ${_importListHtml('catalog')}`;
   _importList.catalog.head = `<tr><th>ردیف</th><th>نام</th><th>نوع</th><th>واحد / دسته</th><th>قیمت</th>${hasStock ? '<th>موجودی</th>' : ''}<th>وضعیت</th></tr>`;
   _importList.catalog.rowHtml = r => `<tr class="${_svcImportWillAdd(r, update, opts) ? '' : 'rpi-row-off'}">
         <td style="color:var(--text3)">${fa(r.row)}</td>
-        <td>${escapeHtml(r.label || '—')}${_importLinkHtml('catalog', r, r.apart ? 'کالای جدا ساخته می‌شود' : `همان «${escapeHtml(r.existingLabel)}»`)}${r.sku || r.barcode ? ` <small style="color:var(--text3)">(${escapeHtml([r.sku, r.barcode].filter(Boolean).join(' · '))})</small>` : ''}</td>
+        <td>${escapeHtml(r.label || '—')}${_importLinkHtml('catalog', r, r.apart ? 'کالای جدا ساخته می‌شود' : `همان «${escapeHtml(r.existingLabel)}»`)}${r.sku || r.barcode ? ` <small style="color:var(--text3)">(${escapeHtml([r.sku, r.barcode].filter(Boolean).join(' · '))})</small>` : ''}${r.badBarcode || r.badSku ? ` <small style="color:var(--amber)">⚠️ ${r.badBarcode ? 'بارکد' : 'کد'} در فایل خراب است</small>` : ''}</td>
         <td>${_importTypeCellHtml('catalog', r)}</td>
         <td>${escapeHtml([r.unit === 'kg' ? 'کیلو' : r.unit === 'count' ? 'عدد' : (r.unit_label || ''), r.category].filter(Boolean).join(' · ') || '—')}</td>
         <td style="white-space:nowrap">${priceCell(r)}</td>
@@ -2561,6 +2659,7 @@ async function applyServicesImport() {
         ...(r.item_kind ? { item_kind: r.item_kind } : (r.stock != null && opts.opening ? { item_kind: 'product' } : {})),
         ...(r.sku ? { sku: r.sku } : {}),
         ...(r.barcode ? { barcode: r.barcode } : {}),
+        ...(opts.fillCodes && _svcImportFills(r) ? { fill: _svcImportFills(r) } : {}),
         ...(r.apart && r.status === 'new' ? { apart: true } : {}),
         ...(r.category ? { category: r.category } : {}),
         ...(r.buy_price > 0 ? { buy_price: r.buy_price } : {}),
@@ -7523,7 +7622,10 @@ function _importSheets(X, wb) {
   // کد 010002 در اکسل گاهی عدد 10002 با قالب صفردار است (در CSV همیشه)؛ همان چیزی خوانده شود که کاربر می‌بیند.
   Object.values(wb.Sheets).forEach(ws => Object.keys(ws).forEach(ref => {
     const cell = ref[0] === '!' ? null : ws[ref];
-    if (cell?.t === 'n' && /^0\d+$/.test(cell.w || '')) { cell.t = 's'; cell.v = cell.w; }
+    if (cell?.t !== 'n') return;
+    const w = String(cell.w || '');
+    // در CSV متن اصلی فقط در w می‌ماند: عدد بیش از ۱۵ رقم گرد می‌شود و کد 12E4 عدد می‌شود.
+    if (/^0\d+$/.test(w) || (/^\d{16,}$/.test(w) && w !== String(cell.v)) || /^\d+e\d+$/i.test(w)) { cell.t = 's'; cell.v = w; }
   }));
   return wb.SheetNames.map(name => ({ name, rows: X.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: true, defval: '' }) }));
 }
@@ -7541,7 +7643,9 @@ function _importLastMoney() { return window._tpMigWizardOpen ? window._tpMigMone
 
 function _svcImportLoad(sheets, source, only = null) {
   const table = _importPickTable(sheets, _svcImportHeaderMap, only);
-  _svcImportRaw = table.rows;
+  // فایلی که فقط ستون «نام کالا» دارد هم ممکن است چند ردیف عنوان بالایش باشد؛ ردیف اول همیشه سرستون می‌ماند.
+  const filled = table.rows.filter(r => Array.isArray(r) && r.some(c => _importCellText(c) !== ''));
+  _svcImportRaw = filled.slice(Math.max(0, _svcImportHeaderIndex(filled)));
   _svcImportMap = null;
   _svcImportFile = { sheets, sheet: table.index, skipped: table.skipped, footers: table.footers, money: '' };
   _importListReset('catalog');

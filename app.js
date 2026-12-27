@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp2be3a7075c';
+const TP_ASSET_V = 'tp8667dc286f';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp237c51a399','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tp1f727bd8be','app-finance.js':'tpf1615b785e','app-guide.js':'tp61f44de497','app-ltr.css':'tpa56c0381fb','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tpa189bf0e20','app-todos.js':'tp1e7c3d8762','app.css':'tp89ff172d4a','i18n-en.js':'tp5614ff6b3c','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp237c51a399','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tp1f727bd8be','app-finance.js':'tp2c489b100f','app-guide.js':'tp43d6e87198','app-ltr.css':'tpa56c0381fb','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp44662b2f2f','app-todos.js':'tp1e7c3d8762','app.css':'tpd6b210009e','i18n-en.js':'tp5614ff6b3c','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -79,7 +79,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'openAddSupplierStudent', 'openSupplierTransactions', '_suppliersShowMore',
   'openSupplierForm', 'openSupplierEditForm', 'saveSupplierForm',
   'openStockTab', 'openStockAdjustModal', 'openStockKardexModal', 'toggleStockTracking',
-  'openCatalogLabelModal', 'openCatalogInsightsModal'
+  'openCatalogLabelModal', 'openCatalogInsightsModal', 'openBarcodeRegisterModal'
 ].forEach(name => _tpLazyFor('app-suppliers.js', name));
 [
   'openPartyTxSendPanel', '_tpCheckPendingPartyLink', '_tpCheckReceivedStatements',
@@ -2491,7 +2491,12 @@ function _findProductByBarcode(code, types) {
   const key = _skuKey(_normalizeCatalogBarcode(code));
   if (!key) return null;
   const list = types || (typeof _db !== 'undefined' ? _db?.package_types : null) || [];
-  return list.find(pt => pt && !pt.archived && pt.barcode && _skuKey(pt.barcode) === key) || _findProductBySku(code, list);
+  const exact = list.find(pt => pt && !pt.archived && pt.barcode && _skuKey(pt.barcode) === key) || _findProductBySku(code, list);
+  if (exact || !/^\d{8,}$/.test(key)) return exact;
+  // اکسل صفر اول بارکد را می‌اندازد و بعضی بارکدخوان‌ها UPC را با یک صفر اضافه می‌فرستند. فقط وقتی یک کالا بیشتر نیست.
+  const bare = v => _skuKey(v).replace(/^0+/, '');
+  const near = list.filter(pt => pt && !pt.archived && [pt.barcode, pt.sku].some(v => v && bare(v) === bare(key)));
+  return near.length === 1 ? near[0] : null;
 }
 
 // رفتار مشترک اسکن در فاکتور و خرید: اگر کالا در ردیف‌ها بود +۱، وگرنه ردیف تازه.
@@ -2517,6 +2522,8 @@ let _tpScanLastCode = '';
 let _tpScanLastAt = 0;
 let _tpScanGetSummary = null;
 let _tpScanOnQuickAdd = null;
+let _tpScanQuickOnly = false;
+let _tpScanQuickBusy = false;
 let _tpScanPaused = false;
 let _tpScanPendingCode = '';
 let _tpScanAudioCtx = null;
@@ -2582,6 +2589,7 @@ function closeBarcodeScanner() {
   _tpScanLastAt = 0;
   _tpScanGetSummary = null;
   _tpScanOnQuickAdd = null;
+  _tpScanQuickOnly = false;
   _tpScanPaused = false;
   _tpScanPendingCode = '';
   document.getElementById('tp-scan-overlay')?.remove();
@@ -2627,11 +2635,13 @@ function _showScannerQuickAdd(code) {
   if (codeEl) codeEl.textContent = code;
   if (nameEl) nameEl.value = '';
   if (priceEl) priceEl.value = '';
+  _renderScannerMatches();
   box.hidden = false;
   nameEl?.focus();
 }
 
 function _cancelScannerQuickAdd() {
+  if (_tpScanQuickOnly) { closeBarcodeScanner(); return; }
   const box = document.getElementById('tp-scan-quick-add');
   if (box) box.hidden = true;
   _tpScanPaused = false;
@@ -2640,9 +2650,9 @@ function _cancelScannerQuickAdd() {
   _tpScanLastAt = 0;
 }
 
-async function _submitScannerQuickAdd() {
+async function _submitScannerQuickAdd(existingId = null) {
   const code = _tpScanPendingCode;
-  const name = document.getElementById('tp-scan-qa-name')?.value.trim() || '';
+  const name = existingId != null ? _packageTypesList().find(pt => String(pt.id) === String(existingId))?.label || '' : document.getElementById('tp-scan-qa-name')?.value.trim() || '';
   const price = Math.max(0, Number(enDigits(document.getElementById('tp-scan-qa-price')?.value || '').replace(/[^\d.]/g, '')) || 0);
   if (!name) {
     showToast('نام کالا را وارد کنید', 'error');
@@ -2650,15 +2660,18 @@ async function _submitScannerQuickAdd() {
     return;
   }
   if (typeof _tpScanOnQuickAdd !== 'function') { _cancelScannerQuickAdd(); return; }
-  const ok = await _tpScanOnQuickAdd(code, name, price);
+  if (_tpScanQuickBusy) return;
+  _tpScanQuickBusy = true;
+  let ok = false;
+  try { ok = await _tpScanOnQuickAdd(code, name, price, existingId); } finally { _tpScanQuickBusy = false; }
+  // ساخته نشد: نام و قیمت نوشته‌شده می‌ماند تا کاربر درستش کند.
+  if (!ok) return;
   _cancelScannerQuickAdd();
-  if (ok) {
-    _playScanBeep(true);
-    _flashScannerFrame();
-    const status = document.getElementById('tp-scan-status');
-    if (status) status.textContent = `✓ «${name}» ساخته و به سبد اضافه شد`;
-    _refreshScannerCartBar();
-  }
+  _playScanBeep(true);
+  _flashScannerFrame();
+  const status = document.getElementById('tp-scan-status');
+  if (status) status.textContent = existingId != null ? `✓ «${name}» اضافه شد` : `✓ «${name}» ساخته و به سبد اضافه شد`;
+  _refreshScannerCartBar();
 }
 
 async function _barcodeDetected(code, fromManual = false) {
@@ -2708,14 +2721,16 @@ function _submitBarcodeInput() {
   _barcodeDetected(input.value, true);
 }
 
-async function openBarcodeScannerModal({ onDetect, title, continuous = false, getCartSummary = null, onQuickAdd = null } = {}) {
+async function openBarcodeScannerModal({ onDetect, title, continuous = false, getCartSummary = null, onQuickAdd = null, unknownCode = '' } = {}) {
   closeBarcodeScanner();
   _tpScanOnDetect = onDetect || null;
   _tpScanContinuous = !!continuous;
   _tpScanGetSummary = typeof getCartSummary === 'function' ? getCartSummary : null;
   _tpScanOnQuickAdd = typeof onQuickAdd === 'function' ? onQuickAdd : null;
   const hasNativeDetector = typeof window.BarcodeDetector === 'function';
-  const canCamera = !!navigator.mediaDevices?.getUserMedia;
+  // unknownCode: بارکدخوان دستگاهی کد ناشناسی فرستاده؛ فقط فرم ساخت سریع، بدون دوربین.
+  _tpScanQuickOnly = !!unknownCode;
+  const canCamera = !unknownCode && !!navigator.mediaDevices?.getUserMedia;
   const wrap = document.createElement('div');
   wrap.id = 'tp-scan-overlay';
   wrap.className = 'tp-scan-overlay';
@@ -2731,19 +2746,20 @@ async function openBarcodeScannerModal({ onDetect, title, continuous = false, ge
         </div>
       </div>
       ${canCamera ? '<div class="tp-scan-view"><video id="tp-scan-video" playsinline muted autoplay></video><span class="tp-scan-frame" aria-hidden="true"></span></div>' : ''}
-      <p class="tp-scan-status" id="tp-scan-status" role="status">${canCamera ? (continuous ? 'حالت صندوق آماده است — کالاها را پشت‌سرهم جلوی دوربین بگیر…' : 'دوربین را روی بارکد نگه دار…') : 'این مرورگر اسکن با دوربین ندارد؛ بارکدخوان (USB/بلوتوث) را بزن یا کد را تایپ کن.'}</p>
+      <p class="tp-scan-status" id="tp-scan-status" role="status">${unknownCode ? 'این بارکد در فهرست کالاها نیست. اگر کالا را از قبل داری، چند حرف از نامش را بنویس و انتخابش کن؛ وگرنه با نام و قیمت ساخته می‌شود.' : canCamera ? (continuous ? 'حالت صندوق آماده است — کالاها را پشت‌سرهم جلوی دوربین بگیر…' : 'دوربین را روی بارکد نگه دار…') : 'این مرورگر اسکن با دوربین ندارد؛ بارکدخوان (USB/بلوتوث) را بزن یا کد را تایپ کن.'}</p>
       <div class="tp-scan-quick-add" id="tp-scan-quick-add" hidden>
-        <div class="tp-scan-qa-title">بارکد <strong dir="ltr" id="tp-scan-qa-code"></strong> در کالاها نبود — سریع اضافه کن:</div>
+        <div class="tp-scan-qa-title">بارکد <strong dir="ltr" id="tp-scan-qa-code"></strong> در کالاها نبود. نام کالا را بنویس:</div>
         <div class="tp-scan-qa-fields">
           <input class="form-input" id="tp-scan-qa-name" placeholder="نام کالا *">
           <input class="form-input" id="tp-scan-qa-price" inputmode="numeric" dir="ltr" placeholder="قیمت فروش (${escapeHtml(typeof _curLabel === 'function' ? _curLabel() : 'تومان')})">
         </div>
+        <div class="tp-scan-matches" id="tp-scan-qa-matches" hidden></div>
         <div class="tp-scan-qa-actions">
-          <button type="button" class="btn btn-primary btn-sm" onclick="_submitScannerQuickAdd()">+ افزودن به سبد</button>
+          <button type="button" class="btn btn-primary btn-sm" onclick="_submitScannerQuickAdd()">+ ساخت کالای تازه</button>
           <button type="button" class="btn btn-ghost btn-sm" onclick="_cancelScannerQuickAdd()">رد کردن</button>
         </div>
       </div>
-      <div class="tp-scan-manual">
+      <div class="tp-scan-manual"${unknownCode ? ' hidden' : ''}>
         <input class="form-input" id="tp-scan-input" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="بارکدخوان یا تایپ دستی + Enter" aria-label="بارکد">
         <button type="button" class="btn btn-primary btn-sm" onclick="_submitBarcodeInput()">تأیید</button>
       </div>
@@ -2760,6 +2776,18 @@ async function openBarcodeScannerModal({ onDetect, title, continuous = false, ge
   input.addEventListener('keydown', event => {
     if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); _submitBarcodeInput(); }
   });
+  document.getElementById('tp-scan-qa-name').addEventListener('input', _renderScannerMatches);
+  document.getElementById('tp-scan-qa-matches').addEventListener('click', event => {
+    const row = event.target.closest('[data-match-id]');
+    if (row) void _submitScannerQuickAdd(row.dataset.matchId);
+  });
+  document.getElementById('tp-scan-quick-add').addEventListener('keydown', event => {
+    if (event.key !== 'Enter' || event.target.tagName !== 'INPUT') return;
+    event.preventDefault();
+    if (event.target.id === 'tp-scan-qa-name' && event.target.value.trim()) document.getElementById('tp-scan-qa-price')?.focus();
+    else void _submitScannerQuickAdd();
+  });
+  if (unknownCode) { _showScannerQuickAdd(String(unknownCode).trim()); return; }
   if (!canCamera) { input.focus(); return; }
   const status = document.getElementById('tp-scan-status');
   try {
@@ -2833,35 +2861,43 @@ async function addInvoiceLineByBarcode(code, opts = {}) {
     if (!opts.silentMissing) showToast(t('کالایی با این بارکد پیدا نشد: ', 'No product with this barcode: ') + code, 'error');
     return { unknown: true, code };
   }
-  await addInvoiceLineByProduct(pt);
-  return { ok: true, label: pt.label };
+  return await addInvoiceLineByProduct(pt) ? { ok: true, label: pt.label } : false;
 }
 
 // کالا را در ردیف خالی می‌گذارد؛ اگر از قبل در فاکتور هست، فقط تعدادش یکی بیشتر می‌شود.
 async function addInvoiceLineByProduct(pt) {
   const t = _invoiceText;
   const container = document.getElementById('invoice-lines');
-  if (!container) return;
+  if (!container) return false;
   const same = [...container.querySelectorAll('[data-invoice-line="type_id"]')].find(f => f.dataset.selected === String(pt.id));
   if (same) {
     const quantity = same.closest('fieldset')?.querySelector('[data-invoice-line="quantity"]');
-    const before = invoiceQuantityThousandths(quantity?.value);
-    if (quantity && before !== null) {
-      quantity.value = _invoiceQuantityInput(Number(before + 1000n) / 1000);
-      refreshInvoiceTotals();
-      showToast(`${pt.label} × ${fa(Number(before + 1000n) / 1000)}`, 'success');
-    }
-    return;
+    // تعداد پاک‌شده یعنی هنوز صفر؛ تعداد اشتباه (مثل حرف) دست نمی‌خورد.
+    const before = quantity && !quantity.value.trim() ? 0n : invoiceQuantityThousandths(quantity?.value);
+    if (before === null) { showToast(t('تعداد این ردیف درست نیست: ', 'Invalid quantity on this line: ') + pt.label, 'error'); return false; }
+    quantity.value = _invoiceQuantityInput(Number(before + 1000n) / 1000);
+    refreshInvoiceTotals();
+    _flashScannedRow(same.closest('fieldset'));
+    showToast(`${pt.label} × ${fa(Number(before + 1000n) / 1000)}`, 'success');
+    return true;
   }
   let fieldset = [...container.children].find(fs => {
     const input = fs.querySelector('[data-invoice-line="type_id"]');
     return input && !input.dataset.selected && !input.value.trim();
   });
-  if (!fieldset) { addInvoiceLine(); fieldset = container.lastElementChild; }
+  if (!fieldset) {
+    const count = container.children.length;
+    addInvoiceLine();
+    // فاکتور پر (۲۰۰ ردیف): ردیف آخر نباید با کالای تازه عوض شود.
+    if (container.children.length === count) { showToast(t('فاکتور بیشتر از ۲۰۰ ردیف نمی‌گیرد', 'An invoice can have up to 200 lines'), 'error'); return false; }
+    fieldset = container.lastElementChild;
+  }
   const input = fieldset?.querySelector('[data-invoice-line="type_id"]');
-  if (!input) return;
+  if (!input) return false;
   await selectInvoiceLookup(input, pt.id);
+  _flashScannedRow(fieldset);
   showToast(`${pt.label} ${t('اضافه شد', 'added')} ✓`, 'success');
+  return true;
 }
 
 function scanInvoiceBarcode() {
@@ -2869,19 +2905,247 @@ function scanInvoiceBarcode() {
     title: _invoiceText('📷 اسکن بارکد کالا', '📷 Scan product barcode'),
     continuous: true,
     onDetect: code => addInvoiceLineByBarcode(code, { silentMissing: true }),
-    onQuickAdd: async (code, name, price) => {
-      if (!window.api?.packageTypes?.add) return false;
-      const res = await window.api.packageTypes.add({
-        label: name, kind: 'product', item_kind: 'product', ..._scannedCodeField(code), price, default_price: price, currency: _mainCurrency(),
-      });
-      if (res?.error || (!res?.ok && !res?.id)) { showToast(res?.error || 'ثبت کالا انجام نشد', 'error'); return false; }
-      allPkgTypes = await window.api.packageTypes.getAll();
-      const created = allPkgTypes.find(x => Number(x.id) === Number(res.id)) || _findProductByBarcode(code);
-      if (created) await addInvoiceLineByProduct(created);
-      return true;
-    },
+    onQuickAdd: _scanQuickAddFor('invoice'),
   });
 }
+
+function _flashScannedRow(row) {
+  if (!row?.classList) return;
+  row.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+  row.classList.add('is-scan-hit');
+  setTimeout(() => row.classList.remove('is-scan-hit'), 700);
+}
+
+// کد دقیق در کادر نام کالا + Enter. در فاکتور مثل اسکن: کالای تکراری بدون سؤال +۱ می‌شود.
+async function _pickInvoiceLookupByCode(input, pt) {
+  if (input.closest('#sp-items')) return selectInvoiceLookup(input, pt.id, true);
+  input.value = '';
+  _closeInvoiceLookup(input);
+  if (!await addInvoiceLineByProduct(pt)) return;
+  _playScanBeep(true);
+  const line = [...document.querySelectorAll('#invoice-lines [data-invoice-line="type_id"]')].find(f => f.dataset.selected === String(pt.id));
+  line?.closest('fieldset')?.querySelector('[data-invoice-line="quantity"]')?.focus();
+}
+
+function _looksLikeBarcode(value) { return /^\d{8,}$/.test(_normalizeCatalogBarcode(value)); }
+
+// ساخت سریع کالا از بارکد ناشناس. فهرست کالا را فقط صاحب حساب عوض می‌کند؛ تغییر پرسنل به سرور نمی‌رسد.
+function _scanQuickAddFor(form) {
+  if (_teamAccessSession()) return null;
+  return async (code, name, price, existingId = null) => {
+    const pt = existingId != null ? await _useScannedCodeFor(code, existingId) : await _createScannedProduct(code, name, price);
+    if (!pt) return false;
+    if (form === 'invoice') return addInvoiceLineByProduct(pt);
+    return !!_npPickByBarcode(pt.barcode || pt.sku || code, { silentMissing: true })?.ok;
+  };
+}
+
+async function _createScannedProduct(code, name, price) {
+  const key = _serviceMergeKey(name);
+  const same = _packageTypesList().find(pt => _serviceMergeKey(pt.label) === key);
+  let id;
+  if (same) {
+    // همین کالا از قبل هست: فقط بارکد می‌گیرد؛ قیمت و کدش عوض نمی‌شود.
+    if (same.barcode) { showToast(`«${same.label}» از قبل هست و بارکد دیگری دارد؛ نام دیگری بنویس`, 'error'); return null; }
+    await window.api.packageTypes.update({ id: same.id, barcode: code });
+    showToast(`«${same.label}» از قبل بود؛ بارکد روی همان نشست ✓`, 'success');
+    id = same.id;
+  } else {
+    const res = await window.api.packageTypes.add({
+      label: name, kind: 'product', item_kind: 'product', ..._scannedCodeField(code), price, default_price: price, currency: _mainCurrency(),
+    });
+    if (res?.error || (!res?.ok && !res?.id)) { showToast(res?.error || 'ثبت کالا انجام نشد', 'error'); return null; }
+    id = res.id;
+  }
+  allPkgTypes = await window.api.packageTypes.getAll();
+  return allPkgTypes.find(x => String(x.id) === String(id)) || _findProductByBarcode(code);
+}
+
+// ── وصل کردن بارکد به کالای موجود (صفحه «ثبت سریع بارکد» و پنجره بارکد ناشناس) ──
+const _barcodeSearchCache = new WeakMap();
+function _barcodeSearchText(pt) {
+  const raw = [pt.label, pt.sku, pt.barcode, pt.category].filter(Boolean).join(' ');
+  const hit = _barcodeSearchCache.get(pt);
+  if (hit?.raw === raw) return hit;
+  const next = { raw, name: _invoiceSearchKey(pt.label), text: _invoiceSearchKey(raw) };
+  _barcodeSearchCache.set(pt, next);
+  return next;
+}
+
+// خدمت بارکد نمی‌گیرد.
+function _canHaveBarcode(pt) { return !!pt && !pt.archived && !!pt.label && (pt.item_kind !== 'service' || pt.track_stock === true); }
+
+// کالاهای همخوان با نوشته؛ اول بدون بارکد، بعد موجودی‌دار.
+function _barcodeItemMatches(query, { types = _packageTypesList(), limit = 30, stockOnly = false } = {}) {
+  const words = String(query || '').split(/[\s\u200c]+/).map(_invoiceSearchKey).filter(Boolean);
+  const whole = words.join('');
+  const found = [];
+  (types || []).forEach(pt => {
+    if (!_canHaveBarcode(pt)) return;
+    const stock = pt.track_stock === true ? Number(pt.stock_qty) || 0 : 0;
+    if (stockOnly && !(stock > 0)) return;
+    const key = _barcodeSearchText(pt);
+    if (!words.every(word => key.text.includes(word))) return;
+    found.push({ pt, rank: (pt.barcode ? 4 : 0) + (stock > 0 ? 0 : 2) + (whole && key.name.startsWith(whole) ? 0 : 1) });
+  });
+  // مقایسه ساده: با ده‌ها هزار کالا هم هنگام تایپ مکث نمی‌کند.
+  found.sort((a, b) => a.rank - b.rank || (a.pt.label < b.pt.label ? -1 : a.pt.label > b.pt.label ? 1 : 0));
+  return { items: found.slice(0, limit).map(row => row.pt), total: found.length };
+}
+
+// این عدد الان مال کدام کالاست؟ by: در فیلد بارکد نشسته یا کد کالاست (مثل برچسبی که هلو با کد خودش چاپ کرده).
+function _barcodeOwner(code) {
+  const pt = _findProductByBarcode(code);
+  if (!pt) return null;
+  const bare = v => _skuKey(_normalizeCatalogBarcode(v)).replace(/^0+/, '');
+  return { pt, by: pt.barcode && bare(pt.barcode) === bare(code) ? 'barcode' : 'sku' };
+}
+
+// رقم آخر بارکد ۱۳ رقمی، کنترل ۱۲ رقم اول است؛ یک رقم اشتباه در تایپ دستی را نشان می‌دهد.
+function _ean13Mistyped(code) {
+  if (!/^\d{13}$/.test(code)) return false;
+  return [...code].reduce((n, d, i) => n + Number(d) * (i % 2 ? 3 : 1), 0) % 10 !== 0;
+}
+
+async function _linkBarcodeToItem(id, code) {
+  await window.api.packageTypes.update({ id, barcode: _normalizeCatalogBarcode(code) });
+  allPkgTypes = await window.api.packageTypes.getAll();
+  return allPkgTypes.find(x => String(x.id) === String(id)) || null;
+}
+
+// انتخاب کالای موجود در پنجره بارکد ناشناس. کالایی که بارکد دیگری دارد (مثلاً کارتن) بدون پرسش عوض نمی‌شود.
+async function _useScannedCodeFor(code, id) {
+  const pt = _packageTypesList().find(x => String(x.id) === String(id));
+  if (!pt) return null;
+  if (pt.barcode) {
+    const choice = await _tpDialog({ title: 'این کالا بارکد دیگری دارد', message: `«${pt.label}» با بارکد ${pt.barcode} ثبت شده است. با بارکد تازه (${code}) چه کنم؟`,
+      buttons: [{ label: 'فقط همین بار اضافه شود', value: 'once', primary: true }, { label: 'بارکد عوض شود', value: 'replace' }, { label: 'انصراف', value: 'cancel' }] });
+    if (choice === 'once') return pt;
+    if (choice !== 'replace') return null;
+  }
+  const done = await _linkBarcodeToItem(id, code);
+  if (done) showToast(`بارکد برای «${done.label}» ثبت شد ✓`, 'success');
+  return done;
+}
+
+function _renderScannerMatches() {
+  const box = document.getElementById('tp-scan-qa-matches');
+  if (!box) return;
+  const q = document.getElementById('tp-scan-qa-name')?.value.trim() || '';
+  const { items } = q.length >= 2 ? _barcodeItemMatches(q, { limit: 6 }) : { items: [] };
+  box.hidden = !items.length;
+  box.innerHTML = items.length ? `<small>اگر یکی از این‌هاست، انتخابش کن تا بارکد روی همان بنشیند:</small>${items.map(pt =>
+    `<button type="button" class="tp-scan-match" data-match-id="${escapeHtml(String(pt.id))}"><span>${escapeHtml(pt.label)}</span><small>${[pt.sku ? `<bdi dir="ltr">${escapeHtml(pt.sku)}</bdi>` : '', pt.barcode ? 'بارکد دارد' : ''].filter(Boolean).join(' · ')}</small></button>`).join('')}` : '';
+}
+
+function _openUnknownBarcode(form, code) {
+  _playScanBeep(false);
+  const onQuickAdd = _scanQuickAddFor(form);
+  showToast(_invoiceText('کالایی با این بارکد پیدا نشد: ', 'No product with this barcode: ') + code, 'error');
+  if (onQuickAdd) void openBarcodeScannerModal({ title: _invoiceText('بارکد تازه', 'New barcode'), unknownCode: code, onQuickAdd });
+}
+
+// ── بارکدخوان USB و بلوتوث در «ثبت فروش جدید» و «فاکتور فروش» ──
+// دستگاه مثل صفحه‌کلید کد را خیلی سریع می‌نویسد و Enter می‌زند. سرعت، آن را از تایپ آدم جدا می‌کند؛
+// پس لازم نیست نشانگر داخل کادر جستجو باشد. در یادداشت، نام و تلفن تازه، تاریخ و اطلاعات چک کاری نمی‌کند.
+const HW_SCAN_MAX_GAP = 120; // میلی‌ثانیه بین دو نویسه
+const HW_SCAN_AVG_GAP = 65;
+let _hwScan = null;
+
+function _hwScanForm() {
+  if (document.getElementById('tp-dialog-root')?.children.length) return document.querySelector('#np-svc-list, #invoice-lines, #bcr-list') ? 'dialog' : '';
+  if (document.getElementById('tp-scan-overlay')) return 'overlay';
+  if (document.getElementById('np-svc-list')) return 'sale';
+  if (document.getElementById('bcr-list')) return 'register';
+  return document.getElementById('invoice-lines') ? 'invoice' : '';
+}
+
+// free: نشانگر در هیچ کادر نوشتنی نیست · code: کادر جستجوی کالا یا مشتری (فرم فروش با نشانگر داخل جستجوی مشتری باز می‌شود) · number: تعداد و مبلغ · text: بقیه
+function _hwScanField(el) {
+  const tag = el?.tagName;
+  if (el?.isContentEditable || tag === 'TEXTAREA') return 'text';
+  if (tag !== 'INPUT' || /^(checkbox|radio|button|submit|color|range|file)$/.test(el.type)) return 'free';
+  if (/^tp-scan-qa-/.test(el.id)) return 'quickadd';
+  if (/^(np-svc-filter|np-student-search|invoice-customer|bcr-code|bcr-search)$/.test(el.id) || (el.dataset.invoiceLookup === 'product' && el.closest('#invoice-lines'))) return 'code';
+  if (/^(np-current|np-initial|invoice-initial|invoice-discount)$/.test(el.id)) return 'number';
+  return /^(numeric|decimal)$/.test(el.getAttribute('inputmode') || '') && el.closest('#np-svc-list, #np-new-service-fields, #invoice-lines') ? 'number' : 'text';
+}
+
+// صفحه‌کلید روی فارسی باشد، «K-12» به شکل «ن-۱۲» می‌رسد؛ از جای فیزیکی کلید خوانده می‌شود.
+function _hwScanChar(event) {
+  const ascii = _normalizeCatalogBarcode(event.key);
+  if (/^[\x21-\x7e]$/.test(ascii)) return ascii;
+  const key = /^(?:Key|Digit|Numpad)([A-Z0-9])$/.exec(event.code || '');
+  return key ? key[1] : ({ Minus: '-', Period: '.', Slash: '/' })[event.code] || '';
+}
+
+function _hwScanKeydown(event) {
+  const form = _hwScanForm();
+  if (!form || event.ctrlKey || event.altKey || event.metaKey || event.repeat || event.isComposing) { _hwScan = null; return; }
+  if (event.key === 'Shift' || event.key === 'CapsLock') return;
+  const now = event.timeStamp;
+  if (event.key.length === 1) {
+    const char = _hwScanChar(event);
+    if (!char) { _hwScan = null; return; }
+    const el = event.target;
+    if (!_hwScan || now - _hwScan.last > HW_SCAN_MAX_GAP || _hwScan.el !== el) {
+      const kind = _hwScanField(el);
+      _hwScan = { el, kind, form, code: '', start: now, value: kind === 'free' ? '' : el.value,
+        selected: el.id === 'np-student-search' ? document.getElementById('np-student-id')?.value || '' : el.dataset?.selected || '', autoPay: window._npAutoPayFull };
+    }
+    _hwScan.code += char;
+    _hwScan.last = now;
+    return;
+  }
+  const scan = _hwScan;
+  _hwScan = null;
+  if ((event.key !== 'Enter' && event.key !== 'Tab') || !scan || scan.kind === 'text' || scan.form !== form || scan.code.length < 3) return;
+  if (now - scan.last > HW_SCAN_MAX_GAP || (now - scan.start) / scan.code.length > HW_SCAN_AVG_GAP) return;
+  // Enter بارکدخوان نباید دکمه‌ای را که نشانگر رویش مانده بزند (مثلاً «ثبت» یا «قطعی‌کردن»).
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  _hwScanRestore(scan);
+  if (form === 'dialog') { _playScanBeep(false); return; }
+  if (form === 'overlay' && _tpScanPaused) {
+    _playScanBeep(false);
+    showToast(_invoiceText('اول این کالا را بساز یا «رد کردن» را بزن', 'Create this product or skip it first'), 'error');
+    return;
+  }
+  void _hwScanSubmit(form, scan.code);
+}
+
+// رقم‌هایی که بارکدخوان وسط تعداد، مبلغ، نام کالا یا مشتری نوشته پاک می‌شود و مقدار و انتخاب قبلی برمی‌گردد.
+function _hwScanRestore({ el, kind, value, selected, autoPay }) {
+  if (kind === 'free' || !el.isConnected) return;
+  if (el.id === 'np-student-search') {
+    const at = id => document.getElementById(id);
+    el.value = value;
+    if (at('np-student-id')) at('np-student-id').value = selected;
+    if (at('np-student-clear')) at('np-student-clear').hidden = !selected;
+    if (at('np-student-results')) at('np-student-results').hidden = true;
+    return;
+  }
+  if (el.dataset.invoiceLookup) {
+    el.value = selected || el.id === 'invoice-customer' ? value : '';
+    el.dataset.selected = selected;
+    _closeInvoiceLookup(el);
+    return;
+  }
+  el.value = /^(np-svc-filter|bcr-code)$/.test(el.id) ? '' : value;
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+  window._npAutoPayFull = autoPay; // نوشته بارکدخوان، «مبلغ را خودم نوشتم» نیست
+}
+
+async function _hwScanSubmit(form, code) {
+  if (form === 'overlay') return _barcodeDetected(code, true);
+  if (form === 'register') return _barcodeRegisterScan(code);
+  const res = form === 'sale' ? _npPickByBarcode(code, { silentMissing: true }) : await addInvoiceLineByBarcode(code, { silentMissing: true });
+  if (res?.unknown) return _openUnknownBarcode(form, code);
+  _playScanBeep(!!res?.ok);
+  if (res?.ok && form === 'sale') showToast(`${res.label} × ${fa(res.qty)} ✓`, 'success');
+}
+
+if (typeof document !== 'undefined') document.addEventListener('keydown', _hwScanKeydown, true);
 
 function _pkgTypeCategory(v) {
   return String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 40);
@@ -6294,8 +6558,11 @@ window.api = {
         const kindPatch=typeof _pkgTypeItemKindPatch==='function'?_pkgTypeItemKindPatch(it):{};
         if(existing){
           ids[itemIndex]=existing.id;
-          if(!updateExisting){skipped++;return;}
           let changed=false;
+          // fill: پیش‌نمایش گفته این کالا بارکد یا کد ندارد؛ فقط جای خالی پر می‌شود، حتی بدون «به‌روزرسانی موارد موجود».
+          if(it?.fill?.barcode&&barcode&&!existing.barcode){existing.barcode=barcode;changed=true;}
+          if(it?.fill?.sku&&skuKey&&(!bySku.get(skuKey)||bySku.get(skuKey)===existing)&&(!existing.sku||_skuKey(existing.sku)===_skuKey(existing.barcode))){existing.sku=skuPatch.sku;bySku.set(skuKey,existing);changed=true;}
+          if(!updateExisting){if(changed){existing.updated_at=new Date().toISOString();updated++;}else skipped++;return;}
           if(allowField('category')&&catPatch.category&&(existing.category||'')!==catPatch.category){existing.category=catPatch.category;changed=true;}
           if(allowField('buy_price')&&buyPrice>0&&_pkgTypePrice(existing.buy_price)!==buyPrice){existing.buy_price=buyPrice;changed=true;}
           if(allowField('partner_price')&&partnerPrice>0&&_pkgTypePrice(existing.partner_price)!==partnerPrice){existing.partner_price=partnerPrice;changed=true;}
@@ -6325,7 +6592,7 @@ window.api = {
             }
           }
           if(allowField('barcode')&&barcode&&(existing.barcode||'')!==barcode){existing.barcode=barcode;changed=true;}
-          if(changed)updated++;else skipped++;
+          if(changed){existing.updated_at=new Date().toISOString();updated++;}else skipped++;
           return;
         }
         if(!addNew||!label){skipped++;return;}
@@ -16190,7 +16457,7 @@ function _studentsBulkSetRole(ids, role, { keepArchived = false } = {}) {
 }
 // پرونده مشتری فقط وقتی حذف می‌شود که هیچ سابقه‌ای نداشته باشد و خود شخص حتماً در پرسنل باشد.
 function _studentsBulkMoveToStaff(ids) {
-  const result = { added: 0, existing: 0, removed: 0, keptHistory: 0, keptUnsure: 0 };
+  const result = { added: 0, existing: 0, removed: 0, keptHistory: 0, keptUnsure: 0, undo: null };
   const rows = _bulkRoleRows(ids, false);
   if (!rows.length) return result;
   const now = new Date().toISOString();
@@ -16201,6 +16468,7 @@ function _studentsBulkMoveToStaff(ids) {
   if (!Array.isArray(_db.staff)) _db.staff = [];
   const known = _db.staff.map(p => ({ name: nameOf(p), phones: phonesOf(p) }));
   const created = [], gone = [];
+  const batch = 'crole' + Date.now().toString(36); // سرور حذف گروهی پرسنل را فقط برای ردیف‌های یک ورود یا انتقال می‌پذیرد
   let nextId = null;
   rows.forEach(s => {
     const name = nameOf(s), phones = phonesOf(s);
@@ -16212,7 +16480,7 @@ function _studentsBulkMoveToStaff(ids) {
       nextId = nextId || _idAllocator('staff');
       const row = { id: nextId(), name: String(s.name || '').trim() || String(s.lname || '').trim(), lname: String(s.name || '').trim() ? String(s.lname || '').trim() : '',
         phone: _tpPhoneCanonical(s.phone) || '', email: s.email || '', card_number: '', person_type: 'personnel', work_mode: 'onsite', role_id: null, roles: [],
-        salary: 0, start_date: today, payment_timing: 'end', note, created_at: now, updated_at: now };
+        salary: 0, start_date: today, payment_timing: 'end', note, import_batch: batch, created_at: now, updated_at: now };
       _db.staff.push(row);
       created.push(row);
       known.push({ name, phones });
@@ -16228,6 +16496,11 @@ function _studentsBulkMoveToStaff(ids) {
   });
   result.added = created.length;
   result.removed = gone.length;
+  if (created.length || gone.length) {
+    const goneSet = new Set(gone);
+    result.undo = { dbKey: String(window._activeDBKey || ''), at: now, staffIds: created.map(p => String(p.id)), done: false,
+      people: (gone.length ? _db.students : []).map((s, index) => ({ s, index })).filter(x => goneSet.has(x.s)).map(x => ({ index: x.index, row: _cloneData(x.s) })) };
+  }
   if (created.length) _enqueueDurableBusinessDeltas('staff', created);
   if (gone.length) {
     const goneIds = new Set(gone.map(s => String(s.id)));
@@ -16240,6 +16513,63 @@ function _studentsBulkMoveToStaff(ids) {
     _save(true, { urgent: true });
   }
   return result;
+}
+const _STU_STAFF_UNDO_MS = 20000;
+// بازگردانی انتقال به پرسنل. حذف شاید تا حالا به سرور رسیده باشد (عوض کردن برنامه روی گوشی آن را می‌فرستد) و شناسه
+// حذف‌شده دیگر پذیرفته نمی‌شود؛ پس پرونده‌ها با شناسه تازه برمی‌گردند. چون سابقه‌ای نداشتند، چیزی به شناسه قبلی وصل نیست.
+function _undoStudentsBulkMoveToStaff(undo) {
+  if (!undo || undo.done || undo.dbKey !== String(window._activeDBKey || '')) return null;
+  undo.done = true;
+  const mine = new Set(undo.staffIds);
+  const used = new Set();
+  Object.entries(_db || {}).forEach(([key, rows]) => {
+    if (key === 'students' || !Array.isArray(rows)) return;
+    rows.forEach(r => {
+      if (!r || typeof r !== 'object') return;
+      [r.staff_id, r.assignee_id, r.assignee, r.reviewer_id, r.todo_reviewer_id].forEach(id => { if (id != null && mine.has(String(id))) used.add(String(id)); });
+    });
+  });
+  // پرسنلی که در این فاصله ویرایش شده یا کار و حقوق گرفته، می‌ماند.
+  const drop = (_db.staff || []).filter(p => mine.has(String(p?.id)) && p.updated_at === undo.at && !used.has(String(p.id)));
+  const dropIds = new Set(drop.map(p => String(p.id)));
+  const now = new Date().toISOString();
+  const newIds = new Map();
+  const nextId = undo.people.length ? _idAllocator('students') : null;
+  const people = undo.people.map(({ index, row }) => {
+    const s = { ..._cloneData(row), id: nextId(), updated_at: now };
+    newIds.set(String(row.id), s.id);
+    _db.students.splice(Math.min(index, _db.students.length), 0, s);
+    return s;
+  });
+  // «برگرداندن ورود اکسل» هم باید شناسه تازه را بشناسد.
+  const last = _db.meta?.archive_last_import;
+  if (last && newIds.size) {
+    if (Array.isArray(last.added_ids)) last.added_ids = last.added_ids.map(id => newIds.get(String(id)) ?? id);
+    if (Array.isArray(last.updated)) last.updated = last.updated.map(u => newIds.has(String(u?.id)) ? { ...u, id: newIds.get(String(u.id)) } : u);
+  }
+  if (drop.length) {
+    _recordDeletedItems('staff', [...dropIds]);
+    _db.staff = _db.staff.filter(p => !dropIds.has(String(p?.id)));
+    _enqueueDurableBusinessDeltas('staff', drop.map(p => ({ id: p.id })), 'delete');
+  }
+  if (people.length) _enqueueDurableBusinessDeltas('students', people);
+  _invalidateStudentRelIndex();
+  _save(true, { urgent: true });
+  return { restored: people.length, removedStaff: drop.length, keptStaff: (_db.staff || []).filter(p => mine.has(String(p?.id))).length };
+}
+async function _undoStudentsBulkRoleClick(undo) {
+  const r = _undoStudentsBulkMoveToStaff(undo);
+  if (!r) return;
+  await _stuBulkRoleRefresh();
+  const kept = r.keptStaff ? `؛ ${fa(r.keptStaff)} نفر در پرسنل ماند، چون در این فاصله ویرایش یا استفاده شده بود` : '';
+  showToast(`انتقال به پرسنل برگردانده شد ✓${kept}`, 'success');
+}
+async function _stuBulkRoleRefresh() {
+  allStudents = await window.api.students.getAll();
+  const badge = document.getElementById('student-badge');
+  if (badge) { badge.textContent = fa(allStudents.length); badge.style.display = allStudents.length ? '' : 'none'; }
+  if (_stuBulkRoleHere()) await _stuBulkRoleRender();
+  else if (currentPage === 'staff') await renderPage();
 }
 // پیش از حذف هر پرونده باید همه سابقه‌ها رسیده باشد؛ وگرنه «بدون سابقه» فقط یعنی «هنوز نرسیده».
 async function _loadStudentHistoryForRemoval() {
@@ -16307,9 +16637,10 @@ async function applyStudentsBulkRole(action) {
     if (walkIns) lines.push('«مشتری گذری» تغییر نمی‌کند.');
     if (!await tpConfirm(lines.join('\n\n')) || moved()) return;
 
-    let message = '', important = false;
+    let message = '', important = false, undo = null;
     if (action === 'staff') {
       const r = _studentsBulkMoveToStaff(ids);
+      undo = r.undo;
       const parts = [`${fa(r.added)} نفر به پرسنل اضافه شد`];
       if (r.existing) parts.push(`${fa(r.existing)} نفر با همین نام یا شماره از قبل در پرسنل بود و دوباره ساخته نشد`);
       if (r.keptHistory) parts.push(`${fa(r.keptHistory)} نفر به دلیل داشتن سابقه در ${fromSuppliers ? 'تأمین‌کنندگان' : 'مشتریان'} هم ماند`);
@@ -16321,12 +16652,15 @@ async function applyStudentsBulkRole(action) {
       message = `نقش ${fa(done)} نفر به «${{ client: 'فقط مشتری', supplier: 'فقط تأمین‌کننده', both: 'مشتری و تأمین‌کننده' }[action]}» تغییر کرد`;
     }
     _stuBulkRoleReset();
-    allStudents = await window.api.students.getAll();
-    const badge = document.getElementById('student-badge');
-    if (badge) { badge.textContent = fa(allStudents.length); badge.style.display = allStudents.length ? '' : 'none'; }
-    if (_stuBulkRoleHere()) await _stuBulkRoleRender();
-    showToast(important ? 'انتقال به پرسنل انجام شد ✓' : message + ' ✓', 'success');
-    if (important) await tpAlert(message, { title: 'انتقال به پرسنل انجام شد' });
+    await _stuBulkRoleRefresh();
+    if (important) {
+      // پیام چندخطی خودش دکمه بازگردانی دارد؛ تا خوانده نشود بسته نمی‌شود.
+      const choice = await _tpDialog({ title: 'انتقال به پرسنل انجام شد', message,
+        buttons: [...(undo ? [{ label: 'بازگردانی', value: 'undo' }] : []), { label: 'باشه', value: 'ok', primary: true }] });
+      if (choice === 'undo') await _undoStudentsBulkRoleClick(undo);
+    } else if (undo) {
+      _tpShowActionToast(message + ' ✓', 'بازگردانی', () => _undoStudentsBulkRoleClick(undo), _STU_STAFF_UNDO_MS);
+    } else showToast(message + ' ✓', 'success');
   } finally {
     _stuBulkRoleBusy = false;
   }
@@ -17042,51 +17376,54 @@ function _splitPurchasePayments(totals, payment) {
 
 let _npKindFilter = '';
 
+function _npKindOf(pt) {
+  const k = typeof _pkgTypeItemKind === 'function' ? _pkgTypeItemKind(pt?.item_kind) : (pt?.item_kind || '');
+  if (k === 'product' || pt?.track_stock === true) return 'product';
+  if (k === 'service') return 'service';
+  return '';
+}
+
+function _npServiceRowHtml(pt, preset = {}, selectedId = '') {
+  const on = selectedId && String(pt.id) === selectedId;
+  const catalogPrice = packageTypeDefaultPrice(pt.id);
+  const price = on && Number(preset.amount) > 0 ? Number(preset.amount) : catalogPrice;
+  const unitLabel = _pkgTypeUnitLabel(pt);
+  const hint = _pkgTypeUnitHint(pt);
+  const kind = _npKindOf(pt);
+  const kindIcon = kind === 'product' ? '<span class="np-kind-ic" title="کالا">📦</span>'
+    : (kind === 'service' ? '<span class="np-kind-ic" title="خدمت">✨</span>' : '');
+  const skuTag = pt.sku ? `<span class="np-svc-sku" dir="ltr">${escapeHtml(pt.sku)}</span>` : '';
+  return `
+    <div class="np-svc-row${on ? ' is-on' : ''}" data-type-id="${pt.id}" data-label="${escapeHtml(pt.label || '')}" data-sku="${escapeHtml(pt.sku || '')}" data-barcode="${escapeHtml(pt.barcode || '')}" data-kind="${kind}">
+      <label class="pkg-check${on ? ' checked' : ''}">
+        <input type="checkbox" class="np-svc-cb" value="${pt.id}" ${on ? 'checked' : ''} onchange="onNewPurchaseServiceToggle(this)">
+        <span class="color-dot" style="background:${escapeHtml(pt.color || '#7c6af7')}"></span>
+        ${kindIcon}
+        <span class="np-svc-name">${escapeHtml(pt.label || '')}</span>
+        ${skuTag}
+        ${unitLabel ? `<span class="np-svc-unit">/ ${escapeHtml(unitLabel)}</span>` : ''}
+        ${pt.track_stock === true ? `<span class="np-svc-stock">${_stockHintHtml(pt, on ? preset.quantity : null)}</span>` : ''}
+      </label>
+      <div class="np-qty-stepper">
+        <button type="button" class="np-qty-btn" aria-label="کم کردن تعداد" onclick="_stepNewPurchaseQty(this,-1)">−</button>
+        <input class="form-input np-svc-qty" type="text" data-num min="1" step="1" inputmode="numeric" value="${on && Number(preset.quantity) > 0 ? Number(preset.quantity) : 1}" title="تعداد" aria-label="تعداد" onfocus="_onNewPurchaseInputFocus(this)" oninput="onNewPurchaseServiceField(this)">
+        <button type="button" class="np-qty-btn" aria-label="زیاد کردن تعداد" onclick="_stepNewPurchaseQty(this,1)">+</button>
+      </div>
+      <div class="np-svc-amount-wrap">
+        <input class="form-input amount-input np-svc-amount" type="text" data-num min="0" inputmode="numeric" placeholder="${escapeHtml(hint)}" title="${escapeHtml(hint)}" value="${(on ? price : catalogPrice) ? fmt(on ? price : catalogPrice) : ''}" data-auto-price="${catalogPrice || 0}" onfocus="_onNewPurchaseInputFocus(this)" oninput="onNewPurchaseServiceField(this)">
+      </div>
+      <select class="form-select np-svc-currency" title="واحد پول" aria-label="واحد پول" onfocus="onNewPurchaseServiceField(this)" onchange="onNewPurchaseServiceField(this)">${currencyOptions(on && preset.currency ? preset.currency : _mainCurrency())}</select>
+    </div>`;
+}
+
 function newPurchaseServicePickerHtml(preset = {}) {
   _npKindFilter = '';
   const selectedId = preset.type_id != null && preset.type_id !== '' ? String(preset.type_id) : '';
   const types = _packageTypesList();
-  const _kindOf = pt => {
-    const k = typeof _pkgTypeItemKind === 'function' ? _pkgTypeItemKind(pt?.item_kind) : (pt?.item_kind || '');
-    if (k === 'product' || pt?.track_stock === true) return 'product';
-    if (k === 'service') return 'service';
-    return '';
-  };
-  const productCount = types.filter(pt => _kindOf(pt) === 'product').length;
-  const serviceCount = types.filter(pt => _kindOf(pt) === 'service').length;
+  const productCount = types.filter(pt => _npKindOf(pt) === 'product').length;
+  const serviceCount = types.filter(pt => _npKindOf(pt) === 'service').length;
   const showKindFilter = productCount > 0 && types.length > productCount;
-  const rows = types.map(pt => {
-    const on = selectedId && String(pt.id) === selectedId;
-    const catalogPrice = packageTypeDefaultPrice(pt.id);
-    const price = on && Number(preset.amount) > 0 ? Number(preset.amount) : catalogPrice;
-    const unitLabel = _pkgTypeUnitLabel(pt);
-    const hint = _pkgTypeUnitHint(pt);
-    const kind = _kindOf(pt);
-    const kindIcon = kind === 'product' ? '<span class="np-kind-ic" title="کالا">📦</span>'
-      : (kind === 'service' ? '<span class="np-kind-ic" title="خدمت">✨</span>' : '');
-    const skuTag = pt.sku ? `<span class="np-svc-sku" dir="ltr">${escapeHtml(pt.sku)}</span>` : '';
-    return `
-      <div class="np-svc-row${on ? ' is-on' : ''}" data-type-id="${pt.id}" data-label="${escapeHtml(pt.label || '')}" data-sku="${escapeHtml(pt.sku || '')}" data-barcode="${escapeHtml(pt.barcode || '')}" data-kind="${kind}">
-        <label class="pkg-check${on ? ' checked' : ''}">
-          <input type="checkbox" class="np-svc-cb" value="${pt.id}" ${on ? 'checked' : ''} onchange="onNewPurchaseServiceToggle(this)">
-          <span class="color-dot" style="background:${escapeHtml(pt.color || '#7c6af7')}"></span>
-          ${kindIcon}
-          <span class="np-svc-name">${escapeHtml(pt.label || '')}</span>
-          ${skuTag}
-          ${unitLabel ? `<span class="np-svc-unit">/ ${escapeHtml(unitLabel)}</span>` : ''}
-          ${pt.track_stock === true ? `<span class="np-svc-stock">${_stockHintHtml(pt, on ? preset.quantity : null)}</span>` : ''}
-        </label>
-        <div class="np-qty-stepper">
-          <button type="button" class="np-qty-btn" aria-label="کم کردن تعداد" onclick="_stepNewPurchaseQty(this,-1)">−</button>
-          <input class="form-input np-svc-qty" type="text" data-num min="1" step="1" inputmode="numeric" value="${on && Number(preset.quantity) > 0 ? Number(preset.quantity) : 1}" title="تعداد" aria-label="تعداد" onfocus="_onNewPurchaseInputFocus(this)" oninput="onNewPurchaseServiceField(this)">
-          <button type="button" class="np-qty-btn" aria-label="زیاد کردن تعداد" onclick="_stepNewPurchaseQty(this,1)">+</button>
-        </div>
-        <div class="np-svc-amount-wrap">
-          <input class="form-input amount-input np-svc-amount" type="text" data-num min="0" inputmode="numeric" placeholder="${escapeHtml(hint)}" title="${escapeHtml(hint)}" value="${(on ? price : catalogPrice) ? fmt(on ? price : catalogPrice) : ''}" data-auto-price="${catalogPrice || 0}" onfocus="_onNewPurchaseInputFocus(this)" oninput="onNewPurchaseServiceField(this)">
-        </div>
-        <select class="form-select np-svc-currency" title="واحد پول" aria-label="واحد پول" onfocus="onNewPurchaseServiceField(this)" onchange="onNewPurchaseServiceField(this)">${currencyOptions(on && preset.currency ? preset.currency : _mainCurrency())}</select>
-      </div>`;
-  }).join('');
+  const rows = types.map(pt => _npServiceRowHtml(pt, preset, selectedId)).join('');
   const kindFilterHtml = showKindFilter ? `
     <div class="np-kind-filter" id="np-kind-filter" role="group" aria-label="فیلتر کالا و خدمت">
       <button type="button" class="np-kind-chip active" data-kind="" onclick="setNewPurchaseKindFilter('')">همه (${fa(types.length)})</button>
@@ -17248,21 +17585,28 @@ function _npPickByBarcode(code, opts = {}) {
     if (!opts.silentMissing) showToast('کالایی با این بارکد/کد پیدا نشد', 'error');
     return { unknown: true, code };
   }
-  const row = document.querySelector(`#np-svc-list .np-svc-row[data-type-id="${found.id}"]`);
-  if (!row) return false;
+  let row = document.querySelector(`#np-svc-list .np-svc-row[data-type-id="${found.id}"]`);
+  if (!row) {
+    // کالایی که بعد از باز شدن فرم ساخته شده (همین اسکن یا دستگاه دیگر) هنوز ردیف ندارد.
+    const list = document.getElementById('np-svc-list');
+    if (!list) return false;
+    list.querySelector('.np-svc-empty')?.remove();
+    list.insertAdjacentHTML('afterbegin', _npServiceRowHtml(found));
+    row = list.firstElementChild;
+  }
   const cb = row.querySelector('.np-svc-cb');
   const qtyEl = row.querySelector('.np-svc-qty');
   let qty = 1;
   if (cb?.checked && qtyEl) {
-    qty = (Number(qtyEl.value) || 1) + 1;
+    qty = Math.round(((Number(_normalizeCatalogBarcode(qtyEl.value).replace('٫', '.')) || 0) + 1) * 1000) / 1000;
     qtyEl.value = String(qty);
   } else {
     setNewPurchaseServiceChecked(found.id, true);
     qty = Number(qtyEl?.value) || 1;
   }
   row.style.display = '';
-  row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   updateNewPurchaseSummary();
+  _flashScannedRow(row);
   if (!opts.silentMissing) showToast(`${found.label} اضافه شد ✓`, 'success');
   return { ok: true, label: found.label, qty };
 }
@@ -17273,9 +17617,15 @@ function onNewPurchaseFilterKeydown(ev) {
   if (!val) return;
   if (typeof _findProductByBarcode === 'function' && _findProductByBarcode(val)) {
     ev.preventDefault();
-    _npPickByBarcode(val);
+    const res = _npPickByBarcode(val, { silentMissing: true });
+    if (res?.ok) { _playScanBeep(true); showToast(`${res.label} × ${fa(res.qty)} ✓`, 'success'); }
     ev.target.value = '';
     filterNewPurchaseServices();
+  } else if (_looksLikeBarcode(val)) {
+    ev.preventDefault();
+    ev.target.value = '';
+    filterNewPurchaseServices();
+    _openUnknownBarcode('sale', val);
   }
 }
 
@@ -17304,44 +17654,7 @@ function scanNewPurchaseBarcode() {
       const totals = [...st.byCur].map(([cur, amt]) => _moneyLabel(amt, cur)).join(' + ');
       return { count, totalText: totals || _moneyLabel(0) };
     },
-    onQuickAdd: async (code, name, price) => {
-      if (!window.api?.packageTypes?.add) return false;
-      const cur = _mainCurrency();
-      const res = await window.api.packageTypes.add({
-        label: name, kind: 'product', item_kind: 'product', ..._scannedCodeField(code), price, default_price: price, currency: cur,
-      });
-      if (res?.error || (!res?.ok && !res?.id)) { showToast(res?.error || 'ثبت کالا انجام نشد', 'error'); return false; }
-      allPkgTypes = await window.api.packageTypes.getAll();
-      const created = allPkgTypes.find(x => Number(x.id) === Number(res.id)) || _findProductByBarcode(code);
-      if (!created) return false;
-      const list = document.getElementById('np-svc-list');
-      if (list && !list.querySelector(`.np-svc-row[data-type-id="${created.id}"]`)) {
-        const div = document.createElement('div');
-        div.innerHTML = `<div class="np-svc-row is-on" data-type-id="${created.id}" data-label="${escapeHtml(created.label)}" data-sku="${escapeHtml(created.sku || '')}" data-barcode="${escapeHtml(created.barcode || '')}" data-kind="product">
-          <label class="pkg-check checked">
-            <input type="checkbox" class="np-svc-cb" value="${created.id}" checked onchange="onNewPurchaseServiceToggle(this)">
-            <span class="color-dot" style="background:${escapeHtml(created.color || '#7c6af7')}"></span>
-            <span class="np-kind-ic" title="کالا">📦</span>
-            <span class="np-svc-name">${escapeHtml(created.label)}</span>
-            ${created.sku ? `<span class="np-svc-sku">${escapeHtml(created.sku)}</span>` : ''}
-          </label>
-          <div class="np-qty-stepper">
-            <button type="button" class="np-qty-btn" aria-label="کم کردن تعداد" onclick="_stepNewPurchaseQty(this,-1)">−</button>
-            <input class="form-input np-svc-qty" type="text" data-num min="1" step="1" inputmode="numeric" value="1" title="تعداد" aria-label="تعداد" onfocus="_onNewPurchaseInputFocus(this)" oninput="onNewPurchaseServiceField(this)">
-            <button type="button" class="np-qty-btn" aria-label="زیاد کردن تعداد" onclick="_stepNewPurchaseQty(this,1)">+</button>
-          </div>
-          <div class="np-svc-amount-wrap">
-            <input class="form-input amount-input np-svc-amount" type="text" data-num min="0" inputmode="numeric" placeholder="قیمت واحد" title="قیمت واحد" value="${Number(price) > 0 ? fmt(Number(price)) : ''}" data-auto-price="${Number(price) || 0}" onfocus="_onNewPurchaseInputFocus(this)" oninput="onNewPurchaseServiceField(this)">
-          </div>
-          <select class="form-select np-svc-currency" title="واحد پول" aria-label="واحد پول" onfocus="onNewPurchaseServiceField(this)" onchange="onNewPurchaseServiceField(this)">${currencyOptions(cur)}</select>
-        </div>`;
-        list.prepend(div.firstElementChild);
-      } else {
-        setNewPurchaseServiceChecked(created.id, true);
-      }
-      updateNewPurchaseSummary();
-      return true;
-    },
+    onQuickAdd: _scanQuickAddFor('sale'),
   });
 }
 
@@ -45552,7 +45865,15 @@ function _bindInvoiceLookups(form) {
     // بارکدخوان سخت‌افزاری کد را تایپ می‌کند و Enter می‌زند؛ بارکد یا کد دقیق همان کالا را انتخاب می‌کند.
     if (event.key === 'Enter' && input.dataset.invoiceLookup === 'product' && !input.dataset.selected && typeof _findProductByBarcode === 'function') {
       const byCode = _findProductByBarcode(input.value);
-      if (byCode) { event.preventDefault(); selectInvoiceLookup(input, byCode.id, true); return; }
+      if (byCode) { event.preventDefault(); void _pickInvoiceLookupByCode(input, byCode); return; }
+      if (!input.closest('#sp-items') && _looksLikeBarcode(input.value) && !list.querySelector('[role="option"]')) {
+        event.preventDefault();
+        const code = input.value.trim();
+        input.value = '';
+        _closeInvoiceLookup(input);
+        _openUnknownBarcode('invoice', code);
+        return;
+      }
     }
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
