@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp87dcf21a47';
+const TP_ASSET_V = 'tpbd0bee5209';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpc6548d116b','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp21b8afb9cb','app-finance.js':'tpecfbf9bef1','app-guide.js':'tp5b2ba686fc','app-ltr.css':'tpa56c0381fb','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tpdb481b9b6d','app-todos.js':'tp1e7c3d8762','app.css':'tp18b3e463e8','i18n-en.js':'tpfa9e26c663','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpc6548d116b','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp09850abaff','app-finance.js':'tpecfbf9bef1','app-guide.js':'tp93fcd537fc','app-ltr.css':'tpa56c0381fb','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tpdb481b9b6d','app-todos.js':'tp1e7c3d8762','app.css':'tp652489cccd','i18n-en.js':'tp4a50197c22','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -14061,6 +14061,8 @@ async function _toggleChecklistItem(noteId, field, checkbox, itemIndex, textarea
     textarea.dispatchEvent(new Event('input', { bubbles:true }));
   } else {
     note[field] = updated;
+    note.updated_at = new Date().toISOString(); // بدون این، تیک در دستگاه دیگر با نسخه قدیمی عوض می‌شد
+    if (typeof _enqueueDurableBusinessDelta === 'function') _enqueueDurableBusinessDelta('instructions', note, 'upsert');
     _save();
     showToast(checkbox.checked ? 'انجام شد ✓' : 'به حالت انجام‌نشده برگشت', 'success');
   }
@@ -28538,6 +28540,7 @@ async function _tpModalGoBack() {
 }
 
 function openModal(title, body, actions = [], opts = {}) {
+  if (typeof _instrEdLeaving === 'function') _instrEdLeaving(opts);
   closeDatePicker();
   // بستن کیبورد iOS اگه از قبل یه input/textarea دیگه فوکوس داشت
   if (document.activeElement && document.activeElement !== document.body) {
@@ -29143,6 +29146,7 @@ async function openStaffShifts(staff, before) {
 }
 
 function closeModal() {
+  if (typeof _instrEdLeaving === 'function') _instrEdLeaving(null);
   if (typeof closeBarcodeScanner === 'function' && document.getElementById('tp-scan-overlay')) closeBarcodeScanner();
   window._tpMigWizardOpen = false;
   window._tpModalBackStack = [];
@@ -29158,6 +29162,7 @@ function closeModal() {
   document.getElementById('modals').innerHTML = '';
   _unlockModalPageScroll(true);
   _scheduleTodoUiRefreshAfterEditing();
+  if (typeof _instrEdReturn === 'function') _instrEdReturn();
 }
 
 function handleOverlayClick(e) {
