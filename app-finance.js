@@ -2186,6 +2186,10 @@ function openServicesBulkImport(opts = {}) {
       <input type="checkbox" id="svc-import-opening" onchange="renderServicesImportPreview()">
       <span><b>ثبت موجودی اول دوره و روشن کردن پیگیری موجودی</b><small>برای ردیف‌هایی که ستون «موجودی» دارند؛ موجودی هر کالا به عدد فایل می‌رسد و تکرار همان فایل دو بار جمع نمی‌شود.</small></span>
     </label>
+    <label class="svc-opening-box" id="svc-import-zero-box" hidden>
+      <input type="checkbox" id="svc-import-allow-zero" onchange="renderServicesImportPreview()">
+      <span><b id="svc-import-zero-label">صفر کردن موجودیِ کالاهایی که قبلاً موجودی داشته‌اند</b><small>به‌طور پیش‌فرض خاموش است تا با ورود فایل انبار دوم (مثل چند خروجی هلو)، موجودی «۰» روی موجودی قبلی ننشیند.</small></span>
+    </label>
     <div id="svc-import-preview" style="margin-top:10px"></div>
   `, [
     { label: wizard ? 'ثبت کالاها' : updateMode ? 'اعمال تغییرات' : 'افزودن / به‌روزرسانی', cls: 'btn-primary', action: 'applyServicesImport()' },
@@ -2311,8 +2315,10 @@ function _readServicesImportOptions() {
   const catEl = document.getElementById('svc-upd-category');
   const buyEl = document.getElementById('svc-upd-buy');
   const openingEl = document.getElementById('svc-import-opening');
+  const allowZeroEl = document.getElementById('svc-import-allow-zero');
   return {
     opening: !!openingEl?.checked && !document.getElementById('svc-import-opening-box')?.hidden,
+    allowZeroOverwrite: !!allowZeroEl?.checked && !document.getElementById('svc-import-zero-box')?.hidden,
     update: !!updateEl?.checked,
     addNew: addNewEl ? !!addNewEl.checked : true,
     fields: {
@@ -2368,7 +2374,23 @@ function renderServicesImportPreview(source) {
   if (!rows.length) { box.innerHTML = `${_svcImportFileOptionsHtml()}${_svcImportMappingHtml()}<div class="empty" style="padding:12px">ردیفی پیدا نشد</div>`; return; }
   const { update, addNew, fields } = opts;
   const openingOn = !!_readServicesImportOptions().opening;
-  const stockCount = openingOn ? rows.filter(r => r.stock != null && (r.item_kind || r.existingKind) !== 'service' && (r.status === 'exists' || (r.status === 'new' && addNew))).length : 0;
+  const ptById = new Map(((_db?.package_types || [])).map(t => [String(t.id), t]));
+  const zeroConflictCount = openingOn ? rows.filter(r =>
+    r.status === 'exists' && (r.item_kind || r.existingKind) !== 'service'
+    && _svcImportSkipZeroStockOverwrite(r, ptById.get(String(r.existingId)), { allowZeroOverwrite: false })
+  ).length : 0;
+  const zeroBox = document.getElementById('svc-import-zero-box');
+  if (zeroBox) {
+    zeroBox.hidden = zeroConflictCount === 0;
+    const zLbl = document.getElementById('svc-import-zero-label');
+    if (zLbl) zLbl.textContent = `صفر کردن موجودیِ کالاهایی که قبلاً موجودی داشته‌اند (${fa(zeroConflictCount)} کالا)`;
+  }
+  const allowZero = !!_readServicesImportOptions().allowZeroOverwrite;
+  const stockCount = openingOn ? rows.filter(r =>
+    r.stock != null && (r.item_kind || r.existingKind) !== 'service'
+    && (r.status === 'exists' || (r.status === 'new' && addNew))
+    && !(r.status === 'exists' && _svcImportSkipZeroStockOverwrite(r, ptById.get(String(r.existingId)), { allowZeroOverwrite: allowZero }))
+  ).length : 0;
   const canFinance = typeof _canViewFinanceMargin === 'function' ? _canViewFinanceMargin() : !_teamAccessSession();
   const lastBuys = canFinance && _moduleEnabled('suppliers') && typeof _lastPurchasePrices === 'function'
     ? _lastPurchasePrices() : new Map();
@@ -2547,8 +2569,8 @@ async function applyServicesImport() {
     if (!(res?.updated > 0)) window._tpCatalogPriceUndo = null;
     const idByRow = new Map(items.map((r, idx) => [r, res?.ids?.[idx] ?? null]));
     const opening = openingRows.length
-      ? _applyImportOpeningStock(openingRows.map(r => ({ row: r, id: idByRow.get(r) ?? r.existingId })), batchId)
-      : { moves: 0, tracked: 0, trackEnabled: [], minPrev: [] };
+      ? _applyImportOpeningStock(openingRows.map(r => ({ row: r, id: idByRow.get(r) ?? r.existingId })), batchId, { allowZeroOverwrite: opts.allowZeroOverwrite })
+      : { moves: 0, tracked: 0, skippedZero: 0, trackEnabled: [], minPrev: [] };
     // مقدار بعد از ورود هم می‌ماند تا برگرداندن، ویرایش‌های بعدی کاربر را پاک نکند.
     const typeById = priceSnapshot.length ? new Map((_db.package_types || []).map(t => [String(t.id), t])) : null;
     const priceUndo = priceSnapshot.map(prev => ({ ...prev, after: _catalogUndoFields(typeById.get(String(prev.id))) }));
@@ -2563,6 +2585,7 @@ async function applyServicesImport() {
     if (res?.added) parts.push(`${fa(res.added)} مورد اضافه شد`);
     if (res?.updated) parts.push(`${fa(res.updated)} مورد به‌روز شد`);
     if (opening.moves) parts.push(`موجودی ${fa(opening.moves)} کالا ثبت شد`);
+    if (opening.skippedZero) parts.push(`موجودی غیرصفر ${fa(opening.skippedZero)} کالا حفظ شد`);
     _importProgress('');
     _importDoneToast(parts.join(' · ') || 'تغییری لازم نبود', sent);
     _svcImportRows = [];
@@ -8138,8 +8161,14 @@ async function undoLastMigrationImport(id) {
 }
 
 // ── ثبت موجودی اول دوره هنگام ورود اکسل کالاها ─────────────────────────
-function _applyImportOpeningStock(rowsWithIds, batchId) {
-  const out = { moves: 0, tracked: 0, trackEnabled: [], minPrev: [] };
+function _svcImportSkipZeroStockOverwrite(row, pt, { allowZeroOverwrite = false } = {}) {
+  if (allowZeroOverwrite) return false;
+  if (!row || !pt) return false;
+  return Number(row.stock) === 0 && pt.track_stock === true && Number(pt.stock_qty || 0) !== 0;
+}
+
+function _applyImportOpeningStock(rowsWithIds, batchId, opts = {}) {
+  const out = { moves: 0, tracked: 0, skippedZero: 0, trackEnabled: [], minPrev: [] };
   if (typeof _stockWritable === 'function' && !_stockWritable()) return out;
   const types = new Map((_db.package_types || []).map(t => [String(t.id), t]));
   const movedIds = new Set((_db.stock_moves || []).map(m => String(m?.type_id)));
@@ -8154,13 +8183,17 @@ function _applyImportOpeningStock(rowsWithIds, batchId) {
   for (const { row, id } of rowsWithIds) {
     const pt = id == null || row.stock == null ? null : types.get(String(id));
     if (!pt) continue;
+    const key = String(pt.id);
+    if (source === '1' && !share[2].has(key) && _svcImportSkipZeroStockOverwrite(row, pt, opts)) {
+      out.skippedZero++;
+      continue;
+    }
     const own = pt.import_batch === batchId; // کالای تازه همین ورود با برگرداندن کامل حذف می‌شود
     if (pt.track_stock !== true) { _applyPkgTypeStockPatch(pt, { track_stock: true }); out.tracked++; if (!own) out.trackEnabled.push(pt.id); }
     if (row.min_stock != null && Number(pt.min_stock || 0) !== row.min_stock) {
       if (!own) out.minPrev.push({ id: pt.id, min: pt.min_stock || null });
       pt.min_stock = row.min_stock;
     }
-    const key = String(pt.id);
     const target = source === '2' || share[2].has(key) ? Number(pt.stock_qty || 0) + row.stock - (share[source].get(key) || 0) : row.stock;
     if (_stockImportOpening(pt.id, target, batchId, { pt, movedIds })) { out.moves++; movedIds.add(String(pt.id)); }
   }
