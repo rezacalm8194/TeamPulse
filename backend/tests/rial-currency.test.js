@@ -50,3 +50,17 @@ test('_bankSmsToman keeps Rial when main currency is ریال and divides by 10 
   assert.equal(ctx._bankSmsToman(5000000, 'toman', 'ریال'), 50000000);
   assert.equal(ctx._bankSmsToman(50000000, 'rial', 'تومان'), 5000000);
 });
+
+test('_rialTomanDivisor handles both Toman and Rial accounts for migration and Excel imports', () => {
+  const m = app.match(/^function _rialTomanDivisor\([\s\S]*?^}/m);
+  assert.ok(m);
+  const ctx = { _mainCurrency: () => 'تومان' };
+  vm.createContext(ctx);
+  vm.runInContext(m[0], ctx);
+  assert.equal(ctx._rialTomanDivisor('rial', 'تومان'), 10);
+  assert.equal(ctx._rialTomanDivisor('toman', 'تومان'), 1);
+  assert.equal(ctx._rialTomanDivisor('rial', 'ریال'), 1);
+  assert.equal(ctx._rialTomanDivisor('toman', 'ریال'), 0.1);
+  assert.equal(Math.round(5000000 / ctx._rialTomanDivisor('toman', 'ریال')), 50000000);
+  assert.equal(Math.round(50000000 / ctx._rialTomanDivisor('rial', 'ریال')), 50000000);
+});

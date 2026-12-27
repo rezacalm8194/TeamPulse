@@ -14781,7 +14781,9 @@ function _financeImportAmount(value, rial) {
   const text = _financeImportDigits(value).trim().replace(/(?:تومان|ریال)\s*$/, '').trim();
   if (!/^(?:\d+|\d{1,3}(?:[,٬، \u00a0]\d{3})+)(?:[٫.]\d+)?$/.test(text)) return 0;
   const amount = Number(text.replace(/[,٬،\s]/g, '').replace('٫', '.'));
-  return Number.isFinite(amount) && amount <= Number.MAX_SAFE_INTEGER ? amount / (rial ? 10 : 1) : 0;
+  const mainCur = typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان';
+  const div = mainCur === 'ریال' ? (rial ? 0.1 : 1) : (rial ? 10 : 1);
+  return Number.isFinite(amount) && amount <= Number.MAX_SAFE_INTEGER ? Math.round(amount / div) : 0;
 }
 
 function _financeImportExpenseRows(matrix, columns, rial, existing) {
@@ -15321,7 +15323,7 @@ async function openFinanceImportModal(tab = 'expenses', fromWizard = false) {
         '<label>فیلتر نمایش <select class="form-select" data-balance-filter><option value="all">همه مانده‌دارها</option><option value="debit">فقط بدهکاران (طلب ما)</option><option value="credit">فقط بستانکاران (بدهی ما)</option></select></label>' +
         '<label>تاریخ ثبت مانده <input class="form-input" data-balance-date value="' + escapeHtml(todayDefault) + '" placeholder="۱۴۰۵/۰۹/۲۹"></label>' +
       '</div>', false) +
-    '<label class="finance-import-check"><input type="checkbox" data-rial> مبالغ فایل به ریال است ← تبدیل به تومان</label>' +
+    `<label class="finance-import-check"><input type="checkbox" data-rial> ${typeof _mainCurrency === 'function' && _mainCurrency() === 'ریال' ? 'مبالغ فایل به تومان است ← تبدیل به ریال' : 'مبالغ فایل به ریال است ← تبدیل به تومان'}</label>` +
     '<label class="finance-import-check" data-safe-wrap><input type="checkbox" data-safe checked> فقط برای گزارش‌ها و نمودارها (موجودی فعلی بانک‌ها تغییر نکند)</label>' +
     '<p class="finance-import-hint" data-cheque-hint hidden>چک‌های باز تا زمان وصول اثری روی موجودی بانک ندارند و برای هر چک یادآور ۳ روز قبل از سررسید ساخته می‌شود.</p>' +
     '<p class="finance-import-hint" data-balance-hint hidden>مانده اول دوره روی موجودی فعلی بانک‌ها اثر نمی‌گذارد؛ «بدهکار» یعنی او به ما بدهکار است و «بستانکار» یعنی ما به او بدهکاریم.</p>' +
@@ -15707,7 +15709,7 @@ async function openFinanceImportModal(tab = 'expenses', fromWizard = false) {
     if (fileTabs.includes(tab) && _mainCurrency() === 'تومان' && !tabState[tab].money) {
       const first = currentSelection.chosen[0].row;
       const sample = first.amount || first.debit || first.credit;
-      if (!await tpConfirm('در فایل واحد پول نوشته نشده. مبلغ اولین ردیف ' + fmt(sample) + ' تومان ثبت می‌شود. درست است؟ اگر نه، «انصراف» را بزن و تیک «مبالغ فایل به ریال است» را عوض کن.')) return;
+      if (!await tpConfirm('در فایل واحد پول نوشته نشده. مبلغ اولین ردیف ' + fmt(sample) + ' ' + _curLabel() + ' ثبت می‌شود. درست است؟ اگر نه، «انصراف» را بزن و تیک تبدیل واحد پول را عوض کن.')) return;
       if (!stillOpen() || _financeImportBusy.has(scope)) return;
     }
     _financeImportBusy.add(scope);
