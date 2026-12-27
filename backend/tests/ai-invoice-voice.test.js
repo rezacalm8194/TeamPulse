@@ -228,3 +228,23 @@ test('a catalog name is accepted for an unnumbered word but never changes a spok
   assert.equal(read('دو تا رولبولت ۸', 'رولبولت ۸', 'رولبولت ۸').catalog_name, 'رولبولت ۸');
   assert.equal(read('دو تا قمقمه', 'قمقمه', 'قمقمه ساختگی').catalog_name, undefined);
 });
+
+test('voice parses initial_payment (amount and full settlement), due_date, and qtyMissing', () => {
+  const r1 = parse(
+    'برای خانم اسرافیلیان طراحی سایت ۲۰ میلیون تومان، ۵ میلیون نقد داد، سررسید ۳۰ روزه',
+    [{ name: 'طراحی سایت', unit_price: '۲۰ میلیون تومان' }],
+    'تومان',
+    { customer: 'خانم اسرافیلیان', initial_payment: '۵ میلیون', due_date: '۳۰ روزه' },
+  );
+  assert.equal(r1.initial_payment, 5000000);
+  assert.equal(r1.due_date, '۳۰ روزه');
+  assert.equal(r1.lines[0].qtyMissing, true);
+
+  const r2 = parse(
+    'یک کوچینگ ۱۰ میلیون تسویه کامل کرد',
+    [{ name: 'کوچینگ', quantity: 'یک', unit_price: '۱۰ میلیون' }],
+    'تومان',
+    { initial_payment: 'کامل' },
+  );
+  assert.equal(r2.initial_payment, 'all');
+});
