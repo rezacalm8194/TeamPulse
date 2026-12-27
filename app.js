@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp2ffd86658b';
+const TP_ASSET_V = 'tp860d173ace';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpb6d71c3758','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tpec65515210','app-finance.js':'tpbba438a178','app-guide.js':'tp50a4f7b7be','app-ltr.css':'tpa56c0381fb','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tpdb481b9b6d','app-todos.js':'tp1e7c3d8762','app.css':'tpbc52ed7546','i18n-en.js':'tp5614ff6b3c','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpc6adace226','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tp6efd70b6a3','app-finance.js':'tpbba438a178','app-guide.js':'tp677a49d0d3','app-ltr.css':'tpa56c0381fb','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tpdb481b9b6d','app-todos.js':'tp1e7c3d8762','app.css':'tp5d10ac515f','i18n-en.js':'tp5614ff6b3c','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -1389,10 +1389,10 @@ const RESTORE_PROTECT_KEY = 'tp_restore_protect_until';
 const RESTORE_SIGNATURE_KEY = 'tp_restore_expected_signature';
 const SERVER_SYNC_PENDING_PREFIX = 'tp_pending_server_sync_';
 const SERVER_SYNC_BASELINE_PREFIX = 'tp_server_sync_baseline_';
-const _ALL_CURRENCIES = ['تومان', 'درهم', 'دلار', 'یورو'];
+const _ALL_CURRENCIES = ['تومان', 'ریال', 'درهم', 'دلار', 'یورو'];
 // ۱۴۰۵/۰۹/۲۰: ارز اصلی حساب (META.mainCurrency، پیش‌فرض تومان) + همه‌ی ارزهای جهانی.
-// چهار ارز قدیمی با نام فارسی ذخیره می‌شوند (سازگار با داده‌های فعلی)؛ بقیه با کد سه‌حرفی ISO (مثلاً GBP، TRY).
-const _FA_CURRENCY_CODE = { 'تومان': 'IRT', 'درهم': 'AED', 'دلار': 'USD', 'یورو': 'EUR' };
+// ارزهای فارسی با نام فارسی ذخیره می‌شوند (سازگار با داده‌های فعلی)؛ بقیه با کد سه‌حرفی ISO (مثلاً GBP، TRY).
+const _FA_CURRENCY_CODE = { 'تومان': 'IRT', 'ریال': 'IRR', 'درهم': 'AED', 'دلار': 'USD', 'یورو': 'EUR' };
 // پرکاربرد برای مشتری‌های ایرانی: بالای فهرست، بعد از چهار ارز قدیمی (۱۴۰۵/۰۹/۲۰)
 const _COMMON_CURRENCY_CODES = ['GBP', 'TRY', 'SAR', 'IQD', 'AFN', 'CAD', 'QAR', 'KWD', 'OMR', 'BHD', 'AUD', 'CHF', 'CNY', 'RUB', 'INR', 'JPY', 'SEK', 'NOK', 'DKK', 'MYR', 'SGD', 'NZD', 'GEL', 'AMD', 'AZN'];
 function _isKnownCurrency(v) {
@@ -1426,7 +1426,7 @@ function _currencyDisplayName(c) {
   // درهم/دلار/یورو با کد ISO کنارشان («درهم — AED») تا معلوم باشد کدام کشور است
   if (_ALL_CURRENCIES.includes(s)) {
     const code = _FA_CURRENCY_CODE[s];
-    if (s === 'تومان' || !code) return s;
+    if (s === 'تومان' || s === 'ریال' || !code) return s;
     if (!en) return `${s} — ${code}`;
   }
   const iso = _FA_CURRENCY_CODE[s] || s;

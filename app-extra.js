@@ -3405,25 +3405,27 @@ async function renderExpenses() {
       : `<span class="exp-acc-none">بدون حساب</span>`;
     const methodSub = e.payment_method ? `<div class="exp-meta-sub">${escapeHtml(e.payment_method)}</div>` : '';
     const hideRow = !_expListShowAll && idx >= 8;
+    // گوشی: ردیف دو خطی است و همین دکمه‌ها با ⋮ در منو باز می‌شوند (toggleRowMenu خودشان را جابه‌جا می‌کند).
     return `<tr data-exp-row="${idx}"${hideRow ? ' hidden' : ''}>
       <td data-label="تاریخ" class="exp-date-cell">${DateService.disp(e.date_jalali || '') || '—'}</td>
-      <td data-label="دسته‌بندی">
+      <td data-label="دسته‌بندی" class="exp-cat-cell">
         <span class="tag exp-cat-tag">${escapeHtml(e.category || 'سایر')}</span>
         ${isPayroll ? '<span class="tag exp-payroll-tag">خودکار از حقوق</span>' : ''}
       </td>
-      <td data-label="شرح">
+      <td data-label="شرح" class="exp-desc-cell">
         <div class="exp-desc-main">${escapeHtml(desc)}${showStaffBadge ? ` <span class="tag exp-staff-tag">👤 ${escapeHtml(staffName)}</span>` : ''}</div>
         ${repeatTag}${receiptBtn}
       </td>
-      <td data-label="حساب / روش">${accountCell}${methodSub}</td>
+      <td data-label="حساب / روش" class="exp-acc-cell">${accountCell}${methodSub}</td>
       <td data-label="مبلغ" class="exp-amt-cell"><span class="amount amount-debt">${fmt(e.amount)} <small>${_curShort()}</small></span></td>
       <td data-label="عملیات" class="exp-actions-cell">
-        <div class="exp-row-actions">
-          ${!isPayroll ? `<button type="button" class="btn btn-ghost btn-sm" title="تکرار هزینه با تاریخ امروز" onclick="duplicateExpense(${Number(e.id)})">🔁 تکرار</button>` : ''}
-          <button type="button" class="btn btn-ghost btn-sm" onclick="openExpenseForm(${Number(e.id)})">ویرایش</button>
+        <button type="button" class="row-menu-btn exp-row-more" onclick="toggleRowMenu(event,'exp-row-menu-${Number(e.id)}')" aria-haspopup="menu" aria-label="عملیات">⋮</button>
+        <div class="exp-row-actions" id="exp-row-menu-${Number(e.id)}">
+          ${!isPayroll ? `<button type="button" class="btn btn-ghost btn-sm exp-act" title="تکرار هزینه با تاریخ امروز" onclick="duplicateExpense(${Number(e.id)})">🔁 تکرار</button>` : ''}
+          <button type="button" class="btn btn-ghost btn-sm exp-act" onclick="openExpenseForm(${Number(e.id)})">ویرایش</button>
           ${isPayroll
-            ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openFinanceDestination('staff')">حساب پرسنل</button>`
-            : `<button type="button" class="btn btn-danger btn-sm" onclick="deleteExpense(${Number(e.id)})">حذف</button>`}
+            ? `<button type="button" class="btn btn-ghost btn-sm exp-act" onclick="openFinanceDestination('staff')">حساب پرسنل</button>`
+            : `<button type="button" class="btn btn-danger btn-sm exp-act" onclick="deleteExpense(${Number(e.id)})">حذف</button>`}
         </div>
       </td>
     </tr>`;

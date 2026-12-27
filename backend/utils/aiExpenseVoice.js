@@ -55,6 +55,8 @@ function parseExpenseVoiceReply(reply, text, { currency = 'تومان', categori
     if (match) {
       if (currency === 'تومان' && match.currency === 'ریال') {
         amount = Math.round(match.value / 10);
+      } else if (currency === 'ریال' && match.currency === 'تومان') {
+        amount = Math.round(match.value * 10);
       } else if (currency === 'تومان') {
         const conv = toman(match);
         amount = Math.round(conv.value);

@@ -75,6 +75,12 @@ function readMoney(raw, spans, main) {
   const wanted = own.length === 1 ? own[0].value : 0;
   const match = wanted > 0 ? spans.find(span => !span.percent && Math.abs(span.value - wanted) < 1e-9 * Math.max(1, wanted)) : null;
   if (!match) return null;
+  if (main === 'ریال') {
+    const fromToman = match.currency === 'تومان';
+    const currency = fromToman ? 'ریال' : (match.currency || main);
+    const value = Math.round(fromToman ? match.value * 10 : match.value);
+    return value > 0 && Number.isSafeInteger(value) ? { value, currency, rial: false, guessed: false } : null;
+  }
   const rial = match.currency === 'ریال';
   const currency = rial ? 'تومان' : match.currency || main;
   const read = !rial && currency === 'تومان' ? toman(match) : { value: match.value, guessed: false };
