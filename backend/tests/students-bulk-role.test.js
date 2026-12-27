@@ -221,8 +221,65 @@ test('the bar has the five buttons, and the page is wired to the tools sheet', (
   assert.match(bar, /onclick="closeStudentsBulkRole\(\)">✕ بستن انتخاب/);
   assert.match(fn('openStudentsToolsSheet'), /\(owner \? \[\['☑', _invoiceText\('تغییر نقش گروهی \/ انتقال به پرسنل'[^\n]*startStudentsBulkRole\(\)/);
   assert.match(fn('_paintStudentsUi'), /roleSelect: _stuBulkRoleMode/);
-  assert.match(fn('renderPage'), /_stuBulkRoleMode && \(currentPage !== 'students' \|\| _studentsTab !== 'students'\)\) _stuBulkRoleReset\(\)/);
+  assert.match(fn('renderPage'), /_stuBulkRoleMode && !_stuBulkRoleHere\(\)\) _stuBulkRoleReset\(\)/);
   assert.doesNotMatch(read('app-finance.js'), /roleSelect/, 'the balances tab stays as it was');
+});
+
+// ── همان ابزار در فهرست تأمین‌کنندگان ──
+const suppliersSrc = read('app-suppliers.js');
+const supFn = name => { const m = new RegExp(`^(?:async )?function ${name}\\(`, 'm').exec(suppliersSrc); assert.ok(m, name); return suppliersSrc.slice(m.index, suppliersSrc.indexOf('\n}\n', m.index) + 3); };
+const supplier = (id, name, extra = {}) => person(id, name, { is_client: false, is_supplier: true, ...extra });
+function onSuppliers(db, overrides = {}) {
+  const seen = { renders: 0 };
+  const out = load(db, { currentPage: 'suppliers', _suppliersTab: 'suppliers', currentSuppliersSearch: () => '', renderSuppliers: async () => { seen.renders++; }, ...overrides });
+  out.pick = (...ids) => { out.ctx.pick(...ids); vm.runInContext("_stuBulkRoleScope = 'suppliers'", out.ctx); };
+  return { ...out, seen };
+}
+
+test('suppliers list: people go back to customers in one save and the supplier page is redrawn', async () => {
+  const purchases = [{ id: 4, supplier_id: 1, total_amount: 10 }];
+  const { ctx, log, pick, seen } = onSuppliers({ students: [supplier(1, 'الف'), supplier(2, 'ب'), supplier(3, 'ج')], purchases });
+  pick(1, 2);
+  await ctx.applyStudentsBulkRole('client');
+  assert.deepEqual(plain(ctx._db.students.map(s => [s.is_client, s.is_supplier])), [[true, false], [true, false], [false, true]]);
+  assert.match(log.confirms[0], /به پرونده‌ها می‌روند[\s\S]*1 نفر سابقه خرید/);
+  assert.deepEqual(plain(ctx._db.purchases), purchases);
+  assert.deepEqual([log.saves.length, log.renders, seen.renders, ctx.get('_stuBulkRoleMode')], [1, 0, 1, false]);
+});
+
+test('suppliers list: an archived supplier stays archived, and staff texts name suppliers', async () => {
+  const a = onSuppliers({ students: [supplier(1, 'الف', { supplier_archived: true })] });
+  a.pick(1);
+  await a.ctx.applyStudentsBulkRole('both');
+  assert.deepEqual(plain([a.ctx._db.students[0].is_client, a.ctx._db.students[0].supplier_archived]), [true, true]);
+  const b = onSuppliers({ students: [supplier(1, 'الف'), supplier(2, 'ب')], purchases: [{ id: 4, supplier_id: 2 }] });
+  b.pick(1, 2);
+  await b.ctx.applyStudentsBulkRole('staff');
+  assert.match(b.log.confirms[0], /پرونده تأمین‌کننده 1 نفر[\s\S]*در تأمین‌کنندگان هم می‌مانند/);
+  assert.deepEqual([b.ctx._db.staff.length, plain(b.ctx._db.students.map(s => s.id))], [2, [2]]);
+});
+
+test('selection mode belongs to one list, and stale or foreign ticks are dropped', () => {
+  const { ctx, pick } = onSuppliers({});
+  pick(1, 2);
+  assert.equal(ctx._stuBulkRoleHere(), true);
+  ctx._suppliersTab = 'buys';
+  assert.equal(ctx._stuBulkRoleHere(), false);
+  ctx.currentPage = 'students';
+  assert.equal(ctx._stuBulkRoleHere(), false, 'the customers page must not inherit it');
+  ctx._stuBulkRoleSetList([1, 3], [1, 3]);
+  assert.deepEqual(ctx.get('[..._stuBulkRoleIds]'), ['1']);
+  ctx.window._activeDBKey = 'b';
+  ctx._stuBulkRoleSetList([1], [1]);
+  assert.equal(ctx.get('_stuBulkRoleMode'), false, 'another workspace');
+});
+
+test('suppliers page wiring: one owner-only button, bar and ticks only in selection mode', () => {
+  const tab = supFn('_renderSuppliersTab');
+  assert.match(tab, /!roleMode && viewSuppliers\.length && !_teamAccessSession\(\) \? '<button[^\n]*startStudentsBulkRole\(\\'suppliers\\'\)">☑ تغییر نقش گروهی/);
+  assert.match(tab, /\$\{roleMode \? studentsBulkRoleBarHtml\(\) : ''\}/);
+  assert.match(tab, /return roleMode\s+\? `<div class="sup-mini-row sup-role-row" onclick="_stuBulkRoleToggle\(event,[\s\S]*: _supListRowHtml\('suppliers', id, '', '', head\)/);
+  assert.match(supFn('renderSuppliers'), /!_stuBulkRoleHere\(\)\) _stuBulkRoleReset\(\);[\s\S]*setContent\(html\);\s+if \(typeof _stuBulkRoleSync/);
 });
 
 test('styles use logical properties only', () => {

@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpe051e16d16';
+const TP_ASSET_V = 'tp2be3a7075c';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp237c51a399','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tp1f727bd8be','app-finance.js':'tpf1615b785e','app-guide.js':'tpe3bed2253f','app-ltr.css':'tpa56c0381fb','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tpdb481b9b6d','app-todos.js':'tp1e7c3d8762','app.css':'tp05de3b7237','i18n-en.js':'tp5614ff6b3c','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp237c51a399','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tp1f727bd8be','app-finance.js':'tpf1615b785e','app-guide.js':'tp61f44de497','app-ltr.css':'tpa56c0381fb','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tpa189bf0e20','app-todos.js':'tp1e7c3d8762','app.css':'tp89ff172d4a','i18n-en.js':'tp5614ff6b3c','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -14929,7 +14929,7 @@ function _tpGoBackPage() {
 
 async function renderPage() {
   _tpRecordPageVisit();
-  if (_stuBulkRoleMode && (currentPage !== 'students' || _studentsTab !== 'students')) _stuBulkRoleReset();
+  if (_stuBulkRoleMode && !_stuBulkRoleHere()) _stuBulkRoleReset();
   document.body.classList.toggle('knowledge-page', currentPage === 'instructions');
   document.body.classList.toggle('primary-mobile-page', ['goals','habits','todolist'].includes(currentPage));
   // Keep #sessions as a deep link without making the normal students route
@@ -16032,6 +16032,7 @@ function _myOpenCustomerFollowupsCount(students = (_db && _db.students) || []) {
 // فقط با «⋯ ابزارها» روشن می‌شود؛ بیرون از این حالت هیچ چک‌باکسی در فهرست نیست.
 let _stuBulkRoleMode = false;
 let _stuBulkRoleDb = '';
+let _stuBulkRoleScope = 'students'; // یا 'suppliers': همان ابزار در فهرست تأمین‌کنندگان
 let _stuBulkRoleLastId = null;
 let _stuBulkRoleList = []; // شناسه‌های فهرست فعلی (بعد از فیلتر)، به ترتیب نمایش
 let _stuBulkRoleBusy = false;
@@ -16050,12 +16051,30 @@ function _stuBulkRoleReset() {
   _stuBulkRoleList = [];
   _stuBulkRoleIds.clear();
 }
-async function startStudentsBulkRole() {
+function _stuBulkRoleHere() {
+  return _stuBulkRoleScope === 'suppliers'
+    ? currentPage === 'suppliers' && typeof _suppliersTab !== 'undefined' && _suppliersTab === 'suppliers'
+    : currentPage === 'students' && _studentsTab === 'students';
+}
+function _stuBulkRoleRender() {
+  return _stuBulkRoleScope === 'suppliers' ? renderSuppliers(currentSuppliersSearch()) : renderStudents(currentStudentAccountSearch());
+}
+// فهرست تازه‌ی صفحه: انتخابِ کسی که دیگر در فهرست نیست، یا انتخاب حساب قبلی، پاک می‌شود.
+function _stuBulkRoleSetList(listIds, liveIds) {
+  if (_stuBulkRoleMode && _stuBulkRoleDb !== String(window._activeDBKey || '')) _stuBulkRoleReset();
+  if (!_stuBulkRoleMode) return;
+  _stuBulkRoleList = listIds.map(String);
+  const live = new Set(liveIds.map(String));
+  [..._stuBulkRoleIds].forEach(id => { if (!live.has(id)) _stuBulkRoleIds.delete(id); });
+}
+async function startStudentsBulkRole(scope = 'students') {
   if (_teamAccessSession()) return;
   _stuBulkRoleReset();
+  _stuBulkRoleScope = scope === 'suppliers' ? 'suppliers' : 'students';
   _stuBulkRoleMode = true;
   _stuBulkRoleDb = String(window._activeDBKey || '');
-  await renderStudents(currentStudentAccountSearch());
+  await _stuBulkRoleRender();
+  if (_stuBulkRoleScope === 'suppliers') return; // آن صفحه پیش از کشیدن، همه افراد را گرفته است
   // «انتخاب همه» باید همه افراد را بگیرد، نه فقط صفحه‌هایی که تا حالا از سرور رسیده.
   const before = (_db.students || []).length;
   try { await _ensureCompleteBusinessParts(['students']); } catch (e) {}
@@ -16065,7 +16084,7 @@ async function startStudentsBulkRole() {
 }
 function closeStudentsBulkRole() {
   _stuBulkRoleReset();
-  return renderStudents(currentStudentAccountSearch());
+  return _stuBulkRoleRender();
 }
 function _stuBulkRoleToggle(ev, id, checked) {
   if (ev) ev.stopPropagation();
@@ -16095,7 +16114,7 @@ function _stuBulkRoleSync() {
   if (!_stuBulkRoleMode) return;
   document.querySelectorAll('input[data-stu-role-id]').forEach(el => {
     el.checked = _stuBulkRoleIds.has(el.dataset.stuRoleId);
-    el.closest('.mstu-card, tr')?.classList.toggle('is-role-selected', el.checked);
+    el.closest('.mstu-card, .sup-mini-row, tr')?.classList.toggle('is-role-selected', el.checked);
   });
   const picked = _stuBulkRoleList.filter(id => _stuBulkRoleIds.has(id)).length;
   document.querySelectorAll('input.stu-role-all').forEach(el => {
@@ -16117,7 +16136,7 @@ function _stuBulkRoleAllHtml() {
 function studentsBulkRoleBarHtml() {
   const t = _invoiceText;
   const btn = (action, label) => `<button type="button" class="btn btn-ghost btn-sm" data-stu-role-action="${action}" onclick="applyStudentsBulkRole('${action}')"${_stuBulkRoleIds.size ? '' : ' disabled'}>${label}</button>`;
-  return `<div class="stu-role-bar" role="region" aria-label="${t('تغییر نقش گروهی', 'Bulk role change')}">
+  return `<div class="stu-role-bar${_stuBulkRoleScope === 'suppliers' ? ' has-all' : ''}" role="region" aria-label="${t('تغییر نقش گروهی', 'Bulk role change')}">
       <div class="stu-role-head"><b id="stu-role-count" aria-live="polite">${_stuBulkRoleCountText()}</b>
         <label class="stu-role-all-label">${_stuBulkRoleAllHtml()} ${t(`انتخاب همه این فهرست (${fa(_stuBulkRoleList.length)})`, `Select all (${_stuBulkRoleList.length})`)}</label></div>
       <div class="stu-role-actions">
@@ -16151,7 +16170,7 @@ function _bulkRoleRows(ids, allowWalkIn) {
   return allowWalkIn ? rows : rows.filter(s => !_isWalkInStudent(s));
 }
 // یک بار ذخیره برای همه؛ هیچ سابقه‌ای حذف یا جابه‌جا نمی‌شود.
-function _studentsBulkSetRole(ids, role) {
+function _studentsBulkSetRole(ids, role, { keepArchived = false } = {}) {
   const flags = _STU_ROLE_FLAGS[role];
   if (!flags) return 0;
   const rows = _bulkRoleRows(ids, flags.is_client);
@@ -16160,7 +16179,8 @@ function _studentsBulkSetRole(ids, role) {
   rows.forEach(s => {
     const before = _studentBeforeEdit(s);
     Object.assign(s, flags, { updated_at: now });
-    if (flags.is_supplier && s.supplier_archived) s.supplier_archived = false; // وگرنه در هیچ فهرستی دیده نمی‌شد
+    // بایگانیِ مانده از قبل برداشته می‌شود، مگر انتخاب از خود فهرست تأمین‌کنندگان باشد.
+    if (flags.is_supplier && s.supplier_archived && !(keepArchived && _partyRoles(before).is_supplier)) s.supplier_archived = false;
     _stampStudentEdit(s, before);
   });
   _enqueueDurableBusinessDeltas('students', rows);
@@ -16242,6 +16262,7 @@ async function applyStudentsBulkRole(action) {
     return;
   }
   const workspace = String(window._activeDBKey || '');
+  const fromSuppliers = _stuBulkRoleScope === 'suppliers';
   const moved = () => workspace !== String(window._activeDBKey || '') || !_stuBulkRoleMode;
   _stuBulkRoleBusy = true;
   try {
@@ -16265,12 +16286,12 @@ async function applyStudentsBulkRole(action) {
     }
     const n = fa(rows.length);
     if (action === 'client') {
-      lines.push(`نقش ${n} نفر «فقط مشتری» شود؟`);
+      lines.push(`نقش ${n} نفر «فقط مشتری» شود؟${fromSuppliers ? ' از تأمین‌کنندگان به پرونده‌ها می‌روند.' : ''}`);
       const linked = _studentIdsWithHistory(['purchases', 'expenses', 'stock_moves']);
       const c = rows.filter(s => _partyRoles(s).is_supplier && linked.has(String(s.id))).length;
       if (c) lines.push(`${fa(c)} نفر سابقه خرید یا پرداخت تأمین‌کننده دارند. سابقه می‌ماند، ولی خودشان از فهرست تأمین‌کنندگان بیرون می‌روند؛ اگر هنوز با آن‌ها حساب داری، «هر دو» بهتر است.`);
     } else if (action === 'supplier') {
-      lines.push(`نقش ${n} نفر «فقط تأمین‌کننده» شود؟ از پرونده‌ها به «تأمین و خدمات» می‌روند.`);
+      lines.push(`نقش ${n} نفر «فقط تأمین‌کننده» شود؟ ${fromSuppliers ? 'دیگر در پرونده‌ها دیده نمی‌شوند.' : 'از پرونده‌ها به «تأمین و خدمات» می‌روند.'}`);
       const linked = _studentIdsWithHistory(['packages', 'payments', 'wallet_tx', 'invoices']);
       const c = rows.filter(s => linked.has(String(s.id)) || Number(s.wallet || 0) !== 0).length;
       if (c) lines.push(`${fa(c)} نفر فروش یا دریافت مشتری دارند. سابقه می‌ماند، ولی مانده‌شان دیگر در حساب مشتریان دیده نمی‌شود؛ اگر هنوز با آن‌ها حساب داری، «هر دو» بهتر است.`);
@@ -16280,8 +16301,8 @@ async function applyStudentsBulkRole(action) {
       const linked = _studentIdsWithHistory();
       const c = rows.filter(s => _studentHasAnyHistory(s, linked)).length;
       lines.push(`${n} نفر به پرسنل منتقل شوند؟`);
-      if (c < rows.length) lines.push(`پرونده مشتری ${fa(rows.length - c)} نفر که سابقه‌ای ندارند حذف می‌شود. نام، شماره، ایمیل و یادداشت به پرسنل می‌رود؛ آدرس و ستون‌های اکسل نه.`);
-      if (c) lines.push(`${fa(c)} نفر سابقه دارند و در مشتریان هم می‌مانند.`);
+      if (c < rows.length) lines.push(`پرونده ${fromSuppliers ? 'تأمین‌کننده' : 'مشتری'} ${fa(rows.length - c)} نفر که سابقه‌ای ندارند حذف می‌شود. نام، شماره، ایمیل و یادداشت به پرسنل می‌رود؛ ${fromSuppliers ? 'آدرس، دسته، شخص رابط و شرایط پرداخت' : 'آدرس و ستون‌های اکسل'} نه.`);
+      if (c) lines.push(`${fa(c)} نفر سابقه دارند و در ${fromSuppliers ? 'تأمین‌کنندگان' : 'مشتریان'} هم می‌مانند.`);
     }
     if (walkIns) lines.push('«مشتری گذری» تغییر نمی‌کند.');
     if (!await tpConfirm(lines.join('\n\n')) || moved()) return;
@@ -16291,17 +16312,19 @@ async function applyStudentsBulkRole(action) {
       const r = _studentsBulkMoveToStaff(ids);
       const parts = [`${fa(r.added)} نفر به پرسنل اضافه شد`];
       if (r.existing) parts.push(`${fa(r.existing)} نفر با همین نام یا شماره از قبل در پرسنل بود و دوباره ساخته نشد`);
-      if (r.keptHistory) parts.push(`${fa(r.keptHistory)} نفر به دلیل داشتن سابقه در مشتریان هم ماند`);
+      if (r.keptHistory) parts.push(`${fa(r.keptHistory)} نفر به دلیل داشتن سابقه در ${fromSuppliers ? 'تأمین‌کنندگان' : 'مشتریان'} هم ماند`);
       if (r.keptUnsure) parts.push(`پرونده ${fa(r.keptUnsure)} نفر حذف نشد، چون نام یا شماره‌اش با پرسنل فرق دارد یا یادداشت دارد؛ خودت بررسی کن`);
       message = parts.join('\n');
       important = parts.length > 1;
     } else {
-      const done = _studentsBulkSetRole(ids, action);
+      const done = _studentsBulkSetRole(ids, action, { keepArchived: fromSuppliers });
       message = `نقش ${fa(done)} نفر به «${{ client: 'فقط مشتری', supplier: 'فقط تأمین‌کننده', both: 'مشتری و تأمین‌کننده' }[action]}» تغییر کرد`;
     }
     _stuBulkRoleReset();
     allStudents = await window.api.students.getAll();
-    if (currentPage === 'students' && _studentsTab === 'students') await renderStudents(currentStudentAccountSearch());
+    const badge = document.getElementById('student-badge');
+    if (badge) { badge.textContent = fa(allStudents.length); badge.style.display = allStudents.length ? '' : 'none'; }
+    if (_stuBulkRoleHere()) await _stuBulkRoleRender();
     showToast(important ? 'انتقال به پرسنل انجام شد ✓' : message + ' ✓', 'success');
     if (important) await tpAlert(message, { title: 'انتقال به پرسنل انجام شد' });
   } finally {
@@ -16362,12 +16385,7 @@ async function _paintStudentsUi(search = '') {
   { const _sb = document.getElementById('student-badge'); _sb.textContent = fa(allStudents.length); _sb.style.display = allStudents.length ? '' : 'none'; }
 
   const filtered = filterAccountStudents(allStudents, search);
-  if (_stuBulkRoleMode && _stuBulkRoleDb !== String(window._activeDBKey || '')) _stuBulkRoleReset(); // حساب عوض شده
-  if (_stuBulkRoleMode) {
-    _stuBulkRoleList = filtered.map(s => String(s.id));
-    const live = new Set(allStudents.map(s => String(s.id)));
-    [..._stuBulkRoleIds].forEach(id => { if (!live.has(id)) _stuBulkRoleIds.delete(id); });
-  }
+  _stuBulkRoleSetList(filtered.map(s => s.id), allStudents.map(s => s.id));
   const sessionsReady = typeof _paginatedCollectionFullyLoaded === 'function' && _paginatedCollectionFullyLoaded('sessions');
   const financeReady = typeof _paginatedCollectionFullyLoaded === 'function'
     && _paginatedCollectionFullyLoaded('packages')
