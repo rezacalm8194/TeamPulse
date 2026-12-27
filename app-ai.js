@@ -140,8 +140,9 @@ async function openAiAdmin() {
   if (!_auth.isAdmin()) return;
   try {
     const data = await _aiRequest('');
-    _aiState = { ...data, models: _aiState?.models || {} };
+    _aiState = { ...data, models: _aiState?.models || {}, pricing: _aiState?.pricing || null };
     _aiRenderPanel();
+    _aiLoadPricing(false);
   } catch (error) {
     showToast(error.message, 'error');
   }
@@ -199,7 +200,7 @@ function _aiRenderPanel() {
         <div class="form-group" style="margin:0"><label class="form-label" for="ai-daily">سقف روزانه هر کاربر (درخواست)</label>
           <input class="form-input" id="ai-daily" type="text" inputmode="decimal" data-num min="1" max="1000" value="${Number(s.daily_per_user)}"></div>
         <div class="form-group" style="margin:0"><label class="form-label" for="ai-monthly">سقف ماهانه کل (درخواست)</label>
-          <input class="form-input" id="ai-monthly" type="text" inputmode="decimal" data-num min="1" max="1000000" value="${Number(s.monthly_total)}"></div>
+          <input class="form-input" id="ai-monthly" type="text" inputmode="decimal" data-num min="1" max="1000000" value="${Number(s.monthly_total)}" oninput="_aiRenderCostEstimate()"></div>
         <div class="form-group" style="margin:0"><label class="form-label" for="ai-guide-daily">سقف روزانه راهنمای هوشمند برای هر کاربر</label>
           <input class="form-input" id="ai-guide-daily" type="text" inputmode="decimal" data-num min="1" max="1000" value="${Number(s.guide_daily_per_user)}"></div>
       </div>
@@ -207,6 +208,17 @@ function _aiRenderPanel() {
         <input type="checkbox" id="ai-guide-all"${s.guide_for_all ? ' checked' : ''}> راهنمای هوشمند برای همه کاربران باز باشد</label>
       <p style="font-size:11.5px;color:var(--text3);line-height:1.9;margin:4px 0 0">با این تیک، حتی وقتی بالا «فقط مدیر سایت» است، همه می‌توانند از راهنما سؤال بپرسند. سؤال‌ها از سقف ماهانه کل کم می‌شوند.</p>
       <p style="font-size:11.5px;color:var(--text3);line-height:1.9;margin:10px 0 0">این ماه: ${fa(u.requests)} از ${fa(s.monthly_total)} درخواست · امروز ${fa(u.today)} · ناموفق ${fa(u.failed)} · توکن ورودی ${fa(u.input_tokens)} و خروجی ${fa(u.output_tokens)}</p>
+      <div id="ai-cost-box" style="margin-top:10px;padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--surface2)">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+          <b style="font-size:12.5px">💰 استعلام هزینه از AvalAI</b>
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+            <label for="ai-usd-rate" style="font-size:11px;color:var(--text3)">نرخ دلار (تومان):</label>
+            <input class="form-input" id="ai-usd-rate" type="text" inputmode="numeric" dir="ltr" style="width:105px;min-height:28px;padding:3px 7px;font-size:12px" placeholder="مثلاً 287000" value="${escapeHtml(_aiSavedUsdRate())}" oninput="_aiOnUsdRateInput(this)">
+            <button class="btn btn-ghost btn-sm" style="min-height:28px;padding:3px 8px;font-size:11px" onclick="_aiLoadPricing(true,this)">↻ بروزرسانی</button>
+          </div>
+        </div>
+        <div id="ai-cost-summary" style="font-size:11.5px;color:var(--text2);line-height:1.9">در حال دریافت قیمت زنده از AvalAI…</div>
+      </div>
     </div>
     <div class="detail-section" style="margin-bottom:12px">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
@@ -240,6 +252,7 @@ function _aiRenderPanel() {
     </div>` : ''}`,
   [{ label: '💾 ذخیره', cls: 'btn-primary', action: '_aiSaveSettings(this)' }, { label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' }]);
   AI_KINDS.forEach(([kind]) => ['main', 'backup'].forEach(slot => _aiFillModels(kind, slot)));
+  _aiRenderCostEstimate();
 }
 
 // مقدارهای فرم (حتی ذخیره‌نشده) در حافظه بماند تا با رفتن به «ویرایش سرویس» از دست نرود.
@@ -299,14 +312,197 @@ function _aiNote(kind, slot, text, color = 'var(--text3)') {
   if (note) { note.textContent = text; note.style.color = color; }
 }
 
-function _aiShowPrice(kind, slot) {
+function _aiSavedUsdRate() {
+  try { return String(localStorage.getItem('tp_ai_usd_toman') || '').replace(/[^\d]/g, ''); } catch (_) { return ''; }
+}
+
+function _aiOnUsdRateInput(el) {
+  const clean = enDigits(el?.value || '').replace(/[^\d]/g, '').slice(0, 9);
+  try { localStorage.setItem('tp_ai_usd_toman', clean); } catch (_) {}
+  _aiRenderCostEstimate();
+}
+
+function _aiPriceInfo(kind, slot, modelName) {
+  const id = String(modelName || '').trim();
+  if (!id) return null;
+  const fromCatalog = _aiState?.pricing?.models?.[id];
+  if (fromCatalog) return fromCatalog;
+  const providerId = document.getElementById('ai-' + kind + '-' + slot + '-provider')?.value || '';
+  const list = _aiState?.models?.[providerId] || [];
+  const m = list.find(x => x.id === id);
+  if (m && (m.input_price !== null || m.output_price !== null)) {
+    return { mode: m.mode || '', input: m.input_price, output: m.output_price, input_per_sec: null, output_per_sec: null, input_per_char: null };
+  }
+  return null;
+}
+
+function _aiEstimatePerRequestUsd(kind, p, usageKind) {
+  if (!p) return null;
+  if (kind === 'voice') {
+    if (p.input_per_sec > 0) return 12 * p.input_per_sec;
+    if (p.input > 0) return (400 / 1e6) * p.input;
+    return null;
+  }
+  if (kind === 'speech') {
+    if (p.output_per_sec > 0) return 15 * p.output_per_sec;
+    if (p.input_per_char > 0) return 220 * p.input_per_char;
+    if (p.output > 0 || p.input > 0) return (120 / 1e6) * (p.input || 0) + (480 / 1e6) * (p.output || 0);
+    return null;
+  }
+  const hasReal = usageKind && usageKind.requests >= 3 && (usageKind.input_tokens > 0 || usageKind.output_tokens > 0);
+  const avgIn = hasReal ? (usageKind.input_tokens / usageKind.requests) : (kind === 'image' ? 1800 : 2500);
+  const avgOut = hasReal ? (usageKind.output_tokens / usageKind.requests) : (kind === 'image' ? 350 : 200);
+  if (p.input === null && p.output === null) return null;
+  return (avgIn / 1e6) * (p.input || 0) + (avgOut / 1e6) * (p.output || 0);
+}
+
+function _aiFmtUsd(usd) {
+  if (!Number.isFinite(usd)) return '—';
+  return '$' + (usd < 0.01 ? usd.toFixed(4) : usd < 1 ? usd.toFixed(3) : usd.toFixed(2));
+}
+
+function _aiFmtToman(usd, rate) {
+  if (!rate || !Number.isFinite(usd)) return '';
+  const t = Math.round(usd * rate);
+  return ' (≈ ' + fa(t.toLocaleString('en-US')) + ' تومان)';
+}
+
+async function _aiLoadPricing(refresh = false, button = null) {
+  const box = document.getElementById('ai-cost-summary');
+  if (refresh && box) box.textContent = 'در حال بروزرسانی قیمت‌ها از AvalAI…';
+  if (button) button.disabled = true;
+  try {
+    const data = await _aiRequest('/pricing' + (refresh ? '?refresh=1' : ''));
+    if (_aiState) _aiState.pricing = data;
+    AI_KINDS.forEach(([k]) => ['main', 'backup'].forEach(sl => _aiShowPrice(k, sl, true)));
+    _aiRenderCostEstimate();
+  } catch (_) {
+    if (box) box.textContent = 'دریافت قیمت زنده از AvalAI الان ممکن نشد؛ کمی بعد «بروزرسانی» را بزن.';
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
+function _aiRenderCostEstimate() {
+  const box = document.getElementById('ai-cost-summary');
+  if (!box || !_aiState) return;
+  const pricing = _aiState.pricing;
+  if (!pricing) {
+    box.textContent = 'در حال دریافت قیمت زنده از AvalAI…';
+    return;
+  }
+  const monthlyRaw = enDigits(document.getElementById('ai-monthly')?.value || '').replace(/[^\d]/g, '');
+  const monthly = Math.max(1, Math.min(1000000, Number(monthlyRaw) || Number(_aiState.settings?.monthly_total) || 1000));
+  const rateRaw = enDigits(document.getElementById('ai-usd-rate')?.value || _aiSavedUsdRate()).replace(/[^\d]/g, '');
+  const usdRate = Number(rateRaw) >= 1000 ? Number(rateRaw) : 0;
+  const byKind = pricing.usage_by_kind || {};
+  const defaults = { text: 0.75, voice: 0.15, image: 0.05, speech: 0.05 };
+
+  const activeKinds = [];
+  const warnings = [];
+  let spentUsd = 0;
+
+  AI_KINDS.forEach(([kind, icon, title]) => {
+    const mainModel = (document.getElementById('ai-' + kind + '-main-model')?.value ?? _aiState.settings?.routes?.[kind]?.model ?? '').trim();
+    const backupModel = (document.getElementById('ai-' + kind + '-backup-model')?.value ?? _aiState.settings?.routes?.[kind]?.backup_model ?? '').trim();
+    const uk = byKind[kind] || { requests: 0, input_tokens: 0, output_tokens: 0 };
+
+    if (mainModel) {
+      const p = _aiPriceInfo(kind, 'main', mainModel);
+      const perReq = _aiEstimatePerRequestUsd(kind, p, uk);
+      activeKinds.push({ kind, icon, title, model: mainModel, perReq, uk });
+      if (perReq !== null) {
+        if (uk.requests > 0) {
+          if ((kind === 'text' || kind === 'image') && (uk.input_tokens > 0 || uk.output_tokens > 0)) {
+            spentUsd += (uk.input_tokens / 1e6) * (p.input || 0) + (uk.output_tokens / 1e6) * (p.output || 0);
+          } else {
+            spentUsd += uk.requests * perReq;
+          }
+        }
+        if (perReq * 1000 >= 10) {
+          warnings.push(`${title} (${mainModel}): حدود ${_aiFmtUsd(perReq * 1000)}${_aiFmtToman(perReq * 1000, usdRate)} برای هر ۱٬۰۰۰ درخواست`);
+        }
+      }
+    }
+    if (backupModel) {
+      const bp = _aiPriceInfo(kind, 'backup', backupModel);
+      const bPerReq = _aiEstimatePerRequestUsd(kind, bp, uk);
+      if (bPerReq !== null && bPerReq * 1000 >= 10) {
+        warnings.push(`پشتیبان ${title} (${backupModel}): حدود ${_aiFmtUsd(bPerReq * 1000)}${_aiFmtToman(bPerReq * 1000, usdRate)} برای هر ۱٬۰۰۰ درخواست`);
+      }
+    }
+  });
+
+  if (!activeKinds.length) {
+    box.textContent = 'هنوز مدلی انتخاب نشده تا هزینه حساب شود.';
+    return;
+  }
+
+  const pricedKinds = activeKinds.filter(k => k.perReq !== null);
+  if (!pricedKinds.length) {
+    box.textContent = pricing.error
+      ? 'دریافت قیمت زنده از AvalAI انجام نشد؛ دکمه «بروزرسانی» را دوباره بزن.'
+      : 'قیمت مدل‌های انتخاب‌شده در فهرست عمومی AvalAI پیدا نشد.';
+    return;
+  }
+
+  const realTotal = pricedKinds.reduce((s, k) => s + (k.uk.requests || 0), 0);
+  const useRealMix = realTotal >= 10;
+  let weightSum = 0;
+  pricedKinds.forEach(k => {
+    k.weight = useRealMix ? (k.uk.requests / realTotal) : (defaults[k.kind] || 0.1);
+    weightSum += k.weight;
+  });
+  let blendedPerReq = 0;
+  pricedKinds.forEach(k => { blendedPerReq += (k.weight / (weightSum || 1)) * k.perReq; });
+  const totalEstUsd = blendedPerReq * monthly;
+
+  const rowsHtml = activeKinds.map(k => {
+    const costStr = k.perReq !== null
+      ? `<b>${_aiFmtUsd(k.perReq * monthly)}</b>${_aiFmtToman(k.perReq * monthly, usdRate)}`
+      : '<span style="color:var(--text3)">قیمت نامشخص</span>';
+    return `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:3px 0;border-top:1px dashed var(--border)">
+      <span>${k.icon} ${k.title} <span dir="ltr" style="color:var(--text3);font-size:11px">(${escapeHtml(k.model)})</span></span>
+      <span dir="ltr" style="font-size:11.5px">${costStr}</span>
+    </div>`;
+  }).join('');
+
+  const warnHtml = warnings.length
+    ? `<div style="margin-top:6px;padding:6px 8px;border-radius:8px;background:rgba(245,158,11,.12);color:var(--amber);font-size:11px">⚠️ مدل پرهزینه: ${warnings.map(w => escapeHtml(w)).join(' · ')}</div>`
+    : '';
+  const staleNote = pricing.error ? ' · <span style="color:var(--amber)">از کش قبلی</span>' : '';
+
+  box.innerHTML = `
+    <div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px">
+      <span>برآورد ترکیبی برای <b>${fa(monthly.toLocaleString('en-US'))}</b> درخواست:</span>
+      <span style="font-size:13px;font-weight:700;color:var(--accent2)">${_aiFmtUsd(totalEstUsd)}${_aiFmtToman(totalEstUsd, usdRate)}</span>
+    </div>
+    <div style="font-size:11px;color:var(--text3);margin-bottom:6px">
+      مصرف تقریبی این ماه تا الان: <b>${_aiFmtUsd(spentUsd)}</b>${_aiFmtToman(spentUsd, usdRate)} · مبنای ترکیب: ${useRealMix ? 'الگوی واقعی این ماه' : 'ترکیب معمول (۷۵٪ متن)'}${staleNote}
+    </div>
+    <details style="font-size:11.5px">
+      <summary style="cursor:pointer;color:var(--text3);user-select:none">تفکیک هزینه اگر همه ${fa(monthly.toLocaleString('en-US'))} درخواست از یک نوع باشد</summary>
+      <div style="margin-top:4px">${rowsHtml}</div>
+    </details>
+    ${warnHtml}`;
+}
+
+function _aiShowPrice(kind, slot, skipCostRefresh = false) {
   const id = 'ai-' + kind + '-' + slot;
+  const modelName = document.getElementById(id + '-model')?.value.trim() || '';
   const models = _aiState.models[document.getElementById(id + '-provider')?.value] || [];
-  const model = models.find(m => m.id === document.getElementById(id + '-model').value.trim());
-  const priced = model && model.input_price !== null && model.output_price !== null;
-  _aiNote(kind, slot, priced
-    ? `قیمت هر یک میلیون توکن: ورودی ${fa(model.input_price)} و خروجی ${fa(model.output_price)} دلار`
-    : models.length ? `${fa(models.length)} مدل در این سرویس هست؛ بخشی از نام را بنویس.` : '');
+  const p = _aiPriceInfo(kind, slot, modelName);
+  let text = '';
+  if (p) {
+    if (p.output_per_sec > 0) text = `قیمت AvalAI: هر ثانیه صدا ${fa(p.output_per_sec)} دلار`;
+    else if (p.input_per_sec > 0) text = `قیمت AvalAI: هر ثانیه صدا ${fa(p.input_per_sec)} دلار`;
+    else if (p.input_per_char > 0) text = `قیمت AvalAI: هر کاراکتر ${fa(p.input_per_char)} دلار`;
+    else if (p.input !== null && p.output !== null) text = `قیمت هر یک میلیون توکن: ورودی ${fa(p.input)} و خروجی ${fa(p.output)} دلار`;
+  } else if (models.length) {
+    text = `${fa(models.length)} مدل در این سرویس هست؛ بخشی از نام را بنویس.`;
+  }
+  _aiNote(kind, slot, text);
+  if (!skipCostRefresh) _aiRenderCostEstimate();
 }
 
 async function _aiLoadModels(kind, slot) {
