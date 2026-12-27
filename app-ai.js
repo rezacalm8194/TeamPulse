@@ -1440,14 +1440,41 @@ async function applyInvoiceVoice(button) {
     const products = _invoicePhotoProducts(true);
     const activeTier = typeof _invoiceActivePriceTier === 'function' ? _invoiceActivePriceTier() : 'retail';
     const catalogPriceOf = p => (typeof _pkgTypeEffectivePrice === 'function' ? _pkgTypeEffectivePrice(p, activeTier) : _pkgTypePrice(p?.price));
+    const _ivPhonetic = s => String(s || '')
+      .replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))
+      .replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').replace(/\u200c/g, ' ')
+      .replace(/(?:^|\s)(?:آقای|اقای|آقا|اقا|خانم|خانوم|دکتر|مهندس|استاد)(?=\s)/g, ' ')
+      .replace(/[عآأإء]/g, 'ا').replace(/[صث]/g, 'س').replace(/[ذضظ]/g, 'ز')
+      .replace(/ط/g, 'ت').replace(/غ/g, 'ق').replace(/ح/g, 'ه')
+      .replace(/([^\s]{3,})ی(?=\s|$)/g, '$1ا')
+      .replace(/[^\p{L}\p{N}\s]+/gu, ' ').replace(/\s+/g, ' ').trim();
+    const _ivDigits = s => (String(s || '').replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).match(/\d+/g) || []).join(' ');
+    const _ivMatchProduct = rawName => {
+      const pKey = _ivPhonetic(rawName);
+      if (!pKey) return null;
+      const pWords = pKey.split(' ').filter(Boolean);
+      const rawDigits = _ivDigits(rawName);
+      const allPts = (typeof _db !== 'undefined' && Array.isArray(_db?.package_types) ? _db.package_types : []);
+      const hits = allPts.filter(pt => {
+        if (!pt || !pt.label) return false;
+        if (rawDigits && _ivDigits(pt.label) !== rawDigits) return false;
+        const own = _ivPhonetic(pt.label);
+        if (!own) return false;
+        if (own === pKey) return true;
+        const ownW = own.split(' ').filter(Boolean);
+        return pWords.length > 0 && pWords.every(w => ownW.some(ow => ow.startsWith(w)));
+      });
+      return hits.length === 1 ? hits[0] : null;
+    };
     if (count && blank) box.blankRow.remove();
     invoice.lines.slice(0, count).forEach(line => {
       const catalog = names.includes(line.catalog_name) ? products(line.catalog_name) : null;
-      const product = catalog || products(line.name);
+      const product = catalog || products(line.name) || _ivMatchProduct(line.name);
       const catPrice = product ? catalogPriceOf(product) : 0;
       const priceFromCatalog = line.unit_price == null && line.priceMissing && product && currency === _mainCurrency() && catPrice > 0;
       const price = line.unit_price ?? (priceFromCatalog ? catPrice : null);
-      addInvoiceLine({ type_id: product?.id, name: line.name, quantity: line.quantity ?? '',
+      const qty = line.quantity != null ? line.quantity : (line.qtyMissing ? 1 : '');
+      addInvoiceLine({ type_id: product?.id, name: product ? product.label : line.name, quantity: qty,
         unit_price: price === null ? '' : Math.round(price), discount: Math.round(line.discount) });
       const row = container.lastElementChild;
       row.dataset.invoiceVoice = '1';
@@ -1460,7 +1487,10 @@ async function applyInvoiceVoice(button) {
         row.querySelector('[data-invoice-line="unit_price"]')?.parentElement?.appendChild(badge);
       }
       row.dataset.photoPrice = '1';
-      const issues = line.issues.filter(issue => (issue !== 'unit_price' || price === null) && (issue !== 'catalog_guess' || catalog))
+      const issues = line.issues.filter(issue =>
+        (issue !== 'unit_price' || price === null) &&
+        (issue !== 'quantity' || !line.qtyMissing) &&
+        (issue !== 'catalog_guess' || catalog))
         .map(issue => issue === 'unit_price' && line.priceMissing ? 'price_not_said' : issue);
       if ((price !== null && !Number.isInteger(price)) || !Number.isInteger(line.discount)) issues.push('rounded');
       if (issues.length) _markInvoicePhotoLine(row, line, issues, 1);
@@ -1470,24 +1500,58 @@ async function applyInvoiceVoice(button) {
       added.set(row, _invoiceVoiceRowState(row));
     });
     const customer = document.getElementById('invoice-customer');
-    if (!customer.value.trim() && !customer.dataset.selected && invoice.customer) {
-      customer.value = invoice.customer;
-      const exact = _invoiceLookupRows('customer').filter(row => _serviceLabelKey(row.label) === _serviceLabelKey(invoice.customer));
-      if (exact.length === 1) void selectInvoiceLookup(customer, exact[0].id);
-      else customer.dispatchEvent(new Event('input', { bubbles: true }));
-    }
-    const date = document.getElementById('invoice-date');
-    if (!box.dateChosen && !box.voiceDate && invoice.date) {
-      const offsets = { 'دیروز': -1, 'امروز': 0, 'فردا': 1, 'پس فردا': 2 };
-      const offset = offsets[invoice.date.replace(/‌/g, ' ')];
-      const value = Number.isInteger(offset) ? formatJalali(..._addDays(...todayJalali(), offset)) : invoice.date.trim();
-      if (/^[0-9۰-۹]{4}[/.-][0-9۰-۹]{1,2}[/.-][0-9۰-۹]{1,2}$/.test(value) && parseJalali(value)) {
-        const [year, month, day] = parseJalali(value);
-        if (month >= 1 && month <= 12 && day >= 1 && day <= jMonthLength(year, month)) {
-          writeCalendarDateField(date.id, formatJalali(year, month, day));
-          box.voiceDate = true;
-        }
+    const curCustVal = String(customer?.value || '').trim();
+    const isWalkInCust = !curCustVal || curCustVal === 'مشتری گذری' || curCustVal === 'Walk-in customer' || !customer.dataset.selected;
+    if (customer && isWalkInCust && invoice.customer) {
+      const allCust = typeof _invoiceLookupRows === 'function' ? _invoiceLookupRows('customer') : [];
+      const exact = allCust.filter(row => _serviceLabelKey(row.label) === _serviceLabelKey(invoice.customer));
+      const pTarget = _ivPhonetic(invoice.customer);
+      const pWords = pTarget.split(' ').filter(Boolean);
+      const phonetic = exact.length ? exact : allCust.filter(row => {
+        const own = _ivPhonetic(row.label);
+        if (!own || !pTarget) return false;
+        if (own === pTarget) return true;
+        const ownW = own.split(' ').filter(Boolean);
+        return pWords.length > 0 && pWords.every(w => ownW.some(ow => ow.startsWith(w)));
+      });
+      if (phonetic.length === 1) {
+        void selectInvoiceLookup(customer, phonetic[0].id);
+      } else {
+        customer.value = invoice.customer;
+        customer.dispatchEvent?.(new Event('input', { bubbles: true }));
       }
+    }
+    const _ivParseDate = (rawStr, future = false) => {
+      const clean = String(rawStr || '').replace(/‌/g, ' ').trim();
+      if (!clean) return '';
+      const offsets = { 'پریروز': -2, 'دیروز': -1, 'امروز': 0, 'فردا': 1, 'پس فردا': 2 };
+      if (Object.hasOwn(offsets, clean)) return formatJalali(..._addDays(...todayJalali(), offsets[clean]));
+      const daysMatch = clean.replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).match(/(\d+)\s*روز(?:ه| دیگر| دیگه| بعد)?/);
+      if (future && daysMatch) return formatJalali(..._addDays(...todayJalali(), Number(daysMatch[1])));
+      const monthMatch = clean.replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).match(/(?:یک|یه|1)\s*ماه(?:ه| دیگر| دیگه| بعد)?/);
+      if (future && monthMatch) return formatJalali(..._addDays(...todayJalali(), 30));
+      if (/^[0-9۰-۹]{4}[/.-][0-9۰-۹]{1,2}[/.-][0-9۰-۹]{1,2}$/.test(clean) && typeof parseJalali === 'function' && parseJalali(clean)) {
+        const [year, month, day] = parseJalali(clean);
+        if (month >= 1 && month <= 12 && day >= 1 && day <= jMonthLength(year, month)) return formatJalali(year, month, day);
+      }
+      if (typeof _visitWhen === 'function') {
+        const vw = _visitWhen(clean, !future);
+        if (vw?.date) return vw.date;
+      }
+      return '';
+    };
+    const date = document.getElementById('invoice-date');
+    if (date && !box.dateChosen && !box.voiceDate && invoice.date) {
+      const parsedDate = _ivParseDate(invoice.date, false);
+      if (parsedDate) {
+        writeCalendarDateField(date.id, parsedDate);
+        box.voiceDate = true;
+      }
+    }
+    const dueEl = document.getElementById('invoice-due-date');
+    if (dueEl && invoice.due_date) {
+      const parsedDue = _ivParseDate(invoice.due_date, true);
+      if (parsedDue) writeCalendarDateField(dueEl.id, parsedDue);
     }
     const messages = [count ? fa(count) + ' قلم اضافه شد.' : 'قلمی اضافه نشد.'];
     if (count < invoice.lines.length || invoice.issues.includes('too_many_lines')) messages.push('ظرفیت قلم‌ها پر شد.');
@@ -1500,10 +1564,21 @@ async function applyInvoiceVoice(button) {
     if (invoice.issues.includes('discount')) messages.push('تخفیف گفته‌شده قابل خواندن نبود.');
     const addedTotal = invoice.lines.slice(0, count).reduce((sum, l) => {
       const cat = names.includes(l.catalog_name) ? products(l.catalog_name) : null;
-      const prod = cat || products(l.name);
+      const prod = cat || products(l.name) || _ivMatchProduct(l.name);
       const up = l.unit_price ?? (l.priceMissing && prod && currency === _mainCurrency() ? catalogPriceOf(prod) : 0);
       return sum + Math.max(0, Math.round((Number(up) || 0) * (Number(l.quantity) || 1) - (Number(l.discount) || 0)));
     }, 0);
+    const initPayEl = document.getElementById('invoice-initial-payment');
+    if (initPayEl && invoice.initial_payment != null) {
+      const payAmt = invoice.initial_payment === 'all'
+        ? Math.max(0, addedTotal - (Number(invoice.discount) || 0))
+        : Math.round(Number(invoice.initial_payment) || 0);
+      if (payAmt > 0) {
+        initPayEl.value = fmt(payAmt);
+        initPayEl.dispatchEvent?.(new Event('input', { bubbles: true }));
+        messages.push(invoice.initial_payment === 'all' ? 'تسویه کامل لحاظ شد.' : `دریافت اولیه ${fmt(payAmt)} ${currency} پر شد.`);
+      }
+    }
     if (addedTotal > 0 && typeof _numToPersianWords === 'function') {
       const words = _numToPersianWords(addedTotal);
       if (words) messages.push(`جمع تقریبی: ${words} ${currency}`);
