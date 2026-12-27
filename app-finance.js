@@ -7571,11 +7571,11 @@ function _svcImportClassify(rows) {
 const IMPORT_LIST_PAGE = 200;
 const IMPORT_TYPES = {
   catalog: [['product', '📦 کالا'], ['service', '✨ خدمت']],
-  party: [['client', '👤 مشتری'], ['supplier', '🏭 تأمین‌کننده'], ['both', 'هر دو'], ['skip', '🚫 وارد نشود']],
+  party: [['client', '👤 مشتری'], ['supplier', '🏭 تأمین‌کننده'], ['both', '🤝 هر دو'], ['staff', '🧑‍💼 پرسنل'], ['skip', '🚫 وارد نشود']],
 };
 const _importList = {};
 function _importListReset(kind) {
-  _importList[kind] = { filter: '', q: '', limit: IMPORT_LIST_PAGE, picked: new Map(), apart: new Map(), head: '', rowHtml: () => '' };
+  _importList[kind] = { filter: '', q: '', limit: IMPORT_LIST_PAGE, picked: new Map(), apart: new Map(), selected: new Set(), lastRow: null, head: '', rowHtml: () => '' };
 }
 _importListReset('catalog');
 _importListReset('party');
@@ -7802,13 +7802,76 @@ function _importRenderList(kind, barOnly = false) {
   const shown = _importVisibleRows(kind);
   const chip = (value, label, n, cls = '') => `<button type="button" class="chip${view.filter === value ? ' active' : ''}${cls}" aria-pressed="${view.filter === value}" onclick="_importSetFilter('${kind}','${value}')">${label} (${fa(n)})</button>`;
   const editable = view.filter || view.q ? shown.filter(r => _importCanType(kind, r)).length : 0;
+  const selCount = view.selected ? view.selected.size : 0;
+  const selBar = kind === 'party' && selCount
+    ? `<div class="import-bulk is-selected"><span><b>${fa(selCount)} نفر انتخاب‌شده</b> — تعیین نقش:</span>${IMPORT_TYPES[kind].map(([v, label]) => `<button type="button" class="btn btn-primary btn-sm" onclick="_importBulkSelectedType('${kind}','${v}')">${label}</button>`).join('')}<button type="button" class="btn btn-ghost btn-sm" onclick="_importClearSelection('${kind}')">لغو انتخاب</button></div>`
+    : '';
   bar.innerHTML = `<div class="import-bar">
       ${chip('', 'همه', rows.length)}${IMPORT_TYPES[kind].filter(([v]) => count[v]).map(([v, label]) => chip(v, label, count[v])).join('')}
       ${count.linked ? chip('linked', '🔗 مشترک', count.linked) : ''}${count.unknown ? chip('unknown', '❓ نامشخص', count.unknown, ' is-unknown') : ''}${count.guess ? chip('guess', '⚠️ حدسی، نگاه کن', count.guess) : ''}</div>
-    ${editable ? `<div class="import-bulk"><span>نوع همین ${fa(editable)} ردیف:</span>${IMPORT_TYPES[kind].map(([v, label]) => `<button type="button" class="btn btn-ghost btn-sm" onclick="_importBulkType('${kind}','${v}')">همه ${label}</button>`).join('')}</div>` : ''}`;
+    ${selBar}
+    ${!selCount && editable ? `<div class="import-bulk"><span>نوع همین ${fa(editable)} ردیف:</span>${IMPORT_TYPES[kind].map(([v, label]) => `<button type="button" class="btn btn-ghost btn-sm" onclick="_importBulkType('${kind}','${v}')">همه ${label}</button>`).join('')}</div>` : ''}`;
   if (barOnly) return;
   box.innerHTML = `<div class="table-card rpi-table${kind === 'party' ? ' pi-table' : ''}"><table><thead>${view.head}</thead><tbody>${shown.slice(0, view.limit).map(view.rowHtml).join('')}</tbody></table></div>
     ${shown.length > view.limit ? `<div class="import-more"><span>${fa(view.limit)} ردیف از ${fa(shown.length)} نشان داده شد؛ همه ثبت می‌شوند.</span><button type="button" class="btn btn-ghost btn-sm" onclick="_importShowMore('${kind}')">نمایش ${fa(IMPORT_LIST_PAGE)} ردیف بیشتر</button></div>` : shown.length ? '' : '<div class="empty" style="padding:12px">ردیفی با این فیلتر نیست</div>'}`;
+  if (kind === 'party') {
+    const allCb = box.querySelector('.import-sel-all');
+    if (allCb) {
+      const pageEditable = shown.slice(0, view.limit).filter(r => _importCanType(kind, r));
+      allCb.checked = pageEditable.length > 0 && pageEditable.every(r => view.selected.has(r.row));
+      allCb.indeterminate = !allCb.checked && pageEditable.some(r => view.selected.has(r.row));
+    }
+  }
+}
+
+function _importToggleSelect(kind, rowNo, checked, shiftKey = false) {
+  const view = _importList[kind];
+  if (!view?.selected) return;
+  const shown = _importVisibleRows(kind).slice(0, view.limit).filter(r => _importCanType(kind, r));
+  if (shiftKey && view.lastRow != null) {
+    const a = shown.findIndex(r => r.row === view.lastRow);
+    const b = shown.findIndex(r => r.row === rowNo);
+    if (a >= 0 && b >= 0) {
+      const [lo, hi] = a < b ? [a, b] : [b, a];
+      for (let i = lo; i <= hi; i++) {
+        if (checked) view.selected.add(shown[i].row);
+        else view.selected.delete(shown[i].row);
+      }
+      view.lastRow = rowNo;
+      _importRenderList(kind);
+      return;
+    }
+  }
+  if (checked) view.selected.add(rowNo); else view.selected.delete(rowNo);
+  view.lastRow = rowNo;
+  _importRenderList(kind);
+}
+
+function _importToggleSelectAll(kind, checked) {
+  const view = _importList[kind];
+  if (!view?.selected) return;
+  const pageEditable = _importVisibleRows(kind).slice(0, view.limit).filter(r => _importCanType(kind, r));
+  pageEditable.forEach(r => { if (checked) view.selected.add(r.row); else view.selected.delete(r.row); });
+  _importRenderList(kind);
+}
+
+function _importClearSelection(kind) {
+  const view = _importList[kind];
+  if (!view?.selected) return;
+  view.selected.clear();
+  view.lastRow = null;
+  _importRenderList(kind);
+}
+
+function _importBulkSelectedType(kind, value) {
+  const view = _importList[kind];
+  if (!view?.selected?.size || !value) return;
+  view.selected.forEach(rowNo => view.picked.set(rowNo, value));
+  view.selected.clear();
+  view.lastRow = null;
+  _importApplyPicked(kind);
+  _importRenderList(kind);
+  _importTypesChanged(kind);
 }
 
 function _importSetFilter(kind, value) { Object.assign(_importList[kind], { filter: value, limit: IMPORT_LIST_PAGE }); _importRenderList(kind); }
@@ -8094,7 +8157,13 @@ function _partyImportUndo(d, batch, enqueue) {
     if (r?.supplier_id != null) linked.add(String(r.supplier_id));
   }));
   removed += drop('students', s => mine(s) && !linked.has(String(s.id))).length;
+  const busyStaff = new Set();
+  ['staff_payments', 'staff_adjustments', 'staff_reminders'].forEach(c => (Array.isArray(d[c]) ? d[c] : []).forEach(r => {
+    if (r?.staff_id != null) busyStaff.add(String(r.staff_id));
+  }));
+  removed += drop('staff', s => mine(s) && !busyStaff.has(String(s.id))).length;
   const left = new Set((d.students || []).filter(mine).map(s => String(s.id)));
+  (d.staff || []).filter(mine).forEach(s => left.add('staff:' + s.id));
   ['packages', 'purchases', 'wallet_tx'].forEach(c => (d[c] || []).filter(mine).forEach(r => left.add(String(r.student_id ?? r.supplier_id))));
   return { removed, kept: left.size };
 }
@@ -8627,7 +8696,7 @@ function openPartyImportModal() {
       <button type="button" class="btn btn-ghost btn-sm" onclick="previewPartyPaste()">بررسی متن چسبانده‌شده</button>
       <label>اگر نقش در فایل نبود
         <select class="form-select" id="party-import-role" onchange="_partyImportRefresh()">
-          <option value="">خودت تشخیص بده</option><option value="client">همه مشتری</option><option value="supplier">همه تأمین‌کننده</option>
+          <option value="">خودت تشخیص بده</option><option value="client">همه مشتری</option><option value="supplier">همه تأمین‌کننده</option><option value="both">همه هر دو (مشتری و تأمین‌کننده)</option><option value="staff">همه پرسنل</option>
         </select></label>
       <div class="party-import-date">${calendarDateFieldHtml('party-import-date', today, 'تاریخ مانده اول دوره')}</div>
     </div>
@@ -8734,8 +8803,12 @@ function renderPartyImportPreview() {
     ${_importFooterCheck(_partyImportFile, map.balance, rows.reduce((n, r) => (r.status === 'new' || r.status === 'exists' ? n + r.debit - r.credit : n), 0), typeof _rialTomanDivisor === 'function' ? _rialTomanDivisor(_partyImportFile?.money) : (_partyImportFile?.money === 'rial' && _mainCurrency() === 'تومان' ? 10 : 1))}
     ${t.unread ? `<div class="svc-imp-warn-banner">⚠️ <strong>مبلغ ${fa(t.unread)} ردیف</strong> خوانده نشد و مانده‌شان ثبت نمی‌شود. عدد را در فایل درست کن یا ستون دیگری انتخاب کن.</div>` : ''}
     ${_importListHtml('party')}`;
-  _importList.party.head = '<tr><th>ردیف</th><th>نام</th><th>نقش</th><th>موبایل</th><th>بدهکار</th><th>بستانکار</th><th>وضعیت</th></tr>';
-  _importList.party.rowHtml = r => `<tr class="${r.status === 'new' || r.status === 'exists' ? '' : 'rpi-row-off'}">
+  _importList.party.head = '<tr><th class="import-sel-col"><input type="checkbox" class="import-sel-all" aria-label="انتخاب همه ردیف‌های این صفحه" onchange="_importToggleSelectAll(\'party\',this.checked)"></th><th>ردیف</th><th>نام</th><th>نقش</th><th>موبایل</th><th>بدهکار</th><th>بستانکار</th><th>وضعیت</th></tr>';
+  _importList.party.rowHtml = r => {
+    const canSel = _importCanType('party', r);
+    const isSel = canSel && _importList.party.selected?.has(r.row);
+    return `<tr class="${r.status === 'new' || r.status === 'exists' ? (isSel ? 'is-selected' : '') : 'rpi-row-off'}">
+        <td class="import-sel-col">${canSel ? `<input type="checkbox" class="import-sel-row" aria-label="انتخاب ${escapeHtml(r.name || '')}"${isSel ? ' checked' : ''} onclick="_importToggleSelect('party',${r.row},this.checked,event.shiftKey)">` : ''}</td>
         <td style="color:var(--text3)">${fa(r.row)}</td>
         <td>${escapeHtml([r.name, r.lname].filter(Boolean).join(' ') || '—')}${_importLinkHtml('party', r, r.apart ? 'شخص جدا ساخته می‌شود' : `قبلی: ${side(prior.get(String(r.existingId)) || 0)} ← جمع: <b>${side((prior.get(String(r.existingId)) || 0) + r.debit - r.credit)}</b>`)}</td>
         <td>${_importTypeCellHtml('party', r)}</td>
@@ -8744,11 +8817,16 @@ function renderPartyImportPreview() {
         <td>${r.credit ? fmt(r.credit) : '—'}</td>
         <td>${statusTag(r)}${r.amountWarn ? ' <span class="tag svc-imp-bad">مبلغ نامعتبر</span>' : ''}</td>
       </tr>`;
+  };
   _importRenderList('party');
 }
 
 function _partyImportPeopleText(t) {
-  return `${fa(t.clients)} مشتری · ${fa(t.suppliers)} تأمین‌کننده${t.unknown ? ` · ${fa(t.unknown)} نامشخص` : ''}`;
+  const parts = [`${fa(t.clients)} مشتری`, `${fa(t.suppliers)} تأمین‌کننده`];
+  if (t.both) parts.push(`${fa(t.both)} هر دو`);
+  if (t.staff) parts.push(`${fa(t.staff)} پرسنل`);
+  if (t.unknown) parts.push(`${fa(t.unknown)} نامشخص`);
+  return parts.join(' · ');
 }
 
 // همه اشخاص و مانده‌ها یکجا ساخته می‌شوند؛ ذخیره و صف سرور فقط یک بار (نه برای هر نفر).
@@ -8764,10 +8842,47 @@ function _partyImportCommit(rows, { date, note, batchId, currency, enqueue }) {
   };
   const ids = {};
   const next = c => (ids[c] ||= _idAllocator(c))();
-  const out = { students: [], packages: [], purchases: [], wallet_tx: [] };
+  const out = { students: [], staff: [], packages: [], purchases: [], wallet_tx: [] };
   const changed = new Set();
-  let people_added = 0, skipped = 0;
+  const existingStaff = Array.isArray(_db.staff) ? _db.staff : (_db.staff = []);
+  const staffKey = (n, l) => _importCleanName([n, l].filter(Boolean).join(' ')).toLowerCase();
+  const staffByName = new Set(existingStaff.map(st => staffKey(st?.name, st?.lname)).filter(Boolean));
+  const staffByPhone = new Set(existingStaff.map(st => _tpPhoneCanonical(st?.phone)).filter(Boolean));
+  let people_added = 0, staff_added = 0, skipped = 0;
   for (const r of rows) {
+    if (r.role === 'staff') {
+      const ph = _tpPhoneCanonical(r.phone);
+      const nk = staffKey(r.name, r.lname);
+      if ((ph && staffByPhone.has(ph)) || (nk && staffByName.has(nk))) { skipped++; continue; }
+      const balNote = r.debit > 0 ? `مانده اول دوره: ${fmt(r.debit)} ${currency} بدهکار`
+        : r.credit > 0 ? `مانده اول دوره: ${fmt(r.credit)} ${currency} بستانکار` : '';
+      const stRow = {
+        id: next('staff'),
+        name: r.name,
+        lname: r.lname || '',
+        phone: ph || '',
+        email: '',
+        card_number: '',
+        person_type: 'personnel',
+        work_mode: 'onsite',
+        role_id: null,
+        roles: [],
+        salary: 0,
+        start_date: date,
+        payment_timing: 'end',
+        note: [note, balNote].filter(Boolean).join(' · '),
+        import_batch: batchId,
+        created_at: now,
+        updated_at: now,
+      };
+      existingStaff.push(stRow);
+      out.staff.push(stRow);
+      if (ph) staffByPhone.add(ph);
+      if (nk) staffByName.add(nk);
+      staff_added++;
+      people_added++;
+      continue;
+    }
     const supplier = r.role !== 'client', client = r.role !== 'supplier';
     let s = r.existingId == null ? null : people.get(String(r.existingId));
     if (!s) {
@@ -8809,9 +8924,10 @@ function _partyImportCommit(rows, { date, note, batchId, currency, enqueue }) {
   }
   for (const c of ['packages', 'purchases', 'wallet_tx']) if (out[c].length) _db[c] = (_db[c] || []).concat(out[c]);
   enqueue('students', [...out.students, ...changed]);
+  if (out.staff.length) enqueue('staff', out.staff);
   for (const c of ['packages', 'purchases', 'wallet_tx']) enqueue(c, out[c]);
-  return { people: people_added, openings: out.packages.length + out.purchases.length + out.wallet_tx.length, skipped,
-    remind: rows.filter(r => r.existingId != null && (r.debit || r.credit)).map(r => r.existingId) };
+  return { people: people_added, staff: staff_added, openings: out.packages.length + out.purchases.length + out.wallet_tx.length, skipped,
+    remind: rows.filter(r => r.role !== 'staff' && r.existingId != null && (r.debit || r.credit)).map(r => r.existingId) };
 }
 
 async function applyPartyImport() {

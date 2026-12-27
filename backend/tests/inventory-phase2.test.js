@@ -206,3 +206,64 @@ test('phase2: sequential multi-warehouse Holoo import preserves non-zero stock w
   assert.equal(zeroed.skippedZero, 0);
   assert.equal(db.package_types[0].stock_qty, 0);
 });
+
+test('phase2: party import supports staff role, both (client+supplier), undo of imported staff, and multi-select bulk role UI', () => {
+  const db = { students: [], staff: [], packages: [], purchases: [], wallet_tx: [], staff_payments: [], staff_adjustments: [], staff_reminders: [] };
+  const ctx = stockContext(db);
+  ctx._tpPhoneCanonical = v => String(v || '').replace(/\D/g, '');
+  ctx._newStudentRow = (p, id, now) => ({ id, ...p, created_at: now, updated_at: now });
+  ctx._partyRoles = s => ({ is_client: s?.is_client !== false, is_supplier: !!s?.is_supplier });
+  ctx._idAllocator = () => { let n = 1; return () => n++; };
+  ctx._importSourceOf = () => '1';
+  ctx._recordDeletedItems = () => {};
+  ctx.fmt = n => Number(n).toLocaleString('en-US');
+  vm.runInContext([
+    extract(finance, '_partyImportBusyIds'),
+    extract(finance, '_partyImportUndo'),
+    extract(finance, '_partyImportCommit'),
+  ].join('\n'), ctx);
+
+  const rows = ctx._partyImportFromRows([
+    ['نام', 'موبایل', 'نقش', 'مانده بدهکار', 'مانده بستانکار'],
+    ['سارا احمدی', '09121110001', 'پرسنل', '', '5000000'],
+    ['شرکت پارس', '09121110002', 'مشتری و تامین کننده', '2000000', ''],
+  ], { defaultRole: 'client' });
+  assert.equal(rows[0].role, 'staff');
+  assert.equal(rows[1].role, 'both');
+
+  const totals = ctx._partyImportTotals(rows);
+  assert.equal(totals.staff, 1);
+  assert.equal(totals.both, 1);
+  assert.equal(totals.debit, 2000000);
+  assert.equal(totals.credit, 0); // مانده پرسنل در جمع بدهکار/بستانکار مشتری-تامین‌کننده قاطی نمی‌شود
+
+  const enqueued = [];
+  const res = ctx._partyImportCommit(rows, {
+    date: '1405/10/06',
+    note: 'ورود از اکسل',
+    batchId: 'pimp-test',
+    currency: 'تومان',
+    enqueue: (c, list) => enqueued.push([c, list.length]),
+  });
+  assert.equal(res.staff, 1);
+  assert.equal(db.staff.length, 1);
+  assert.equal(db.staff[0].name, 'سارا احمدی');
+  assert.match(db.staff[0].note, /5,000,000 تومان بستانکار/);
+  assert.equal(db.students.length, 1);
+  assert.equal(db.students[0].is_client, true);
+  assert.equal(db.students[0].is_supplier, true);
+
+  // برگرداندن ورود باید هم مشتری/تامین‌کننده و هم پرسنل همین ورود را پاک کند
+  const undone = ctx._partyImportUndo(db, { id: 'pimp-test' }, () => {});
+  assert.equal(db.staff.length, 0);
+  assert.equal(db.students.length, 0);
+  assert.ok(undone.removed >= 2);
+
+  // سیم‌کشی انتخاب چندتایی و نقش گروهی
+  assert.match(finance, /function _importToggleSelect\(/);
+  assert.match(finance, /function _importToggleSelectAll\(/);
+  assert.match(finance, /function _importBulkSelectedType\(/);
+  assert.match(finance, /class="import-sel-all"/);
+  assert.match(finance, /\['staff', '🧑‍💼 پرسنل'\]/);
+  assert.match(css, /\.import-bulk\.is-selected/);
+});

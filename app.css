@@ -9937,6 +9937,10 @@ button.sup-cat-kpi:hover, .sup-cat-kpi.is-active { border-color: var(--accent); 
 .import-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-block-start: 10px; }
 .import-bar, .import-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; }
 .import-bulk { margin-block-start: 8px; padding-block: 8px; padding-inline: 10px; border: 1px dashed var(--border2); border-radius: 10px; }
+.import-bulk.is-selected { border-style: solid; border-color: var(--accent); background: rgba(124, 106, 247, .12); }
+.import-sel-col { inline-size: 32px; text-align: center; padding-inline: 4px !important; }
+.import-sel-all, .import-sel-row { inline-size: 16px; block-size: 16px; accent-color: var(--accent); cursor: pointer; vertical-align: middle; }
+.pi-table tr.is-selected td { background: rgba(124, 106, 247, .1); }
 .import-bar .is-unknown:not(.active) { border-color: var(--red); color: var(--red); }
 .import-type { min-inline-size: 118px; padding-block: 4px; font-size: 12px; }
 .import-type.is-guess { border-color: var(--amber); }
