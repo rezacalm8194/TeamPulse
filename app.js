@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp42734782c7';
+const TP_ASSET_V = 'tp967556eb42';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp237c51a399','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tp1f727bd8be','app-finance.js':'tp2c489b100f','app-guide.js':'tp5f88d68cb3','app-ltr.css':'tpa56c0381fb','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tpa189bf0e20','app-todos.js':'tp1e7c3d8762','app.css':'tp8164381499','i18n-en.js':'tp5614ff6b3c','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp237c51a399','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tp1f727bd8be','app-finance.js':'tp2c489b100f','app-guide.js':'tpad331b8b57','app-ltr.css':'tpa56c0381fb','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp44662b2f2f','app-todos.js':'tp1e7c3d8762','app.css':'tpd6b210009e','i18n-en.js':'tp5614ff6b3c','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -79,7 +79,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'openAddSupplierStudent', 'openSupplierTransactions', '_suppliersShowMore',
   'openSupplierForm', 'openSupplierEditForm', 'saveSupplierForm',
   'openStockTab', 'openStockAdjustModal', 'openStockKardexModal', 'toggleStockTracking',
-  'openCatalogLabelModal', 'openCatalogInsightsModal'
+  'openCatalogLabelModal', 'openCatalogInsightsModal', 'openBarcodeRegisterModal'
 ].forEach(name => _tpLazyFor('app-suppliers.js', name));
 [
   'openPartyTxSendPanel', '_tpCheckPendingPartyLink', '_tpCheckReceivedStatements',
@@ -2635,6 +2635,7 @@ function _showScannerQuickAdd(code) {
   if (codeEl) codeEl.textContent = code;
   if (nameEl) nameEl.value = '';
   if (priceEl) priceEl.value = '';
+  _renderScannerMatches();
   box.hidden = false;
   nameEl?.focus();
 }
@@ -2649,9 +2650,9 @@ function _cancelScannerQuickAdd() {
   _tpScanLastAt = 0;
 }
 
-async function _submitScannerQuickAdd() {
+async function _submitScannerQuickAdd(existingId = null) {
   const code = _tpScanPendingCode;
-  const name = document.getElementById('tp-scan-qa-name')?.value.trim() || '';
+  const name = existingId != null ? _packageTypesList().find(pt => String(pt.id) === String(existingId))?.label || '' : document.getElementById('tp-scan-qa-name')?.value.trim() || '';
   const price = Math.max(0, Number(enDigits(document.getElementById('tp-scan-qa-price')?.value || '').replace(/[^\d.]/g, '')) || 0);
   if (!name) {
     showToast('نام کالا را وارد کنید', 'error');
@@ -2662,14 +2663,14 @@ async function _submitScannerQuickAdd() {
   if (_tpScanQuickBusy) return;
   _tpScanQuickBusy = true;
   let ok = false;
-  try { ok = await _tpScanOnQuickAdd(code, name, price); } finally { _tpScanQuickBusy = false; }
+  try { ok = await _tpScanOnQuickAdd(code, name, price, existingId); } finally { _tpScanQuickBusy = false; }
   // ساخته نشد: نام و قیمت نوشته‌شده می‌ماند تا کاربر درستش کند.
   if (!ok) return;
   _cancelScannerQuickAdd();
   _playScanBeep(true);
   _flashScannerFrame();
   const status = document.getElementById('tp-scan-status');
-  if (status) status.textContent = `✓ «${name}» ساخته و به سبد اضافه شد`;
+  if (status) status.textContent = existingId != null ? `✓ «${name}» اضافه شد` : `✓ «${name}» ساخته و به سبد اضافه شد`;
   _refreshScannerCartBar();
 }
 
@@ -2745,15 +2746,16 @@ async function openBarcodeScannerModal({ onDetect, title, continuous = false, ge
         </div>
       </div>
       ${canCamera ? '<div class="tp-scan-view"><video id="tp-scan-video" playsinline muted autoplay></video><span class="tp-scan-frame" aria-hidden="true"></span></div>' : ''}
-      <p class="tp-scan-status" id="tp-scan-status" role="status">${unknownCode ? 'این بارکد در فهرست کالاها نیست. نام و قیمت را بنویس تا کالا ساخته و به همین فرم اضافه شود.' : canCamera ? (continuous ? 'حالت صندوق آماده است — کالاها را پشت‌سرهم جلوی دوربین بگیر…' : 'دوربین را روی بارکد نگه دار…') : 'این مرورگر اسکن با دوربین ندارد؛ بارکدخوان (USB/بلوتوث) را بزن یا کد را تایپ کن.'}</p>
+      <p class="tp-scan-status" id="tp-scan-status" role="status">${unknownCode ? 'این بارکد در فهرست کالاها نیست. اگر کالا را از قبل داری، چند حرف از نامش را بنویس و انتخابش کن؛ وگرنه با نام و قیمت ساخته می‌شود.' : canCamera ? (continuous ? 'حالت صندوق آماده است — کالاها را پشت‌سرهم جلوی دوربین بگیر…' : 'دوربین را روی بارکد نگه دار…') : 'این مرورگر اسکن با دوربین ندارد؛ بارکدخوان (USB/بلوتوث) را بزن یا کد را تایپ کن.'}</p>
       <div class="tp-scan-quick-add" id="tp-scan-quick-add" hidden>
-        <div class="tp-scan-qa-title">بارکد <strong dir="ltr" id="tp-scan-qa-code"></strong> در کالاها نبود — سریع اضافه کن:</div>
+        <div class="tp-scan-qa-title">بارکد <strong dir="ltr" id="tp-scan-qa-code"></strong> در کالاها نبود. نام کالا را بنویس:</div>
         <div class="tp-scan-qa-fields">
           <input class="form-input" id="tp-scan-qa-name" placeholder="نام کالا *">
           <input class="form-input" id="tp-scan-qa-price" inputmode="numeric" dir="ltr" placeholder="قیمت فروش (${escapeHtml(typeof _curLabel === 'function' ? _curLabel() : 'تومان')})">
         </div>
+        <div class="tp-scan-matches" id="tp-scan-qa-matches" hidden></div>
         <div class="tp-scan-qa-actions">
-          <button type="button" class="btn btn-primary btn-sm" onclick="_submitScannerQuickAdd()">+ افزودن به سبد</button>
+          <button type="button" class="btn btn-primary btn-sm" onclick="_submitScannerQuickAdd()">+ ساخت کالای تازه</button>
           <button type="button" class="btn btn-ghost btn-sm" onclick="_cancelScannerQuickAdd()">رد کردن</button>
         </div>
       </div>
@@ -2773,6 +2775,11 @@ async function openBarcodeScannerModal({ onDetect, title, continuous = false, ge
   const input = document.getElementById('tp-scan-input');
   input.addEventListener('keydown', event => {
     if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); _submitBarcodeInput(); }
+  });
+  document.getElementById('tp-scan-qa-name').addEventListener('input', _renderScannerMatches);
+  document.getElementById('tp-scan-qa-matches').addEventListener('click', event => {
+    const row = event.target.closest('[data-match-id]');
+    if (row) void _submitScannerQuickAdd(row.dataset.matchId);
   });
   document.getElementById('tp-scan-quick-add').addEventListener('keydown', event => {
     if (event.key !== 'Enter' || event.target.tagName !== 'INPUT') return;
@@ -2925,11 +2932,11 @@ function _looksLikeBarcode(value) { return /^\d{8,}$/.test(_normalizeCatalogBarc
 // ساخت سریع کالا از بارکد ناشناس. فهرست کالا را فقط صاحب حساب عوض می‌کند؛ تغییر پرسنل به سرور نمی‌رسد.
 function _scanQuickAddFor(form) {
   if (_teamAccessSession()) return null;
-  return async (code, name, price) => {
-    const pt = await _createScannedProduct(code, name, price);
+  return async (code, name, price, existingId = null) => {
+    const pt = existingId != null ? await _useScannedCodeFor(code, existingId) : await _createScannedProduct(code, name, price);
     if (!pt) return false;
     if (form === 'invoice') return addInvoiceLineByProduct(pt);
-    return !!_npPickByBarcode(code, { silentMissing: true })?.ok;
+    return !!_npPickByBarcode(pt.barcode || pt.sku || code, { silentMissing: true })?.ok;
   };
 }
 
@@ -2954,6 +2961,83 @@ async function _createScannedProduct(code, name, price) {
   return allPkgTypes.find(x => String(x.id) === String(id)) || _findProductByBarcode(code);
 }
 
+// ── وصل کردن بارکد به کالای موجود (صفحه «ثبت سریع بارکد» و پنجره بارکد ناشناس) ──
+const _barcodeSearchCache = new WeakMap();
+function _barcodeSearchText(pt) {
+  const raw = [pt.label, pt.sku, pt.barcode, pt.category].filter(Boolean).join(' ');
+  const hit = _barcodeSearchCache.get(pt);
+  if (hit?.raw === raw) return hit;
+  const next = { raw, name: _invoiceSearchKey(pt.label), text: _invoiceSearchKey(raw) };
+  _barcodeSearchCache.set(pt, next);
+  return next;
+}
+
+// خدمت بارکد نمی‌گیرد.
+function _canHaveBarcode(pt) { return !!pt && !pt.archived && !!pt.label && (pt.item_kind !== 'service' || pt.track_stock === true); }
+
+// کالاهای همخوان با نوشته؛ اول بدون بارکد، بعد موجودی‌دار.
+function _barcodeItemMatches(query, { types = _packageTypesList(), limit = 30, stockOnly = false } = {}) {
+  const words = String(query || '').split(/[\s\u200c]+/).map(_invoiceSearchKey).filter(Boolean);
+  const whole = words.join('');
+  const found = [];
+  (types || []).forEach(pt => {
+    if (!_canHaveBarcode(pt)) return;
+    const stock = pt.track_stock === true ? Number(pt.stock_qty) || 0 : 0;
+    if (stockOnly && !(stock > 0)) return;
+    const key = _barcodeSearchText(pt);
+    if (!words.every(word => key.text.includes(word))) return;
+    found.push({ pt, rank: (pt.barcode ? 4 : 0) + (stock > 0 ? 0 : 2) + (whole && key.name.startsWith(whole) ? 0 : 1) });
+  });
+  // مقایسه ساده: با ده‌ها هزار کالا هم هنگام تایپ مکث نمی‌کند.
+  found.sort((a, b) => a.rank - b.rank || (a.pt.label < b.pt.label ? -1 : a.pt.label > b.pt.label ? 1 : 0));
+  return { items: found.slice(0, limit).map(row => row.pt), total: found.length };
+}
+
+// این عدد الان مال کدام کالاست؟ by: در فیلد بارکد نشسته یا کد کالاست (مثل برچسبی که هلو با کد خودش چاپ کرده).
+function _barcodeOwner(code) {
+  const pt = _findProductByBarcode(code);
+  if (!pt) return null;
+  const bare = v => _skuKey(_normalizeCatalogBarcode(v)).replace(/^0+/, '');
+  return { pt, by: pt.barcode && bare(pt.barcode) === bare(code) ? 'barcode' : 'sku' };
+}
+
+// رقم آخر بارکد ۱۳ رقمی، کنترل ۱۲ رقم اول است؛ یک رقم اشتباه در تایپ دستی را نشان می‌دهد.
+function _ean13Mistyped(code) {
+  if (!/^\d{13}$/.test(code)) return false;
+  return [...code].reduce((n, d, i) => n + Number(d) * (i % 2 ? 3 : 1), 0) % 10 !== 0;
+}
+
+async function _linkBarcodeToItem(id, code) {
+  await window.api.packageTypes.update({ id, barcode: _normalizeCatalogBarcode(code) });
+  allPkgTypes = await window.api.packageTypes.getAll();
+  return allPkgTypes.find(x => String(x.id) === String(id)) || null;
+}
+
+// انتخاب کالای موجود در پنجره بارکد ناشناس. کالایی که بارکد دیگری دارد (مثلاً کارتن) بدون پرسش عوض نمی‌شود.
+async function _useScannedCodeFor(code, id) {
+  const pt = _packageTypesList().find(x => String(x.id) === String(id));
+  if (!pt) return null;
+  if (pt.barcode) {
+    const choice = await _tpDialog({ title: 'این کالا بارکد دیگری دارد', message: `«${pt.label}» با بارکد ${pt.barcode} ثبت شده است. با بارکد تازه (${code}) چه کنم؟`,
+      buttons: [{ label: 'فقط همین بار اضافه شود', value: 'once', primary: true }, { label: 'بارکد عوض شود', value: 'replace' }, { label: 'انصراف', value: 'cancel' }] });
+    if (choice === 'once') return pt;
+    if (choice !== 'replace') return null;
+  }
+  const done = await _linkBarcodeToItem(id, code);
+  if (done) showToast(`بارکد برای «${done.label}» ثبت شد ✓`, 'success');
+  return done;
+}
+
+function _renderScannerMatches() {
+  const box = document.getElementById('tp-scan-qa-matches');
+  if (!box) return;
+  const q = document.getElementById('tp-scan-qa-name')?.value.trim() || '';
+  const { items } = q.length >= 2 ? _barcodeItemMatches(q, { limit: 6 }) : { items: [] };
+  box.hidden = !items.length;
+  box.innerHTML = items.length ? `<small>اگر یکی از این‌هاست، انتخابش کن تا بارکد روی همان بنشیند:</small>${items.map(pt =>
+    `<button type="button" class="tp-scan-match" data-match-id="${escapeHtml(String(pt.id))}"><span>${escapeHtml(pt.label)}</span><small>${[pt.sku ? `<bdi dir="ltr">${escapeHtml(pt.sku)}</bdi>` : '', pt.barcode ? 'بارکد دارد' : ''].filter(Boolean).join(' · ')}</small></button>`).join('')}` : '';
+}
+
 function _openUnknownBarcode(form, code) {
   _playScanBeep(false);
   const onQuickAdd = _scanQuickAddFor(form);
@@ -2969,9 +3053,10 @@ const HW_SCAN_AVG_GAP = 65;
 let _hwScan = null;
 
 function _hwScanForm() {
-  if (document.getElementById('tp-dialog-root')?.children.length) return document.querySelector('#np-svc-list, #invoice-lines') ? 'dialog' : '';
+  if (document.getElementById('tp-dialog-root')?.children.length) return document.querySelector('#np-svc-list, #invoice-lines, #bcr-list') ? 'dialog' : '';
   if (document.getElementById('tp-scan-overlay')) return 'overlay';
   if (document.getElementById('np-svc-list')) return 'sale';
+  if (document.getElementById('bcr-list')) return 'register';
   return document.getElementById('invoice-lines') ? 'invoice' : '';
 }
 
@@ -2981,7 +3066,7 @@ function _hwScanField(el) {
   if (el?.isContentEditable || tag === 'TEXTAREA') return 'text';
   if (tag !== 'INPUT' || /^(checkbox|radio|button|submit|color|range|file)$/.test(el.type)) return 'free';
   if (/^tp-scan-qa-/.test(el.id)) return 'quickadd';
-  if (/^(np-svc-filter|np-student-search|invoice-customer)$/.test(el.id) || (el.dataset.invoiceLookup === 'product' && el.closest('#invoice-lines'))) return 'code';
+  if (/^(np-svc-filter|np-student-search|invoice-customer|bcr-code|bcr-search)$/.test(el.id) || (el.dataset.invoiceLookup === 'product' && el.closest('#invoice-lines'))) return 'code';
   if (/^(np-current|np-initial|invoice-initial|invoice-discount)$/.test(el.id)) return 'number';
   return /^(numeric|decimal)$/.test(el.getAttribute('inputmode') || '') && el.closest('#np-svc-list, #np-new-service-fields, #invoice-lines') ? 'number' : 'text';
 }
@@ -3046,13 +3131,14 @@ function _hwScanRestore({ el, kind, value, selected, autoPay }) {
     _closeInvoiceLookup(el);
     return;
   }
-  el.value = el.id === 'np-svc-filter' ? '' : value;
+  el.value = /^(np-svc-filter|bcr-code)$/.test(el.id) ? '' : value;
   el.dispatchEvent(new Event('input', { bubbles: true }));
   window._npAutoPayFull = autoPay; // نوشته بارکدخوان، «مبلغ را خودم نوشتم» نیست
 }
 
 async function _hwScanSubmit(form, code) {
   if (form === 'overlay') return _barcodeDetected(code, true);
+  if (form === 'register') return _barcodeRegisterScan(code);
   const res = form === 'sale' ? _npPickByBarcode(code, { silentMissing: true }) : await addInvoiceLineByBarcode(code, { silentMissing: true });
   if (res?.unknown) return _openUnknownBarcode(form, code);
   _playScanBeep(!!res?.ok);

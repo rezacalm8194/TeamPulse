@@ -2135,6 +2135,7 @@ async function _renderSuppliersCatalogTab(search) {
               ${typeof openRenewalPriceIncrease === 'function' ? '<button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openRenewalPriceIncrease()">📈 افزایش تمدیدها</button>' : ''}` : ''}
               ${PKG_TYPES.length ? `<div class="sup-tools-group-label">گزارش و چاپ</div>
               ${_canReadSales() ? '<button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openCatalogInsightsModal()">📊 تحلیل فروش و کالاهای راکد</button>' : ''}
+              ${!_teamAccessSession() ? '<button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openBarcodeRegisterModal()">⚡ ثبت سریع بارکد</button>' : ''}
               <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();_openSupCatLabelsFromTools()">🏷️ چاپ اتیکت و بارکد</button>` : ''}
               <div class="sup-tools-group-label">اکسل و اشتراک</div>
               ${!_teamAccessSession() ? '<button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openMigrationWizardModal()">🚀 انتقال از نرم‌افزار قبلی</button>' : ''}
@@ -5057,6 +5058,198 @@ async function saveBulkStocktake() {
 }
 
 // اسکن بارکد در تب‌های «کالا و خدمات» و «انبار و موجودی»
+// ── ثبت سریع بارکد: جعبه را اسکن کن، کالا را پیدا کن، بعدی. (یا برعکس: اول کالا، بعد اسکن) ──
+let _bcr = null; // { code, itemId, stockOnly, log, busy, timer }
+
+function _barcodeRegisterStats(types = _packageTypesList()) {
+  const all = (types || []).filter(_canHaveBarcode);
+  const left = all.filter(pt => !pt.barcode);
+  return { total: all.length, done: all.length - left.length, left: left.length, leftStock: left.filter(pt => pt.track_stock === true && Number(pt.stock_qty) > 0).length };
+}
+
+function openBarcodeRegisterModal() {
+  if (_teamAccessSession()) { showToast('ثبت بارکد فقط با حساب مدیر انجام می‌شود', 'error'); return; }
+  const stats = _barcodeRegisterStats();
+  if (!stats.total) { showToast('اول کالاها را وارد کن یا بساز', 'error'); return; }
+  _bcr = { code: '', itemId: '', stockOnly: stats.leftStock > 0, log: [], busy: false, timer: 0 };
+  openModal('⚡ ثبت سریع بارکد', `<div class="bcr-wrap">
+    <p class="reorder-intro">بارکد روی جعبه را بزن، بعد کالایش را انتخاب کن. برعکسش هم می‌شود: اول کالا، بعد بارکد. هر ثبت همان لحظه ذخیره می‌شود.</p>
+    <div class="bcr-progress" id="bcr-progress"></div>
+    <div class="stocktake-find"><input class="form-input" id="bcr-code" dir="ltr" inputmode="numeric" autocomplete="off" placeholder="بارکد + Enter" aria-label="بارکد جعبه">
+      <button type="button" class="btn btn-ghost tp-scan-btn" onclick="scanBarcodeRegister()" title="اسکن با دوربین" aria-label="اسکن با دوربین">📷</button></div>
+    <p class="bcr-status" id="bcr-status" role="status"></p>
+    <input class="form-input" id="bcr-search" autocomplete="off" placeholder="چند حرف از نام یا کد کالا…" aria-label="جستجوی کالا">
+    <label class="bcr-stock"><input type="checkbox" id="bcr-stock-only"${_bcr.stockOnly ? ' checked' : ''}> فقط کالاهای موجودی‌دار</label>
+    <div class="bcr-list" id="bcr-list"></div>
+    <div class="bcr-log" id="bcr-log"></div>
+  </div>`, [{ label: 'پایان', cls: 'btn-primary', action: 'closeBarcodeRegister()' }]);
+  const code = document.getElementById('bcr-code'), search = document.getElementById('bcr-search');
+  code.addEventListener('keydown', event => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    const value = code.value;
+    code.value = '';
+    void _barcodeRegisterScan(value, true);
+  });
+  search.addEventListener('input', () => { clearTimeout(_bcr.timer); _bcr.timer = setTimeout(_renderBarcodeRegister, 120); });
+  search.addEventListener('keydown', event => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    const { items } = _barcodeRegisterItems();
+    if (items.length === 1) void _barcodeRegisterPick(items[0].id);
+  });
+  document.getElementById('bcr-stock-only').addEventListener('change', event => { _bcr.stockOnly = event.target.checked; _renderBarcodeRegister(); });
+  document.getElementById('bcr-list').addEventListener('click', event => {
+    const row = event.target.closest('[data-bcr-id]');
+    if (row) void _barcodeRegisterPick(row.dataset.bcrId);
+  });
+  document.getElementById('bcr-log').addEventListener('click', event => {
+    const btn = event.target.closest('[data-bcr-undo]');
+    if (btn) void _barcodeRegisterUndo(Number(btn.dataset.bcrUndo));
+  });
+  _barcodeRegisterStatus('');
+  _renderBarcodeRegister();
+  code.focus();
+}
+
+function _barcodeRegisterItems() {
+  return _barcodeItemMatches(document.getElementById('bcr-search')?.value || '', { limit: 40, stockOnly: _bcr.stockOnly });
+}
+
+function _barcodeRegisterStatus(text, kind = '') {
+  const el = document.getElementById('bcr-status');
+  if (!el) return;
+  const picked = _bcr.itemId ? _packageTypesList().find(pt => String(pt.id) === _bcr.itemId) : null;
+  el.className = 'bcr-status' + (kind ? ' is-' + kind : '');
+  el.textContent = text || (_bcr.code ? `بارکد ${_bcr.code} تازه است؛ کالایش را از فهرست انتخاب کن.`
+    : picked ? `«${picked.label}» انتخاب شد؛ حالا بارکد جعبه‌اش را بزن.` : 'منتظر بارکد…');
+}
+
+function _renderBarcodeRegister() {
+  const list = document.getElementById('bcr-list');
+  if (!_bcr || !list) return;
+  const { items, total } = _barcodeRegisterItems();
+  list.innerHTML = items.length ? items.map(pt => {
+    const on = String(pt.id) === _bcr.itemId;
+    const info = [pt.sku ? `کد <bdi dir="ltr">${escapeHtml(pt.sku)}</bdi>` : 'بدون کد', pt.track_stock === true ? `موجودی ${fa(_stockQty(pt.stock_qty))}` : '', pt.barcode ? `بارکد <bdi dir="ltr">${escapeHtml(pt.barcode)}</bdi>` : ''].filter(Boolean).join(' · ');
+    return `<button type="button" class="bcr-row${on ? ' is-on' : ''}${pt.barcode ? ' has-barcode' : ''}" data-bcr-id="${escapeHtml(String(pt.id))}" aria-pressed="${on}"><strong>${escapeHtml(pt.label)}</strong><small>${info}</small></button>`;
+  }).join('') + (total > items.length ? `<p class="bcr-more">${fa(total - items.length)} کالای دیگر؛ نام را دقیق‌تر بنویس.</p>` : '')
+    : `<p class="bcr-more">کالایی پیدا نشد.${_bcr.stockOnly ? ' شاید موجودی ندارد؛ تیک «فقط کالاهای موجودی‌دار» را بردار.' : ''}</p>`;
+  const s = _barcodeRegisterStats();
+  document.getElementById('bcr-progress').innerHTML = `<div class="bcr-bar"><span style="inline-size:${s.total ? Math.round(s.done / s.total * 100) : 0}%"></span></div>
+    <small>${fa(s.done)} کالا بارکد دارد · ${fa(s.left)} مانده${s.leftStock ? ` (${fa(s.leftStock)} موجودی‌دار)` : ''}</small>`;
+  document.getElementById('bcr-log').innerHTML = _bcr.log.length ? `<b>ثبت‌های همین بار (${fa(_bcr.log.length)})</b>${_bcr.log.slice(-8).reverse().map(row =>
+    `<div class="bcr-log-row"><span>${escapeHtml(row.label)}</span><bdi dir="ltr">${escapeHtml(row.code)}</bdi><button type="button" class="btn btn-ghost btn-sm" data-bcr-undo="${row.n}">↩ برگردان</button></div>`).join('')}` : '';
+}
+
+// بارکد از هر راهی: بارکدخوان، دوربین یا تایپ. پیش از ثبت با بارکد و کد همه کالاها سنجیده می‌شود.
+async function _barcodeRegisterScan(value, typed = false) {
+  const state = _bcr;
+  const code = _normalizeCatalogBarcode(value);
+  if (!state || state.busy || !code) return;
+  if (code.length < 3) { _barcodeRegisterStatus('این عدد برای بارکد خیلی کوتاه است.', 'bad'); return; }
+  const owner = _barcodeOwner(code);
+  if (owner) {
+    const same = String(owner.pt.id) === state.itemId;
+    if (state.itemId && !same) {
+      const picked = _packageTypesList().find(pt => String(pt.id) === state.itemId);
+      _playScanBeep(false);
+      if (owner.by === 'sku') {
+        _barcodeRegisterStatus(`⚠️ ${code} کد کالای «${owner.pt.label}» است، نه «${picked?.label || ''}». ثبت نشد.`, 'bad');
+        return;
+      }
+      state.busy = true;
+      let move = false;
+      try { move = await tpConfirm(`این بارکد قبلاً برای «${owner.pt.label}» ثبت شده است.\n\nاز آن برداشته و برای «${picked?.label || ''}» ثبت شود؟`, { okText: 'بله، جابه‌جا کن', cancelText: 'نه' }); } finally { state.busy = false; }
+      if (_bcr !== state) return;
+      if (!move) { _barcodeRegisterStatus('چیزی عوض نشد.', ''); return; }
+      return _barcodeRegisterLink(state.itemId, code, owner.pt);
+    }
+    state.code = '';
+    if (same) state.itemId = '';
+    _playScanBeep(true);
+    _barcodeRegisterStatus(owner.by === 'sku' ? `✓ این برچسب، کد کالای «${owner.pt.label}» است و در فروش شناخته می‌شود؛ کاری لازم نیست.` : `✓ این بارکد قبلاً برای «${owner.pt.label}» ثبت شده است.`, 'ok');
+    _renderBarcodeRegister();
+    return;
+  }
+  if (typed && _ean13Mistyped(code)) {
+    state.busy = true;
+    let sure = false;
+    try { sure = await tpConfirm(`رقم‌های ${code} با هم نمی‌خوانند؛ شاید یک رقم اشتباه نوشته شده. همین ثبت شود؟`, { okText: 'همین درست است', cancelText: 'دوباره می‌نویسم' }); } finally { state.busy = false; }
+    if (_bcr !== state || !sure) return;
+  }
+  state.code = code;
+  if (state.itemId) return _barcodeRegisterLink(state.itemId, code);
+  _playScanBeep(true);
+  _barcodeRegisterStatus('');
+  const search = document.getElementById('bcr-search');
+  if (search) { search.value = ''; search.focus(); }
+  _renderBarcodeRegister();
+}
+
+async function _barcodeRegisterPick(id) {
+  if (!_bcr || _bcr.busy) return;
+  if (_bcr.code) return _barcodeRegisterLink(String(id), _bcr.code);
+  _bcr.itemId = _bcr.itemId === String(id) ? '' : String(id);
+  _barcodeRegisterStatus('');
+  _renderBarcodeRegister();
+}
+
+async function _barcodeRegisterLink(id, code, takenFrom = null) {
+  const state = _bcr;
+  const pt = _packageTypesList().find(x => String(x.id) === String(id));
+  if (!state || state.busy || !pt) return;
+  state.busy = true;
+  try {
+    const before = pt.barcode || '';
+    if (before && !await tpConfirm(`«${pt.label}» بارکد دیگری دارد (${before}).\n\nبا ${code} عوض شود؟`, { okText: 'عوض شود', cancelText: 'نه' })) return;
+    if (_bcr !== state) return;
+    if (takenFrom) await _linkBarcodeToItem(takenFrom.id, '');
+    await _linkBarcodeToItem(id, code);
+    state.log.push({ n: state.log.length ? state.log.at(-1).n + 1 : 1, id: String(id), label: pt.label, code, before, from: takenFrom ? { id: String(takenFrom.id), code: takenFrom.barcode || code } : null });
+    state.code = '';
+    state.itemId = '';
+    _suppliersListRenderKey = '';
+    _playScanBeep(true);
+  } finally { state.busy = false; }
+  if (_bcr !== state) return;
+  _barcodeRegisterStatus(`✓ بارکد ${code} برای «${pt.label}» ثبت شد. بعدی را بزن.`, 'ok');
+  const search = document.getElementById('bcr-search');
+  if (search) search.value = '';
+  _renderBarcodeRegister();
+  document.getElementById('bcr-code')?.focus();
+}
+
+// فقط اگر بارکد هنوز همانی است که این‌جا ثبت شد؛ وگرنه ویرایش بعدی کاربر پاک می‌شد.
+async function _barcodeRegisterUndo(n) {
+  const state = _bcr;
+  const row = state?.log.find(item => item.n === n);
+  if (!row || state.busy) return;
+  const pt = _packageTypesList().find(x => String(x.id) === row.id);
+  state.busy = true;
+  try {
+    if (pt && _skuKey(pt.barcode) === _skuKey(row.code)) {
+      await _linkBarcodeToItem(row.id, row.before);
+      if (row.from) await _linkBarcodeToItem(row.from.id, row.from.code);
+      _barcodeRegisterStatus(`↩ ثبت «${row.label}» برگردانده شد.`, '');
+    } else _barcodeRegisterStatus(`بارکد «${row.label}» بعداً عوض شده و دست نخورد.`, 'bad');
+    state.log = state.log.filter(item => item !== row);
+    _suppliersListRenderKey = '';
+  } finally { state.busy = false; }
+  if (_bcr === state) _renderBarcodeRegister();
+}
+
+function scanBarcodeRegister() {
+  openBarcodeScannerModal({ title: '📷 اسکن بارکد جعبه', onDetect: code => _barcodeRegisterScan(code) });
+}
+
+async function closeBarcodeRegister() {
+  const changed = !!_bcr?.log.length;
+  closeModal();
+  _bcr = null;
+  if (changed && currentPage === 'suppliers') await renderSuppliers(currentSuppliersSearch());
+}
+
 function _suppliersScanBarcode() {
   openBarcodeScannerModal({ title: '📷 اسکن بارکد کالا', onDetect: _suppliersHandleScannedCode });
 }

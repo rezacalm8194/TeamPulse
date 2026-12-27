@@ -9985,8 +9985,33 @@ button.sup-cat-kpi:hover, .sup-cat-kpi.is-active { border-color: var(--accent); 
 }
 .tp-scan-status { margin: 0; font-size: 12.5px; color: var(--text2); line-height: 1.7; }
 .tp-scan-manual { display: flex; gap: 8px; }
+/* پرسشی که از پنجره اسکن باز می‌شود باید روی آن بیاید، نه پشتش */
+body:has(#tp-scan-overlay) #tp-dialog-root { z-index: 100600; }
+.tp-scan-matches { display: flex; flex-direction: column; gap: 4px; max-block-size: 34vh; overflow-y: auto; }
+.tp-scan-matches[hidden] { display: none; }
+.tp-scan-matches > small { color: var(--text2); font-size: .74rem; }
+.tp-scan-match, .bcr-row { flex-shrink: 0; display: flex; justify-content: space-between; align-items: center; gap: 10px; inline-size: 100%; min-block-size: 42px; padding-block: 7px; padding-inline: 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg2); color: var(--text); font: inherit; font-size: 13px; text-align: start; cursor: pointer; }
+.tp-scan-match small, .bcr-row small { flex-shrink: 0; color: var(--text2); font-size: 11.5px; }
+.tp-scan-match:hover, .bcr-row:hover, .bcr-row.is-on { border-color: var(--accent); }
+.bcr-row.is-on { background: rgba(124,106,247,.12); }
+.bcr-row.has-barcode { opacity: .65; }
+.bcr-row strong { font-weight: 600; overflow-wrap: anywhere; }
+.bcr-wrap { display: flex; flex-direction: column; gap: 9px; }
+.bcr-wrap .reorder-intro { margin: 0; }
+.bcr-progress small, .bcr-more { color: var(--text2); font-size: 12px; }
+.bcr-bar { block-size: 6px; margin-block-end: 4px; border-radius: 99px; background: var(--bg3); overflow: hidden; }
+.bcr-bar span { display: block; block-size: 100%; background: var(--green, #22c55e); }
+.bcr-status { margin: 0; padding-block: 8px; padding-inline: 11px; border-radius: 10px; background: var(--bg3); font-size: 13px; line-height: 1.7; }
+.bcr-status.is-ok { background: rgba(34,197,94,.13); }
+.bcr-status.is-bad { background: rgba(239,68,68,.12); }
+.bcr-stock { display: flex; align-items: center; gap: 6px; font-size: 12.5px; cursor: pointer; }
+.bcr-list { display: flex; flex-direction: column; gap: 5px; max-block-size: 38vh; overflow-y: auto; }
+.bcr-more { margin: 0; padding-block: 6px; }
+.bcr-log { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
+.bcr-log-row { display: flex; align-items: center; gap: 8px; }
+.bcr-log-row span { flex: 1; min-inline-size: 0; overflow-wrap: anywhere; }
+@media (max-width: 600px) { .bcr-row { flex-direction: column; align-items: flex-start; gap: 2px; } }
 .tp-scan-manual[hidden] { display: none; }
-.is-scan-hit { outline: 2px solid var(--green, #22c55e); outline-offset: 1px; }
 .tp-scan-manual .form-input { flex: 1 1 auto; min-inline-size: 0; }
 .sp-items-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; }
 .supplier-order-share {
