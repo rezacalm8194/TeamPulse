@@ -210,6 +210,7 @@
     'خروج از تمام‌صفحه': 'Exit full screen',
     'جایگزین کن': 'Replace',
     '✨ پیشنهاد مرتب‌سازی': '✨ Suggested version',
+    'فقط برای خط‌های انتخاب‌شده؛ بقیه یادداشت دست نمی‌خورد.': 'Only for the selected lines; the rest of the note stays as it is.',
     'متن خودت هنوز عوض نشده است.': 'Your own text has not changed yet.',
     '✨ در حال مرتب‌سازی… معمولاً چند ثانیه طول می‌کشد.': '✨ Tidying up… this usually takes a few seconds.',
     'متن مرتب‌شده جایگزین شد.': 'The tidied text is in place.',
