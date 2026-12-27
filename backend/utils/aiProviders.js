@@ -23,6 +23,8 @@ const BACKUP_TIMEOUT_MS = 18000;
 // عکس در پس‌زمینه خوانده می‌شود (aiJobs) و به سقف وب‌سرور محدود نیست.
 const IMAGE_TIMEOUTS_MS = [90000, 60000];
 const MAX_MODELS = 2000;
+const AVALAI_PUBLIC_MODELS_URL = 'https://api.avalai.ir/public/models';
+const PRICING_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const TEHRAN_OFFSET_MS = 3.5 * 60 * 60 * 1000;
 // درخواستی که پاسخ قطعی «نه» گرفته هزینه ندارد و در سقف شمرده نمی‌شود.
 const COUNTED = "status IN ('pending','ok','timeout')";
@@ -111,6 +113,7 @@ function monthStart(now) {
 
 function createAiService(db, { fetchImpl = (...args) => fetch(...args), now = () => Date.now() } = {}) {
   ensureAiSchema(db);
+  let pricingCache = null;
 
   const providerRow = id => db.prepare('SELECT * FROM ai_providers WHERE id=?').get(String(id || ''));
 
@@ -219,6 +222,67 @@ function createAiService(db, { fetchImpl = (...args) => fetch(...args), now = ()
     const failed = db.prepare("SELECT COUNT(*) n FROM ai_usage WHERE created_at>=? AND status IN ('failed','timeout')").get(since).n;
     const today = db.prepare(`SELECT COUNT(*) n FROM ai_usage WHERE created_at>=? AND ${COUNTED}`).get(dayStart(now())).n;
     return { ...total, failed, today };
+  }
+
+  function usageByKind() {
+    const since = monthStart(now());
+    const rows = db.prepare(`
+      SELECT kind, COUNT(*) requests, COALESCE(SUM(input_tokens),0) input_tokens, COALESCE(SUM(output_tokens),0) output_tokens
+      FROM ai_usage WHERE created_at>=? AND ${COUNTED} GROUP BY kind`).all(since);
+    const out = {};
+    for (const k of KINDS) out[k] = { requests: 0, input_tokens: 0, output_tokens: 0 };
+    for (const r of rows) {
+      if (out[r.kind]) out[r.kind] = { requests: r.requests, input_tokens: r.input_tokens, output_tokens: r.output_tokens };
+    }
+    return out;
+  }
+
+  async function getPricing({ refresh = false } = {}) {
+    const ts = now();
+    const byKind = usageByKind();
+    if (!refresh && pricingCache && (ts - pricingCache.fetched_at) < PRICING_CACHE_TTL_MS) {
+      return { source: 'avalai', fetched_at: pricingCache.fetched_at, cached: true, models: pricingCache.models, usage_by_kind: byKind };
+    }
+    const num = v => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
+    try {
+      const response = await fetchImpl(AVALAI_PUBLIC_MODELS_URL, {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        redirect: 'error',
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!response.ok) throw new Error('http_' + response.status);
+      const body = await response.json();
+      const rows = Array.isArray(body?.data) ? body.data : Array.isArray(body) ? body : null;
+      if (!rows) throw new Error('bad_body');
+      const models = {};
+      for (const m of rows) {
+        if (!m || typeof m.id !== 'string' || !m.id || !m.pricing || typeof m.pricing !== 'object') continue;
+        const p = m.pricing;
+        const entry = {
+          mode: typeof m.mode === 'string' ? m.mode.slice(0, 40) : '',
+          input: num(p.input),
+          output: num(p.audio_output ?? p.output),
+          input_per_sec: num(p.input_cost_per_second),
+          output_per_sec: num(p.output_cost_per_second),
+          input_per_char: num(p.input_cost_per_character),
+        };
+        if (entry.input !== null || entry.output !== null || entry.input_per_sec !== null || entry.output_per_sec !== null || entry.input_per_char !== null) {
+          models[m.id.slice(0, 200)] = entry;
+        }
+      }
+      pricingCache = { fetched_at: ts, models };
+      return { source: 'avalai', fetched_at: ts, cached: false, models, usage_by_kind: byKind };
+    } catch (_) {
+      return {
+        source: 'avalai',
+        fetched_at: pricingCache?.fetched_at || null,
+        cached: !!pricingCache,
+        error: 'pricing_unavailable',
+        models: pricingCache?.models || {},
+        usage_by_kind: byKind,
+      };
+    }
   }
 
   // binary: پاسخ صدا، همان بایت‌ها
@@ -427,7 +491,7 @@ function createAiService(db, { fetchImpl = (...args) => fetch(...args), now = ()
     return attempt(user, feature, kind, provider, name, input, feature === 'admin_invoice_test' ? IMAGE_TIMEOUTS_MS[0] : PRIMARY_TIMEOUT_MS);
   }
 
-  return { listProviders, saveProvider, deleteProvider, getSettings, saveSettings, usage, listModels, available, run, runWith, testConnection };
+  return { listProviders, saveProvider, deleteProvider, getSettings, saveSettings, usage, getPricing, listModels, available, run, runWith, testConnection };
 }
 
 // مربع سرخ ۶۴×۶۴

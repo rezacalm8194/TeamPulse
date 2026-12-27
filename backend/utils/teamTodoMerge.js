@@ -2,7 +2,7 @@ const { scheduledKey } = require('./todoMerge');
 const { TODO_DEFAULT_STAFF_PERMISSIONS } = require('./teamPermissions');
 const { stripFinancePolicyForStaff } = require('../../app-allocations');
 const { isReviewer, keepReviewRules, reviewSnapshot, reviewerDecision, reviewerView } = require('./todoReview');
-const { completionEvidence } = require('./todoEvidence');
+const { completionEvidence, sanitizeCustomerSignature, signatureChange, signatureMode } = require('./todoEvidence');
 
 const MAX_TODO_TOMBSTONES = 4000;
 
@@ -42,6 +42,12 @@ function ownStaffIdsForGrant(data, grant) {
     if (staffId) ids.add(staffId);
   });
   return ids;
+}
+
+// A teammate already tied to a living staff row keeps that identity; only an unlinked old invite may claim one.
+function grantHasLinkedStaff(data, grant) {
+  const own = ownStaffIdsForGrant(data, grant);
+  return (Array.isArray(data?.staff) ? data.staff : []).some(staff => staff?.id != null && own.has(String(staff.id)));
 }
 
 function attachClaimedStaffId(grant, data, claimedStaffId) {
@@ -617,6 +623,20 @@ function teamTodoWriteApplied(oldTodo, savedTodo, incoming, operation) {
   return JSON.stringify(savedTodo) !== JSON.stringify(oldTodo);
 }
 
+// For rows built from the request itself: the signature fields replace whatever the client sent.
+function signatureFields(incoming, old, { manager = false } = {}) {
+  const has = (todo, key) => !!todo && Object.prototype.hasOwnProperty.call(todo, key);
+  const out = signatureChange(incoming, old, { manager });
+  // The manager decides whether a signature is needed; for a new row (no old one) its maker does.
+  if (old && !manager) {
+    if (has(old, 'requires_signature')) out.requires_signature = old.requires_signature;
+    else if (has(incoming, 'requires_signature')) out.requires_signature = 'none';
+  } else if (has(incoming, 'requires_signature')) {
+    out.requires_signature = signatureMode(incoming.requires_signature, old?.requires_signature);
+  }
+  return out;
+}
+
 function mergeAllowedTeamTodos(previousData, nextData, grant, operation = 'upsert') {
   if (!grant || !previousData || !nextData) return nextData;
   const memberEmail = grant.email;
@@ -660,6 +680,7 @@ function mergeAllowedTeamTodos(previousData, nextData, grant, operation = 'upser
   // خودش» (or a manager permission) — the operation name grants nothing.
   const canDeleteTodos = permissions.includes('todo_delete') ||
     permissions.includes('todo_manage_staff');
+  const managesSignatures = permissions.includes('todo_edit_manager') || permissions.includes('todo_manage_staff');
   const canCompleteAssigned = permissions.includes('todo_complete_own') ||
     permissions.includes('todo_edit_manager') ||
     permissions.includes('todo_manage_staff');
@@ -694,8 +715,8 @@ function mergeAllowedTeamTodos(previousData, nextData, grant, operation = 'upser
         (oldTodo.status === 'pending_review' || !permissions.includes('todo_edit_manager'))) {
       return reviewerDecision(oldTodo, incoming, { userId: grant.userId, memberEmail });
     }
-    const assignedToMember = todoAssignedToMember(oldTodo, memberEmail, ownStaffIds) ||
-      todoAssignedToMember(incoming, memberEmail, ownStaffIds);
+    // Whose task it is comes from the stored row; a request that names its sender as the assignee proves nothing.
+    const assignedToMember = todoAssignedToMember(oldTodo, memberEmail, ownStaffIds);
     // Whoever may tick their own tasks may also see them for that tick.
     const visible = todoVisibleToTeamMember(oldTodo, memberEmail, permissions, ownStaffIds, teamTodoCategoriesForGrant(grant), false) ||
       (assignedToMember && canCompleteAssigned);
@@ -715,7 +736,10 @@ function mergeAllowedTeamTodos(previousData, nextData, grant, operation = 'upser
       permissions.includes('todo_manage_staff')
     );
     const canEditManager = permissions.includes('todo_edit_manager');
-    if (canEditManager) return keepReviewRules({ ...oldTodo, ...incoming }, oldTodo, { mayChangeSetup: !assignedToMember });
+    if (canEditManager) return keepReviewRules({ ...oldTodo, ...incoming, ...signatureFields(incoming, oldTodo, { manager: true }) }, oldTodo, { mayChangeSetup: !assignedToMember && !todoAssignedToMember(incoming, memberEmail, ownStaffIds) });
+    const signature = canCompleteOwn || canReportOwn
+      ? signatureChange(incoming, oldTodo, { manager: managesSignatures }) : {};
+    if (signature.customer_signature == null && !oldTodo.customer_signature) delete signature.customer_signature;
     // A date moved forward in an edit is a reschedule, not a recurring tick.
     const isOwnEdit = canEditOwn && op === 'edit';
     const dateAdvanced = !isOwnEdit && scheduledKey(incoming) > scheduledKey(oldTodo);
@@ -727,6 +751,7 @@ function mergeAllowedTeamTodos(previousData, nextData, grant, operation = 'upser
         ...oldTodo,
         staff_report: incoming.staff_report || oldTodo.staff_report || '',
         report_updated_at: incoming.report_updated_at || oldTodo.report_updated_at || null,
+        ...signature,
       };
     }
     const nextDone = canCompleteOwn ? !!incoming.done : !!oldTodo.done;
@@ -763,6 +788,7 @@ function mergeAllowedTeamTodos(previousData, nextData, grant, operation = 'upser
         ? completionEvidence(incoming, oldTodo, { canRecordMoney: permissions.includes('payments') }) : {}),
       staff_report: canReportOwn ? (incoming.staff_report || oldTodo.staff_report || '') : oldTodo.staff_report,
       report_updated_at: canReportOwn ? (incoming.report_updated_at || oldTodo.report_updated_at || null) : oldTodo.report_updated_at,
+      ...signature,
       history: canCompleteOwn || canReportOwn ? (incoming.history || oldTodo.history) : oldTodo.history,
       updated_at: canCompleteOwn || canReportOwn || edited ? (incoming.updated_at || oldTodo.updated_at) : oldTodo.updated_at,
       ...(completedRecurringOccurrence ? {
@@ -772,6 +798,8 @@ function mergeAllowedTeamTodos(previousData, nextData, grant, operation = 'upser
         occurrence_date: incoming.occurrence_date || incoming.scheduled_date || incoming.date_jalali || oldTodo.occurrence_date,
         recurrence_parent_id: incoming.recurrence_parent_id || todoRootId(oldTodo),
         archived: false,
+        // The signature belongs to the finished turn, not to the next one.
+        ...(oldTodo.customer_signature || signature.customer_signature ? { customer_signature: null } : {}),
       } : {}),
     }, oldTodo);
   }).filter(Boolean);
@@ -798,8 +826,13 @@ function mergeAllowedTeamTodos(previousData, nextData, grant, operation = 'upser
       // The server records who made a teammate's task (delete rights depend on it).
       // A new row never arrives already approved.
       const root = previousTodos.find(old => String(old?.id) === String(todoRootId(todo)));
-      nextTodos.push(isCompletionSnapshot(todo) ? reviewSnapshot({ ...todo, ...completionEvidence(todo, null, { canRecordMoney: permissions.includes('payments') }) }, root) : {
+      nextTodos.push(isCompletionSnapshot(todo) ? reviewSnapshot({
+        ...todo,
+        ...completionEvidence(todo, null, { canRecordMoney: permissions.includes('payments') }),
+        ...signatureFields(todo, root, { manager: managesSignatures }),
+      }, root) : {
         ...(todo.done ? reviewSnapshot(todo, todo) : todo),
+        ...signatureFields(todo, null),
         created_by: grant.userId || todo.created_by,
         created_by_email: memberEmail,
       });
@@ -869,6 +902,7 @@ module.exports = {
   ownStaffRowsForGrant,
   ownStaffIdsForGrant,
   attachClaimedStaffId,
+  grantHasLinkedStaff,
   todoAssignedToMember,
   todoReviewedByMember,
   todoForTeamMember,
@@ -900,4 +934,5 @@ module.exports = {
   TEAM_STUDENT_RELATED_COLLECTIONS,
   isCompletionSnapshot,
   teamTodoWriteApplied,
+  sanitizeCustomerSignature,
 };

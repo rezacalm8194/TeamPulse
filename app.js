@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp4cf3cc8b39';
+const TP_ASSET_V = 'tp168a4c9ecc';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpc6548d116b','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp21b8afb9cb','app-finance.js':'tpecfbf9bef1','app-guide.js':'tp65bf3a5607','app-ltr.css':'tpa56c0381fb','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tpdb481b9b6d','app-todos.js':'tp1db75e3044','app.css':'tp5edeb44e5f','i18n-en.js':'tpf744ee33ea','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpee31153ca1','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp24308b0614','app-finance.js':'tpecfbf9bef1','app-guide.js':'tpda8d5bd5a4','app-ltr.css':'tpa56c0381fb','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tpdb481b9b6d','app-todos.js':'tp1e7c3d8762','app.css':'tp4609dce237','i18n-en.js':'tp4a50197c22','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -14061,6 +14061,8 @@ async function _toggleChecklistItem(noteId, field, checkbox, itemIndex, textarea
     textarea.dispatchEvent(new Event('input', { bubbles:true }));
   } else {
     note[field] = updated;
+    note.updated_at = new Date().toISOString(); // بدون این، تیک در دستگاه دیگر با نسخه قدیمی عوض می‌شد
+    if (typeof _enqueueDurableBusinessDelta === 'function') _enqueueDurableBusinessDelta('instructions', note, 'upsert');
     _save();
     showToast(checkbox.checked ? 'انجام شد ✓' : 'به حالت انجام‌نشده برگشت', 'success');
   }
@@ -24925,14 +24927,32 @@ let archiveImportRows=[],archiveImportColumns=[];
 // برگردانده می‌شوند؛ کسی که در این فاصله به مشتری تبدیل شده دست نمی‌خورد.
 const ARCHIVE_UNDO_DAYS=3;
 // مشتری‌هایی که بعد از ورود، خرید، جلسه، کار، فاکتور یا ویرایش داشته‌اند؛ «برگرداندن» آن‌ها را حذف نمی‌کند.
-function _archiveImportTouchedIds(at){
+function _archiveImportTouchedIds(at,batch=''){
+  const own=x=>!!batch&&x.import_batch===batch,credit=new Map();
+  if(batch)(_db.wallet_tx||[]).filter(own).forEach(x=>credit.set(Number(x.student_id),(credit.get(Number(x.student_id))||0)+Number(x.delta||0)));
   const ids=new Set();
   Object.entries(_db||{}).forEach(([key,rows])=>{
     if(key==='students'||!Array.isArray(rows))return;
-    rows.forEach(x=>{if(!x||typeof x!=='object')return;[x.student_id,x.customer_id].forEach(id=>{if(id!=null&&id!=='')ids.add(Number(id));});});
+    rows.forEach(x=>{if(!x||typeof x!=='object'||own(x))return;[x.student_id,x.customer_id].forEach(id=>{if(id!=null&&id!=='')ids.add(Number(id));});});
   });
-  (_db.students||[]).forEach(s=>{if(Number(s.wallet)||s.family_id||String(s.updated_at||'')>String(at||''))ids.add(Number(s.id));});
+  (_db.students||[]).forEach(s=>{if(Number(s.wallet||0)!==(credit.get(Number(s.id))||0)||s.family_id||String(s.updated_at||'')>String(at||''))ids.add(Number(s.id));});
   return ids;
+}
+// مانده‌های همین ورود که باید برگردد. مشتری قبلی که بعد از ورود دریافت، فروش یا قرار پرداخت داشته، با مانده‌اش می‌ماند.
+function _archiveImportOpeningRows(r,addedLive){
+  const out={packages:[],wallet_tx:[],kept:0};
+  if(!r?.batch)return out;
+  const added=new Set((r.added_ids||[]).map(Number)),live=new Set(addedLive.map(Number)),busy=new Set();
+  ['packages','payments','purchases','expenses','wallet_tx','invoices','reminders'].forEach(c=>(_db[c]||[]).forEach(x=>{
+    if(!x||x.import_batch===r.batch||!(Date.parse(x.created_at)>Date.parse(r.at)))return;
+    [x.student_id,x.supplier_id].forEach(id=>{if(id!=null)busy.add(Number(id));});
+  }));
+  ['packages','wallet_tx'].forEach(c=>(_db[c]||[]).forEach(x=>{
+    if(!x||x.import_batch!==r.batch)return;
+    const id=Number(x.student_id);
+    if(added.has(id)?live.has(id):!busy.has(id))out[c].push(x);else out.kept++;
+  }));
+  return out;
 }
 function _archiveLastImport(audience='lead'){
   const r=_db?.meta?.archive_last_import;
@@ -24940,10 +24960,11 @@ function _archiveLastImport(audience='lead'){
   if(audience==='customer'){
     if(Date.now()-new Date(r.at).getTime()>ARCHIVE_UNDO_DAYS*864e5)return null;
     const people=new Set((_db.students||[]).filter(x=>!x.archived).map(x=>Number(x.id)));
-    const touched=_archiveImportTouchedIds(r.at);
+    const touched=_archiveImportTouchedIds(r.at,r.batch);
     const addedLive=(r.added_ids||[]).filter(id=>people.has(Number(id))&&!touched.has(Number(id)));
     const updatedLive=(r.updated||[]).filter(u=>people.has(Number(u.id)));
-    return addedLive.length||updatedLive.length?{...r,addedLive,updatedLive}:null;
+    const openings=_archiveImportOpeningRows(r,addedLive),openingCount=openings.packages.length+openings.wallet_tx.length;
+    return addedLive.length||updatedLive.length||openingCount?{...r,addedLive,updatedLive,openings,openingCount}:null;
   }
   if(Date.now()-new Date(r.at).getTime()>ARCHIVE_UNDO_DAYS*864e5)return null;
   const live=id=>(_db.students||[]).some(x=>Number(x.id)===Number(id)&&x.archived);
@@ -24954,8 +24975,24 @@ function _archiveLastImport(audience='lead'){
 function archiveLastImportBannerHtml(audience='lead'){
   const r=_archiveLastImport(audience);if(!r)return '';
   const when=(()=>{const d=new Date(r.at),today=new Date();const sameDay=d.toDateString()===today.toDateString();const t=d.toLocaleTimeString('fa-IR',{hour:'2-digit',minute:'2-digit'});return sameDay?`امروز ${t}`:new Intl.DateTimeFormat('fa-IR-u-ca-persian',{month:'long',day:'numeric'}).format(d)+' '+t;})();
-  const parts=[r.addedLive.length?`${fa(r.addedLive.length)} نفر جدید`:'',r.updatedLive.length?`${fa(r.updatedLive.length)} نفر به‌روزشده`:''].filter(Boolean).join(' و ');
+  const parts=[r.addedLive.length?`${fa(r.addedLive.length)} نفر جدید`:'',r.updatedLive.length?`${fa(r.updatedLive.length)} نفر به‌روزشده`:'',r.openingCount?`${fa(r.openingCount)} مانده اول دوره`:''].filter(Boolean).join(' و ');
   return `<div class="archive-undo-banner" role="status"><span>📥 آخرین ورود اکسل (${escapeHtml(when)}${r.file?' · '+escapeHtml(r.file):''}): ${parts}</span><span class="archive-undo-actions"><button type="button" class="btn btn-ghost btn-sm" onclick="${audience==='customer'?'undoCustomerImport()':'undoArchiveLastImport()'}">↶ برگرداندن</button><button type="button" class="x-close-sm" aria-label="بستن" title="بستن (دیگر قابل برگرداندن نیست)" onclick="dismissArchiveLastImport()">✕</button></span></div>`;
+}
+// حذف مانده‌ها با نشانه حذف سرور؛ اعتبار کیف پول هم از خود مشتری کم می‌شود.
+function _archiveImportDropOpenings(openings){
+  const at=new Date().toISOString(),wallets=new Set();
+  ['packages','wallet_tx'].forEach(c=>{
+    const gone=openings[c];if(!gone.length)return;
+    const ids=new Set(gone.map(x=>String(x.id))); // با شناسه، چون همگام‌سازی حین پرسش ممکن است ردیف‌ها را تازه کرده باشد
+    _db[c]=_db[c].filter(x=>!ids.has(String(x.id)));
+    _recordDeletedItems(c,[...ids]);
+    _enqueueDurableBusinessDeltas(c,gone,'delete');
+  });
+  openings.wallet_tx.forEach(tx=>{
+    const s=_db.students.find(x=>String(x.id)===String(tx.student_id));if(!s)return;
+    s.wallet=Number(s.wallet||0)-Number(tx.delta||0);s.updated_at=at;wallets.add(String(s.id));
+  });
+  return wallets;
 }
 async function undoCustomerImport(){
   if(!await _ensureFinancePartsFreshForDecision())return;
@@ -24965,9 +25002,13 @@ async function undoCustomerImport(){
   const lines=[],kept=(r.added_ids||[]).length-r.addedLive.length;
   if(r.addedLive.length)lines.push(`${fa(r.addedLive.length)} نفری که با این فایل اضافه شدند کاملاً حذف می‌شوند.`);
   if(r.updatedLive.length)lines.push(`${fa(r.updatedLive.length)} نفرِ به‌روزشده به قبل از ورود برمی‌گردند (اگر از سرنخ‌ها آمده بودند، به همان‌جا).`);
+  if(r.openingCount)lines.push(`${fa(r.openingCount)} مانده اول دوره این فایل حذف می‌شود (بدهکار ${fmt(r.openings.packages.reduce((n,x)=>n+Number(x.initial_cost||0)+Number(x.total_amount||0),0))} · بستانکار ${fmt(r.openings.wallet_tx.reduce((n,x)=>n+Number(x.delta||0),0))} ${_curLabel()}).`);
+  if(r.openings.kept)lines.push(`مانده ${fa(r.openings.kept)} نفر که بعد از ورود تغییر، فروش یا دریافت داشته‌اند می‌ماند.`);
   if(kept>0)lines.push(`${fa(kept)} نفر که بعد از ورود تغییری داشته‌اند یا دیگر در فهرست نیستند دست نمی‌خورند.`);
   if(!await tpConfirm(`آخرین ورود اکسل برگردانده شود؟\n\n${lines.join('\n')}`))return;
+  const walletIds=_archiveImportDropOpenings(r.openings);
   if(r.addedLive.length)await window.api.students.bulkArchiveAction({ids:r.addedLive,action:'delete'});
+  if(r.batch)_enqueueDurableBusinessDeltas('students',r.addedLive.map(id=>({id})),'delete');
   const touchedAt=new Date().toISOString();
   r.updatedLive.forEach(u=>{
     const s=_db.students.find(x=>Number(x.id)===Number(u.id));if(!s)return;
@@ -24975,6 +25016,11 @@ async function undoCustomerImport(){
     Object.keys(u.before||{}).forEach(f=>{if(JSON.stringify(s[f]??'')===JSON.stringify(u.after?.[f]??''))s[f]=JSON.parse(JSON.stringify(u.before[f]));});
     s.updated_at=touchedAt;
   });
+  if(r.batch){
+    const ids=new Set([...walletIds,...r.updatedLive.map(u=>String(u.id))]);
+    _enqueueDurableBusinessDeltas('students',_db.students.filter(s=>ids.has(String(s.id))));
+    _invalidateStudentRelIndex();
+  }
   delete _db.meta.archive_last_import;
   _save(true,{urgent:true});
   showToast('آخرین ورود اکسل برگردانده شد ✓','success');
@@ -25010,7 +25056,7 @@ function _archiveFileAcceptAttr(){
 // «این افراد چه کسانی هستند؟» (۱۴۰۵/۰۹/۲۵): مشتری فعلی مستقیم به پرونده‌ها می‌رود و سرنخ به سرنخ‌ها و بایگانی.
 let archiveImportAudience=''; // '' (هنوز انتخاب نشده) | customer | lead
 function _archiveImportLooksLikeCustomers(){
-  return archiveImportMap.some(m=>m.target!=='skip'&&/مانده|فاکتور|بدهکار|بستانکار|آخرینخرید|خریدخالص|جمعخرید|کدمشتری/.test(archiveHeaderKey(m.label)));
+  return archiveImportMap.some(m=>m.target!=='skip'&&/مانده|فاکتور|بدهکار|بستانکار|طلبکار|بدهی|آخرینخرید|خریدخالص|جمعخرید|کدمشتری/.test(archiveHeaderKey(m.label)));
 }
 function renderArchiveImportAudience(){
   const box=document.getElementById('archive-import-audience');if(!box)return;
@@ -25023,6 +25069,14 @@ function renderArchiveImportAudience(){
 function setArchiveImportAudience(v){
   archiveImportAudience=v==='customer'?'customer':'lead';
   archiveImportDupMode=archiveImportAudience==='customer'?'update':'skip';
+  if(archiveImportMap.length){
+    // ستون‌های مالی فقط برای مشتری فعلی است؛ حدس‌ها تازه می‌شود ولی انتخاب خود کاربر می‌ماند.
+    const picked=new Map(archiveImportMap.filter(m=>m.picked).map(m=>[m.index,m.target])),valid=new Set(_archiveImportTargets().map(([x])=>x));
+    _archiveImportResetMap();
+    archiveImportMap.forEach(m=>{const t=picked.get(m.index);if(t)Object.assign(m,{target:valid.has(t)?t:'custom',picked:true});});
+    const taken=new Set(archiveImportMap.filter(m=>m.picked).map(m=>m.target));
+    archiveImportMap.forEach(m=>{if(!m.picked&&!['custom','skip','description'].includes(m.target)&&taken.has(m.target))m.target='custom';});
+  }
   renderArchiveImportAudience();
   if(archiveImportMap.length)renderArchiveImportMapping();
 }
@@ -25031,7 +25085,7 @@ function openArchiveImport(audience=''){
   openModal('📥 افزودن گروهی با Excel',`<div id="archive-import-audience" style="margin-bottom:12px"></div><div class="tp-desc archive-import-help">هر فایل اکسل یا CSV با هر ستونی قبول است. بعد از انتخاب فایل، کنار هر ستون مشخص کنید چه اطلاعاتی است؛ برنامه حدس اولیه را می‌زند. ستون‌هایی که به هیچ مورد نمی‌خورند با همان اسم خودشان به‌عنوان <b>ستون اختصاصی</b> نگه داشته می‌شوند.</div><input type="file" id="archive-file" class="form-input" ${_archiveFileAcceptAttr()} onchange="readArchiveImportFile(event)"><div id="archive-import-status" style="margin-top:12px"></div>`,[{label:'ثبت',cls:'btn-primary',action:'commitArchiveImport()'},{label:'انصراف',cls:'btn-ghost',action:'closeModal()'}]);
   archiveImportRows=[];
   archiveImportColumns=[];
-  archiveImportMatrix=[];archiveImportMap=[];archiveImportFileName='';archiveImportDupMode=archiveImportAudience==='customer'?'update':'skip';
+  archiveImportMatrix=[];archiveImportRaw=[];archiveImportMoney='';archiveImportMap=[];archiveImportFileName='';archiveImportDupMode=archiveImportAudience==='customer'?'update':'skip';
   renderArchiveImportAudience();
 }
 function mapArchiveImportRow(row){
@@ -25102,6 +25156,146 @@ const ARCHIVE_IMPORT_TARGETS=[
   ['custom','ستون اختصاصی (با همین اسم)'],['skip','وارد نشود'],
 ];
 let archiveImportMatrix=[],archiveImportHeaderIndex=0,archiveImportMap=[],archiveImportFileName='';
+// ── مانده اول دوره در ورود اکسل مشتریان (۱۴۰۵/۱۰/۰۶) ─────────────────────────
+// فقط برای «مشتری‌های فعلی من» و کسی که دسترسی مالی دارد. رکوردها را همان _partyImportCommit راهنمای انتقال می‌سازد:
+// بدهکار ← packages با initial_cost (نه total_amount، تا فروش حساب نشود) و بستانکار ← wallet_tx.
+const ARCHIVE_IMPORT_MONEY_TARGETS=[
+  ['opening_debit','مانده بدهکار (بدهی مشتری به ما)'],['opening_credit','مانده بستانکار (طلب مشتری از ما)'],
+  ['opening_balance','مانده حساب (خودکار با تشخیص بد/بس یا مثبت/منفی)'],['opening_side','ستون تشخیص (بد / بس)'],
+];
+let archiveImportRaw=[],archiveImportMoney='',archiveImportSaving=false; // archiveImportMoney: '' یعنی حدس برنامه
+function _archiveImportMoneyAllowed(){return archiveImportAudience==='customer'&&_teamPerm('payments');}
+function _archiveImportTargets(){
+  if(!_archiveImportMoneyAllowed())return ARCHIVE_IMPORT_TARGETS;
+  const at=ARCHIVE_IMPORT_TARGETS.findIndex(([v])=>v==='custom');
+  return [...ARCHIVE_IMPORT_TARGETS.slice(0,at),...ARCHIVE_IMPORT_MONEY_TARGETS,...ARCHIVE_IMPORT_TARGETS.slice(at)];
+}
+function _archiveImportIsMoneyTarget(t){return /^opening_/.test(t||'');}
+// rank کوچک‌تر یعنی مطمئن‌تر: ۱ «مانده بدهکار»، ۲ «بدهکار» تنها، ۳ مانده اول دوره یا دوره قبل. «گردش» و «جمع» مانده نیست.
+function _archiveImportMoneyKind(label){
+  const k=archiveHeaderKey(label).replace(/[()[\]{}:：،,.*]/g,'').replace(/(به)?(ریال|تومان|rials?|tomans?|irr)$/,'');
+  if(/^(تشخیص|ماهیت|بد(و|یا)?بس$|بدهکار(و|یا)?بستانکار$|وضعیتمانده|وضعیتحساب|نوعمانده)/.test(k))return {target:'opening_side',rank:1};
+  if(/گردش|جمع|سقف|تاریخ|تعداد|مقدار|موجودی|کالا|اعتبار|چک|اسناد|روز|امتیاز|مرخصی|turnover|limit|date/.test(k))return null;
+  const rank=/اولدوره|ازقبل|قبلی|ابتدا/.test(k)?3:/^مانده|پایاندوره|نهایی|balance/.test(k)?1:2;
+  const debit=/بدهکار|^بدهی(?!ما)|^طلب(ما|از)|debit|debtor/.test(k),credit=/بستانکار|طلبکار|^طلب(?!ما|از|کار)|^بدهیما|credit/.test(k);
+  if(debit!==credit)return {target:debit?'opening_debit':'opening_credit',rank};
+  if(/^(مانده|بالانس|balance)/.test(k))return {target:'opening_balance',rank};
+  return null;
+}
+// مبلغ یک خانه. عدد خام فایل مقدم است، چون نمایش اکسل عدد بزرگ را گرد می‌کند و گاهی منفی را بدون علامت نشان می‌دهد.
+function _archiveImportMoneyCell(bodyIndex,col){
+  const at=archiveImportHeaderIndex+1+bodyIndex,raw=archiveImportRaw[at]?.[col];
+  if(typeof raw==='number')return {..._partyImportMoney(raw),shown:fmt(raw)};
+  return _partyImportMoney(_importCellText(archiveImportMatrix[at]?.[col]).replace(/^(بدهکار|بستانکار|بس|بد)[\s:]+(.+)$/,'$2 $1'));
+}
+// اگر چند ستون مالی هست فقط مانده واقعی می‌ماند؛ «بدهکار/بستانکار»ی که با ستون «مانده» نمی‌خواند گردش است.
+function _archiveImportResolveMoney(){
+  const best={};
+  archiveImportMap.forEach(m=>{
+    if(!_archiveImportIsMoneyTarget(m.target))return;
+    const rank=_archiveImportMoneyKind(m.label)?.rank||2,now=best[m.target];
+    if(!now||rank<now.rank){if(now)now.m.target='custom';best[m.target]={m,rank};}else m.target='custom';
+  });
+  const {opening_debit:d,opening_credit:c,opening_balance:b,opening_side:s}=best;
+  if(b&&(d||c)){
+    const rows=archiveImportMatrix.slice(archiveImportHeaderIndex+1),n=(x,i)=>x?_archiveImportMoneyCell(i,x.m.index).n:0;
+    const turnover=b.rank<3&&Math.min(d?.rank||9,c?.rank||9)>1&&rows.some((r,i)=>Math.abs(Math.abs(n(d,i)-n(c,i))-Math.abs(n(b,i)))>1);
+    (turnover?[d,c]:[b]).forEach(x=>{if(x)x.m.target='custom';});
+  }
+  if(s&&b?.m.target!=='opening_balance')s.m.target='custom';
+}
+function _archiveImportMoneyUnit(){
+  if(_mainCurrency()!=='تومان')return 'main';
+  if(archiveImportMoney)return archiveImportMoney;
+  const head=archiveImportMatrix.slice(0,archiveImportHeaderIndex+1),cols=archiveImportMap.filter(m=>_archiveImportIsMoneyTarget(m.target)).map(m=>m.index);
+  const cells=archiveImportMatrix.slice(archiveImportHeaderIndex+1,archiveImportHeaderIndex+61).map(r=>cols.map(i=>r?.[i]));
+  return _importMoneyHint(archiveImportMap.filter(m=>cols.includes(m.index)).map(m=>[m.label]))||_importMoneyHint([...head,...cells,[archiveImportFileName]])||'rial';
+}
+// مانده یک ردیف به واحد برنامه: net مثبت یعنی مشتری به ما بدهکار است. bad یعنی خوانده نشد و نباید بی‌صدا صفر شود.
+function _archiveImportOpening(values,bodyIndex,unit=_archiveImportMoneyUnit()){
+  const pick=t=>{
+    const cols=archiveImportMap.filter(m=>m.target===t),m=cols.find(x=>String(values?.[x.index]??'').trim())||cols[0];
+    const cell=m&&_archiveImportMoneyCell(bodyIndex,m.index);
+    return m?{...cell,text:cell.shown||String(values?.[m.index]??'').trim()}:{n:0,side:'',bad:false,text:''};
+  };
+  const d=pick('opening_debit'),c=pick('opening_credit'),b=pick('opening_balance'),mark=pick('opening_side').text;
+  const side=_partyImportSide(mark)||b.side;
+  let net=d.n-c.n,bad=d.bad||c.bad||b.bad||d.n<0||c.n<0;
+  if(b.n&&side)net=side==='debit'?Math.abs(b.n):-Math.abs(b.n);
+  else if(b.n&&!net){net=b.n;if(/[^\s\-−–—_.0]/.test(mark))bad=true;}
+  net=Math.round(net/(unit==='rial'?10:1));
+  const shown=x=>x.text&&(x.n||x.bad)?x.text:'';
+  const signed=side?(side==='debit'?1:-1)*Math.abs(b.n):b.n;
+  return {net:bad?0:net,bad,file:{opening_debit:d.n,opening_credit:c.n,opening_balance:signed},text:[shown(d)&&'بدهکار '+shown(d),shown(c)&&'بستانکار '+shown(c),shown(b)&&[shown(b),mark].filter(Boolean).join(' ')].filter(Boolean).join(' · ')};
+}
+// کسی که از هر راهی (همین ورود، راهنمای انتقال یا ورود مالی) مانده اول دوره دارد، دوباره نمی‌گیرد.
+function _archiveImportOpeningOwners(){
+  const ids=new Set();
+  ['packages','wallet_tx'].forEach(c=>(_db[c]||[]).forEach(r=>{if(r?.opening_balance&&!r.opening_cheques&&!r.deleted_at)ids.add(String(r.student_id));}));
+  return ids;
+}
+// جمع هر ستون مالی با سطر «جمع کل» خود فایل، به واحد فایل. اگر چند سطر جمع هست، خواندن یکی از آن‌ها کافی است.
+// جمع «مانده» در بعضی گزارش‌ها خالص است و در بعضی جمع همه عددها بدون علامت؛ هر دو درست است.
+function _archiveImportFooterCheck(rows,footers){
+  const near=(a,b)=>Math.abs(Math.abs(a)-Math.abs(b))<=Math.max(1,Math.abs(b)*1e-9);
+  const checks=footers.map(f=>Object.entries(f).map(([t,file])=>{
+    const list=rows.map(r=>r.opening.file[t]),net=list.reduce((a,b)=>a+b,0),gross=list.reduce((a,b)=>a+Math.abs(b),0);
+    return {target:t,file:Math.abs(file),read:Math.abs(net),ok:near(net,file)||(t==='opening_balance'&&near(gross,file))};
+  }));
+  if(!checks.length)return null;
+  return checks.some(c=>c.every(x=>x.ok))?{ok:true}:{ok:false,bad:checks[checks.length-1].filter(x=>!x.ok)};
+}
+function _archiveImportFooterHtml(check){
+  if(!check)return '';
+  const t=_invoiceText;
+  if(check.ok)return `<div class="import-check is-ok">✓ ${t('جمع خوانده‌شده با سطر جمع خود فایل یکی است.','The total read matches the total row in the file.')}</div>`;
+  const name={opening_debit:t('بدهکار','debit'),opening_credit:t('بستانکار','credit'),opening_balance:t('مانده','balance')};
+  return check.bad.map(x=>`<div class="import-check is-bad">⚠️ ${t(`سطر جمع ${name[x.target]} در فایل ${fmt(x.file)} است ولی جمع خوانده‌شده ${fmt(x.read)} (به واحد خود فایل). شاید ردیفی خوانده نشده یا ستون اشتباه انتخاب شده؛ پیش از ثبت بررسی کنید.`,`The ${name[x.target]} total in the file is ${fmt(x.file)} but the total read is ${fmt(x.read)} (in the file's own unit). A row may be unread or a column wrong; check before saving.`)}</div>`).join('');
+}
+function _archiveImportMoneyPlan(plan,skippedRows){
+  const out={active:archiveImportMap.some(m=>['opening_debit','opening_credit','opening_balance'].includes(m.target)),
+    debtors:0,debit:0,creditors:0,credit:0,settled:0,unread:0,kept:0,lost:0,lostSum:0,alreadyUsed:0,samples:[]};
+  if(!out.active)return out;
+  const owners=plan.update.length?_archiveImportOpeningOwners():new Set(),used=new Set();
+  if(plan.update.length)['packages','payments'].forEach(c=>(_db[c]||[]).forEach(r=>{if(r?.student_id!=null)used.add(String(r.student_id));}));
+  const count=(o,name)=>{
+    if(o.bad){out.unread++;return;}
+    if(o.net>0){out.debtors++;out.debit+=o.net;}else if(o.net<0){out.creditors++;out.credit-=o.net;}else out.settled++;
+    if(o.net&&out.samples.length<3)out.samples.push({name,text:o.text,net:o.net});
+  };
+  const label=r=>[r.name,r.lname].filter(Boolean).join(' ');
+  plan.add.forEach(r=>count(r.opening,label(r)));
+  plan.update.forEach(u=>{
+    u.keepOpening=owners.has(String(u.id));
+    if(u.keepOpening){out.kept++;return;}
+    if(u.row.opening.net&&used.has(String(u.id)))out.alreadyUsed++;
+    count(u.row.opening,label(u.row));
+  });
+  skippedRows.forEach(r=>{if(r.opening.net){out.lost++;out.lostSum+=Math.abs(r.opening.net);}});
+  return out;
+}
+function setArchiveImportMoney(v){archiveImportMoney=v==='toman'?'toman':'rial';renderArchiveImportMapping();}
+function _archiveImportMoneyHtml(money){
+  if(!money.active)return '';
+  const t=_invoiceText,unit=_archiveImportMoneyUnit(),cur=escapeHtml(_curLabel());
+  const btn=(v,l)=>`<button type="button" class="chip${unit===v?' active':''}" aria-pressed="${unit===v}" onclick="setArchiveImportMoney('${v}')">${l}</button>`;
+  const warn=x=>`<div class="archive-import-warn">⚠ ${x}</div>`;
+  return `<div class="archive-import-money">
+    ${unit==='main'?'':`<div class="import-money" role="group" aria-label="${t('واحد مبالغ فایل','Currency of the file amounts')}"><b>${t('واحد مبالغ فایل:','Amounts in the file are in:')}</b>${btn('rial',t('ریال (تبدیل خودکار به تومان)','Rial (converted to Toman)'))}${btn('toman',t('تومان','Toman'))}</div>`}
+    <div class="archive-import-map-title">${t('مانده‌ای که ثبت می‌شود','Balances to be saved')} (${cur})</div>
+    <div class="pi-totals archive-import-totals">
+      <div class="is-debit"><span>${t('بدهکار به ما','Owe us')}</span><strong>${fmt(money.debit)}</strong><small>${fa(money.debtors)} ${t('مشتری','customers')}</small></div>
+      <div class="is-credit"><span>${t('طلبکار از ما','We owe them')}</span><strong>${fmt(money.credit)}</strong><small>${fa(money.creditors)} ${t('مشتری','customers')}</small></div>
+      <div><span>${t('تسویه','Settled')}</span><strong>${fa(money.settled)}</strong><small>${t('مشتری بدون مانده','customers with no balance')}</small></div>
+    </div>
+    ${_archiveImportFooterHtml(money.footer)}
+    ${money.samples.length?`<div class="archive-import-samples"><b>${t('نمونه؛ با فایل مقایسه کنید:','Sample; compare with the file:')}</b>${money.samples.map(s=>`<div><span>${escapeHtml(s.name)}</span><span>${t('در فایل','In file')}: <bdi>${escapeHtml(s.text)}</bdi> ← <b>${fmt(Math.abs(s.net))} ${cur} ${s.net>0?t('بدهکار','owes us'):t('بستانکار','in credit')}</b></span></div>`).join('')}</div>`:''}
+    ${money.unread?warn(t(`مانده ${fa(money.unread)} نفر خوانده نشد و ثبت نمی‌شود؛ عدد یا «بد/بس» آن‌ها را در فایل درست کنید.`,`The balance of ${fa(money.unread)} people could not be read and will not be saved; fix it in the file.`)):''}
+    ${money.kept?warn(t(`${fa(money.kept)} نفر از قبل مانده اول دوره دارند؛ همان حفظ می‌شود و دوباره اضافه نمی‌شود.`,`${fa(money.kept)} people already have an opening balance; it is kept and not added again.`)):''}
+    ${money.alreadyUsed?warn(t(`${fa(money.alreadyUsed)} نفر از قبل در برنامه فروش یا دریافت دارند؛ مانده فایل به حساب فعلی‌شان اضافه می‌شود. اگر همان بدهی است، دو بار حساب می‌شود.`,`${fa(money.alreadyUsed)} people already have sales or payments here; the file balance is added to their account. If it is the same debt, it counts twice.`)):''}
+    ${money.lost?warn(t(`${fa(money.lost)} ردیف تکراری ثبت نمی‌شود و مانده‌شان هم (جمع ${fmt(money.lostSum)} ${cur}) وارد نمی‌شود.`,`${fa(money.lost)} duplicate rows are skipped, so their balances (total ${fmt(money.lostSum)} ${cur}) are not saved.`)):''}
+  </div>`;
+}
 function _archiveImportFilled(row){return (row||[]).filter(x=>String(x??'').trim()).length;}
 function _archiveImportGuessHeader(matrix){
   // ردیفی از ۲۰ ردیف اول که بیشترین خانه‌ی پُر را دارد؛ در تساوی، ردیف بالاتر.
@@ -25112,6 +25306,12 @@ function _archiveImportGuessHeader(matrix){
 // حدس ستون از روی عنوان (۱۴۰۵/۰۹/۲۰): علاوه بر اسم‌های دقیق، عنوان‌های رایج مثل «نام مشتری»، «شماره همراه»،
 // «نام فروشگاه» و «ردیف» هم شناخته می‌شوند. ستونی که شناخته نشود «ستون اختصاصی» می‌ماند.
 function _archiveImportGuessTarget(label){
+  if(_archiveImportMoneyAllowed()){
+    const money=_archiveImportMoneyKind(label);
+    if(money)return money.target;
+    // گزارش بدهکاران هلو و سپیدار ستون نام را «عنوان سرفصل» یا «طرف حساب» می‌نویسد.
+    if(/^(طرفحساب|عنوانسرفصل|عنوانحساب|شرححساب|حسابتفصیلی|تفصیلی|عنوان)$/.test(archiveHeaderKey(label)))return 'full_name';
+  }
   const f=archiveFieldForHeader(label);
   if(f)return f;
   const k=archiveHeaderKey(label);
@@ -25159,8 +25359,10 @@ function _archiveImportResetMap(){
     const best=archiveImportMap.filter(m=>['custom','skip'].includes(m.target)).map(m=>{const v=vals(m);return {m,ratio:v.length?v.filter(_archiveLooksLikePhone).length/v.length:0,n:v.length};}).filter(x=>x.n>=1&&x.ratio>=0.6).sort((a,b)=>b.ratio-a.ratio)[0];
     if(best)best.m.target='phone';
   }
-  // ستون خالیِ کامل وارد نشود.
-  archiveImportMap.forEach(m=>{if(m.target!=='skip'&&!vals(m).length)m.target='skip';});
+  // ستون خالیِ کامل وارد نشود. ستون مالی تا آخر فایل دیده می‌شود، چون بستانکارها گاهی همه در انتهای گزارش‌اند.
+  const filledBelow=m=>archiveImportMatrix.slice(archiveImportHeaderIndex+1).some(r=>String(r?.[m.index]??'').trim());
+  archiveImportMap.forEach(m=>{if(m.target!=='skip'&&!(_archiveImportIsMoneyTarget(m.target)?filledBelow(m):vals(m).length))m.target='skip';});
+  _archiveImportResolveMoney();
   // هر فیلد فقط یک بار (جز توضیحات): ستون‌های بعدی همان فیلد، ستون اختصاصی می‌شوند.
   const used=new Set();
   archiveImportMap.forEach(m=>{if(['custom','skip','description'].includes(m.target))return;if(used.has(m.target))m.target='custom';else used.add(m.target);});
@@ -25168,13 +25370,22 @@ function _archiveImportResetMap(){
 function _archiveImportBuild(){
   const body=archiveImportMatrix.slice(archiveImportHeaderIndex+1);
   const cityKey=archiveHeaderKey('شهر');
-  const rows=[];
-  body.forEach(values=>{
+  const rows=[],asCustomer=archiveImportAudience==='customer',money=archiveImportMap.some(m=>_archiveImportIsMoneyTarget(m.target)),unit=money?_archiveImportMoneyUnit():'';
+  const head=JSON.stringify((archiveImportMatrix[archiveImportHeaderIndex]||[]).map(_importCellText));
+  const footers=[],last=body.reduce((n,r,i)=>_archiveImportFilled(r)?i:n,-1);
+  let nameless=0;
+  body.forEach((values,bodyIndex)=>{
+    // سطر جمع گزارش: «جمع کل» یا سطر آخری که فقط عدد دارد. جمع هر صفحه جمع کل نیست.
+    if(money&&((_importIsTotalRow(values)&&!values.some(x=>/صفحه/.test(_importCellText(x))))||(bodyIndex===last&&_importIsFooterRow(values)))){
+      const cells=archiveImportMap.filter(m=>['opening_debit','opening_credit','opening_balance'].includes(m.target)).map(m=>[m.target,_archiveImportMoneyCell(bodyIndex,m.index)]).filter(([,x])=>x.n&&!x.bad);
+      if(cells.length)footers.push(Object.fromEntries(cells.map(([t,x])=>[t,x.n])));
+    }
+    if(!_archiveImportFilled(values)||_importIsTotalRow(values)||JSON.stringify(values.map(_importCellText))===head)return;
     const r={archive_data:{}};
     archiveImportMap.forEach(m=>{
       const value=String(values?.[m.index]??'').trim();
       const t=m.target;
-      if(t==='skip')return;
+      if(t==='skip'||_archiveImportIsMoneyTarget(t))return;
       if(t==='custom'){if(value)r.archive_data[archiveHeaderKey(m.label)]=value;return;}
       if(t==='city'){if(value)r.archive_data[cityKey]=value;return;}
       if(t==='full_name'){if(value){const parts=value.split(/\s+/).filter(Boolean);if(!r.name)r.name=parts.shift()||'';if(!r.lname)r.lname=parts.join(' ');}return;}
@@ -25184,21 +25395,27 @@ function _archiveImportBuild(){
     });
     r.phone=enDigits(r.phone||'').replace(/\.0$/,'');
     r.referral_source=String(r.referral_source||'').trim()||'متفرقه';
-    if(r.name||r.lname||r.phone||Object.values(r.archive_data).some(Boolean))rows.push(r);
+    // ردیف بدون نام (جمع آخر گزارش یا ردیف خالی) مشتری «؟» نمی‌سازد. سرنخ می‌تواند فقط شماره داشته باشد.
+    const org=String(r.organization_name||'').trim(),full=_importCellText([r.name,r.lname].filter(Boolean).join(' '));
+    if(/^(جمع|مجموع|total|grand total)(\s|:|$)/i.test(full||org))return;
+    if(!full&&!org&&(asCustomer||!r.phone)){nameless++;return;}
+    if(asCustomer&&!full)r.name=org;
+    if(money)r.opening=_archiveImportOpening(values,bodyIndex,unit);
+    rows.push(r);
   });
   const labelFor=Object.fromEntries(ARCHIVE_IMPORT_TARGETS);
   const columns=[];
   archiveImportMap.forEach(m=>{
-    if(m.target==='skip')return;
+    if(m.target==='skip'||_archiveImportIsMoneyTarget(m.target))return;
     const label=m.target==='custom'?m.label:labelFor[m.target];
     if(!columns.some(c=>archiveHeaderKey(c)===archiveHeaderKey(label)))columns.push(label);
   });
-  return {rows,columns};
+  return {rows,columns,nameless,footers};
 }
 function _archiveImportWarnings(){
   const w=[];const targets=archiveImportMap.map(m=>m.target);
-  if(!targets.some(t=>['full_name','name','lname'].includes(t)))w.push('هیچ ستونی به‌عنوان «نام» مشخص نشده؛ افراد بدون نام ثبت می‌شوند و بعداً تبدیلشان به مشتری سخت‌تر است.');
-  const labelFor=Object.fromEntries(ARCHIVE_IMPORT_TARGETS);
+  if(!targets.some(t=>['full_name','name','lname'].includes(t)))w.push(archiveImportAudience==='customer'?'هیچ ستونی به‌عنوان «نام» مشخص نشده؛ مشتری بدون نام ثبت نمی‌شود. در منوی کنار ستون نام، «نام و نام خانوادگی» را انتخاب کنید.':'هیچ ستونی به‌عنوان «نام» مشخص نشده؛ افراد بدون نام ثبت می‌شوند و بعداً تبدیلشان به مشتری سخت‌تر است.');
+  const labelFor=Object.fromEntries(_archiveImportTargets());
   const dup=[...new Set(targets.filter((t,i)=>!['custom','skip','description'].includes(t)&&targets.indexOf(t)!==i))];
   if(dup.length)w.push(`این موارد به بیش از یک ستون وصل شده‌اند و فقط اولین مقدار پُر نگه داشته می‌شود: ${dup.map(t=>labelFor[t]).join('، ')}`);
   return w;
@@ -25211,7 +25428,7 @@ function _archivePhoneKey(v){
 }
 function _archiveImportDuplicates(rows){
   const known=new Map(),byName=new Map();
-  const nameKey=x=>archiveHeaderKey([x.name,x.lname].filter(Boolean).join(' '));
+  const nameKey=x=>archiveHeaderKey([x.name,x.lname].filter(Boolean).join(' ')||(archiveImportAudience==='customer'?x.organization_name:''));
   (_db.students||[]).forEach(s=>{if(s&&!s._deleted&&!s.deleted_at){const k=_archivePhoneKey(s.phone);if(k)known.set(k,[...(known.get(k)||[]),s]);const n=nameKey(s);if(n&&!byName.has(n))byName.set(n,s);}});
   const seen=new Set();
   return rows.map(r=>{
@@ -25227,17 +25444,19 @@ function _archiveImportDuplicates(rows){
   });
 }
 function _archiveImportPlan(){
-  const {rows,columns}=_archiveImportBuild();
+  const {rows,columns,nameless,footers}=_archiveImportBuild(),skippedRows=[];
   const dups=_archiveImportDuplicates(rows);
-  const plan={columns,add:[],update:[],skipped:0,counts:{archive:0,customer:0,supplier:0,file:0}};
+  const plan={columns,nameless,add:[],update:[],skipped:0,counts:{archive:0,customer:0,supplier:0,file:0}};
   const updatable=archiveImportAudience==='customer'?['archive','customer']:['archive'],updating=new Set();
   rows.forEach((r,i)=>{
     const d=dups[i];
     if(!d||archiveImportDupMode==='add'){plan.add.push(r);if(d)plan.counts[d.kind]++;return;}
     plan.counts[d.kind]++;
     if(archiveImportDupMode==='update'&&updatable.includes(d.kind)&&!updating.has(d.id)){updating.add(d.id);plan.update.push({id:d.id,row:r});}
-    else plan.skipped++;
+    else{plan.skipped++;skippedRows.push(r);}
   });
+  plan.money=_archiveImportMoneyPlan(plan,skippedRows);
+  if(plan.money.active)plan.money.footer=_archiveImportFooterCheck(rows,footers);
   return plan;
 }
 function setArchiveImportDupMode(v){archiveImportDupMode=['skip','update','add'].includes(v)?v:'skip';renderArchiveImportMapping();}
@@ -25281,25 +25500,27 @@ function renderArchiveImportMapping(){
     <div class="archive-import-map">${archiveImportMap.map((m,i)=>`
       <div class="archive-import-map-row${m.target==='skip'?' is-skip':''}">
         <div class="archive-import-map-src"><b>${escapeHtml(m.label)}</b><small>${defs[m.index]?.sample?'مثال: '+escapeHtml(defs[m.index].sample.slice(0,40)):'بدون مقدار'}</small></div>
-        <select class="form-input" aria-label="ستون ${escapeHtml(m.label)}" onchange="setArchiveImportTarget(${i},this.value)">${ARCHIVE_IMPORT_TARGETS.map(([v,l])=>`<option value="${v}"${v===m.target?' selected':''}>${escapeHtml(l)}</option>`).join('')}</select>
+        <select class="form-input" aria-label="ستون ${escapeHtml(m.label)}" onchange="setArchiveImportTarget(${i},this.value)">${_archiveImportTargets().map(([v,l])=>`<option value="${v}"${v===m.target?' selected':''}>${escapeHtml(l)}</option>`).join('')}</select>
       </div>`).join('')}</div>
     ${warnings.map(x=>`<div class="archive-import-warn${/«نام»/.test(x)?' is-strong':''}">⚠ ${escapeHtml(x)}</div>`).join('')}
     ${_archiveImportDupHtml(plan)}
+    ${plan.nameless?`<div class="archive-import-warn">⚠ ${_invoiceText(`${fa(plan.nameless)} ردیف بدون نام (مثل ردیف خالی یا جمع آخر گزارش) وارد نمی‌شود.`,`${fa(plan.nameless)} rows without a name (such as blank or total rows) are not imported.`)}</div>`:''}
+    ${_archiveImportMoneyHtml(plan.money)}
     <div class="archive-import-summary">${plan.add.length||plan.update.length?[plan.add.length?`${fa(plan.add.length)} نفر جدید ثبت می‌شود`:'',moving?`${fa(moving)} نفر از سرنخ‌ها و بایگانی به پرونده‌ها می‌آید`:'',plan.update.length-moving?`${fa(plan.update.length-moving)} نفر به‌روز می‌شود`:'',plan.skipped?`${fa(plan.skipped)} ردیف تکراری ثبت نمی‌شود`:''].filter(Boolean).join(' · ')+'.':'هیچ ردیف قابل ثبتی پیدا نشد؛ ردیف عنوان، ستون‌ها یا تکراری‌ها را بررسی کنید.'}</div>`;
 }
 function setArchiveImportHeaderRow(v){archiveImportHeaderIndex=Math.max(0,Number(v)||0);_archiveImportResetMap();renderArchiveImportMapping();}
-function setArchiveImportTarget(i,v){if(archiveImportMap[i])archiveImportMap[i].target=v;renderArchiveImportMapping();}
+function setArchiveImportTarget(i,v){if(archiveImportMap[i])Object.assign(archiveImportMap[i],{target:v,picked:true});renderArchiveImportMapping();}
 async function readArchiveImportFile(fileOrEvent){
   const file=fileOrEvent&&fileOrEvent.target&&fileOrEvent.target.files?fileOrEvent.target.files[0]:fileOrEvent;
   const status=document.getElementById('archive-import-status');
   if(!file||!file.name){if(status)status.innerHTML='<div style="color:var(--red)">فایلی انتخاب نشد. اگر روی گوشی هستید و پنجره انتخاب فایل باز نشد، از مرورگر گوشی یا کامپیوتر امتحان کنید.</div>';return;}
   if(status)status.innerHTML='در حال خواندن فایل...';
-  archiveImportMatrix=[];archiveImportMap=[];archiveImportFileName=file.name;
+  archiveImportMatrix=[];archiveImportRaw=[];archiveImportMoney='';archiveImportMap=[];archiveImportFileName=file.name;
   try{
     // فایل‌هایی که از گوگل‌درایو یا برخی برنامه‌های گوشی انتخاب می‌شوند گاهی پسوند ندارند؛ فقط فرمت‌های قطعاً نامربوط رد می‌شوند.
     if(/\.(pdf|docx?|pptx?|jpe?g|png|gif|webp|heic|zip|rar|txt)$/i.test(file.name)||/^(image|video|audio)\//.test(file.type||''))throw new Error('این فایل اکسل نیست؛ فایل xlsx ،xls یا csv انتخاب کنید');
     await loadXlsxLibrary();
-    try{if(typeof _ensureCompleteBusinessParts==='function')await _ensureCompleteBusinessParts(['students']);}catch(e){}
+    try{if(typeof _ensureCompleteBusinessParts==='function')await _ensureCompleteBusinessParts(['students',..._teamPerm('payments')?['packages','payments','wallet_tx']:[]]);}catch(e){}
     const buffer=await file.arrayBuffer();
     const wb=readArchiveWorkbook(buffer,file.name);
     let best=null;
@@ -25307,10 +25528,12 @@ async function readArchiveImportFile(fileOrEvent){
       const sheet=wb.Sheets[name];if(!sheet)return;
       const matrix=XLSX.utils.sheet_to_json(sheet,{header:1,defval:'',raw:false,blankrows:false});
       const h=_archiveImportGuessHeader(matrix),filled=_archiveImportFilled(matrix[h]);
-      if(filled&&(!best||filled>best.filled))best={matrix,h,filled};
+      if(filled&&(!best||filled>best.filled))best={matrix,h,filled,sheet};
     });
     if(!best)throw new Error('فایل خالی است یا هیچ داده‌ای در آن پیدا نشد');
     archiveImportMatrix=best.matrix;archiveImportHeaderIndex=best.h;
+    const raw=XLSX.utils.sheet_to_json(best.sheet,{header:1,defval:'',raw:true,blankrows:false});
+    archiveImportRaw=raw.length===best.matrix.length?raw:[];
     _archiveImportResetMap();
     if(!archiveImportMap.length)throw new Error('ردیف عنوان ستون‌ها پیدا نشد');
     renderArchiveImportAudience();
@@ -25321,15 +25544,55 @@ async function readArchiveImportFile(fileOrEvent){
     if(status)status.innerHTML=`<div style="color:var(--red);line-height:1.9">خواندن فایل ممکن نشد: ${escapeHtml(msg)}</div><div style="color:var(--text3);font-size:11px;margin-top:4px;direction:ltr;text-align:right">${escapeHtml(file.name)} · ${escapeHtml(file.type||'نوع نامشخص')} · ${fa(Math.round((file.size||0)/1024))}KB</div><div style="color:var(--text3);font-size:11px;margin-top:4px">اگر مشکل ماند، فایل را در Excel با «Save As» و نوع «Excel Workbook (.xlsx)» دوباره ذخیره کنید.</div>`;
   }
 }
+// مانده همان ردیف‌ها، با شناسه مشتری‌هایی که همین حالا ساخته یا به‌روز شدند.
+function _archiveImportCommitOpenings(plan,addedIds,batchId){
+  const owners=_archiveImportOpeningOwners();
+  const rows=[...plan.add.map((r,i)=>({id:addedIds[i],o:r.opening})),...plan.update.map(u=>({id:u.id,o:u.row.opening}))]
+    .filter(x=>x.id!=null&&x.o?.net&&!owners.has(String(x.id)))
+    .map(x=>({existingId:x.id,status:'exists',role:'client',debit:Math.max(0,x.o.net),credit:Math.max(0,-x.o.net)}));
+  if(!rows.length)return 0;
+  const ids=new Set(rows.map(r=>String(r.existingId)));
+  _enqueueDurableBusinessDeltas('students',_db.students.filter(s=>ids.has(String(s.id))));
+  const done=_partyImportCommit(rows,{date:_formatJalali(..._todayJalali()),note:'مانده اول دوره (ورود از اکسل)',batchId,currency:_mainCurrency(),enqueue:_enqueueDurableBusinessDeltas});
+  _invalidateStudentRelIndex();
+  plan.update.forEach(u=>{if(ids.has(String(u.id)))_reconcileStudentPaymentReminders(u.id);});
+  return done.openings;
+}
 async function _commitCustomerImport(plan){
+  if(archiveImportSaving)return;
+  archiveImportSaving=true;
+  try{
+    if(plan.money.active){
+      try{await _tpEnsureChunk('app-finance.js');}catch(e){showToast(_invoiceText('بخش مالی برنامه بارگیری نشد و چیزی ثبت نشد؛ اینترنت را بررسی و دوباره «ثبت» را بزنید.','The finance module did not load and nothing was saved; check the connection and try again.'),'error');return;}
+      const needed=['students','packages','wallet_tx'];
+      try{await _ensureCompleteBusinessParts(needed);}catch(e){}
+      plan=_archiveImportPlan();
+      // بدون دیدن همه سابقه معلوم نیست چه کسی از قبل مانده دارد؛ پس به‌جای خطر دو برابر شدن، ثبت نمی‌شود.
+      if(_sbUser&&plan.update.some(u=>u.row.opening?.net)&&!needed.every(_businessPartCompleteAndFresh)){
+        showToast(_invoiceText('چیزی ثبت نشد. بعضی از این افراد از قبل در برنامه‌اند؛ برای اینکه مانده‌شان دو بار ثبت نشود، به اینترنت وصل شوید و دوباره «ثبت» را بزنید.','Nothing was saved. Some of these people already exist; connect to the internet and try again so their balances are not saved twice.'),'error');
+        return;
+      }
+      await _importProgress(`در حال ثبت ${fa(plan.add.length+plan.update.length)} مشتری…`);
+    }
+    await _saveCustomerImport(plan);
+  }finally{
+    archiveImportSaving=false;
+    if(plan.money.active&&typeof _importProgress==='function')_importProgress('');
+  }
+}
+async function _saveCustomerImport(plan){
   const updated=plan.update.length?await window.api.students.updateCustomersFromImport({items:plan.update}):{count:0,changes:[]};
   const added=await window.api.students.addArchivedBulk({rows:plan.add,columns:plan.columns,audience:'customer'});
   const moved=updated.changes.filter(c=>c.after.archived===false).length;
-  _db.meta.archive_last_import={audience:'customer',at:new Date().toISOString(),file:String(archiveImportFileName||'').slice(0,120),added_ids:(added.ids||[]).map(Number),updated:updated.changes};
+  const batch='aimp'+Date.now().toString(36),openings=plan.money.active?_archiveImportCommitOpenings(plan,added.ids||[],batch):0;
+  // ورود دوباره‌ای که چیزی را عوض نکرده، «برگرداندن» ورود قبلی را از بین نمی‌برد.
+  if(added.count||updated.changes.length||openings)_db.meta.archive_last_import={audience:'customer',at:new Date().toISOString(),file:String(archiveImportFileName||'').slice(0,120),added_ids:(added.ids||[]).map(Number),updated:updated.changes,...(openings?{batch}:{})};
   _save(true,{urgent:true});
+  const sent=openings?await _importPushToServer():true;
   closeModal();
-  archiveImportMatrix=[];archiveImportMap=[];archiveImportDupMode='skip';
-  showToast([added.count?`${fa(added.count)} مشتری اضافه شد`:'',moved?`${fa(moved)} نفر از سرنخ‌ها و بایگانی به پرونده‌ها آمد`:'',updated.count-moved?`${fa(updated.count-moved)} مشتری به‌روز شد`:'',plan.skipped?`${fa(plan.skipped)} تکراری رد شد`:''].filter(Boolean).join(' · ')||'همه اطلاعات از قبل به‌روز بود','success');
+  archiveImportMatrix=[];archiveImportRaw=[];archiveImportMap=[];archiveImportDupMode='skip';
+  const text=[added.count?`${fa(added.count)} مشتری اضافه شد`:'',moved?`${fa(moved)} نفر از سرنخ‌ها و بایگانی به پرونده‌ها آمد`:'',updated.count-moved?`${fa(updated.count-moved)} مشتری به‌روز شد`:'',openings?`${fa(openings)} مانده اول دوره ثبت شد`:'',plan.money.kept?`مانده قبلی ${fa(plan.money.kept)} نفر حفظ شد`:'',plan.skipped?`${fa(plan.skipped)} تکراری رد شد`:''].filter(Boolean).join(' · ')||'همه اطلاعات از قبل به‌روز بود';
+  if(openings)_importDoneToast(text,sent);else showToast(text,'success');
   stuCatFilter='';stuLevelFilter='';stuQuietDays=0;stuChip='all';
   goStudentSection('students');
 }
@@ -28538,6 +28801,7 @@ async function _tpModalGoBack() {
 }
 
 function openModal(title, body, actions = [], opts = {}) {
+  if (typeof _instrEdLeaving === 'function') _instrEdLeaving(opts);
   closeDatePicker();
   // بستن کیبورد iOS اگه از قبل یه input/textarea دیگه فوکوس داشت
   if (document.activeElement && document.activeElement !== document.body) {
@@ -29143,6 +29407,7 @@ async function openStaffShifts(staff, before) {
 }
 
 function closeModal() {
+  if (typeof _instrEdLeaving === 'function') _instrEdLeaving(null);
   if (typeof closeBarcodeScanner === 'function' && document.getElementById('tp-scan-overlay')) closeBarcodeScanner();
   window._tpMigWizardOpen = false;
   window._tpModalBackStack = [];
@@ -29158,6 +29423,7 @@ function closeModal() {
   document.getElementById('modals').innerHTML = '';
   _unlockModalPageScroll(true);
   _scheduleTodoUiRefreshAfterEditing();
+  if (typeof _instrEdReturn === 'function') _instrEdReturn();
 }
 
 function handleOverlayClick(e) {
@@ -33000,7 +33266,7 @@ function _syncTodoDelta(todo, operation = 'upsert', extraTodos = []) {
             ['done', 'status', 'done_at', 'completedAt', 'completed_at', 'completed_by',
              'completed_by_email', 'archived', 'skipped_at', 'staff_report',
              'report_updated_at', 'report_attachment_name', 'report_attachment_at', 'report_attachments',
-             'completion_answers', 'completion_answered_at', 'completion_answered_by',
+             'completion_answers', 'completion_answered_at', 'completion_answered_by', 'customer_signature',
              'date_jalali', 'scheduled_date', 'scheduledDate', 'occurrence_date'].forEach(field => {
               if (Object.prototype.hasOwnProperty.call(intendedState, field)) {
                 rebasedTodo[field] = _cloneData(intendedState[field]);
@@ -36961,6 +37227,7 @@ function _todosInit() {
     if (t.manager_note === undefined) t.manager_note = t.note || '';
     if (t.requires_report === undefined) t.requires_report = 'none';
     if (t.requires_attachment === undefined) t.requires_attachment = 'none';
+    if (t.requires_signature === undefined) t.requires_signature = 'none';
     if (t.requires_approval === undefined) t.requires_approval = false;
     if (!t.created_by) t.created_by = _sbUser?.id || 'local-owner';
     if (!t.occurrence_date) t.occurrence_date = _todoScheduledDate(t);
@@ -37329,7 +37596,7 @@ function _advanceRecurringTodoOccurrence(t, scheduledDate) {
   if (!_isTodoRecurring(t)) return;
   t.recurrence_parent_id = _todoRootId(t);
   // مدرک و دریافتی این نوبت نباید به نوبت بعد برسد.
-  ['report_attachments', 'report_attachment_name', 'report_attachment_at', 'completion_settlement', 'completion_answers', 'completion_answered_at', 'completion_answered_by']
+  ['report_attachments', 'report_attachment_name', 'report_attachment_at', 'completion_settlement', 'completion_answers', 'completion_answered_at', 'completion_answered_by', 'customer_signature']
     .forEach(key => { if (key in t) t[key] = null; });
   t.archived = false;
   t.done = false;
@@ -38240,6 +38507,12 @@ async function _handleTodoNotificationDone(todoId) {
     showToast('برای انجام‌کردن این کار دسترسی نداری', 'error');
     return;
   }
+  // بدون این بخش معلوم نیست چه چیزی الزامی است؛ پس بی‌خبر تیک نمی‌خورد.
+  try { await _tpEnsureChunk('app-todos.js'); } catch (_) {
+    _todoNotificationDoneSeen.delete(String(todoId));
+    showToast('بارگذاری فهرست کارها ناموفق بود', 'error');
+    return;
+  }
   currentPage = 'todolist';
   _todoActiveTab = (!_isTeamGuest() && _todoIsStaffAssignedTask(t) && _todoCanOpenStaffTasksTab()) ? 'staff' : 'mine';
   // یادآوری برای نوبت امروزِ کار تکراری آمده؛ اگر نوبت ذخیره‌شده عقب‌افتاده است،
@@ -38251,6 +38524,12 @@ async function _handleTodoNotificationDone(todoId) {
       t.scheduled_date = t.date_jalali || '';
       t.scheduledDate = t.scheduled_date;
     }
+  }
+  if (_todoCompletionHasMandatory(t)) {
+    // گزارش، فایل، امضا و چک‌لیست الزامی از روی اعلان دور زده نشود؛ فرم پایان کار باز می‌شود.
+    await _openTodoListFromNotification(todoId);
+    _openTodoCompletionReport(t.id);
+    return;
   }
   if (!t.done) {
     _completeTodoWithReport(t, '');
