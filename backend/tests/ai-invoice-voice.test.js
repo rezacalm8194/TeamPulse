@@ -247,4 +247,95 @@ test('voice parses initial_payment (amount and full settlement), due_date, and q
     { initial_payment: 'کامل' },
   );
   assert.equal(r2.initial_payment, 'all');
+
+  const r3 = parse(
+    '۲ تا سایت ۱۰ میلیون نصفشو داد بقیه چک میده و فاکتور صادر کن',
+    [{ name: 'سایت', quantity: '۲', unit_price: '۱۰ میلیون' }],
+    'تومان',
+    { initial_payment: 'نصف', payment_mode: 'cheque', issue_invoice: true },
+  );
+  assert.equal(r3.initial_payment, 'half');
+  assert.equal(r3.payment_mode, 'cheque');
+  assert.equal(r3.issue_invoice, true);
+
+  // بدون ذکر چک یا فاکتور در متن کاربر، نباید فعال شوند
+  const r4 = parse(
+    '۲ تا سایت ۱۰ میلیون',
+    [{ name: 'سایت', quantity: '۲', unit_price: '۱۰ میلیون' }],
+    'تومان',
+    { payment_mode: 'cheque', issue_invoice: true },
+  );
+  assert.equal(r4.payment_mode, null);
+  assert.equal(r4.issue_invoice, false);
+});
+
+test('applyInvoiceVoice completes existing incomplete row for same product instead of duplicating', async () => {
+  const script = fs.readFileSync(path.resolve(__dirname, '../../app-ai.js'), 'utf8');
+  const app = fs.readFileSync(path.resolve(__dirname, '../../app.js'), 'utf8');
+  const source = app.slice(app.indexOf('async function _invoiceVoiceProductNames('), app.indexOf('async function _requestInvoiceAction(')) +
+    script.slice(script.indexOf('async function applyInvoiceVoice('), script.indexOf('let _invoicePhoto ='));
+  const field = (value = '', selected = '') => ({ value, dataset: { selected } });
+  const container = { children: [], append(row) { row.parentElement = this; this.children.push(row); },
+    get lastElementChild() { return this.children.at(-1); } };
+  function makeRow({ type_id = '', name = '', quantity = '1', unit_price = '0', discount = '0' } = {}) {
+    const fields = {
+      type_id: field(name, String(type_id)),
+      quantity: field(String(quantity)),
+      unit_price: field(String(unit_price)),
+      discount: field(String(discount)),
+    };
+    const row = {
+      className: 'detail-section', dataset: {}, fields,
+      classList: { remove() {}, add() {} },
+      addEventListener() {},
+      querySelectorAll: () => Object.values(fields),
+      querySelector: sel => {
+        const m = sel.match(/data-invoice-line="([^"]+)"/);
+        return m ? fields[m[1]] : null;
+      },
+      remove() { container.children.splice(container.children.indexOf(this), 1); this.parentElement = null; },
+    };
+    container.append(row);
+    return row;
+  }
+  const existing = makeRow({ type_id: '7', name: 'تعمیرات', quantity: '1', unit_price: '0' });
+  const input = field('۵ تا تعمیرات ۲ میلیون');
+  const status = {};
+  const undo = {};
+  const box = { isConnected: true, dateChosen: true, touchedRow: true, querySelector: selector =>
+    ({ textarea: input, '[role="status"]': status, '.invoice-voice-undo': undo })[selector] };
+  const button = { closest: () => box };
+  const initPay = field('0');
+  let chequeSelected = false;
+  const response = { invoice: {
+    discount: null, initial_payment: 'half', payment_mode: 'cheque', issues: [],
+    lines: [{ name: 'تعمیرات', quantity: 5, unit_price: 2000000, discount: 0, issues: [] }],
+  } };
+  const context = {
+    button, _aiConsent: async () => true, _invoicePhotoCurrency: () => 'تومان', _mainCurrency: () => 'تومان',
+    _apiFetch: async () => ({ ok: true, json: async () => response }),
+    _requestInvoiceAction: async () => ({ branding: { voice_product_names: false } }),
+    _db: { package_types: [{ id: 7, label: 'تعمیرات', price: 0 }] },
+    document: { querySelector: () => null, getElementById: id => ({
+      'invoice-lines': container, 'invoice-customer': field('مشتری گذری'),
+      'invoice-date': {}, 'invoice-discount': field('0'), 'invoice-initial': initPay,
+    })[id] },
+    _invoicePhotoProducts: () => name => (name === 'تعمیرات' ? { id: 7, label: 'تعمیرات', price: 0 } : null),
+    addInvoiceLine: line => makeRow(line),
+    selectInvoiceMethodChip: m => { if (m === 'چک') chequeSelected = true; },
+    _markInvoicePhotoLine: () => {}, _markInvoicePhotoProduct: () => {},
+    refreshInvoiceTotals: () => {}, fmt: String, fa: String, AI_ERRORS: {},
+    _renderInvoicePhotoPanel: () => {}, _teamAccessSession: () => false, _invoiceInteger: Number,
+    _serviceLabelKey: String, _invoiceSearchKey: String, _pkgTypePrice: Number,
+  };
+  await vm.runInNewContext(source + '\napplyInvoiceVoice(button)', context);
+  assert.equal(container.children.length, 1);
+  assert.equal(existing.fields.quantity.value, '5');
+  assert.equal(existing.fields.unit_price.value, '2000000');
+  assert.equal(initPay.value, '5000000');
+  assert.equal(chequeSelected, true);
+  undo.onclick();
+  assert.equal(container.children.length, 1);
+  assert.equal(existing.fields.quantity.value, '1');
+  assert.equal(existing.fields.unit_price.value, '0');
 });

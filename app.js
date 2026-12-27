@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp205f1e09f4';
+const TP_ASSET_V = 'tp4efcd7d99b';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp9f3b3cc9ed','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tp1f727bd8be','app-finance.js':'tp8d36675074','app-guide.js':'tp677a49d0d3','app-ltr.css':'tpa56c0381fb','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tpdb481b9b6d','app-todos.js':'tp1e7c3d8762','app.css':'tp5d10ac515f','i18n-en.js':'tp5614ff6b3c','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp237c51a399','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tp1f727bd8be','app-finance.js':'tp8d36675074','app-guide.js':'tp677a49d0d3','app-ltr.css':'tpa56c0381fb','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tpdb481b9b6d','app-todos.js':'tp1e7c3d8762','app.css':'tp4895124039','i18n-en.js':'tp5614ff6b3c','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -30,6 +30,8 @@ function _tpLazyFor(file, name) {
       const impl = window[name];
       if (impl === stub) throw new Error('تابع ' + name + ' در ماژول تکمیلی نیست');
       return impl.apply(ctx, args);
+    }).catch(err => {
+      if (typeof showToast === 'function') showToast(err?.message || 'این بخش الان باز نشد؛ لطفاً یک بار صفحه را تازه کن.', 'error');
     });
   };
   window[name] = stub;
@@ -87,7 +89,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'openBankSms', '_tpOpenSharedBankSms'
 ].forEach(name => _tpLazyFor('app-banksms.js', name));
 [
-  'openAiAdmin', 'openTravelAdmin', 'openGoalAi', 'pickInvoicePhoto', 'openInvoiceVoice', 'applyInvoiceVoice', 'addInvoicePhotoProducts', 'pickInvoiceTemplatePhoto', 'openAiVisit', 'fillSessionWithAi', 'splitTodosWithAi', '_aiConsent', '_aiTranscribe', 'openCustomerMessage', 'openWeeklyFinanceBrief', 'openHabitAiCoach', 'runCustomerPreCallBrief', 'runCustomerReview', 'openCustomerReview', 'runEvalReview', 'applyEvalReview', 'pickCatalogImageForImport', 'openCatalogAiAdvisor', 'applyExpenseVoice', 'applySupplierPurchaseVoice', 'openVoiceSetupGuideModal', 'saveVoiceGlossaryFromGuide', '_openVoiceGuideAccounts', 'openChequeCapture', 'openChequeAdvisor', 'fillChequeFromPhoto', 'fillChequeFromVoice'
+  'openAiAdmin', 'openTravelAdmin', 'openGoalAi', 'pickInvoicePhoto', 'openInvoiceVoice', 'applyInvoiceVoice', 'openSaleVoice', 'applySaleVoice', 'addInvoicePhotoProducts', 'pickInvoiceTemplatePhoto', 'openAiVisit', 'fillSessionWithAi', 'splitTodosWithAi', '_aiConsent', '_aiTranscribe', 'openCustomerMessage', 'openWeeklyFinanceBrief', 'openHabitAiCoach', 'runCustomerPreCallBrief', 'runCustomerReview', 'openCustomerReview', 'runEvalReview', 'applyEvalReview', 'pickCatalogImageForImport', 'openCatalogAiAdvisor', 'applyExpenseVoice', 'applySupplierPurchaseVoice', 'openVoiceSetupGuideModal', 'saveVoiceGlossaryFromGuide', '_openVoiceGuideAccounts', 'openChequeCapture', 'openChequeAdvisor', 'fillChequeFromPhoto', 'fillChequeFromVoice'
 ].forEach(name => _tpLazyFor('app-ai.js', name));
 [
   'renderTodoList', 'renderCalendar', 'openAddTodo', '_openTodoFormsManager',
@@ -17475,6 +17477,15 @@ async function openNewPurchase(studentId, preset = {}) {
     : '🛒 ثبت فروش جدید';
 
   openModal(modalTitle, `
+    <div id="np-ai-voice" class="np-ai-voice" hidden>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="openSaleVoice(this)">🎤 بگو تا پر شود</button>
+      <div class="invoice-voice-panel" hidden>
+        ${typeof _voiceGuideBannerHtml === 'function' ? _voiceGuideBannerHtml('invoice') : ''}
+        <div class="invoice-voice-box"><textarea class="form-textarea" data-voice data-voice-hint="invoice" maxlength="2000" rows="3" aria-label="شرح فروش با صدا" placeholder="مثلاً: برای آقای رضایی، ۲ تا سایت ۱۰ میلیونی، نصفشو الان داد، بقیه‌اش چکیه — یا: مشتری گذری، ۳ تا تعمیرات ۲ تومنی، تسویه کامل، فاکتور هم صادر کن"></textarea></div>
+        <button type="button" class="btn btn-primary btn-sm" onclick="applySaleVoice(this)">پر کردن فرم فروش</button>
+        <span role="status" class="np-ai-voice-status"></span>
+      </div>
+    </div>
     <div id="np-customer-glance"></div>
     <div class="form-grid purchase-compact">
       ${studentPickerHtml}
@@ -17547,11 +17558,27 @@ async function openNewPurchase(studentId, preset = {}) {
   ]);
   initDatePickers();
   updateNewPurchaseSummary();
+  if (typeof _showSaleVoiceButton === 'function') void _showSaleVoiceButton();
   if (hasFixedStudent) {
     void _fillCustomerGlance(document.getElementById('np-customer-glance'), studentId, 'purchase');
   } else {
     setTimeout(() => document.getElementById('np-student-search')?.focus(), 50);
   }
+}
+
+async function _showSaleVoiceButton() {
+  const box = document.getElementById('np-ai-voice');
+  if (!box) return;
+  try {
+    const response = await _apiFetch('/api/ai/status');
+    if (!response.ok || !box.isConnected) return;
+    const status = await response.json();
+    if (box.isConnected && status.text === true) {
+      box.hidden = false;
+      const legacyBtn = document.getElementById('np-quick-toggle');
+      if (legacyBtn) legacyBtn.hidden = true;
+    }
+  } catch (_) {}
 }
 
 // پیش‌پر فرم چک برای فروشی که همین الان ثبت شد. مبلغ همان «مانده» فرم فروش است: جمع اقلام و بدهی قبلی
