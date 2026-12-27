@@ -271,7 +271,7 @@ test('wiring: finance tools menu button, AI consent gate, route, and privacy not
   const privacyHtml = fs.readFileSync(path.join(root, 'privacy.html'), 'utf8');
 
   assert.match(appJs, /'openWeeklyFinanceBrief'/);
-  assert.match(appJs, /_canViewFinanceMargin\(\) \? \[\['✨','۵ تصمیم مهم این هفته',\(\)=>openWeeklyFinanceBrief\(\)\]\]/);
+  assert.match(appJs, /_canViewFinanceMargin\(\) \? \[\['sparkle','۵ تصمیم مهم این هفته',\(\)=>openWeeklyFinanceBrief\(\)\]\]/);
   assert.match(appAiJs, /async function _submitWeeklyFinanceBrief[\s\S]*?_aiConsent\(\)[\s\S]*?\/api\/ai\/weekly-finance-brief/);
   assert.match(aiRoute, /router\.post\('\/weekly-finance-brief',\s*auth,/);
   assert.match(privacyHtml, /۵ تصمیم مهم این هفته/);

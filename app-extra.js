@@ -3194,6 +3194,25 @@ async function _openSupplierPaymentFromFinance(supplierId = null, chequeOnly = f
   showToast('بخش تأمین‌کنندگان بارگذاری نشد', 'error');
 }
 
+// دکمه‌های بالای «هزینه و بدهی». دسکتاپ: همه کنار هم؛ گوشی: فقط «+» می‌ماند و بقیه زیر ⋮ می‌روند.
+// نام کارها داخل ⋮ هم (پنهان) هست تا صفحه‌خوان و «نشانم بده» راهنما پیدایش کنند.
+function _expensesTopbarHtml(add, more = []) {
+  return `<div class="exp-topbar-actions">
+    ${more.map(([label, action]) => `<button type="button" class="btn btn-ghost btn-sm mob-hide" onclick="${action}">${label}</button>`).join('')}
+    ${add ? `<button type="button" class="btn btn-primary exp-topbar-add" onclick="${add[1]}"><span class="btn-icon">+</span><span>${add[0].replace('+', '')}</span></button>` : ''}
+    ${more.length ? `<div class="row-menu exp-topbar-more">
+      <button type="button" class="row-menu-btn" onclick="toggleRowMenu(event,'exp-topbar-menu')" aria-haspopup="menu" title="کارهای بیشتر">⋮<span class="exp-topbar-more-names">${more.map(([label]) => label).join('، ')}</span></button>
+      <div class="row-menu-panel" id="exp-topbar-menu">${more.map(([label, action]) => `<div class="row-menu-item" role="menuitem" onclick="${action}">${label}</div>`).join('')}</div>
+    </div>` : ''}
+  </div>`;
+}
+
+function _toggleExpMobileFilters(btn) {
+  window._expMobileFiltersOpen = !window._expMobileFiltersOpen;
+  btn?.closest?.('.exp-filter-card')?.classList.toggle('is-filters-open', window._expMobileFiltersOpen);
+  btn?.setAttribute('aria-expanded', window._expMobileFiltersOpen ? 'true' : 'false');
+}
+
 function _expensesMainTabsHtml(debtCount = 0) {
   if (typeof _canSeeSupplierDebts !== 'function' || !_canSeeSupplierDebts()) return '';
   const active = _expensesMainTab === 'debts' ? 'debts' : 'expenses';
@@ -3211,10 +3230,10 @@ async function _renderSupplierDebtsTab() {
     await _ensureCompleteBusinessParts(['students', 'purchases', 'expenses']);
   }
   const canPay = typeof _teamPerm !== 'function' || _teamPerm('suppliers');
-  updateTopbarActions(`<div class="exp-topbar-actions">
-    <button type="button" class="btn btn-ghost btn-sm" onclick="_openSuppliersPageFromFinance()">🏭 تأمین و خدمات</button>
-    ${canPay ? '<button type="button" class="btn btn-primary" onclick="_openSupplierPaymentFromFinance(null, false)">+ پرداخت به تأمین‌کننده</button>' : ''}
-  </div>`);
+  updateTopbarActions(_expensesTopbarHtml(
+    canPay ? ['+ پرداخت به تأمین‌کننده', '_openSupplierPaymentFromFinance(null, false)'] : null,
+    [['🏭 تأمین و خدمات', '_openSuppliersPageFromFinance()']],
+  ));
 
   const allSuppliers = typeof _suppliersForFinance === 'function' ? _suppliersForFinance({ includeArchived: true }) : [];
   const expenses = _db.expenses || [];
@@ -3289,7 +3308,7 @@ async function _renderSupplierDebtsTab() {
   }).join('');
 
   const html = `${_expensesMainTabsHtml(debtCount)}
-  <div class="stats-row stats-bento">
+  <div class="stats-row stats-bento exp-stats">
     <div class="stat-card s-red">
       <div class="stat-label">کل بدهی به تأمین‌کنندگان</div>
       <div class="stat-value">${fmt(totalDebt)}</div>
@@ -3312,8 +3331,8 @@ async function _renderSupplierDebtsTab() {
         <button type="button" class="chip ${_supplierDebtsFilter === 'debt' ? 'active' : ''}" onclick="_setSupplierDebtsFilter('debt')">بدهی ما (${fa(debtCount)})</button>
         <button type="button" class="chip ${_supplierDebtsFilter === 'all' ? 'active' : ''}" onclick="_setSupplierDebtsFilter('all')">همه تأمین‌کنندگان (${fa(allSuppliers.length)})</button>
       </div>
-      <div class="table-search" style="flex:1;min-inline-size:180px">
-        <input class="form-input" type="search" placeholder="جست‌وجوی نام یا دستهٔ تأمین‌کننده..." value="${escapeAttr(_supplierDebtsQuery)}" oninput="_setSupplierDebtsQuery(this.value)">
+      <div class="table-search exp-search-wrap" style="flex:1;min-inline-size:180px">
+        <input class="form-input" type="search" placeholder="جست‌وجوی نام یا دستهٔ تأمین‌کننده..." value="${escapeHtml(_supplierDebtsQuery)}" oninput="_setSupplierDebtsQuery(this.value)">
       </div>
     </div>
   </div>
@@ -3335,7 +3354,10 @@ async function renderExpenses() {
   }
   const supplierDebtCount = canDebts && typeof _suppliersForFinance === 'function'
     ? _suppliersForFinance({ includeArchived: true }).filter(s => Number(s.balance || 0) > 0).length : 0;
-  updateTopbarActions(`<div class="exp-topbar-actions">${_canImportFinance() ? '<button type="button" class="btn btn-ghost btn-sm" onclick="openFinanceImportModal()">📥 ورود اکسل هزینه‌ها</button>' : ''}<button class="btn btn-ghost btn-sm" onclick="openBankSms()">📩 از پیامک بانک</button><button class="btn btn-primary" onclick="openExpenseForm()">+ هزینه جدید</button></div>`);
+  updateTopbarActions(_expensesTopbarHtml(['+ هزینه جدید', 'openExpenseForm()'], [
+    ...(_canImportFinance() ? [['📥 ورود اکسل هزینه‌ها', 'openFinanceImportModal()']] : []),
+    ['📩 از پیامک بانک', 'openBankSms()'],
+  ]));
   const f = _expensesFilters();
   const all = _db.expenses || [];
   const curMonth = DateService.currentMonth();
@@ -3407,8 +3429,11 @@ async function renderExpenses() {
     </tr>`;
   }).join('');
 
+  // فیلترهایی که در گوشی پشت دکمه «فیلترها» می‌روند؛ بازه و جست‌وجو همیشه دیده می‌شوند.
+  const foldedFilterCount = (f.category !== 'all' ? 1 : 0) + (f.account !== 'all' ? 1 : 0) + (f.hidePayroll ? 1 : 0);
+  const filtersOpen = !!window._expMobileFiltersOpen;
   const html = `${_expensesMainTabsHtml(supplierDebtCount)}
-  <div class="stats-row stats-bento">
+  <div class="stats-row stats-bento exp-stats">
     <div class="stat-card s-red">
       <div class="stat-label">هزینه این ماه (${DateService.monthName(curMonth.m)})</div>
       <div class="stat-value">${fmt(thisMonthTotal)}</div>
@@ -3431,7 +3456,7 @@ async function renderExpenses() {
     </div>
   </div>
 
-  <div class="table-card exp-filter-card">
+  <div class="table-card exp-filter-card exp-filter-fold${filtersOpen ? ' is-filters-open' : ''}">
     <div class="exp-filter-top">
       <div class="chip-bar exp-period-chips" role="tablist" aria-label="بازه زمانی هزینه‌ها">
         ${periods.map(([key, label]) => `<button type="button" class="chip ${f.period === key ? 'active' : ''}" onclick="setExpensesPeriod('${key}')">${label}</button>`).join('')}
@@ -3440,8 +3465,9 @@ async function renderExpenses() {
     </div>
     <div class="exp-filter-grid">
       <div class="table-search exp-search-wrap">
-        <input class="form-input" id="exp-search" type="search" value="${escapeHtml(f.query)}" placeholder="جست‌وجو در شرح، دسته، نام پرسنل یا حساب..." oninput="updateExpensesFilterField('query', this.value)">
+        <input class="form-input" id="exp-search" type="search" value="${escapeHtml(f.query)}" placeholder="${_expIsPhone() ? 'جست‌وجو در هزینه‌ها…' : 'جست‌وجو در شرح، دسته، نام پرسنل یا حساب...'}" aria-label="جست‌وجو در شرح، دسته، نام پرسنل یا حساب" oninput="updateExpensesFilterField('query', this.value)">
       </div>
+      <button type="button" class="btn btn-ghost btn-sm sales-mobile-filter-btn${foldedFilterCount ? ' is-active' : ''}" onclick="_toggleExpMobileFilters(this)" aria-expanded="${filtersOpen ? 'true' : 'false'}">🎛 فیلترها${foldedFilterCount ? ` (${fa(foldedFilterCount)})` : ''}</button>
       <select class="form-select" id="exp-cat-filter" aria-label="فیلتر دسته‌بندی" onchange="updateExpensesFilterField('category', this.value)">
         <option value="all">همه دسته‌ها</option>
         ${categories.map(c => `<option value="${escapeHtml(c)}" ${f.category === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
@@ -3451,7 +3477,7 @@ async function renderExpenses() {
         <option value="__none__" ${f.account === '__none__' ? 'selected' : ''}>بدون حساب</option>
         ${accounts.map(a => `<option value="${a.id}" ${String(f.account) === String(a.id) ? 'selected' : ''}>${escapeHtml(a.name)}</option>`).join('')}
       </select>
-      ${hasFilter ? `<button type="button" class="btn btn-ghost btn-sm" onclick="resetExpensesFilters()">پاک‌کردن فیلترها</button>` : ''}
+      ${hasFilter ? `<button type="button" class="btn btn-ghost btn-sm exp-filter-reset" onclick="resetExpensesFilters()">پاک‌کردن فیلترها</button>` : ''}
     </div>
   </div>
 
@@ -3463,7 +3489,10 @@ async function renderExpenses() {
 
 const _EXP_CAT_PALETTE = ['#f87171', '#a78bfa', '#60a5fa', '#34d399', '#fbbf24', '#f472b6', '#94a3b8'];
 let _expHubTab = 'list';
-let _expListOpen = false;
+let _expListOpen = null; // تا کاربر خودش باز یا بسته نکرده: گوشی باز (تا ردیف اول دیده شود)، دسکتاپ بسته
+function _expIsPhone() {
+  return typeof window !== 'undefined' && !!window.matchMedia?.('(max-width: 768px)').matches;
+}
 let _expListShowAll = false;
 
 function _onExpHubToggle(isOpen) {
@@ -3563,7 +3592,7 @@ function _buildExpensesCollapsibleHubHtml({ rows, tableRows, filteredTotal, payr
   const sortedCats = Object.entries(byCat || {}).sort((a, b) => b[1] - a[1]);
   const topCat = sortedCats[0] || null;
   const topPct = topCat && filteredTotal > 0 ? Math.round((topCat[1] / filteredTotal) * 100) : 0;
-  const isOpen = !!(_expListOpen || hasFilter);
+  const isOpen = !!((_expListOpen ?? _expIsPhone()) || hasFilter);
   const topChip = topCat ? `<span class="exp-hub-topchip">${escapeHtml(topCat[0])} · ${fa(topPct)}٪</span>` : '';
   const listBody = `<table>
       <thead><tr><th>تاریخ</th><th>دسته‌بندی</th><th>شرح / طرف حساب</th><th>حساب / روش</th><th>مبلغ</th><th>عملیات</th></tr></thead>
