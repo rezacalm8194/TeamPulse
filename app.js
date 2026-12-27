@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp4efcd7d99b';
+const TP_ASSET_V = 'tpc145a93933';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp237c51a399','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tp1f727bd8be','app-finance.js':'tp8d36675074','app-guide.js':'tp677a49d0d3','app-ltr.css':'tpa56c0381fb','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tpdb481b9b6d','app-todos.js':'tp1e7c3d8762','app.css':'tp4895124039','i18n-en.js':'tp5614ff6b3c','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp237c51a399','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tp1f727bd8be','app-finance.js':'tpf1615b785e','app-guide.js':'tp677a49d0d3','app-ltr.css':'tpa56c0381fb','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tpdb481b9b6d','app-todos.js':'tp1e7c3d8762','app.css':'tp9e10f19e41','i18n-en.js':'tp5614ff6b3c','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -2312,9 +2312,11 @@ function _partyImportRole(v, fallback) {
   const s = _importCellText(v).toLowerCase();
   const sup = /(تامین|تأمین|فروشند|supplier|vendor)/.test(s);
   const cli = /(مشتری|خریدار|customer|client)/.test(s);
+  const stf = /(پرسنل|کارمند|همکار|staff|employee)/.test(s);
   if (sup && cli) return 'both';
   if (sup) return 'supplier';
   if (cli) return 'client';
+  if (stf) return 'staff';
   return fallback || 'client';
 }
 
@@ -2447,15 +2449,21 @@ function _partyImportFromRows(rows, opts = {}) {
 }
 
 function _partyImportTotals(rows) {
-  const out = { count: 0, newCount: 0, existing: 0, skipped: 0, debit: 0, credit: 0, debtors: 0, creditors: 0, clients: 0, suppliers: 0, unknown: 0, unread: 0 };
+  const out = { count: 0, newCount: 0, existing: 0, skipped: 0, debit: 0, credit: 0, debtors: 0, creditors: 0, clients: 0, suppliers: 0, both: 0, staff: 0, unknown: 0, unread: 0 };
   for (const r of rows || []) {
     if (!r || r.status === 'invalid' || r.status === 'dup' || r.role === 'skip') { out.skipped++; continue; }
     out.count++;
     if (r.amountWarn) out.unread++;
     if (r.status === 'new') out.newCount++; else out.existing++;
-    if (!r.role) out.unknown++; else if (r.role === 'supplier') out.suppliers++; else out.clients++;
-    if (r.debit > 0) { out.debit += r.debit; out.debtors++; }
-    if (r.credit > 0) { out.credit += r.credit; out.creditors++; }
+    if (!r.role) out.unknown++;
+    else if (r.role === 'staff') out.staff++;
+    else if (r.role === 'supplier') out.suppliers++;
+    else if (r.role === 'both') { out.both++; out.clients++; }
+    else out.clients++;
+    if (r.role !== 'staff') {
+      if (r.debit > 0) { out.debit += r.debit; out.debtors++; }
+      if (r.credit > 0) { out.credit += r.credit; out.creditors++; }
+    }
   }
   out.net = out.debit - out.credit;
   return out;
