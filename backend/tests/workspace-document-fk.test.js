@@ -41,6 +41,16 @@ test('an older database keeps every row, index and rule while the link is remove
   assert.ok(loadWorkspaceMeta(db, key));
 });
 
+test('a table with a column this code does not know is left alone', () => {
+  const db = open(true);
+  db.exec("ALTER TABLE user_data ADD COLUMN note TEXT");
+  db.prepare("INSERT INTO user_data (account_id,data,note) VALUES ('u1','{}','نگه دار')").run();
+  const log = console.error; console.error = () => {};
+  try { ensureDocumentStoreSchema(db); } finally { console.error = log; }
+  assert.equal(linked(db), 1);
+  assert.equal(db.prepare('SELECT note FROM user_data').get().note, 'نگه دار');
+});
+
 test('if the copy fails, the old table stays as it was', () => {
   const db = open(true);
   db.prepare("INSERT INTO user_data (account_id,data) VALUES ('u1','{}')").run();
