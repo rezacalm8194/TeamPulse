@@ -20,7 +20,7 @@ function fn(source, name) {
 
 test('sales header exposes the services and products catalog', () => {
   assert.match(finance, /openServiceProductsCatalog\(\)/);
-  assert.match(finance, /خدمات و محصولات/);
+  assert.match(finance, /کالاها و خدمات/);
   assert.match(finance, /saveServiceProductPrice/);
   assert.match(finance, /saveServiceProductLabel/);
   assert.match(finance, /saveServiceProductUnit/);
@@ -54,6 +54,7 @@ test('package type price and unit are stored and reused', () => {
   vm.runInContext(fn(app, '_pkgTypeUnitPatch'), context);
   vm.runInContext(fn(app, '_pkgTypeStockPatch'), context);
   vm.runInContext(fn(app, '_applyPkgTypeStockPatch'), context);
+  vm.runInContext(fn(app, '_applyPkgTypeBarcode'), context);
   context._mergeDuplicatePackageTypes = () => ({ merged: 0, reassigned: 0 });
   const start = app.indexOf('  packageTypes: {');
   const end = app.indexOf('\n  families:', start);

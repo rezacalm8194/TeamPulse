@@ -562,13 +562,54 @@ router.put('/charge-requests/:id', auth, adminOnly, (req, res) => {
   updateChargeRequestStatus(req, res);
 });
 
+function normalizeAdminPhone(value) {
+  const ascii = String(value || '')
+    .replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .trim();
+  if (!ascii) return '';
+  let phone = ascii.replace(/[^0-9+]/g, '');
+  if (phone.startsWith('+98')) phone = '0' + phone.slice(3);
+  else if (phone.startsWith('0098')) phone = '0' + phone.slice(4);
+  else if (/^9\d{9}$/.test(phone)) phone = '0' + phone;
+  if (/^09\d{9}$/.test(phone)) return phone;
+  if (phone.startsWith('00')) phone = '+' + phone.slice(2);
+  if (/^\+[1-9]\d{6,14}$/.test(phone)) return phone;
+  return null;
+}
+
 router.put('/users/:id/profile', auth, adminOnly, (req, res) => {
   try {
     const name = String(req.body.name || '').trim();
     const email = String(req.body.email || '').trim().toLowerCase();
-    if (!name || !email) return res.status(400).json({ error: 'name and email are required' });
-    db.prepare("UPDATE accounts SET name=?,email=?,updated_at=datetime('now') WHERE id=?").run(name, email, req.params.id);
-    res.json({ success: true });
+    if (!name || !email) return res.status(400).json({ error: 'name and email are required', message: 'نام و ایمیل الزامی است.' });
+    const hasPhone = Object.prototype.hasOwnProperty.call(req.body || {}, 'phone');
+    const current = db.prepare('SELECT phone, phone_verified_at FROM accounts WHERE id=?').get(req.params.id);
+    if (!current) return res.status(404).json({ error: 'not found' });
+    let nextPhone = current.phone || '';
+    let nextVerifiedAt = current.phone_verified_at || null;
+    if (hasPhone) {
+      const normalized = normalizeAdminPhone(req.body.phone);
+      if (normalized === null) {
+        return res.status(400).json({ error: 'invalid_phone', message: 'فرمت شماره تماس درست نیست (مثلاً 09123456789).' });
+      }
+      if (normalized) {
+        const conflict = db.prepare('SELECT id FROM accounts WHERE phone=? AND id<>? AND deleted_at IS NULL').get(normalized, req.params.id);
+        if (conflict) {
+          return res.status(409).json({ error: 'phone_taken', message: 'این شماره روی حساب دیگری ثبت است.' });
+        }
+      }
+      if (normalized !== nextPhone) nextVerifiedAt = null;
+      nextPhone = normalized;
+    }
+    if (Object.prototype.hasOwnProperty.call(req.body || {}, 'verify_phone')) {
+      nextVerifiedAt = req.body.verify_phone && /^09\d{9}$/.test(nextPhone)
+        ? (nextVerifiedAt || new Date().toISOString().replace('T', ' ').slice(0, 19))
+        : null;
+    }
+    db.prepare("UPDATE accounts SET name=?,email=?,phone=?,phone_verified_at=?,updated_at=datetime('now') WHERE id=?")
+      .run(name, email, nextPhone, nextVerifiedAt, req.params.id);
+    res.json({ success: true, phone: nextPhone, phone_verified: !!nextVerifiedAt });
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
 

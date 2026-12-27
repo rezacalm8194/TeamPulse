@@ -191,7 +191,7 @@ function runtime({ perms = null, modules = {}, complete = true, data = DATA() } 
     openStudentDetail: opener('student'), openFinanceDestination: opener('finance'), _homeNavigate: opener('page'),
   });
   context.window = { api: { students: { getAll: async () => data.students } } };
-  vm.runInContext([APP, '_todayJalali = () => [1405, 10, 5]; _nowMinutes = () => 600;', read('app-guide.js')].join('\n'), context);
+  vm.runInContext([APP, '_todayJalali = () => [1405, 10, 5]; _nowMinutes = () => 600; _appTodayGregorianParts = () => ({ year: 2026, month: 12, day: 26 });', read('app-guide.js')].join('\n'), context);
   const r = { context, calls, run: source => vm.runInContext(source, context) };
   r.query = async (query, params, issues = []) => {
     context.__turn = { q: 'x', a: '', topics: [], state: 'query', query: { type: query, params, issues, view: null } };
