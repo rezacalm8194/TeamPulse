@@ -36,7 +36,7 @@ function setup(students = [], { audience = 'customer', dup = 'update', seeMoney 
   const money = app.match(/^const _CUSTOMER_MONEY_COLUMN = .*$/m)[0];
   vm.runInContext([targets, defaults, money].join('\n').replace(/^const /gm, 'var ') + '\n' + [
     'archiveHeaderKey', 'archiveFieldForHeader', 'normalizeArchiveColumns', 'archiveDisplayColumns', 'archiveColumnValue',
-    '_importCellText', '_importIsTotalRow', '_archiveImportFilled', '_archiveImportMoneyAllowed', '_archiveImportIsMoneyTarget', '_archiveImportResolveMoney', '_archiveImportMoneyPlan', '_archiveImportOpeningRows',
+    '_importCellText', '_importCleanName', '_importIsTotalRow', '_archiveImportFilled', '_archiveImportMoneyAllowed', '_archiveImportIsMoneyTarget', '_archiveImportResolveMoney', '_archiveImportMoneyPlan', '_archiveImportOpeningRows',
     '_archiveImportGuessTarget', '_archiveLooksLikePhone', '_archiveImportColumnDefs', '_archiveImportResetMap', '_archiveImportBuild',
     '_archivePhoneKey', '_archiveImportDuplicates', '_archiveImportPlan', '_archiveImportLooksLikeCustomers',
     '_archiveImportTouchedIds', '_archiveLastImport', '_customerExtraColumns',

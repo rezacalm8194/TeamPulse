@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp168a4c9ecc';
+const TP_ASSET_V = 'tp8b3999895a';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpee31153ca1','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp24308b0614','app-finance.js':'tpecfbf9bef1','app-guide.js':'tpda8d5bd5a4','app-ltr.css':'tpa56c0381fb','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tpdb481b9b6d','app-todos.js':'tp1e7c3d8762','app.css':'tp4609dce237','i18n-en.js':'tp4a50197c22','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpee31153ca1','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp24308b0614','app-finance.js':'tpecfbf9bef1','app-guide.js':'tpda8d5bd5a4','app-ltr.css':'tpa56c0381fb','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tpdb481b9b6d','app-todos.js':'tp1e7c3d8762','app.css':'tpe5976358be','i18n-en.js':'tp4a50197c22','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -25252,6 +25252,16 @@ function _archiveImportFooterHtml(check){
   const name={opening_debit:t('بدهکار','debit'),opening_credit:t('بستانکار','credit'),opening_balance:t('مانده','balance')};
   return check.bad.map(x=>`<div class="import-check is-bad">⚠️ ${t(`سطر جمع ${name[x.target]} در فایل ${fmt(x.file)} است ولی جمع خوانده‌شده ${fmt(x.read)} (به واحد خود فایل). شاید ردیفی خوانده نشده یا ستون اشتباه انتخاب شده؛ پیش از ثبت بررسی کنید.`,`The ${name[x.target]} total in the file is ${fmt(x.file)} but the total read is ${fmt(x.read)} (in the file's own unit). A row may be unread or a column wrong; check before saving.`)}</div>`).join('');
 }
+// گزارش «بستانکاران» بیشتر تأمین‌کننده است؛ ورودش به‌عنوان مشتری، بدهی ما به فروشنده را اعتبار کیف پول مشتری می‌کند.
+function _archiveImportLooksLikeSuppliers(rows){
+  const credits=rows.map(r=>-r.opening.net).filter(n=>n>0),debits=rows.map(r=>r.opening.net).filter(n=>n>0),sum=l=>l.reduce((a,b)=>a+b,0);
+  if(!credits.length)return false;
+  return _partyImportReportRole(archiveImportFileName)==='supplier'||(credits.length>=3&&(credits.length>debits.length||sum(credits)>sum(debits)));
+}
+function _archiveImportSuppliersHtml(){
+  const t=_invoiceText,owner=!_teamAccessSession();
+  return `<div class="import-check is-bad archive-import-suppliers">⚠️ ${t('بیشتر مانده‌های این فایل بستانکار است؛ یعنی ما به آن‌ها بدهکاریم. اگر تأمین‌کننده یا فروشنده‌اند، از اینجا ثبت نکنید؛ همه‌شان مشتری می‌شوند.','Most balances in this file are credits, meaning we owe these people. If they are suppliers, do not save them here; they would all become customers.')} ${owner?t('راهنمای انتقال، مشتری و تأمین‌کننده را از هم جدا می‌کند و هر دو فایل بدهکاران و بستانکاران را با هم می‌گیرد.','The migration guide separates customers from suppliers and takes the debtor and creditor files together.')+`<div><button type="button" class="btn btn-ghost btn-sm" onclick="openMigrationWizardModal()">${t('🚀 انتقال از نرم‌افزار قبلی','🚀 Move from your previous software')}</button></div>`:t('ورود تأمین‌کننده‌ها با مدیر حساب است.','The account owner can import suppliers.')}</div>`;
+}
 function _archiveImportMoneyPlan(plan,skippedRows){
   const out={active:archiveImportMap.some(m=>['opening_debit','opening_credit','opening_balance'].includes(m.target)),
     debtors:0,debit:0,creditors:0,credit:0,settled:0,unread:0,kept:0,lost:0,lostSum:0,alreadyUsed:0,samples:[]};
@@ -25288,6 +25298,7 @@ function _archiveImportMoneyHtml(money){
       <div class="is-credit"><span>${t('طلبکار از ما','We owe them')}</span><strong>${fmt(money.credit)}</strong><small>${fa(money.creditors)} ${t('مشتری','customers')}</small></div>
       <div><span>${t('تسویه','Settled')}</span><strong>${fa(money.settled)}</strong><small>${t('مشتری بدون مانده','customers with no balance')}</small></div>
     </div>
+    ${money.suppliers?_archiveImportSuppliersHtml():''}
     ${_archiveImportFooterHtml(money.footer)}
     ${money.samples.length?`<div class="archive-import-samples"><b>${t('نمونه؛ با فایل مقایسه کنید:','Sample; compare with the file:')}</b>${money.samples.map(s=>`<div><span>${escapeHtml(s.name)}</span><span>${t('در فایل','In file')}: <bdi>${escapeHtml(s.text)}</bdi> ← <b>${fmt(Math.abs(s.net))} ${cur} ${s.net>0?t('بدهکار','owes us'):t('بستانکار','in credit')}</b></span></div>`).join('')}</div>`:''}
     ${money.unread?warn(t(`مانده ${fa(money.unread)} نفر خوانده نشد و ثبت نمی‌شود؛ عدد یا «بد/بس» آن‌ها را در فایل درست کنید.`,`The balance of ${fa(money.unread)} people could not be read and will not be saved; fix it in the file.`)):''}
@@ -25395,6 +25406,13 @@ function _archiveImportBuild(){
     });
     r.phone=enDigits(r.phone||'').replace(/\.0$/,'');
     r.referral_source=String(r.referral_source||'').trim()||'متفرقه';
+    // هلو نام را با ي و ك عربی و نقطه یا خط تیره آخر می‌نویسد («یاسر .»)؛ برای مشتری تمیز ثبت می‌شود.
+    if(asCustomer){
+      const parts=_importCleanName([r.name,r.lname].filter(Boolean).join(' '));
+      if(archiveImportMap.some(m=>m.target==='full_name')&&!archiveImportMap.some(m=>['name','lname'].includes(m.target))){const words=parts.split(' ').filter(Boolean);r.name=words.shift()||'';r.lname=words.join(' ');}
+      else{r.name=_importCleanName(r.name);r.lname=_importCleanName(r.lname);}
+      r.organization_name=_importCleanName(r.organization_name);
+    }
     // ردیف بدون نام (جمع آخر گزارش یا ردیف خالی) مشتری «؟» نمی‌سازد. سرنخ می‌تواند فقط شماره داشته باشد.
     const org=String(r.organization_name||'').trim(),full=_importCellText([r.name,r.lname].filter(Boolean).join(' '));
     if(/^(جمع|مجموع|total|grand total)(\s|:|$)/i.test(full||org))return;
@@ -25428,7 +25446,8 @@ function _archivePhoneKey(v){
 }
 function _archiveImportDuplicates(rows){
   const known=new Map(),byName=new Map();
-  const nameKey=x=>archiveHeaderKey([x.name,x.lname].filter(Boolean).join(' ')||(archiveImportAudience==='customer'?x.organization_name:''));
+  // نامی که قبلاً با نقطه آخر ثبت شده همان شخص است، نه نفر تازه.
+  const nameKey=x=>archiveHeaderKey(_importCleanName([x.name,x.lname].filter(Boolean).join(' '))||(archiveImportAudience==='customer'?_importCleanName(x.organization_name):''));
   (_db.students||[]).forEach(s=>{if(s&&!s._deleted&&!s.deleted_at){const k=_archivePhoneKey(s.phone);if(k)known.set(k,[...(known.get(k)||[]),s]);const n=nameKey(s);if(n&&!byName.has(n))byName.set(n,s);}});
   const seen=new Set();
   return rows.map(r=>{
@@ -25456,7 +25475,7 @@ function _archiveImportPlan(){
     else{plan.skipped++;skippedRows.push(r);}
   });
   plan.money=_archiveImportMoneyPlan(plan,skippedRows);
-  if(plan.money.active)plan.money.footer=_archiveImportFooterCheck(rows,footers);
+  if(plan.money.active){plan.money.footer=_archiveImportFooterCheck(rows,footers);plan.money.suppliers=_archiveImportLooksLikeSuppliers(rows);}
   return plan;
 }
 function setArchiveImportDupMode(v){archiveImportDupMode=['skip','update','add'].includes(v)?v:'skip';renderArchiveImportMapping();}
@@ -25611,6 +25630,7 @@ async function commitArchiveImport(){
   if(!archiveImportMap.some(m=>['full_name','name','lname'].includes(m.target))){
     if(!await tpConfirm('هیچ ستونی به‌عنوان «نام» انتخاب نشده و همه افراد بدون نام ثبت می‌شوند.\n\nاگر فایل ستون نام دارد، «انصراف» را بزنید و در منوی کنار آن ستون «نام و نام خانوادگی» را انتخاب کنید.\n\nبا این حال ثبت شود؟'))return;
   }
+  if(plan.money.suppliers&&!await tpConfirm(_invoiceText('بیشتر مانده‌های این فایل بستانکار است. اگر این افراد تأمین‌کننده یا فروشنده‌اند، «انصراف» را بزنید و از «🚀 انتقال از نرم‌افزار قبلی» وارد کنید.\n\nمطمئنید همه مشتری‌اند و ثبت شوند؟','Most balances in this file are credits. If these people are suppliers, cancel and use “🚀 Move from your previous software”.\n\nAre you sure they are all customers?')))return;
   if(archiveImportAudience==='customer')return _commitCustomerImport(plan);
   const _snapFields=['name','lname','phone','organization_name','customer_category','referral_source','relationship_status','date_jalali','description','address','archive_data','updated_at'];
   const before=plan.update.map(u=>{const st=(_db.students||[]).find(x=>Number(x.id)===Number(u.id));return st?{id:st.id,fields:JSON.parse(JSON.stringify(Object.fromEntries(_snapFields.map(f=>[f,st[f]]))))}:null;}).filter(Boolean);
