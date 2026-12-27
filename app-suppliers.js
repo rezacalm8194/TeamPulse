@@ -1304,6 +1304,9 @@ function _renderSuppliersTab(search) {
   const view = _supListView('suppliers', suppliers.map(s => String(s.id)),
     [q, _suppliersTierFilter, _suppliersCategoryFilter, sortBy, _suppliersArchiveView].join('|'),
     !!q, !q && !_suppliersTierFilter && !_suppliersCategoryFilter);
+  // تغییر نقش گروهی: همان ابزار پرونده‌ها (app.js). ترتیب باید همان ترتیب روی صفحه باشد تا Shift درست کار کند.
+  _stuBulkRoleSetList([...new Set([...view.ids, ...suppliers.map(s => String(s.id))])], allSuppliers.map(s => s.id));
+  const roleMode = _stuBulkRoleMode;
 
   const cur = _curLabel();
   const kpiCards = [
@@ -1361,8 +1364,10 @@ function _renderSuppliersTab(search) {
             ${showMoney ? `<option value="buy" ${sortBy === 'buy' ? 'selected' : ''}>بیشترین خرید</option>` : ''}
             <option value="name" ${sortBy === 'name' ? 'selected' : ''}>حروف الفبا</option>
           </select>
+          ${!roleMode && viewSuppliers.length && !_teamAccessSession() ? '<button type="button" class="sup-filter-chip" onclick="startStudentsBulkRole(\'suppliers\')">☑ تغییر نقش گروهی</button>' : ''}
         </div>
-      </div>`;
+      </div>
+      ${roleMode ? studentsBulkRoleBarHtml() : ''}`;
 
   const byId = new Map(suppliers.map(s => [String(s.id), s]));
   const emptySum = { purchaseToman: 0, paidToman: 0, balance: 0 };
@@ -1408,11 +1413,14 @@ function _renderSuppliersTab(search) {
       const s = byId.get(id);
       const dName = _supplierDisplayName(s);
       const stats = buyStats.get(id);
-      return _supListRowHtml('suppliers', id, '', '', `
+      const head = `
         <span class="sup-avatar" aria-hidden="true">${escapeHtml((dName || 'ت').trim().charAt(0))}</span>
         <span class="sup-cat-mini-text"><b>${escapeHtml(dName)}</b>
           <small>${_supLists.suppliers.newIds.includes(id) ? '<span class="sup-cat-new">تازه</span>' : ''}${[stats ? `${fa(stats.count)} خرید` : 'هنوز خریدی ندارد', stats?.lastDays != null ? `آخرین: ${_supDaysAgo(stats.lastDays)}` : '', s.supplier_category ? `📁 ${escapeHtml(s.supplier_category)}` : ''].filter(Boolean).map(part => `<span class="sup-cat-part">${part}</span>`).join('')}</small></span>
-        ${showMoney ? _supplierBalanceShortHtml((summaries.get(id) || emptySum).balance, !!stats) : ''}`);
+        ${showMoney ? _supplierBalanceShortHtml((summaries.get(id) || emptySum).balance, !!stats) : ''}`;
+      return roleMode
+        ? `<div class="sup-mini-row sup-role-row" onclick="_stuBulkRoleToggle(event,${Number(id)})"><div class="sup-cat-toggle">${_stuBulkRoleCheckHtml(s)}${head}</div></div>`
+        : _supListRowHtml('suppliers', id, '', '', head);
     }).join('')}</div>`;
   }
   html += `${_supListPagerHtml('suppliers', view)}</div>`;
@@ -2178,6 +2186,7 @@ async function renderSuppliers(search) {
     tab = 'catalog';
     _suppliersTab = 'catalog';
   }
+  if (typeof _stuBulkRoleMode !== 'undefined' && _stuBulkRoleMode && !_stuBulkRoleHere()) _stuBulkRoleReset();
   updateTopbarActions(suppliersTopbarHtml(tab, search));
   if (tab === 'inbox') {
     setContent(`${suppliersTabsHtml('inbox')}<div id="pl-page-inbox"><div class="empty" style="padding:32px">در حال دریافت…</div></div>`);
@@ -2246,6 +2255,7 @@ async function renderSuppliers(search) {
   }
 
   setContent(html);
+  if (typeof _stuBulkRoleSync === 'function') _stuBulkRoleSync();
   if (typeof _highlightScannedRow === 'function') _highlightScannedRow();
   if (tab === 'debts' || tab === 'payments') {
     _tpEnsureChunk('app-partylinks.js').then(() => window._plUpdateSupplierInboxCount?.()).catch(() => {});

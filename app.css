@@ -11280,7 +11280,9 @@ summary.tp-team-head::-webkit-details-marker { display:none; }
 .stu-role-col { inline-size:36px; padding-inline:12px 0 !important; text-align:center; user-select:none; }
 .stu-role-check { inline-size:18px; block-size:18px; flex-shrink:0; margin:0; accent-color:var(--accent); cursor:pointer; vertical-align:middle; }
 tr.is-role-selected > td { background:rgba(124,106,247,.1); }
-.mstu-card.is-role-selected { border-color:var(--accent); background:rgba(124,106,247,.1); }
+.sup-role-row { cursor:pointer; user-select:none; }
+.stu-role-bar.has-all .stu-role-all-label { display:inline-flex; }
+.sup-mini-row.is-role-selected, .mstu-card.is-role-selected { border-color:var(--accent); background:rgba(124,106,247,.1); }
 @media(max-width:768px){
   .stu-role-all-label { display:inline-flex; }
   .stu-role-head { inline-size:100%; justify-content:space-between; }
