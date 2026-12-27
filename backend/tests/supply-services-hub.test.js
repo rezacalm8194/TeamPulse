@@ -144,7 +144,7 @@ test('import price warnings, selective column updates, SKU matching, addNew=fals
     vm.runInContext(functionText(appJs, fn), ctx);
   }
   for (const fn of [
-    '_svcImportNumber', '_svcImportUnit', '_svcImportHeaderMap', '_svcImportFromRows',
+    '_svcImportNumber', '_svcImportUnit', '_svcImportHeadText', '_svcImportHeaderMap', '_svcImportHeaderIndex', '_svcImportCode', '_svcImportFromRows',
     '_svcImportPriceWarning', '_svcImportRowHasSelectedChange', '_svcImportWillAdd',
   ]) {
     vm.runInContext(functionText(financeJs, fn), ctx);

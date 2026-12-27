@@ -215,9 +215,9 @@ function hasExplicitFinanceImportDeletion(data, key, row) {
     map && !Array.isArray(map) && Object.hasOwn(map, String(row.id));
 }
 
-// برگرداندن ورود اکسل کالا (فقط ردیف‌هایی که خود ورود ساخته و کلاینت صریحاً حذفشان را ثبت کرده).
+// برگرداندن ورود اکسل کالا یا پرسنلی که با ورود/انتقال گروهی ساخته شده (فقط ردیف‌هایی که خود ورود ساخته و کلاینت صریحاً حذفشان را ثبت کرده).
 function hasExplicitCatalogImportDeletion(data, key, row) {
-  const imported = key === 'package_types' ? !!row?.import_batch
+  const imported = ['package_types', 'staff'].includes(key) ? !!row?.import_batch
     : key === 'stock_moves' && row?.ref_type === 'excel_import';
   const map = data?._deletedItems?.[key];
   return imported && map && !Array.isArray(map) && Object.hasOwn(map, String(row.id));
@@ -282,7 +282,7 @@ function patchLooksDestructive(previousData, patch) {
   const collections = patch?.collections && typeof patch.collections === 'object' ? patch.collections : {};
   return Object.keys(collections).some(key => {
     const change = collections[key];
-    const rows = ['expenses', 'package_types', 'stock_moves'].includes(key) && change?.delete?.length
+    const rows = ['expenses', 'package_types', 'stock_moves', 'staff'].includes(key) && change?.delete?.length
       ? new Map((previousData?.[key] || []).map(row => [String(row.id), row])) : null;
     const deletes = Array.isArray(change?.delete)
       ? change.delete.filter(id => !hasExplicitStudentDeletion(patch?.scalars, key, id) && !hasExplicitKnowledgeDeletion(patch?.scalars, key, id)
