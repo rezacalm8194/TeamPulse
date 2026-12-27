@@ -1437,6 +1437,7 @@ async function applyInvoiceVoice(button) {
       !box.touchedRow && box.blankState === _invoiceVoiceRowState(box.blankRow);
     const count = Math.min(invoice.lines.length, 200 - container.children.length + Number(blank));
     const added = new Map();
+    const updatedRows = new Map();
     const products = _invoicePhotoProducts(true);
     const activeTier = typeof _invoiceActivePriceTier === 'function' ? _invoiceActivePriceTier() : 'retail';
     const catalogPriceOf = p => (typeof _pkgTypeEffectivePrice === 'function' ? _pkgTypeEffectivePrice(p, activeTier) : _pkgTypePrice(p?.price));
@@ -1466,7 +1467,40 @@ async function applyInvoiceVoice(button) {
       });
       return hits.length === 1 ? hits[0] : null;
     };
+    const _ivFindReusableRow = (product, lineName) => {
+      const rows = [...container.children].filter(r => !added.has(r) && !updatedRows.has(r));
+      if (!rows.length) return null;
+      const targetKey = _ivPhonetic(product ? product.label : lineName);
+      const targetId = product?.id != null ? String(product.id) : '';
+      // ۱) اگر ردیفی دقیقاً همین کالا را دارد و هنوز قیمتش ۰/خالی است (یا تنها ردیف فاکتور است)، همان را کامل کن
+      const sameProd = rows.find(r => {
+        const typeIn = r.querySelector?.('[data-invoice-line="type_id"]');
+        const priceIn = r.querySelector?.('[data-invoice-line="unit_price"]');
+        if (!typeIn || typeIn === priceIn) return false;
+        const rId = String(typeIn.dataset?.selected || '').trim();
+        const rName = String(typeIn.value || '').trim();
+        const rPrice = typeof _invoiceInteger === 'function' ? _invoiceInteger(priceIn?.value) : Number(priceIn?.value || 0);
+        const matchesProd = (targetId && rId === targetId) || (targetKey && rName && _ivPhonetic(rName) === targetKey);
+        return matchesProd && (!rPrice || container.children.length === 1);
+      });
+      if (sameProd) return sameProd;
+      // ۲) اگر فقط یک ردیف خالی بدون نام کالا و بدون قیمت داریم، اول همان را پر کن
+      if (rows.length === 1 && container.children.length === 1) {
+        const r = rows[0];
+        const typeIn = r.querySelector?.('[data-invoice-line="type_id"]');
+        const priceIn = r.querySelector?.('[data-invoice-line="unit_price"]');
+        if (typeIn && typeIn !== priceIn) {
+          const rId = String(typeIn.dataset?.selected || '').trim();
+          const rName = String(typeIn.value || '').trim();
+          const rPrice = typeof _invoiceInteger === 'function' ? _invoiceInteger(priceIn?.value) : Number(priceIn?.value || 0);
+          if (!rId && !rName && !rPrice) return r;
+        }
+      }
+      return null;
+    };
     if (count && blank) box.blankRow.remove();
+    let updatedCount = 0;
+    let addedCount = 0;
     invoice.lines.slice(0, count).forEach(line => {
       const catalog = names.includes(line.catalog_name) ? products(line.catalog_name) : null;
       const product = catalog || products(line.name) || _ivMatchProduct(line.name);
@@ -1474,9 +1508,44 @@ async function applyInvoiceVoice(button) {
       const priceFromCatalog = line.unit_price == null && line.priceMissing && product && currency === _mainCurrency() && catPrice > 0;
       const price = line.unit_price ?? (priceFromCatalog ? catPrice : null);
       const qty = line.quantity != null ? line.quantity : (line.qtyMissing ? 1 : '');
-      addInvoiceLine({ type_id: product?.id, name: product ? product.label : line.name, quantity: qty,
-        unit_price: price === null ? '' : Math.round(price), discount: Math.round(line.discount) });
-      const row = container.lastElementChild;
+      const reuseRow = _ivFindReusableRow(product, line.name);
+      let row;
+      if (reuseRow) {
+        const typeIn = reuseRow.querySelector('[data-invoice-line="type_id"]');
+        const qtyIn = reuseRow.querySelector('[data-invoice-line="quantity"]');
+        const priceIn = reuseRow.querySelector('[data-invoice-line="unit_price"]');
+        const discIn = reuseRow.querySelector('[data-invoice-line="discount"]');
+        updatedRows.set(reuseRow, {
+          snapshot: _invoiceVoiceRowState(reuseRow),
+          typeVal: typeIn?.value ?? '', typeSel: typeIn?.dataset?.selected ?? '',
+          qtyVal: qtyIn?.value ?? '', priceVal: priceIn?.value ?? '', discVal: discIn?.value ?? '',
+          voice: reuseRow.dataset.invoiceVoice || '', photoPrice: reuseRow.dataset.photoPrice || '',
+        });
+        if (typeIn) {
+          typeIn.value = product ? product.label : (line.name || typeIn.value);
+          if (product?.id != null) typeIn.dataset.selected = String(product.id);
+        }
+        if (qtyIn && qty !== '') {
+          qtyIn.value = String(qty);
+          if (typeof formatInvoiceInput === 'function') formatInvoiceInput(qtyIn);
+        }
+        if (priceIn) {
+          priceIn.value = price === null ? '' : String(Math.round(price));
+          if (typeof formatInvoiceInput === 'function') formatInvoiceInput(priceIn);
+        }
+        if (discIn && Math.round(line.discount) > 0) {
+          discIn.value = String(Math.round(line.discount));
+          if (typeof formatInvoiceInput === 'function') formatInvoiceInput(discIn);
+        }
+        reuseRow.querySelector('.tp-voice-catalog-note')?.remove();
+        row = reuseRow;
+        updatedCount++;
+      } else {
+        addInvoiceLine({ type_id: product?.id, name: product ? product.label : line.name, quantity: qty,
+          unit_price: price === null ? '' : Math.round(price), discount: Math.round(line.discount) });
+        row = container.lastElementChild;
+        addedCount++;
+      }
       row.dataset.invoiceVoice = '1';
       if (price === null) row.querySelector('[data-invoice-line="unit_price"]').value = '';
       if (priceFromCatalog) {
@@ -1495,9 +1564,9 @@ async function applyInvoiceVoice(button) {
       if ((price !== null && !Number.isInteger(price)) || !Number.isInteger(line.discount)) issues.push('rounded');
       if (issues.length) _markInvoicePhotoLine(row, line, issues, 1);
       if (!product && line.name) _markInvoicePhotoProduct(row, line.name);
-      row.addEventListener('input', () => added.delete(row));
-      row.addEventListener('change', () => added.delete(row));
-      added.set(row, _invoiceVoiceRowState(row));
+      row.addEventListener('input', () => { added.delete(row); updatedRows.delete(row); });
+      row.addEventListener('change', () => { added.delete(row); updatedRows.delete(row); });
+      if (!reuseRow) added.set(row, _invoiceVoiceRowState(row));
     });
     const customer = document.getElementById('invoice-customer');
     const curCustVal = String(customer?.value || '').trim();
@@ -1548,12 +1617,15 @@ async function applyInvoiceVoice(button) {
         box.voiceDate = true;
       }
     }
-    const dueEl = document.getElementById('invoice-due-date');
+    const dueEl = document.getElementById('invoice-due') || document.getElementById('invoice-due-date');
     if (dueEl && invoice.due_date) {
       const parsedDue = _ivParseDate(invoice.due_date, true);
       if (parsedDue) writeCalendarDateField(dueEl.id, parsedDue);
     }
-    const messages = [count ? fa(count) + ' قلم اضافه شد.' : 'قلمی اضافه نشد.'];
+    const messages = [];
+    if (updatedCount && addedCount) messages.push(`${fa(updatedCount)} ردیف کامل و ${fa(addedCount)} قلم اضافه شد.`);
+    else if (updatedCount) messages.push(`${fa(updatedCount)} ردیف کامل شد.`);
+    else messages.push(count ? fa(count) + ' قلم اضافه شد.' : 'قلمی اضافه نشد.');
     if (count < invoice.lines.length || invoice.issues.includes('too_many_lines')) messages.push('ظرفیت قلم‌ها پر شد.');
     const discount = document.getElementById('invoice-discount');
     if (invoice.discount !== null) {
@@ -1568,16 +1640,23 @@ async function applyInvoiceVoice(button) {
       const up = l.unit_price ?? (l.priceMissing && prod && currency === _mainCurrency() ? catalogPriceOf(prod) : 0);
       return sum + Math.max(0, Math.round((Number(up) || 0) * (Number(l.quantity) || 1) - (Number(l.discount) || 0)));
     }, 0);
-    const initPayEl = document.getElementById('invoice-initial-payment');
+    const initPayEl = document.getElementById('invoice-initial') || document.getElementById('invoice-initial-payment');
     if (initPayEl && invoice.initial_payment != null) {
+      const netEst = Math.max(0, addedTotal - (Number(invoice.discount) || 0));
       const payAmt = invoice.initial_payment === 'all'
-        ? Math.max(0, addedTotal - (Number(invoice.discount) || 0))
-        : Math.round(Number(invoice.initial_payment) || 0);
+        ? netEst
+        : (invoice.initial_payment === 'half' ? Math.round(netEst / 2) : Math.round(Number(invoice.initial_payment) || 0));
       if (payAmt > 0) {
         initPayEl.value = fmt(payAmt);
         initPayEl.dispatchEvent?.(new Event('input', { bubbles: true }));
-        messages.push(invoice.initial_payment === 'all' ? 'تسویه کامل لحاظ شد.' : `دریافت اولیه ${fmt(payAmt)} ${currency} پر شد.`);
+        if (invoice.initial_payment === 'all') messages.push('تسویه کامل لحاظ شد.');
+        else if (invoice.initial_payment === 'half') messages.push(`نصف مبلغ (${fmt(payAmt)} ${currency}) پر شد.`);
+        else messages.push(`دریافت اولیه ${fmt(payAmt)} ${currency} پر شد.`);
       }
+    }
+    if (invoice.payment_mode === 'cheque' && typeof selectInvoiceMethodChip === 'function') {
+      selectInvoiceMethodChip('چک');
+      messages.push('روش دریافت روی «چک» گذاشته شد.');
     }
     if (addedTotal > 0 && typeof _numToPersianWords === 'function') {
       const words = _numToPersianWords(addedTotal);
@@ -1590,6 +1669,23 @@ async function applyInvoiceVoice(button) {
     undo.onclick = () => {
       for (const [row, snapshot] of added) {
         if (row.parentElement === container && snapshot === _invoiceVoiceRowState(row)) row.remove();
+      }
+      for (const [row, prev] of updatedRows) {
+        if (row.parentElement !== container) continue;
+        const typeIn = row.querySelector('[data-invoice-line="type_id"]');
+        const qtyIn = row.querySelector('[data-invoice-line="quantity"]');
+        const priceIn = row.querySelector('[data-invoice-line="unit_price"]');
+        const discIn = row.querySelector('[data-invoice-line="discount"]');
+        if (typeIn) { typeIn.value = prev.typeVal; typeIn.dataset.selected = prev.typeSel; }
+        if (qtyIn) qtyIn.value = prev.qtyVal;
+        if (priceIn) priceIn.value = prev.priceVal;
+        if (discIn) discIn.value = prev.discVal;
+        row.querySelector('.tp-voice-catalog-note')?.remove();
+        row.querySelector('.invoice-photo-note')?.remove();
+        row.querySelector('.invoice-photo-product')?.remove();
+        row.classList.remove('invoice-photo-check');
+        if (prev.voice) row.dataset.invoiceVoice = prev.voice; else delete row.dataset.invoiceVoice;
+        if (prev.photoPrice) row.dataset.photoPrice = prev.photoPrice; else delete row.dataset.photoPrice;
       }
       if (!container.children.length) {
         if (blank) container.append(box.blankRow);
@@ -1613,6 +1709,222 @@ async function applyInvoiceVoice(button) {
 function _refreshInvoiceVoiceProducts() {
   const button = document.querySelector('#invoice-voice .invoice-voice-products');
   if (button) button.hidden = !!_teamAccessSession() || !document.querySelector('#invoice-lines [data-invoice-voice] .invoice-photo-product');
+}
+
+// ── بگو تا پر شود در فرم «ثبت فروش جدید» ──
+function openSaleVoice(button) {
+  const box = button?.closest?.('#np-ai-voice') || document.getElementById('np-ai-voice');
+  const panel = box?.querySelector('.invoice-voice-panel');
+  if (!panel) return;
+  panel.hidden = !panel.hidden;
+  if (!panel.hidden) panel.querySelector('textarea')?.focus();
+}
+
+async function applySaleVoice(button) {
+  const box = button?.closest?.('#np-ai-voice') || document.getElementById('np-ai-voice');
+  if (!box) return;
+  const input = box.querySelector('textarea');
+  const text = String(input?.value || '').trim();
+  const status = box.querySelector('[role="status"]');
+  if (button.disabled) return;
+  if (!text) { if (status) status.textContent = AI_ERRORS.text_required; return; }
+  button.disabled = true;
+  try {
+    if (!await _aiConsent() || !box.isConnected) return;
+    if (status) status.textContent = 'در حال آماده کردن… معمولاً چند ثانیه طول می‌کشد.';
+    const payCurEl = document.getElementById('np-pay-currency');
+    const currency = typeof _moneyCurrency === 'function' ? _moneyCurrency(payCurEl?.value) : (payCurEl?.value || _mainCurrency());
+    const allPts = (typeof _packageTypesList === 'function' ? _packageTypesList() : (_db?.package_types || [])).filter(p => p && p.label);
+    const names = [...new Set(allPts.map(p => String(p.label).trim()).filter(Boolean))].slice(0, 400);
+    const payload = names.length ? { text, currency, products: names } : { text, currency };
+    const response = await _apiFetch('/api/ai/invoice-voice', { method: 'POST', timeoutMs: 58000, body: JSON.stringify(payload) })
+      .catch(() => { throw new Error('ارتباط با سرور برقرار نشد. متنت سر جایش است؛ دوباره امتحان کن.'); });
+    const body = await response.json().catch(() => null);
+    if (!box.isConnected) return;
+    if (!response.ok || !body?.invoice) throw new Error(_auth.isAdmin() ? _aiErrorText(body, response.status) : _goalAiErrorText(body, response.status, 'قلم‌ها را دستی وارد کن'));
+    const invoice = body.invoice;
+    const _svPhonetic = s => String(s || '')
+      .replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))
+      .replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').replace(/\u200c/g, ' ')
+      .replace(/(?:^|\s)(?:آقای|اقای|آقا|اقا|خانم|خانوم|دکتر|مهندس|استاد)(?=\s)/g, ' ')
+      .replace(/[عآأإء]/g, 'ا').replace(/[صث]/g, 'س').replace(/[ذضظ]/g, 'ز')
+      .replace(/ط/g, 'ت').replace(/غ/g, 'ق').replace(/ح/g, 'ه')
+      .replace(/([^\s]{3,})ی(?=\s|$)/g, '$1ا')
+      .replace(/[^\p{L}\p{N}\s]+/gu, ' ').replace(/\s+/g, ' ').trim();
+    const _svDigits = s => (String(s || '').replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).match(/\d+/g) || []).join(' ');
+    const _svParseDate = (rawStr, future = false) => {
+      const clean = String(rawStr || '').replace(/‌/g, ' ').trim();
+      if (!clean) return '';
+      const offsets = { 'پریروز': -2, 'دیروز': -1, 'امروز': 0, 'فردا': 1, 'پس فردا': 2 };
+      if (Object.hasOwn(offsets, clean)) return formatJalali(..._addDays(...todayJalali(), offsets[clean]));
+      const daysMatch = clean.replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).match(/(\d+)\s*روز(?:ه| دیگر| دیگه| بعد)?/);
+      if (future && daysMatch) return formatJalali(..._addDays(...todayJalali(), Number(daysMatch[1])));
+      const monthMatch = clean.replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).match(/(?:یک|یه|1)\s*ماه(?:ه| دیگر| دیگه| بعد)?/);
+      if (future && monthMatch) return formatJalali(..._addDays(...todayJalali(), 30));
+      if (/^[0-9۰-۹]{4}[/.-][0-9۰-۹]{1,2}[/.-][0-9۰-۹]{1,2}$/.test(clean) && typeof parseJalali === 'function' && parseJalali(clean)) {
+        const [year, month, day] = parseJalali(clean);
+        if (month >= 1 && month <= 12 && day >= 1 && day <= jMonthLength(year, month)) return formatJalali(year, month, day);
+      }
+      if (typeof _visitWhen === 'function') {
+        const vw = _visitWhen(clean, !future);
+        if (vw?.date) return vw.date;
+      }
+      return '';
+    };
+
+    const summary = [];
+
+    // ۱) مشتری
+    const stuSearch = document.getElementById('np-student-search');
+    const stuIdEl = document.getElementById('np-student-id');
+    if (stuSearch && stuIdEl && invoice.customer) {
+      const custNorm = _svPhonetic(invoice.customer);
+      if (/گذر/.test(custNorm)) {
+        if (typeof _npSelectWalkInStudent === 'function') await _npSelectWalkInStudent();
+        summary.push('مشتری: گذری');
+      } else {
+        const students = (_db?.students || []).filter(st => st && !st.archived);
+        const pWords = custNorm.split(' ').filter(Boolean);
+        const exact = students.filter(st => _svPhonetic(`${st.name || ''} ${st.lname || ''}`) === custNorm);
+        const hits = exact.length ? exact : students.filter(st => {
+          const own = _svPhonetic(`${st.name || ''} ${st.lname || ''}`);
+          if (!own || !pWords.length) return false;
+          const ownW = own.split(' ').filter(Boolean);
+          return pWords.every(w => ownW.some(ow => ow.startsWith(w)));
+        });
+        if (hits.length === 1 && typeof _npSelectStudent === 'function') {
+          _npSelectStudent(hits[0].id);
+          summary.push(`مشتری: ${hits[0].name || ''} ${hits[0].lname || ''}`.trim());
+        } else {
+          stuSearch.value = invoice.customer;
+          if (typeof _npOnStudentSearchInput === 'function') _npOnStudentSearchInput(invoice.customer);
+          summary.push(`مشتری «${invoice.customer}» را از فهرست انتخاب کن`);
+        }
+      }
+    }
+
+    // ۲) کالاها و خدمات
+    const svcRows = [...document.querySelectorAll('#np-svc-list .np-svc-row')];
+    const matchRow = line => {
+      const candidates = [line.catalog_name, line.name].filter(Boolean);
+      for (const cand of candidates) {
+        const key = _svPhonetic(cand);
+        const digs = _svDigits(cand);
+        if (!key) continue;
+        const exact = svcRows.filter(r => _svPhonetic(r.dataset.label) === key);
+        if (exact.length === 1) return exact[0];
+        const pWords = key.split(' ').filter(Boolean);
+        const fuzzy = svcRows.filter(r => {
+          if (digs && _svDigits(r.dataset.label) !== digs) return false;
+          const own = _svPhonetic(r.dataset.label);
+          if (!own) return false;
+          const ownW = own.split(' ').filter(Boolean);
+          return pWords.length > 0 && pWords.every(w => ownW.some(ow => ow.startsWith(w)));
+        });
+        if (fuzzy.length === 1) return fuzzy[0];
+      }
+      return null;
+    };
+    let matchedItems = 0;
+    let estTotal = 0;
+    const unmatched = [];
+    for (const line of invoice.lines) {
+      const row = matchRow(line);
+      const qty = line.quantity != null ? line.quantity : 1;
+      if (row) {
+        const cb = row.querySelector('.np-svc-cb');
+        const qtyIn = row.querySelector('.np-svc-qty');
+        const amtIn = row.querySelector('.np-svc-amount');
+        if (cb && !cb.checked) {
+          cb.checked = true;
+          if (typeof onNewPurchaseServiceToggle === 'function') onNewPurchaseServiceToggle(cb);
+        }
+        if (qtyIn) qtyIn.value = String(qty);
+        if (amtIn && line.unit_price != null) {
+          amtIn.value = fmt(Math.round(line.unit_price));
+        }
+        const unitPriceVal = line.unit_price != null
+          ? Math.round(line.unit_price)
+          : (typeof parseMoney === 'function' ? parseMoney(amtIn?.value) : Number(String(amtIn?.value || '').replace(/[^\d.]/g, '')) || 0);
+        estTotal += Math.max(0, Math.round(unitPriceVal * Number(qty || 1)));
+        if (typeof onNewPurchaseServiceField === 'function' && (qtyIn || amtIn)) onNewPurchaseServiceField(qtyIn || amtIn);
+        matchedItems++;
+      } else if (line.name) {
+        unmatched.push(line);
+      }
+    }
+    if (unmatched.length === 1) {
+      const u = unmatched[0];
+      const toggle = document.getElementById('np-new-toggle');
+      if (toggle && !toggle.checked) {
+        toggle.checked = true;
+        if (typeof toggleNewPurchaseNewService === 'function') toggleNewPurchaseNewService();
+      }
+      const lblEl = document.getElementById('np-new-service-label');
+      const qtyEl = document.getElementById('np-new-service-qty');
+      const amtEl = document.getElementById('np-new-service-amount');
+      if (lblEl) lblEl.value = u.name;
+      if (qtyEl) qtyEl.value = String(u.quantity != null ? u.quantity : 1);
+      if (amtEl && u.unit_price != null) {
+        amtEl.value = fmt(Math.round(u.unit_price));
+        estTotal += Math.max(0, Math.round(u.unit_price * Number(u.quantity || 1)));
+      }
+      matchedItems++;
+    } else if (unmatched.length > 1) {
+      summary.push(`در کاتالوگ پیدا نشد: ${unmatched.map(u => u.name).join('، ')}`);
+    }
+    if (matchedItems) summary.unshift(`✓ ${fa(matchedItems)} قلم پر شد`);
+
+    // ۳) تاریخ و سررسید
+    if (invoice.date) {
+      const d = _svParseDate(invoice.date, false);
+      if (d) writeCalendarDateField('np-date', d);
+    }
+    if (invoice.due_date) {
+      const dd = _svParseDate(invoice.due_date, true);
+      if (dd) { writeCalendarDateField('np-payment-due', dd); summary.push(`سررسید: ${dd}`); }
+    }
+
+    // ۴) پرداخت الآن
+    const curPayEl = document.getElementById('np-current');
+    if (curPayEl && invoice.initial_payment != null) {
+      if (invoice.initial_payment === 'all') {
+        if (typeof _npFillFullPayment === 'function') _npFillFullPayment(true);
+        else if (estTotal > 0) { curPayEl.value = fmt(estTotal); if (typeof _onNewPurchasePaidInput === 'function') _onNewPurchasePaidInput(); }
+        summary.push('پرداخت الآن: تسویه کامل');
+      } else if (invoice.initial_payment === 'half' && estTotal > 0) {
+        const half = Math.round(estTotal / 2);
+        curPayEl.value = fmt(half);
+        if (typeof _onNewPurchasePaidInput === 'function') _onNewPurchasePaidInput();
+        summary.push(`پرداخت الآن: ${fmt(half)} ${currency}`);
+      } else if (Number(invoice.initial_payment) > 0) {
+        const amt = Math.round(Number(invoice.initial_payment));
+        curPayEl.value = fmt(amt);
+        if (typeof _onNewPurchasePaidInput === 'function') _onNewPurchasePaidInput();
+        summary.push(`پرداخت الآن: ${fmt(amt)} ${currency}`);
+      }
+    }
+
+    // ۵) پیشنهاد اقدام بعدی (چک یا فاکتور — بدون ثبت خودکار)
+    const modal = box.closest('.modal');
+    modal?.querySelectorAll('.tp-voice-cta-highlight').forEach(el => el.classList.remove('tp-voice-cta-highlight'));
+    if (invoice.payment_mode === 'cheque') {
+      const chBtn = modal?.querySelector('.np-cheque-btn');
+      if (chBtn) chBtn.classList.add('tp-voice-cta-highlight');
+      summary.push('پیشنهاد: «ثبت فروش + چک» را بزن');
+    }
+    if (invoice.issue_invoice) {
+      const invBtn = modal?.querySelector('.np-invoice-btn');
+      if (invBtn) invBtn.classList.add('tp-voice-cta-highlight');
+      summary.push('پیشنهاد: «صدور فاکتور» را بزن');
+    }
+
+    if (typeof updateNewPurchaseSummary === 'function') updateNewPurchaseSummary();
+    if (input && input.value.trim() === text) input.value = '';
+    if (status) status.textContent = summary.length ? summary.join(' · ') : 'اطلاعاتی برای پر کردن پیدا نشد.';
+  } catch (error) {
+    if (box.isConnected && status) status.textContent = error.message || 'ارتباط قطع شد. دوباره تلاش کن.';
+  } finally { button.disabled = false; }
 }
 
 // ── ثبت صوتی سریع هزینه ──
