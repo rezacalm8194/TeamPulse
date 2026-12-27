@@ -1930,7 +1930,8 @@ function _invoicePhotoCurrency() {
 
 // مبلغ فرم به تومان است؛ فاکتور ریالی تقسیم بر ده می‌شود. ارزهای دیگر تبدیل نمی‌شوند.
 function _invoicePhotoDivisor(unit) {
-  return unit === 'rial' && _invoicePhotoCurrency() === 'تومان' ? 10 : 1;
+  const cur = _invoicePhotoCurrency();
+  return unit === 'rial' && cur === 'تومان' ? 10 : unit === 'toman' && cur === 'ریال' ? 0.1 : 1;
 }
 
 async function _fillInvoiceFromPhoto(unit) {

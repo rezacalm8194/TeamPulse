@@ -1932,7 +1932,8 @@ function _svcImportFromRows(rows, mapOverride, rial = false) {
   return body.map((r, i) => {
     const label = String(at(r, map.name) ?? '').replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/\s+/g, ' ').trim().slice(0, 120);
     const rawPrice = at(r, map.price);
-    const money = v => { const n = _svcImportNumber(v); return rial ? Math.round(n / 10) : n; };
+    const moneyDiv = typeof rial === 'number' && rial > 0 ? rial : (rial ? 10 : 1);
+    const money = v => { const n = _svcImportNumber(v); return moneyDiv === 1 ? n : Math.round(n / moneyDiv); };
     const price = money(rawPrice);
     const partner_price = map.partner_price >= 0 ? money(at(r, map.partner_price)) : 0;
     const { unit, unit_label } = _svcImportUnit(at(r, map.unit));
@@ -7884,7 +7885,8 @@ function _importDoneToast(text, sent) {
 }
 
 function _svcImportReparse(source) {
-  _svcImportRows = _svcImportFromRows(_svcImportRaw, _svcImportMap || undefined, _svcImportFile?.money === 'rial' && _mainCurrency() === 'تومان');
+  const div = typeof _rialTomanDivisor === 'function' ? _rialTomanDivisor(_svcImportFile?.money) : (_svcImportFile?.money === 'rial' && _mainCurrency() === 'تومان' ? 10 : 1);
+  _svcImportRows = _svcImportFromRows(_svcImportRaw, _svcImportMap || undefined, div);
   const slot = _importSource('catalog');
   if (slot) _svcImportSecondSource(_svcImportRows, PKG_TYPES, _importList.catalog.apart, slot);
   _svcImportMergeDups(_svcImportRows);
@@ -7904,7 +7906,8 @@ function _svcImportSetSheet(index) {
 }
 
 function _svcImportNeedsMoney() {
-  return _mainCurrency() === 'تومان' && _svcImportRaw.length > 0 && !_svcImportFile?.money && _svcImportRows.some(r => r.price > 0 || r.buy_price > 0);
+  const ir = typeof _isIranianCurrency === 'function' ? _isIranianCurrency() : _mainCurrency() === 'تومان';
+  return ir && _svcImportRaw.length > 0 && !_svcImportFile?.money && _svcImportRows.some(r => r.price > 0 || r.buy_price > 0);
 }
 
 // سؤال ریال یا تومان با یک نمونه از خود فایل، و انتخاب برگه وقتی فایل چند برگه دارد.
@@ -7913,10 +7916,15 @@ function _importSetSheet(kind, index) { return kind === 'party' ? _partyImportSe
 
 function _importFileOptionsHtml(file, kind, sample) {
   if (!file) return '';
-  const money = _mainCurrency() === 'تومان' && sample ? `<div class="import-money${file.money ? '' : ' is-missing'}" role="group" aria-label="واحد پول فایل">
+  const mainCur = _mainCurrency();
+  const ir = mainCur === 'تومان' || mainCur === 'ریال';
+  const unitChoices = mainCur === 'ریال'
+    ? [['rial', 'ریال'], ['toman', 'تومان (تبدیل به ریال)']]
+    : [['toman', 'تومان'], ['rial', 'ریال (تبدیل به تومان)']];
+  const money = ir && sample ? `<div class="import-money${file.money ? '' : ' is-missing'}" role="group" aria-label="واحد پول فایل">
       <b>مبلغ‌های این فایل به چه واحدی است؟</b>
-      ${[['toman', 'تومان'], ['rial', 'ریال (تبدیل به تومان)']].map(([key, label]) => `<button type="button" class="chip${file.money === key ? ' active' : ''}" aria-pressed="${file.money === key}" onclick="_importSetMoney('${kind}','${key}')">${label}</button>`).join('')}
-      <small>${file.money ? `مثلاً «${escapeHtml(sample.name)}»: ${fmt(sample.value)} تومان ثبت می‌شود. درست است؟` : `«${escapeHtml(sample.name)}» در فایل ${fmt(sample.value)} نوشته شده. تا واحد را انتخاب نکنی، ثبت نمی‌شود.`}</small>
+      ${unitChoices.map(([key, label]) => `<button type="button" class="chip${file.money === key ? ' active' : ''}" aria-pressed="${file.money === key}" onclick="_importSetMoney('${kind}','${key}')">${label}</button>`).join('')}
+      <small>${file.money ? `مثلاً «${escapeHtml(sample.name)}»: ${fmt(sample.value)} ${escapeHtml(mainCur)} ثبت می‌شود. درست است؟` : `«${escapeHtml(sample.name)}» در فایل ${fmt(sample.value)} نوشته شده. تا واحد را انتخاب نکنی، ثبت نمی‌شود.`}</small>
     </div>` : '';
   const sheets = file.sheets.length > 1 ? `<label class="import-sheet">برگه <select class="form-select" onchange="_importSetSheet('${kind}',this.value)">${file.sheets.map((s, i) => `<option value="${i}"${i === file.sheet ? ' selected' : ''}>${escapeHtml(s.name)}</option>`).join('')}</select></label>` : '';
   const skipped = file.skipped ? `<small class="import-skipped">${fa(file.skipped)} ردیف «جمع» یا عنوان تکراری کنار گذاشته شد.</small>` : '';
@@ -8660,8 +8668,9 @@ function _partyImportFileOptionsHtml() {
 
 function _partyImportRefresh() {
   const defaultRole = document.getElementById('party-import-role')?.value || '';
+  const partyDiv = typeof _rialTomanDivisor === 'function' ? _rialTomanDivisor(_partyImportFile?.money) : (_partyImportFile?.money === 'rial' && _mainCurrency() === 'تومان' ? 10 : 1);
   _partyImportRows = _partyImportMergeDups(_partyImportFromRows(_partyImportRaw, { map: _partyImportMap || undefined, defaultRole, guess: true, existing: _db.students || [],
-    source: _partyImportFile?.source, rial: _partyImportFile?.money === 'rial' && _mainCurrency() === 'تومان',
+    source: _partyImportFile?.source, unit: partyDiv,
     second: _importSource('party') ? { apart: _importList.party.apart, slot: _importSource('party') } : null }));
   _importApplyPicked('party');
   renderPartyImportPreview();
@@ -8722,7 +8731,7 @@ function renderPartyImportPreview() {
       <div class="is-credit"><span>جمع بستانکاران</span><strong>${fmt(t.credit)}</strong><small>${fa(t.creditors)} نفر طلبکارند</small></div>
       <div><span>خالص</span><strong>${fmt(Math.abs(t.net))}</strong><small>${t.net >= 0 ? 'به نفع ما' : 'به نفع اشخاص'} · ${escapeHtml(_curLabel())}</small></div>
     </div>
-    ${_importFooterCheck(_partyImportFile, map.balance, rows.reduce((n, r) => (r.status === 'new' || r.status === 'exists' ? n + r.debit - r.credit : n), 0), _partyImportFile?.money === 'rial' && _mainCurrency() === 'تومان' ? 10 : 1)}
+    ${_importFooterCheck(_partyImportFile, map.balance, rows.reduce((n, r) => (r.status === 'new' || r.status === 'exists' ? n + r.debit - r.credit : n), 0), typeof _rialTomanDivisor === 'function' ? _rialTomanDivisor(_partyImportFile?.money) : (_partyImportFile?.money === 'rial' && _mainCurrency() === 'تومان' ? 10 : 1))}
     ${t.unread ? `<div class="svc-imp-warn-banner">⚠️ <strong>مبلغ ${fa(t.unread)} ردیف</strong> خوانده نشد و مانده‌شان ثبت نمی‌شود. عدد را در فایل درست کن یا ستون دیگری انتخاب کن.</div>` : ''}
     ${_importListHtml('party')}`;
   _importList.party.head = '<tr><th>ردیف</th><th>نام</th><th>نقش</th><th>موبایل</th><th>بدهکار</th><th>بستانکار</th><th>وضعیت</th></tr>';
@@ -8810,7 +8819,7 @@ async function applyPartyImport() {
   const rows = _partyImportRows.filter(r => (r.status === 'new' || r.status === 'exists') && r.role !== 'skip');
   if (!rows.length) { showToast('ردیفی برای ثبت نیست', 'error'); return; }
   const t = _partyImportTotals(rows);
-  if (_mainCurrency() === 'تومان' && !_partyImportFile?.money && (t.debit || t.credit)) {
+  if ((typeof _isIranianCurrency === 'function' ? _isIranianCurrency() : _mainCurrency() === 'تومان') && !_partyImportFile?.money && (t.debit || t.credit)) {
     showToast('اول مشخص کن مبلغ‌های فایل ریال است یا تومان', 'error');
     document.querySelector('#party-import-preview .import-money')?.scrollIntoView({ block: 'center' });
     return;

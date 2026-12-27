@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp860d173ace';
+const TP_ASSET_V = 'tpd64959d451';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpc6adace226','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tp6efd70b6a3','app-finance.js':'tpbba438a178','app-guide.js':'tp677a49d0d3','app-ltr.css':'tpa56c0381fb','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tpdb481b9b6d','app-todos.js':'tp1e7c3d8762','app.css':'tp5d10ac515f','i18n-en.js':'tp5614ff6b3c','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp18e5420f6f','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tp1f727bd8be','app-finance.js':'tp8d36675074','app-guide.js':'tp677a49d0d3','app-ltr.css':'tpa56c0381fb','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tpdb481b9b6d','app-todos.js':'tp1e7c3d8762','app.css':'tp5d10ac515f','i18n-en.js':'tp5614ff6b3c','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -1408,6 +1408,16 @@ function _mainCurrency() {
 }
 // نامی که کنار مبلغ نوشته می‌شود: همان مقدار ذخیره‌شده (تومان / درهم / GBP …)
 function _curLabel(c) { return c == null || c === '' ? _mainCurrency() : String(c); }
+function _isIranianCurrency(c) {
+  const cur = c || _mainCurrency();
+  return cur === 'تومان' || cur === 'ریال';
+}
+function _rialTomanDivisor(fileUnit, mainCur) {
+  const cur = mainCur || _mainCurrency();
+  if (cur === 'تومان' && fileUnit === 'rial') return 10;
+  if (cur === 'ریال' && fileUnit === 'toman') return 0.1;
+  return 1;
+}
 // نسخه‌ی کوتاه در جدول‌ها: «ت» برای تومان، بقیه همان نام
 function _curShort() { const c = _mainCurrency(); return c === 'تومان' ? 'ت' : c; }
 // همه‌ی کدهای ارز (از مرورگر اگر پشتیبانی کند، وگرنه فهرست رایج)
@@ -2396,7 +2406,7 @@ function _partyImportFromRows(rows, opts = {}) {
   if (opts.second) for (const s of opts.existing || []) if (s && !s.archived && /^pimp2-/.test(String(s.import_batch || '')) === (opts.second.slot !== '1')) secondByName.set(nameKey([s.name, s.lname].filter(Boolean).join(' ')), s);
   const cell = (r, i) => (i >= 0 && i < r.length ? r[i] : '');
   const seen = new Set();
-  const unit = opts.rial ? 10 : 1;
+  const unit = Number(opts.unit) > 0 ? Number(opts.unit) : (opts.rial ? 10 : 1);
   return body.map((r, idx) => {
     const name = _importCleanName(cell(r, map.name)).slice(0, 80);
     const lname = _importCleanName(cell(r, map.lname)).slice(0, 80);
@@ -25205,7 +25215,8 @@ function _archiveImportResolveMoney(){
   if(s&&b?.m.target!=='opening_balance')s.m.target='custom';
 }
 function _archiveImportMoneyUnit(){
-  if(_mainCurrency()!=='تومان')return 'main';
+  const cur=_mainCurrency();
+  if(cur!=='تومان'&&cur!=='ریال')return 'main';
   if(archiveImportMoney)return archiveImportMoney;
   const head=archiveImportMatrix.slice(0,archiveImportHeaderIndex+1),cols=archiveImportMap.filter(m=>_archiveImportIsMoneyTarget(m.target)).map(m=>m.index);
   const cells=archiveImportMatrix.slice(archiveImportHeaderIndex+1,archiveImportHeaderIndex+61).map(r=>cols.map(i=>r?.[i]));
@@ -25223,7 +25234,9 @@ function _archiveImportOpening(values,bodyIndex,unit=_archiveImportMoneyUnit()){
   let net=d.n-c.n,bad=d.bad||c.bad||b.bad||d.n<0||c.n<0;
   if(b.n&&side)net=side==='debit'?Math.abs(b.n):-Math.abs(b.n);
   else if(b.n&&!net){net=b.n;if(/[^\s\-−–—_.0]/.test(mark))bad=true;}
-  net=Math.round(net/(unit==='rial'?10:1));
+  const cur=_mainCurrency();
+  const div=cur==='تومان'&&unit==='rial'?10:cur==='ریال'&&unit==='toman'?0.1:1;
+  net=Math.round(net/div);
   const shown=x=>x.text&&(x.n||x.bad)?x.text:'';
   const signed=side?(side==='debit'?1:-1)*Math.abs(b.n):b.n;
   return {net:bad?0:net,bad,file:{opening_debit:d.n,opening_credit:c.n,opening_balance:signed},text:[shown(d)&&'بدهکار '+shown(d),shown(c)&&'بستانکار '+shown(c),shown(b)&&[shown(b),mark].filter(Boolean).join(' ')].filter(Boolean).join(' · ')};
@@ -25290,8 +25303,11 @@ function _archiveImportMoneyHtml(money){
   const t=_invoiceText,unit=_archiveImportMoneyUnit(),cur=escapeHtml(_curLabel());
   const btn=(v,l)=>`<button type="button" class="chip${unit===v?' active':''}" aria-pressed="${unit===v}" onclick="setArchiveImportMoney('${v}')">${l}</button>`;
   const warn=x=>`<div class="archive-import-warn">⚠ ${x}</div>`;
+  const isRialMain=_mainCurrency()==='ریال';
+  const rialLbl=isRialMain?t('ریال','Rial'):t('ریال (تبدیل خودکار به تومان)','Rial (converted to Toman)');
+  const tomanLbl=isRialMain?t('تومان (تبدیل خودکار به ریال)','Toman (converted to Rial)'):t('تومان','Toman');
   return `<div class="archive-import-money">
-    ${unit==='main'?'':`<div class="import-money" role="group" aria-label="${t('واحد مبالغ فایل','Currency of the file amounts')}"><b>${t('واحد مبالغ فایل:','Amounts in the file are in:')}</b>${btn('rial',t('ریال (تبدیل خودکار به تومان)','Rial (converted to Toman)'))}${btn('toman',t('تومان','Toman'))}</div>`}
+    ${unit==='main'?'':`<div class="import-money" role="group" aria-label="${t('واحد مبالغ فایل','Currency of the file amounts')}"><b>${t('واحد مبالغ فایل:','Amounts in the file are in:')}</b>${btn('rial',rialLbl)}${btn('toman',tomanLbl)}</div>`}
     <div class="archive-import-map-title">${t('مانده‌ای که ثبت می‌شود','Balances to be saved')} (${cur})</div>
     <div class="pi-totals archive-import-totals">
       <div class="is-debit"><span>${t('بدهکار به ما','Owe us')}</span><strong>${fmt(money.debit)}</strong><small>${fa(money.debtors)} ${t('مشتری','customers')}</small></div>
