@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp9a5d795a6f';
+const TP_ASSET_V = 'tp23104c0d5a';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpdf966b7a36','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tp6681c943ed','app-finance.js':'tp1525c2c77c','app-guide.js':'tpa8edf64a9d','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp91ef14b388','app-todos.js':'tp1e7c3d8762','app.css':'tp96a87306bc','i18n-en.js':'tpe8bc2a551a','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpdf966b7a36','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tp874eb4d688','app-finance.js':'tp572b6bd6f3','app-guide.js':'tp5d63456cd6','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp91ef14b388','app-todos.js':'tp1e7c3d8762','app.css':'tpdf74e72255','i18n-en.js':'tpe8bc2a551a','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -69,6 +69,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'undoLastCatalogBulkUpdate', 'dismissCatalogBulkUndo', 'openServicePriceHistory', 'openPriceListShareModal',
   'openAddReminder', 'savePurchaseFromReminder', 'savePurchaseFromSale', 'openRenewalPriceIncrease', 'openNewFamily', 'openStudentTransactions',
   'openFamilySummaryStatement', 'copyFamilySummaryStatement', 'sendFamilySummaryStatement', 'printFamilySummaryStatement', 'openQuickNewFamilyProject', 'saveQuickNewFamilyProject',
+  'openManagerCommandDeckModal', 'copyManagerCommandDeck', 'printManagerCommandDeck',
   'openDailyRegisterModal', 'copyDailyRegisterReport', 'printDailyRegisterReport',
   '_partyTxDocumentHtml', '_partyTxFilename', 'setPartyTxPeriod', 'applyPartyTxCustomPeriod',
   'openMigrationWizardModal', 'openPartyImportModal', 'undoLastMigrationImport', 'dismissMigrationUndo'
@@ -5121,13 +5122,13 @@ function _sortPaymentsNewestFirst(rows) {
     return (Number(b.id) || 0) - (Number(a.id) || 0);
   });
 }
-function _daysUntil(str) {
+function _daysUntil(str, refJalali) {
   const [jy,jm,jd]=_jalaliParse(str);
   if(!jy)return 9999;
   const [gy,gm,gd]=jalaliToGregorian(jy,jm,jd);
   const t=new Date(gy,gm-1,gd);
-  const appToday = _appTodayGregorianParts();
-  const today=new Date(appToday.year, appToday.month-1, appToday.day);
+  const appToday = refJalali ? null : _appTodayGregorianParts();
+  const today = refJalali ? new Date(jalaliStrToISO(refJalali) + 'T00:00:00') : new Date(appToday.year, appToday.month-1, appToday.day);
   return Math.round((t-today)/86400000);
 }
 function _jalaliDaysInMonth(jy,jm) {
@@ -6202,15 +6203,15 @@ function _reconcileStaffRemindersForPaidMonths() {
   return changed;
 }
 
-function _staffReminderSettlement(reminder) {
+function _staffReminderSettlement(reminder, refJalali) {
   if (!reminder || reminder.done) {
     return { settled: true, remaining: 0, paidForDueMonth: false, paidThisMonth: false, settledByPayments: false };
   }
   const staff = (_db.staff || []).find(s => String(s.id) === String(reminder.staff_id));
   const expectedAmount = Number(staff ? _staffSummary(staff).expectedMonthly : reminder.amount || 0);
-  const paidAmount = _staffReminderPaidAmount(reminder);
+  const paidAmount = _staffReminderPaidAmount(reminder, refJalali);
   const [jy, jm, jd] = _jalaliParse(reminder.due_date_jalali || '');
-  const [tjy, tjm, tjd] = _todayJalali();
+  const [tjy, tjm, tjd] = refJalali ? _jalaliParse(refJalali) : _todayJalali();
   const paidForDueMonth = _staffMonthPaid(reminder.staff_id, jy, jm, jd);
   const paidThisMonth = _staffMonthPaid(reminder.staff_id, tjy, tjm, tjd);
   const settledByPayments = expectedAmount > 0 && paidAmount >= expectedAmount;
@@ -6224,10 +6225,10 @@ function _staffReminderSettlement(reminder) {
   };
 }
 
-function _staffReminderPaidAmount(reminder) {
+function _staffReminderPaidAmount(reminder, refJalali) {
   const reminderDueDate=String(reminder.due_date_jalali||'');
   const reminderDueKey=_jalaliKey(reminderDueDate);
-  const todayKey=_jalaliKey(_formatJalali(..._todayJalali()));
+  const todayKey=_jalaliKey(refJalali || _formatJalali(..._todayJalali()));
   let previousDueKey=0;
   if((reminder.repeat_months||0)>0&&reminderDueKey){
     const[jy,jm,jd]=_jalaliParse(reminder.due_date_jalali);
@@ -30422,6 +30423,7 @@ function _financeToolLiveMeta() {
   // کوتاه نوشته شده تا در کارت‌های دوستونه گوشی ۳۶۰ پیکسلی کامل خوانده شود
   return {
     'ثبت از پیامک بانک': 'ثبت سریع از پیامک',
+    'اتاق فرمان ۵ عددی مدیر': 'گزارش شنبه صبح',
     'حساب‌های مالی': accounts.length ? `${fa(accounts.length)} حساب · ${fmt(totalBal)} ${_curShort()}` : 'بانک، کارت‌خوان و صندوق',
     'چک‌ها': pendingCheques ? `${fa(pendingCheques)} چک در جریان` : 'دریافتی و پرداختی',
     'تراکنش‌ها': txCount ? `${fa(txCount)} تراکنش` : 'دریافت‌ها و پرداخت‌ها',
@@ -30436,6 +30438,7 @@ function _financeToolLiveMeta() {
 }
 // آیکون‌های خطی «ابزارهای مالی»، هم‌سبک نوار بالای مالی
 const _FINANCE_TOOL_ICONS = {
+  deck: '<path d="M5 3v5m0 4v9M12 3v10m0 4v4M19 3v2m0 4v12"/><circle cx="5" cy="10" r="2"/><circle cx="12" cy="15" r="2"/><circle cx="19" cy="7" r="2"/>',
   bank: '<path d="M3.5 10 12 4.5l8.5 5.5zM5.5 10v7.5m4.3-7.5v7.5m4.4-7.5v7.5m4.3-7.5v7.5M3.5 20h17"/>',
   excel: '<path d="M12 4v11m-4-4 4 4 4-4M4 16.5V20h16v-3.5"/>',
   drawer: '<path d="M6.5 11V5h11v6M10 8h4M10.5 15.5h3"/><rect x="3" y="11" width="18" height="9" rx="2"/>',
@@ -30463,9 +30466,13 @@ function openFinanceTools() {
   document.getElementById('finance-tools-sheet')?.remove();
   const overlay=document.createElement('div');overlay.id='finance-tools-sheet';overlay.className='bottom-sheet-overlay';
   const tools=[['bank','حساب‌های مالی',()=>openFinancialAccounts()],...(_teamCan('payments') ? [['drawer','صندوق امروز (گزارش روزانه)',()=>openDailyRegisterModal('today')],['cheque','چک‌ها',()=>openFinanceDestination('cheques')],['folder','پروژه‌ها و گروه‌های حساب',()=>openFinanceDestination('families')]] : []),...(_teamCan('payments')||_teamCan('dashboard') ? [['sms','ثبت از پیامک بانک',()=>openBankSms()]] : []),['ledger','تراکنش‌ها',()=>{currentPage='transactions';location.hash='transactions';renderPage();}],...(_teamCan('staff') ? [['people','حقوق و پرسنل',()=>{window._staffHubTab='members';currentPage='staff';location.hash='staff';renderPage();}]] : []),...(_teamCan('reports') ? [['report','مرکز گزارش‌ها',()=>{currentPage='reports';location.hash='reports';renderPage();}]] : []),['profit','گزارش سود و زیان',()=>openProfitLossReport('this_month')],['target','بودجه‌بندی',()=>openBudgetManager()],...(_teamCan('suppliers') || _teamCan('dashboard') ? [['box','تحلیل فروش و کالاهای راکد',()=>openCatalogInsightsModal()]] : []),...(_teamCan('dashboard') ? [['forecast','پیش‌بینی نقدینگی',()=>openCashForecast()]] : []),...(_canViewFinanceMargin() ? [['sparkle','۵ تصمیم مهم این هفته',()=>openWeeklyFinanceBrief()]] : []),['flag','بستن سال مالی',()=>openFiscalYearClosing()]];
+  if (_canViewFinanceMargin() && _teamCanSeeFinanceAmounts()) {
+    tools.unshift(['deck','اتاق فرمان ۵ عددی مدیر',()=>openManagerCommandDeckModal()]);
+  }
   if (_canImportFinance()) tools.splice(1, 0, ['excel', 'ورود داده‌های مالی از اکسل', () => openFinanceImportModal()]);
   const meta = _financeToolLiveMeta();
   const tierOf = label => {
+    if (label === 'اتاق فرمان ۵ عددی مدیر') return 'daily';
     if (['ثبت از پیامک بانک', 'حساب‌های مالی', 'چک‌ها', 'ورود داده‌های مالی از اکسل', 'تراکنش‌ها', 'حقوق و پرسنل'].includes(label)) return 'daily';
     if (label === 'بستن سال مالی') return 'period';
     return 'plan';
@@ -30481,7 +30488,7 @@ function openFinanceTools() {
     return `<div class="finance-tools-group">
       <div class="finance-tools-group-title">${title}</div>
       <div class="finance-tools-grid${key === 'period' ? ' is-single' : ''}">${items.map(item =>
-        `<button type="button" class="finance-tool${key === 'period' ? ' is-caution' : ''}" data-tool-idx="${item.idx}"><span class="finance-tool-ic">${_financeToolIcon(item.icon)}</span><span class="finance-tool-text"><b>${item.label}</b>${item.sub ? `<small>${escapeHtml(item.sub)}</small>` : ''}</span></button>`
+        `<button type="button" class="finance-tool${item.icon === 'deck' ? ' manager-deck-tool' : ''}${key === 'period' ? ' is-caution' : ''}" data-tool-idx="${item.idx}"><span class="finance-tool-ic">${_financeToolIcon(item.icon)}</span><span class="finance-tool-text"><b>${item.label}</b>${item.sub ? `<small>${escapeHtml(item.sub)}</small>` : ''}</span></button>`
       ).join('')}</div>
     </div>`;
   }).join('');

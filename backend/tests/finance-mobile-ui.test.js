@@ -77,7 +77,8 @@ test('finance tools: one line-icon set and subtitles short enough for a 360px ph
   const sheet = pick(app, 'function openFinanceTools() {', 'const meta = _financeToolLiveMeta');
   const icons = vm.runInNewContext(pick(app, 'const _FINANCE_TOOL_ICONS', 'function openFinanceTools').replace('const _FINANCE', 'var _FINANCE').split('function _canImportFinance')[0] + ';_FINANCE_TOOL_ICONS');
   const names = [...sheet.matchAll(/\['([a-z]+)', ?'[^']+'/g)].map(m => m[1]);
-  assert.equal(names.length, 15);
+  assert.equal(names.length, 16);
+  assert.ok(names.includes('deck'));
   assert.deepEqual(names.filter(name => !icons[name]), []);
   assert.equal(new Set(names).size, names.length);
   assert.doesNotMatch(sheet, /\p{Extended_Pictographic}/u);
