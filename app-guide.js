@@ -459,7 +459,26 @@ const TP_GUIDE = [
     go: { run: ['_tpWalletNav'], find: 'کپی شماره کارت', in: '#modals' } },
 ];
 
-if (typeof module !== 'undefined' && module.exports) module.exports = { TP_GUIDE_GROUPS, TP_GUIDE };
+if (typeof module !== 'undefined' && module.exports) module.exports = { TP_GUIDE_GROUPS, TP_GUIDE, _tpTopCustomersQuery };
+
+// تشخیص مشترک مرورگر و سرور، بدون نیاز به فهرست مشتریان
+function _tpTopCustomersQuery(text) {
+  const q = String(text || '').replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').replace(/[\s\u200c\u200d]+/g, '');
+  if (/چطور|چجور|چگونه|کجا|نحوه|طریقه|بدهکار|کمترین|بیشترینهزینه/.test(q)) return null;
+  const customer = /مشتری|شاگرد/.test(q);
+  const ranking = /بهترین|برتر|پرخریدترین|پرفروشترین|بیشترین(?:پول|خرید|درآمد|پرداخت|فروش)/.test(q);
+  const who = /(?:کی|کسی|کسانی|کدوم|کدام).*بیشترین(?:پول|خرید|درآمد|پرداخت|فروش)|بیشترین(?:پول|خرید|درآمد|پرداخت|فروش).*(?:کی|کسی|کسانی|کدوم|کدام)/.test(q);
+  if (!(customer && ranking) && !who) return null;
+  let range = 'all';
+  if (/ماه(?:قبل|پیش|گذشته)/.test(q)) range = 'last_month';
+  else if (/اینماه|ماهجاری/.test(q)) range = 'this_month';
+  else if (/امسال|اینسال|سالجاری/.test(q)) range = 'this_year';
+  else if (/اینهفته/.test(q)) range = 'this_week';
+  else if (/دیروز/.test(q)) range = 'yesterday';
+  else if (/امروز/.test(q)) range = 'today';
+  const issues = /پارسال|سال(?:قبل|پیش|گذشته)|هفته(?:قبل|پیش|گذشته)/.test(q) ? ['range_unsupported'] : [];
+  return { kind: 'query', query: 'top_customers', params: { range }, issues };
+}
 
 // ── جستجو و دسترسی ──
 const _TP_GUIDE_STOP = new Set(('چطور چطوری چگونه چجوری چه چی کجا کجاست کجای کدام آیا من ما تو را رو از به در با برای که و یا یک یه این آن است هست نیست ' +
@@ -668,6 +687,9 @@ function _tpGuideFollowUps(turn) {
   const { type, params } = turn.query;
   const items = _tpGuideReportPrompts().filter(item => item.q !== turn.q &&
     (item.type !== type || type === 'schedule_agenda' || item.metric !== params.metric));
+  if (type === 'top_customers') {
+    items.sort((a, b) => Number(b.type === 'top_debtors') - Number(a.type === 'top_debtors'));
+  }
   if (type === 'schedule_agenda') items.sort((a, b) => Number(b.type === type) - Number(a.type === type));
   return '<div class="tp-guide-follow">' + items.slice(0, 3).map(item =>
     '<button type="button" class="tp-guide-chip" onclick="tpGuideAsk(this.textContent)">' + escapeHtml(item.q) + '</button>'
@@ -833,7 +855,8 @@ async function tpGuideAsk(again) {
   const q = String(again || input?.value || '').trim();
   if (q.length < 2) { input?.focus(); return; }
   if (q.length > 1500) { showToast('متن خیلی بلند است؛ کوتاه‌تر بگو یا در چند پیام بفرست.', 'warning'); return; }
-  if (!(await _aiConsent())) return;
+  const localReport = _tpTopCustomersQuery(q);
+  if (!localReport && !(await _aiConsent())) return;
   if (turns.some(turn => turn.state === 'wait')) return;
   const history = turns.filter(turn => turn.state === 'ok' && turn.a).slice(-3).map(({ q: question, a }) => ({ q: question, a }));
   const turn = { q, a: '', topics: [], state: 'wait' };
@@ -884,8 +907,8 @@ async function tpGuideAsk(again) {
     } catch (_) {}
   }
   const allowed = _tpGuideTopics();
-  let res = null, body = null;
-  try {
+  let res = null, body = localReport;
+  if (!localReport) try {
     res = await _apiFetch('/api/ai/guide-chat', { method: 'POST', timeoutMs: 58000, body: JSON.stringify({
       question: q, history, topics: allowed.map(topic => topic.id), off: allowed.filter(_tpGuideOff).map(topic => topic.id),
       words: { customer: _tpGuideText('{مشتری}'), customers: _tpGuideText('{مشتریان}'), session: _tpGuideText('{جلسه}'), sessions: _tpGuideText('{جلسات}') },
@@ -893,7 +916,7 @@ async function tpGuideAsk(again) {
     }) });
     body = await res.json().catch(() => null);
   } catch (_) { /* پیام پایین */ }
-  if (res?.ok && body?.kind === 'query') {
+  if ((localReport || res?.ok) && body?.kind === 'query') {
     const params = body.params || {};
     turn.a = _tpQueryBlock(body.query, params);
     turn.state = 'info';
@@ -1693,6 +1716,7 @@ const TP_QUERIES = {
   sales_summary: { icon: '📊', name: 'گزارش مالی', mod: 'dashboard', can: p => (p.metric === 'expenses' ? _teamPerm('dashboard') : _tpAnyPerm('payments', 'dashboard')) },
   customer_balance: { icon: '👤', name: 'وضعیت حساب {مشتری}', mod: 'dashboard', can: () => _tpAnyPerm('payments', 'families', 'dashboard') },
   top_debtors: { icon: '🔴', name: 'بدهکارترین {مشتریان}', mod: 'dashboard', can: () => _tpAnyPerm('payments', 'families', 'dashboard') },
+  top_customers: { icon: '🏆', name: '{مشتریان} برتر', mod: 'dashboard', can: () => _tpAnyPerm('payments', 'dashboard') },
   schedule_agenda: { icon: '🗓', name: 'برنامه کارها', mod: 'todolist', can: () => _teamCan('todolist') },
   upcoming_cheques: { icon: '🧾', name: 'چک‌ها', mod: 'dashboard', can: p => _teamPerm('payments') && (p.direction !== 'outgoing' || _tpActSuppliersOn()) },
   payment_reminders: { icon: '🔔', name: 'یادآوری‌های پرداخت', mod: 'dashboard', can: () => _teamPerm('reminders') },
@@ -1813,6 +1837,42 @@ const _TP_QUERY_RUN = {
     const owed = [[main, balance], ...(fxBooks || []).map(book => [book.currency, book.balance])].filter(([, sum]) => sum);
     const say = owed.length ? `${name} ` + owed.map(([currency, sum]) => `${_numToPersianWords(Math.abs(sum))} ${currency} ${sum > 0 ? 'بدهکار' : 'بستانکار'}`).join(' و ') + ' است' : `حساب ${name} تسویه است`;
     return { fresh, sub: name + (person.archived ? ' (بایگانی)' : ''), stats, rows, plain: true, notes: [], go: _teamCan('students') ? ['student', 'پرونده ' + _tpGuideText('{مشتری}'), person.id] : null, say };
+  },
+
+  async top_customers({ range }) {
+    await Promise.all([_tpEnsureChunk('app-finance.js'), _tpEnsureChunk('app-extra.js')]);
+    const fresh = await _tpQueryLoad(['students', 'packages', 'payments']);
+    const { has, label } = range === 'all' ? { has: () => true, label: 'همه زمان‌ها' } : _tpQueryRange(range);
+    const main = _mainCurrency();
+    const customers = new Map();
+    for (const person of _db.students || []) {
+      if (_isClientStudent(person) && _partyRoles(person).is_client)
+        customers.set(String(person.id), { person, sales: 0, receipts: new Map() });
+    }
+    let otherCurrency = false;
+    for (const row of _db.packages || []) {
+      const customer = customers.get(String(row.student_id));
+      if (!customer || !has(row.start_date)) continue;
+      if (_moneyCurrency(row.currency) !== main) { otherCurrency = true; continue; }
+      customer.sales += (Number(row.total_amount) || 0) + (Number(row.initial_cost) || 0);
+    }
+    for (const row of _db.payments || []) {
+      const customer = customers.get(String(row.student_id));
+      if (!customer || !has(row.date_jalali) || _receiptState(row) !== 'settled') continue;
+      const currency = _moneyCurrency(row.currency);
+      customer.receipts.set(currency, (customer.receipts.get(currency) || 0) + (Number(row.amount) || 0));
+    }
+    const ranked = [...customers.values()].filter(item => item.sales > 0).sort((a, b) => b.sales - a.sales);
+    const rows = ranked.slice(0, 5).map(({ person, sales, receipts }) => ({
+      main: _tpQueryName(person),
+      side: 'فروش ' + fmt(sales) + ' ' + main,
+      meta: 'دریافت ' + (_tpQueryMoney(receipts).join(' و ') || '۰ ' + main),
+    }));
+    const notes = [];
+    if (otherCurrency) notes.push('رتبه‌بندی فقط بر اساس فروش به ' + main + ' است.');
+    if (!rows.length) notes.push('در این بازه فروشی به ' + main + ' پیدا نشد.');
+    return { fresh, sub: label, rows, notes, go: ['customers', 'پرونده‌ها'],
+      say: rows.length ? 'بیشترین خرید را ' + rows[0].main + ' داشته است' : notes.at(-1) };
   },
 
   async top_debtors() {
@@ -2105,6 +2165,7 @@ async function tpGuideQueryGo(index) {
   tpGuideStopSpeak();
   const [target, , value, direction] = go;
   if (target === 'student') return openStudentDetail(value);
+  if (target === 'customers') return _homeNavigate('students');
   if (target === 'debt') {
     // فیلترهای دیگر، بخشی از همین جمع را از فهرست پنهان می‌کرد.
     stuCatFilter = ''; stuLevelFilter = ''; stuQuietDays = 0;
