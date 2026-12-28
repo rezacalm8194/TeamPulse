@@ -17,6 +17,7 @@ const TOMBSTONE_COLLECTIONS = [
   'staff_role_entries',
   // Finance rows: a stale device must not bring back a deleted expense or
   // shared account and silently change the totals.
+  'loans',
   'expenses',
   'families',
   // Knowledge-center parts are synced as whole arrays (not 200-row pages).
@@ -47,6 +48,7 @@ const PAGINATED_COLLECTIONS = [
   'purchases',
   'families',
   'reminders',
+  'loans',
   'expenses',
   'wallet_tx',
   // Staff is loaded as a workspace part, not a 200-row page. Treat it the same
@@ -147,6 +149,15 @@ function mergeAndApplyDeletedItems(previousData, nextData, {
   resurrectPresent = false,
 } = {}) {
   if (!nextData || typeof nextData !== 'object') return nextData;
+  if (Array.isArray(previousData?.loans)) {
+    const { mergeLoanRows } = require('./documentPatch');
+    const loans = new Map(previousData.loans.map(row => [String(row.id), row]));
+    for (const row of nextData.loans || []) {
+      const old = loans.get(String(row.id));
+      loans.set(String(row.id), old ? mergeLoanRows(old, row) : row);
+    }
+    nextData.loans = [...loans.values()];
+  }
   const tombstones = mergeDeletedItemMaps(previousData?._deletedItems, nextData._deletedItems);
   if (resurrectPresent) resurrectPresentIds(tombstones, nextData);
   if (inferRemovals) {

@@ -1,5 +1,22 @@
 const { mergeIncomingStudent, clampFieldTimes } = require('./studentMerge');
 
+function mergeLoanRows(previous, incoming) {
+  const latest = Date.parse(incoming.updated_at) >= Date.parse(previous.updated_at) ? incoming : previous;
+  const payments = new Map();
+  for (const payment of [...(previous.payments || []), ...(incoming.payments || [])]) {
+    const number = Number(payment.installment_no);
+    const old = payments.get(number);
+    if (!old || String(payment.created_at) + payment.id < String(old.created_at) + old.id) {
+      payments.set(number, payment);
+    }
+  }
+  const history = [...payments.values()].sort((a, b) => a.installment_no - b.installment_no);
+  const settled = Number(latest.paid_before_count || 0) + history.length >= Number(latest.total_installments);
+  const furthest = (previous.payments || []).length > (incoming.payments || []).length ? previous : incoming;
+  return { ...latest, payments: history, status: settled ? 'settled' : 'active',
+    next_due_date: history.length > (latest.payments || []).length ? furthest.next_due_date : latest.next_due_date };
+}
+
 const SERVER_OWNED_KEYS = new Set([
   '_gdrive_token',
   '_gdrive_token_expiry',
@@ -55,7 +72,9 @@ function applyCollectionChange(previousItems, change = {}, collection = '') {
     if (!item || typeof item !== 'object' || item.id == null) return;
     const id = String(item.id);
     const index = next.findIndex(row => String(row?.id) === id);
-    if (collection === 'students') {
+    if (collection === 'loans' && index >= 0) {
+      next[index] = mergeLoanRows(next[index], item);
+    } else if (collection === 'students') {
       if (index >= 0) next[index] = mergeIncomingStudent(next[index], item);
       else next.push(clampFieldTimes(item));
     } else if (index >= 0) {
@@ -117,6 +136,7 @@ function candidateTodosFromPatch(previousData, patch = {}) {
 }
 
 module.exports = {
+  mergeLoanRows,
   SERVER_OWNED_KEYS,
   applyDocumentPatch,
   candidateTodosFromPatch,

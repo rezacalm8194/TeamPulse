@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp88bd053921';
+const TP_ASSET_V = 'tp6f652dac25';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpdf966b7a36','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tp874eb4d688','app-finance.js':'tpff7e037ac2','app-guide.js':'tp5d63456cd6','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp2b81d86bc1','app-todos.js':'tp1e7c3d8762','app.css':'tp84b773a054','i18n-en.js':'tpe8bc2a551a','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpdf966b7a36','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tp874eb4d688','app-finance.js':'tpff7e037ac2','app-guide.js':'tpb5e249ffb2','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp2b81d86bc1','app-todos.js':'tp1e7c3d8762','app.css':'tp84b773a054','i18n-en.js':'tpe8bc2a551a','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -47,6 +47,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'renderStaff', 'renderMyPage', 'setStaffHubTab', 'openStaffDetail', 'openStaffModal', 'openAddStaffChoice', 'openAddStaffReminder',
   'openStaffPayment', 'openStaffAdjustment', 'openStaffMonthly', 'openAddPersonnelFromTodo',
   'renderInstructions', 'openNoteDetail', 'openAddInstruction', 'openEditInstruction',
+  'openLoanForm', 'saveLoan', 'openLoanPayment', 'saveLoanPayment', 'loanHistory', 'deleteLoan', 'filterLoans',
   'renderTutorial',
   'renderGoals', 'renderHabits', 'openHabitDetail', 'toggleHabitToday',
   'toggleHabitDate', 'openHabitHistory', '_habitHistShift',
@@ -3522,7 +3523,7 @@ function _freshData() {
     stock_moves:[],
     sales_history:[],
     lost_demand:[],
-    families:[], students:[], packages:[], payments:[], purchases:[], invoices:[], sessions:[], expenses:[], expense_reminders:[], financial_accounts:[], account_transfers:[], fiscal_year_closings:[], financial_budgets:[],
+    families:[], students:[], packages:[], payments:[], purchases:[], invoices:[], sessions:[], expenses:[], expense_reminders:[], financial_accounts:[], loans:[],account_transfers:[], fiscal_year_closings:[], financial_budgets:[],
     wallet_tx:[], reminders:[], key_events:[], topics:[],
     staff_roles:[{id:1,label:'طراحی کاور'}],
     staff:[], staff_payments:[], staff_reminders:[], staff_adjustments:[], staff_monthly:[],
@@ -3538,7 +3539,7 @@ function _freshData() {
     archive_categories:['شخصی','فروشگاهی','تولیدی','خدماتی','تعمیراتی'],
     archive_relationship_statuses:['تماس نگرفته','تماس گرفته شد','جلسه','نیازمند پیگیری','مشتری شد','ناموفق'],
     _nextId:{students:1,packages:1,payments:1,purchases:1,sessions:1,families:1,package_types:7,guide_categories:1,guide_items:1,
-             wallet_tx:1,reminders:1,key_events:1,topics:1,expenses:1,expense_reminders:1,financial_accounts:1,account_transfers:1,fiscal_year_closings:1,financial_budgets:1,staff_roles:2,todo_calendar_events:1,
+             wallet_tx:1,reminders:1,key_events:1,topics:1,expenses:1,expense_reminders:1,financial_accounts:1,loans:1,account_transfers:1,fiscal_year_closings:1,financial_budgets:1,staff_roles:2,todo_calendar_events:1,
              staff:1,staff_payments:1,staff_reminders:1,staff_adjustments:1,staff_monthly:1,instructions:1,instr_items:1},
   };
 }
@@ -3593,7 +3594,7 @@ function _migrate(d) {
   if (!d.meta.modules || typeof d.meta.modules !== 'object') d.meta.modules = {};
   d.package_types = d.package_types || [];
   d._deletedItems = d._deletedItems && typeof d._deletedItems === 'object' ? d._deletedItems : {};
-  ['families','students','packages','payments','purchases','invoices','sessions','expenses','expense_reminders','financial_accounts','account_transfers','fiscal_year_closings','financial_budgets','wallet_tx','reminders','key_events','topics',
+  ['families','students','packages','payments','purchases','invoices','sessions','expenses','expense_reminders','financial_accounts','loans','account_transfers','fiscal_year_closings','financial_budgets','wallet_tx','reminders','key_events','topics',
    'staff','staff_payments','staff_reminders','staff_adjustments','staff_monthly',
    'instructions','guide_categories','guide_items','case_forms','todos','staff_role_entries','team_members','team_invites','lost_demand','sales_history','stock_moves'].forEach(k=>{if(!d[k])d[k]=[];});
   d.staff_roles = d.staff_roles?.length ? d.staff_roles : [{id:1,label:'طراحی کاور'}];
@@ -3706,7 +3707,7 @@ function _migrate(d) {
   _mergeDuplicatePackageTypes(d);
   _mergeDuplicateStaffRoles(d);
   d._nextId = d._nextId||{};
-  ['students','packages','payments','purchases','invoices','sessions','expenses','expense_reminders','financial_accounts','account_transfers','fiscal_year_closings','financial_budgets','families','package_types','wallet_tx','reminders',
+  ['students','packages','payments','purchases','invoices','sessions','expenses','expense_reminders','financial_accounts','loans','account_transfers','fiscal_year_closings','financial_budgets','families','package_types','wallet_tx','reminders',
    'key_events','topics','staff_roles','staff','staff_payments','staff_reminders','staff_adjustments','staff_monthly',
    'instructions','guide_categories','guide_items','todos'].forEach(k=>{
     const maxId=(d[k]||[]).reduce((m,x)=>Math.max(m, Number(x?.id)||0), 0);
@@ -4610,7 +4611,7 @@ const _SYNC_SKIP_KEYS = new Set([
 ]);
 const _SYNC_ID_COLLECTION_KEYS = new Set([
   'families','students','packages','purchases','payments','sessions','expenses','expense_reminders','invoices',
-  'financial_accounts','account_transfers','fiscal_year_closings','financial_budgets','wallet_tx','reminders',
+  'financial_accounts','loans','account_transfers','fiscal_year_closings','financial_budgets','wallet_tx','reminders',
   'key_events','topics','staff','staff_payments','staff_reminders','staff_adjustments',
   'staff_monthly','instructions','guide_categories','guide_items','case_forms','todos',
   'staff_role_entries','team_members','team_invites','package_types','staff_roles','lost_demand','sales_history',
@@ -10895,7 +10896,7 @@ const _PAGE_DOCUMENT_PARTS = {
   // Finance and case forms are hydrated on demand after the list is visible.
   students: ['students'],
   sessions: ['students', 'sessions'],
-  payments: ['students', 'packages', 'payments', 'sessions', 'families', 'expenses', 'expense_reminders', 'financial_accounts', 'account_transfers', 'fiscal_year_closings', 'financial_budgets', 'wallet_tx', 'reminders'],
+  payments: ['students', 'packages', 'payments', 'sessions', 'families', 'expenses', 'expense_reminders', 'financial_accounts', 'loans','account_transfers', 'fiscal_year_closings', 'financial_budgets', 'wallet_tx', 'reminders'],
   suppliers: ['students', 'purchases', 'expenses', 'financial_accounts'],
   families: ['students', 'packages', 'payments', 'sessions', 'families'],
   reminders: ['reminders', 'students', 'packages'],
@@ -10907,10 +10908,10 @@ const _PAGE_DOCUMENT_PARTS = {
   calendar: ['todos', 'todo_calendar_events', 'sessions', 'habits', 'habit_logs', 'reminders', 'staff_reminders', 'key_events', 'students'],
   goals: ['goals', 'goal_achievements', 'todos', 'habits', 'habit_logs'],
   habits: ['habits', 'habit_logs', 'goals'],
-  dashboard: ['payments', 'packages', 'students', 'sessions', 'reminders', 'expenses', 'expense_reminders', 'purchases', 'financial_accounts', 'account_transfers', 'financial_budgets', 'fiscal_year_closings', 'wallet_tx', 'staff', 'staff_payments', 'staff_reminders', 'staff_adjustments', 'staff_monthly'],
-  reports: ['payments', 'packages', 'students', 'sessions', 'reminders', 'expenses', 'purchases', 'financial_accounts', 'account_transfers', 'financial_budgets', 'fiscal_year_closings', 'wallet_tx', 'staff', 'staff_payments', 'staff_reminders', 'staff_adjustments', 'staff_monthly'],
-  transactions: ['payments', 'expenses', 'wallet_tx', 'financial_accounts', 'account_transfers', 'students', 'packages'],
-  expenses: ['expenses', 'expense_reminders', 'financial_accounts', 'staff', 'staff_payments'],
+  dashboard: ['payments', 'packages', 'students', 'sessions', 'reminders', 'expenses', 'expense_reminders', 'purchases', 'financial_accounts', 'loans','account_transfers', 'financial_budgets', 'fiscal_year_closings', 'wallet_tx', 'staff', 'staff_payments', 'staff_reminders', 'staff_adjustments', 'staff_monthly'],
+  reports: ['payments', 'packages', 'students', 'sessions', 'reminders', 'expenses', 'purchases', 'financial_accounts', 'loans','account_transfers', 'financial_budgets', 'fiscal_year_closings', 'wallet_tx', 'staff', 'staff_payments', 'staff_reminders', 'staff_adjustments', 'staff_monthly'],
+  transactions: ['payments', 'expenses', 'wallet_tx', 'financial_accounts', 'loans','account_transfers', 'students', 'packages'],
+  expenses: ['loans', 'expenses', 'expense_reminders', 'financial_accounts', 'staff', 'staff_payments'],
   settings: ['team_members', 'team_invites', 'staff'],
   tutorial: [],
   admin_panel: [],
@@ -11103,7 +11104,7 @@ function _overlayPartialServerData(target, payload) {
     if (!Object.prototype.hasOwnProperty.call(src, key)) return;
     const serverVal = src[key];
     if (_SYNC_ID_COLLECTION_KEYS.has(key) || _isSyncIdCollection(key, serverVal)) {
-      target[key] = _mergeIdList(target[key], serverVal);
+      target[key] = _mergeIdList(target[key], serverVal, 'id', key === 'loans' ? mergeLoanRows : null);
     } else {
       target[key] = serverVal;
     }
@@ -11316,7 +11317,7 @@ async function _ensureDocumentParts(keys) {
       if (!Object.prototype.hasOwnProperty.call(payload.data, key)) return;
       const serverVal = payload.data[key];
       if (_SYNC_ID_COLLECTION_KEYS.has(key) || _isSyncIdCollection(key, serverVal)) {
-        _db[key] = _mergeIdList(_db[key], serverVal);
+        _db[key] = _mergeIdList(_db[key], serverVal, 'id', key === 'loans' ? mergeLoanRows : null);
       } else {
         _db[key] = serverVal;
       }
@@ -11588,6 +11589,23 @@ function _stampStudentEdit(s, before) {
   });
   if (changed) s.field_times = times;
 }
+function mergeLoanRows(previous, incoming) {
+  const latest = Date.parse(incoming.updated_at) >= Date.parse(previous.updated_at) ? incoming : previous;
+  const payments = new Map();
+  for (const payment of [...(previous.payments || []), ...(incoming.payments || [])]) {
+    const number = Number(payment.installment_no);
+    const old = payments.get(number);
+    if (!old || String(payment.created_at) + payment.id < String(old.created_at) + old.id) {
+      payments.set(number, payment);
+    }
+  }
+  const history = [...payments.values()].sort((a, b) => a.installment_no - b.installment_no);
+  const settled = Number(latest.paid_before_count || 0) + history.length >= Number(latest.total_installments);
+  const furthest = (previous.payments || []).length > (incoming.payments || []).length ? previous : incoming;
+  return { ...latest, payments: history, status: settled ? 'settled' : 'active',
+    next_due_date: history.length > (latest.payments || []).length ? furthest.next_due_date : latest.next_due_date };
+}
+
 function _mergeIdList(localList, remoteList, idKey = 'id', mergeRows = null) {
   const byId = new Map();
   (Array.isArray(remoteList) ? remoteList : []).forEach(item => {
@@ -11660,6 +11678,7 @@ function _dropStaleDurableBusinessDeltas(collection, incoming) {
 function _mergeBusinessRow(collection, local, remote) {
   if (!local) return remote;
   if (!remote) return local;
+  if (collection === 'loans') return mergeLoanRows(remote, local);
   if (collection === 'students') return _mergeStudentRows(remote, local);
   const localTs = _businessRowTimestamp(local);
   const remoteTs = _businessRowTimestamp(remote);
@@ -32912,7 +32931,7 @@ function _mergeGoalList(localList, remoteList) {
 function _mergeLocalPendingChangesIntoOwnerData(localBeforeLoad, ownerData, options = {}) {
   if (!localBeforeLoad || !ownerData) return ownerData;
   const collections = [
-    'students','packages','payments','sessions','expenses','expense_reminders','financial_accounts','account_transfers','fiscal_year_closings','financial_budgets','families','wallet_tx','reminders','key_events','topics',
+    'students','packages','payments','sessions','expenses','expense_reminders','financial_accounts','loans','account_transfers','fiscal_year_closings','financial_budgets','families','wallet_tx','reminders','key_events','topics',
     'staff_roles','staff','staff_payments','staff_reminders','staff_adjustments','staff_monthly',
     'instructions','guide_categories','guide_items','case_forms','todos','lost_demand','sales_history',
     'goals','goal_achievements','habits','habit_logs','stock_moves'
@@ -34787,7 +34806,7 @@ function _mergeServerLoadedCollectionsIntoLocal(serverData) {
     };
     const remote = remoteList.filter(keep);
     const localKept = (Array.isArray(_db[key]) ? _db[key] : []).filter(keep);
-    const merged = key === 'goals' ? _mergeGoalList(localKept, remote) : _mergeIdList(localKept, remote, 'id', key === 'students' ? _mergeStudentRows : null);
+    const merged = key === 'goals' ? _mergeGoalList(localKept, remote) : _mergeIdList(localKept, remote, 'id', key === 'loans' ? mergeLoanRows : key === 'students' ? _mergeStudentRows : null);
     const localList = Array.isArray(_db[key]) ? _db[key] : [];
     if (merged.length !== localList.length) {
       _db[key] = merged;
@@ -34936,7 +34955,7 @@ function _deviceNeverHeldAccount(local) {
 }
 
 function _hasLocalRows(local) {
-  return ['students', 'todos', 'instructions', 'staff', 'packages', 'payments', 'purchases', 'expenses', 'sessions', 'invoices', 'case_forms', 'key_events']
+  return ['students', 'todos', 'instructions', 'staff', 'packages', 'payments', 'purchases', 'loans', 'expenses', 'sessions', 'invoices', 'case_forms', 'key_events']
     .some(key => local?.[key]?.length);
 }
 
@@ -35677,7 +35696,7 @@ async function _tpCatchUpServerChanges(status) {
             // (dirty کنار گذاشته شده)، پس موجودی و قیمت سرور ملاک است.
             _db[key] = _mergeIdList(serverVal, _db[key]);
           } else if (_SYNC_ID_COLLECTION_KEYS.has(key) || _isSyncIdCollection(key, serverVal)) {
-            _db[key] = _mergeIdList(_db[key], serverVal);
+            _db[key] = _mergeIdList(_db[key], serverVal, 'id', key === 'loans' ? mergeLoanRows : null);
           } else {
             _db[key] = serverVal;
           }
