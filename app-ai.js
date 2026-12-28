@@ -1410,6 +1410,68 @@ function openInvoiceVoice(button) {
   if (!panel.hidden) panel.querySelector('textarea').focus();
 }
 
+function _matchCustomerFuzzy(query, students) {
+  const clean = value => String(value || '').toLowerCase()
+    .replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/[آأإ]/g, 'ا')
+    .replace(/[\u064b-\u065fـ]/g, '').replace(/[^\p{L}]+/gu, ' ').trim();
+  const sound = value => value.replace(/[صث]/g, 'س').replace(/[ذضظ]/g, 'ز')
+    .replace(/ط/g, 'ت').replace(/غ/g, 'ق').replace(/ح/g, 'ه');
+  function distance(a, b) {
+    const row = Array.from({ length: b.length + 1 }, (_, i) => i);
+    for (let i = 1; i <= a.length; i++) {
+      let diagonal = row[0];
+      row[0] = i;
+      for (let j = 1; j <= b.length; j++) {
+        const previous = row[j];
+        row[j] = Math.min(previous + 1, row[j - 1] + 1, diagonal + Number(a[i - 1] !== b[j - 1]));
+        diagonal = previous;
+      }
+    }
+    return row[b.length];
+  }
+
+  const target = clean(query);
+  if (!target) return { winner: null, suggestions: [] };
+  const words = sound(target).split(' ');
+  const ranked = [];
+  for (const student of students) {
+    if (!student || student.archived) continue;
+    const name = clean(student.label || [student.name, student.lname].join(' '));
+    if (!name) continue;
+    let score = name === target ? 4 : name.includes(target) ? 3 : 0;
+    if (!score) {
+      const parts = sound(name).split(' ');
+      let total = 0;
+      let strong = true;
+      for (const word of words) {
+        let best = 0;
+        for (const part of parts) {
+          const length = Math.max(word.length, part.length);
+          if (length < 4 && word !== part) continue;
+          const edits = distance(word, part);
+          const similarity = 1 - edits / length;
+          const close = edits <= (length >= 7 ? 2 : 1) || similarity >= 0.75;
+          const weight = close ? 0.8 + similarity * 0.2 : similarity;
+          best = Math.max(best, weight);
+        }
+        if (best < 0.5) {
+          total = 0;
+          break;
+        }
+        if (best < 0.8) strong = false;
+        total += best;
+      }
+      if (!total) continue;
+      score = (strong ? 1 : 0) + total / words.length;
+    }
+    ranked.push({ student, score });
+  }
+  ranked.sort((a, b) => b.score - a.score);
+  const first = ranked[0];
+  const clear = first && first.score >= 1.8 && (!ranked[1] || first.score - ranked[1].score >= 0.1);
+  return { winner: clear ? first.student : null, suggestions: ranked.map(item => item.student) };
+}
+
 async function applyInvoiceVoice(button) {
   const box = button.closest('#invoice-voice');
   const input = box.querySelector('textarea');
@@ -1571,23 +1633,17 @@ async function applyInvoiceVoice(button) {
     const customer = document.getElementById('invoice-customer');
     const curCustVal = String(customer?.value || '').trim();
     const isWalkInCust = !curCustVal || curCustVal === 'مشتری گذری' || curCustVal === 'Walk-in customer' || !customer.dataset.selected;
+    let selectedCustomer;
     if (customer && isWalkInCust && invoice.customer) {
       const allCust = typeof _invoiceLookupRows === 'function' ? _invoiceLookupRows('customer') : [];
-      const exact = allCust.filter(row => _serviceLabelKey(row.label) === _serviceLabelKey(invoice.customer));
-      const pTarget = _ivPhonetic(invoice.customer);
-      const pWords = pTarget.split(' ').filter(Boolean);
-      const phonetic = exact.length ? exact : allCust.filter(row => {
-        const own = _ivPhonetic(row.label);
-        if (!own || !pTarget) return false;
-        if (own === pTarget) return true;
-        const ownW = own.split(' ').filter(Boolean);
-        return pWords.length > 0 && pWords.every(w => ownW.some(ow => ow.startsWith(w)));
-      });
-      if (phonetic.length === 1) {
-        void selectInvoiceLookup(customer, phonetic[0].id);
+      const { winner, suggestions } = _matchCustomerFuzzy(invoice.customer, allCust);
+      if (winner) {
+        await selectInvoiceLookup(customer, winner.id);
+        selectedCustomer = winner.label;
       } else {
         customer.value = invoice.customer;
         customer.dispatchEvent?.(new Event('input', { bubbles: true }));
+        _openInvoiceLookup(customer, false, suggestions);
       }
     }
     const _ivParseDate = (rawStr, future = false) => {
@@ -1623,6 +1679,7 @@ async function applyInvoiceVoice(button) {
       if (parsedDue) writeCalendarDateField(dueEl.id, parsedDue);
     }
     const messages = [];
+    if (selectedCustomer) messages.push(`مشتری: ${selectedCustomer}`);
     if (updatedCount && addedCount) messages.push(`${fa(updatedCount)} ردیف کامل و ${fa(addedCount)} قلم اضافه شد.`);
     else if (updatedCount) messages.push(`${fa(updatedCount)} ردیف کامل شد.`);
     else messages.push(count ? fa(count) + ' قلم اضافه شد.' : 'قلمی اضافه نشد.');
@@ -1783,21 +1840,13 @@ async function applySaleVoice(button) {
         if (typeof _npSelectWalkInStudent === 'function') await _npSelectWalkInStudent();
         summary.push('مشتری: گذری');
       } else {
-        const students = (_db?.students || []).filter(st => st && !st.archived);
-        const pWords = custNorm.split(' ').filter(Boolean);
-        const exact = students.filter(st => _svPhonetic(`${st.name || ''} ${st.lname || ''}`) === custNorm);
-        const hits = exact.length ? exact : students.filter(st => {
-          const own = _svPhonetic(`${st.name || ''} ${st.lname || ''}`);
-          if (!own || !pWords.length) return false;
-          const ownW = own.split(' ').filter(Boolean);
-          return pWords.every(w => ownW.some(ow => ow.startsWith(w)));
-        });
-        if (hits.length === 1 && typeof _npSelectStudent === 'function') {
-          _npSelectStudent(hits[0].id);
-          summary.push(`مشتری: ${hits[0].name || ''} ${hits[0].lname || ''}`.trim());
+        const { winner, suggestions } = _matchCustomerFuzzy(invoice.customer, _npFilterStudents('', true));
+        if (winner && typeof _npSelectStudent === 'function') {
+          _npSelectStudent(winner.id);
+          summary.push(`مشتری: ${winner.name || ''} ${winner.lname || ''}`.trim());
         } else {
           stuSearch.value = invoice.customer;
-          if (typeof _npOnStudentSearchInput === 'function') _npOnStudentSearchInput(invoice.customer);
+          if (typeof _npOnStudentSearchInput === 'function') _npOnStudentSearchInput(invoice.customer, suggestions);
           summary.push(`مشتری «${invoice.customer}» را از فهرست انتخاب کن`);
         }
       }
