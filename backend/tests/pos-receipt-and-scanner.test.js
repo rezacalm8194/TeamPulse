@@ -25,7 +25,7 @@ const CARD = '6037990000000006';
 function receiptContext(settings = {}, extra = {}) {
   const ctx = vm.createContext({ escapeHtml: String, fmt: n => Number(n).toLocaleString('en-US'), fa: String, _mainCurrency: () => 'تومان', window: { _activeDBKey: 'a' },
     _db: { invoice_settings: settings, students: [], invoices: [] }, allStudents: [], formatJalali: (...p) => p.join('/'), todayJalali: () => [1405, 10, 7], ...extra });
-  vm.runInContext([BRAND_CODE, ...['_formatReceiptNo', '_thermalReceiptBrand', '_thermalReceiptHtml', '_thermalReceiptPlainText', '_loadThermalReceiptExtras', '_isWalkInStudent', 'printInvoiceThermalReceipt'].map(n => extractFn(appSrc, n))].join('\n'), ctx);
+  vm.runInContext([BRAND_CODE, ...['_formatReceiptNo', '_thermalReceiptBrand', '_thermalReceiptHtml', '_thermalReceiptPlainText', '_loadThermalReceiptExtras', '_isWalkInStudent', '_isAnonymousStudent', 'printInvoiceThermalReceipt'].map(n => extractFn(appSrc, n))].join('\n'), ctx);
   return ctx;
 }
 
@@ -71,6 +71,8 @@ test('account balance is left out unless every sale and payment is loaded, for w
   assert.deepEqual(await run({ balance: 100 }), [undefined, '0912']);
   assert.deepEqual(await run({ data: { currency: 'دلار' } }), [7, '0912']);
   assert.deepEqual(await run({ student: { id: 5, name: 'مشتری', lname: 'گذری', phone: '0912' } }), [undefined, undefined]);
+  // بدهی «مشتری عمومی 2» مال چند نفر است؛ روی فیش یک خریدار نمی‌آید.
+  assert.deepEqual(await run({ student: { id: 5, name: 'مشتری عمومی 2', phone: '0912' } }), [undefined, undefined]);
   assert.deepEqual(await run({ settings: { show_balance: false, show_customer_phone: false } }), [undefined, undefined]);
 });
 
@@ -162,6 +164,23 @@ test('invoice document HTML supports 58mm paper size alongside 80mm, A5, and A4'
   assert.match(html58, /max-width:50mm/);
 });
 
+test('nameless accounts from the old software are recognised, real people are not', () => {
+  const c = receiptContext();
+  const is = (name, lname = '') => c._isAnonymousStudent({ name, lname });
+  for (const n of ['مشتری گذری', 'مشتری عمومی', 'مشتري عمومي', 'مشتری عمومی 2', 'مشتری عمومی ۲ .', 'مشتری عمومی (2)', 'مشتری‌ نقدی', 'فروش نقدی', 'متفرقه', 'مشتری متفرقه', 'Walk-in customer']) assert.equal(is(n), true, n);
+  assert.equal(is('مشتری', 'عمومی'), true);
+  for (const n of ['', 'علی عمومی', 'عمومی', 'مشتری عمومی - رضایی', 'یوسفی - محمودی _نقدی', 'شرکت عمومی', 'مشتری', 'فروش']) assert.equal(is(n), false, n || 'empty');
+  assert.equal(c._isAnonymousStudent({ name: 'مشتری عمومی 2' }, { numbered: false }), false);
+});
+
+test('walk-in button uses the imported nameless account, never a numbered one, and prefers «مشتری گذری»', () => {
+  const c = receiptContext();
+  vm.runInContext(extractFn(appSrc, '_findWalkInStudent'), c);
+  const general = { id: 1, name: 'مشتری عمومی' }, second = { id: 2, name: 'مشتری عمومی 2' }, walkIn = { id: 3, name: 'مشتری', lname: 'گذری' };
+  const pick = list => { c.allStudents = list; return c._findWalkInStudent()?.id; };
+  assert.deepEqual([pick([second]), pick([second, general]), pick([general, walkIn]), pick([{ ...general, archived: true }]), pick([{ ...general, is_client: false }])], [undefined, 1, 3, undefined, undefined]);
+});
+
 test('walk-in customer helper reuses existing «مشتری گذری» or creates one when missing', async () => {
   const picked = [];
   const added = [];
@@ -177,6 +196,8 @@ test('walk-in customer helper reuses existing «مشتری گذری» or creates
   });
   vm.runInContext([
     extractFn(appSrc, '_isWalkInStudent'),
+    extractFn(appSrc, '_isAnonymousStudent'),
+    extractFn(appSrc, '_findWalkInStudent'),
     extractFn(appSrc, '_npSelectWalkInStudent'),
   ].join('\n'), ctx);
 

@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp407805534b';
+const TP_ASSET_V = 'tp8042051b35';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
 const TP_FILE_V = {'app-ai.js':'tp5ce6c3b1c6','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tp1f727bd8be','app-finance.js':'tp1525c2c77c','app-guide.js':'tp65c0f44039','app-ltr.css':'tpa56c0381fb','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp74a8bdf2cc','app-todos.js':'tp1e7c3d8762','app.css':'tp2d0b4c5d16','i18n-en.js':'tp5614ff6b3c','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
@@ -18042,6 +18042,23 @@ function _isWalkInStudent(s) {
   return `${s.name || ''} ${s.lname || ''}`.replace(/\s+/g, ' ').trim() === 'مشتری گذری';
 }
 
+// حساب بی‌نام با هر اسمی که نرم‌افزار قبلی داشته: «مشتری عمومی»، «مشتری عمومی 2»، «فروش نقدی»، «متفرقه».
+// مانده‌اش بدهی چند نفر ناشناس است و نباید روی فیش یا پیام یک خریدار بیاید. «مشتری عمومی - رضایی» یک آدم مشخص است و حساب نمی‌شود.
+function _isAnonymousStudent(s, { numbered = true } = {}) {
+  if (!s) return false;
+  if (_isWalkInStudent(s)) return true;
+  const name = `${s.name || ''} ${s.lname || ''}`.replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/[\u200c\s._\-–()]+/g, ' ').trim().toLowerCase();
+  const plain = name.replace(/ ?[\d۰-۹٠-٩]+$/, '');
+  return (numbered || plain === name)
+    && /^((مشتری|مشتریان|خریدار|طرف حساب|فروش) (های )?(گذری|عمومی|متفرقه|نقدی|ناشناس|حضوری|آزاد)|متفرقه|walk ?in( customer)?|general customer|cash customer)$/.test(plain);
+}
+
+// دکمه «مشتری گذری»: اول خود «مشتری گذری»، وگرنه حساب بی‌نامی که از نرم‌افزار قبلی آمده؛ تا دو حساب بی‌نام ساخته نشود.
+function _findWalkInStudent() {
+  const pool = [...(allStudents || []), ...((_db && _db.students) || [])].filter(s => s && !s.archived);
+  return pool.find(_isWalkInStudent) || pool.find(s => _isAnonymousStudent(s, { numbered: false }) && s.is_client !== false);
+}
+
 function _npFillFullPayment(silent = false) {
   const curEl = document.getElementById('np-current');
   if (!curEl) return;
@@ -18065,7 +18082,7 @@ function _markNewPurchaseAdvToggled(summary) {
   if (summary?.parentElement) summary.parentElement.dataset.userToggled = '1';
 }
 
-function _npSelectStudent(id) {
+function _npSelectStudent(id, { walkIn = false } = {}) {
   const s = (allStudents || []).find(x => Number(x.id) === Number(id))
     || (_db.students || []).find(x => Number(x.id) === Number(id));
   if (!s) return;
@@ -18079,7 +18096,7 @@ function _npSelectStudent(id) {
   if (resultsEl) resultsEl.hidden = true;
   if (clearBtn) clearBtn.hidden = false;
   if (typeof _npRefreshAutoPricesForCustomer === 'function') _npRefreshAutoPricesForCustomer(s.id);
-  if (_isWalkInStudent(s)) {
+  if (walkIn || _isWalkInStudent(s)) {
     if (glance) glance.innerHTML = '';
     window._npAutoPayFull = true;
     updateNewPurchaseSummary();
@@ -18158,18 +18175,15 @@ async function _npSelectWalkInStudent() {
   if (window._npWalkInBusy) return;
   window._npWalkInBusy = true;
   try {
-    const findExisting = () => {
-      const pool = [...(allStudents || []), ...((_db && _db.students) || [])];
-      return pool.find(s => s && !s.archived && _isWalkInStudent(s));
-    };
+    const findExisting = _findWalkInStudent;
     let existing = findExisting();
     if (!existing && window.api?.students?.getAll) {
       allStudents = await window.api.students.getAll();
       existing = findExisting();
     }
     if (existing) {
-      _npSelectStudent(existing.id);
-      showToast('مشتری گذری انتخاب شد ✓', 'success');
+      _npSelectStudent(existing.id, { walkIn: true });
+      showToast(`${`${existing.name || ''} ${existing.lname || ''}`.trim()} انتخاب شد ✓`, 'success');
       return;
     }
     if (!window.api?.students?.add) return;
@@ -24957,7 +24971,7 @@ async function _openReceiptMessage(studentId, receipt) {
     currency,
     sign: _receiptMessageSign(),
     name: [row.name, row.lname].filter(Boolean).join(' ').trim() || 'دوست',
-    balance: Number.isFinite(balance) ? Math.round(balance * 100) / 100 : null,
+    balance: Number.isFinite(balance) && !_isAnonymousStudent(row) ? Math.round(balance * 100) / 100 : null,
   };
   const showBalance = typeof _receiptShowBalanceDefault === 'function' ? _receiptShowBalanceDefault() : true;
   openCustomerMessageModal(studentId, '', _receiptMessageText({ ...receiptMeta, showBalance }), { receiptMeta, showBalance });
@@ -46673,8 +46687,7 @@ async function _invSelectWalkInCustomer() {
   if (window._npWalkInBusy) return;
   window._npWalkInBusy = true;
   try {
-    const isWalkIn = s => s && !s.archived && `${s.name || ''} ${s.lname || ''}`.replace(/\s+/g, ' ').trim() === 'مشتری گذری';
-    const findExisting = () => [...(allStudents || []), ...((_db && _db.students) || [])].find(isWalkIn);
+    const findExisting = _findWalkInStudent;
     let existing = findExisting();
     if (!existing && window.api?.students?.getAll) {
       allStudents = await window.api.students.getAll();
@@ -46698,7 +46711,7 @@ async function _invSelectWalkInCustomer() {
     const input = document.getElementById('invoice-customer');
     if (id && input && typeof selectInvoiceLookup === 'function') {
       await selectInvoiceLookup(input, id);
-      showToast('مشتری گذری انتخاب شد ✓', 'success');
+      showToast(`${existing ? `${existing.name || ''} ${existing.lname || ''}`.trim() : 'مشتری گذری'} انتخاب شد ✓`, 'success');
     }
   } catch {
     showToast('ثبت مشتری گذری انجام نشد', 'error');
@@ -47909,7 +47922,7 @@ function _invoiceSaleNoteHtml(invoice) {
   const student = (_db.students || []).find(row => String(row.id) === String(invoice.student_id));
   if (!student) return '';
   const fullName = `${student.name || ''} ${student.lname || ''}`.replace(/\s+/g, ' ').trim();
-  if (fullName === 'مشتری گذری' || String(invoice.customer_name || '').replace(/\s+/g, ' ').trim() === 'مشتری گذری') return '';
+  if (_isAnonymousStudent(student) || fullName === 'مشتری گذری' || String(invoice.customer_name || '').replace(/\s+/g, ' ').trim() === 'مشتری گذری') return '';
   const t = _invoiceText;
   const saved = _invoiceSaleNote(invoice);
   if (saved) return `<div class="invoice-sale-note is-saved">📝 ${t('برای دفعه بعد', 'For next time')}: ${escapeHtml(saved.note)}</div>`;
@@ -49022,7 +49035,7 @@ async function _loadThermalReceiptExtras(data) {
   const student = (_db.students || []).find(s => String(s.id) === String(data.studentId ?? ''))
     || (typeof allStudents !== 'undefined' ? allStudents : []).find(s => String(s.id) === String(data.studentId ?? ''));
   const settings = _receiptSettings();
-  if (!student || _isWalkInStudent(student)) return;
+  if (!student || _isAnonymousStudent(student)) return;
   if (settings.show_customer_phone !== false) data.customerPhone = _tpPhoneCanonical(student.phone).split('، ')[0] || '';
   if (settings.show_balance === false || !_canViewFinanceMargin()) return;
   try { await _ensureCompleteBusinessParts(_FINANCE_DECISION_PARTS); } catch { return; }
