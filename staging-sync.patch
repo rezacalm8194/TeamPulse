@@ -1,0 +1,1327 @@
+diff --git a/app-ai.js b/app-ai.js
+index 9b9f1cf..0cef542 100644
+--- a/app-ai.js
++++ b/app-ai.js
+@@ -797,7 +797,7 @@ function _aiVoiceBenchHtml() {
+     const recording = busy === i && recorder;
+     return `<div style="border-top:1px solid var(--border);padding:10px 0">
+       <div style="font-size:13px;line-height:2">${fa(i + 1)}. ${escapeHtml(sentence)}</div>
+-      <button type="button" class="btn ${recording ? 'btn-danger' : 'btn-ghost'} btn-sm" onclick="_aiVoiceRecord(${i})"${busy >= 0 && !recording ? ' disabled' : ''}>${recording ? '⏹ تمام شد' : busy === i ? 'در حال تبدیل…' : results[i] ? '🎙 دوباره' : '🎙 بخوان'}</button>
++      <button type="button" class="btn ${recording ? 'btn-danger' : 'btn-ghost'} btn-sm" onclick="_aiVoiceRecord(${i})"${busy >= 0 && !recording ? ' disabled' : ''}>${recording ? '⏹ پایان ضبط' : busy === i ? 'در حال تبدیل…' : results[i] ? '🎙 دوباره' : '🎙 بخوان'}</button>
+       ${(results[i] || []).map(r => `<div style="font-size:12px;line-height:2;margin-top:6px"><b>${escapeHtml(r.engine)}</b> ${r.error
+     ? `<span style="color:var(--red)">${escapeHtml(r.error)}</span>`
+     : `<span style="color:${r.score >= 95 ? 'var(--green)' : r.score >= 85 ? 'var(--amber)' : 'var(--red)'}">${fa(r.score)}٪</span> <span style="color:var(--text3)">${fa(r.seconds)} ثانیه</span><br>${escapeHtml(r.text || '— چیزی نشنید —')}`}</div>`).join('')}</div>`;
+diff --git a/app-extra.js b/app-extra.js
+index 9757d13..f62d657 100644
+--- a/app-extra.js
++++ b/app-extra.js
+@@ -938,7 +938,7 @@ function _forecastDate(value) {
+ 
+ // نوبت‌های پیش روی هزینه‌های تکرارشونده (اجاره، اشتراک…). فقط‌خواندنی است: یادآور ذخیره‌شده بعد از پرداخت جلو نمی‌رود،
+ // پس هزینه‌ای هم‌دسته با همان شرح (یا اگر شرح ندارد، مبلغ نزدیک تا ۲۵٪) یعنی آن نوبت پرداخت شده است.
+-function _recurringExpenseDues(days = 30) {
++function _recurringExpenseDues(days = 30, refJalali) {
+   const main = _mainCurrency();
+   // «اجاره آذر» و «اجاره دی ۱۴۰۵» یک هزینه‌اند.
+   const months = new Set([...JMONTHS, ...GMONTHS, 'ماه']);
+@@ -962,12 +962,12 @@ function _recurringExpenseDues(days = 30) {
+     const paidIn = Math.max(-Infinity, ...expenses.filter(e => (e.currency || main) === main &&
+       (e.category || 'سایر') === (row.category || 'سایر') &&
+       (label && text(e.description) ? text(e.description) === label : Math.abs(Number(e.amount) - amount) <= amount * .25) &&
+-      _forecastDate(e.date_jalali)).map(e => _daysUntil(_forecastDate(e.date_jalali))));
++      _forecastDate(e.date_jalali)).map(e => _daysUntil(_forecastDate(e.date_jalali), refJalali)));
+     const at = step => _formatJalali(..._addMonths(...base, step * repeat));
+     let step = 0;
+     // پرداختِ تا ۱۰ روز زودتر هم همان نوبت است؛ از نوبت‌های قدیمیِ ثبت‌نشده فقط آخری می‌ماند.
+-    while (step < 600 && (_daysUntil(at(step)) < paidIn + 10 || _daysUntil(at(step + 1)) <= 0)) step++;
+-    for (let count = 0; count < 12 && _daysUntil(at(step)) <= days; count++, step++) {
++    while (step < 600 && (_daysUntil(at(step), refJalali) < paidIn + 10 || _daysUntil(at(step + 1), refJalali) <= 0)) step++;
++    for (let count = 0; count < 12 && _daysUntil(at(step), refJalali) <= days; count++, step++) {
+       dues.push({ date: at(step), amount, category: row.category || 'سایر', label: String(row.description || '').trim(), expenseId: row.expense_id,
+         reminderDays: Math.max(0, Number(row.reminder_days) || 0) });
+     }
+@@ -975,7 +975,7 @@ function _recurringExpenseDues(days = 30) {
+   return dues;
+ }
+ 
+-function _cashForecast(days = 30, { excludeExpenseId, draftCheque, draftPurchase, recurring = true } = {}) {
++function _cashForecast(days = 30, { excludeExpenseId, draftCheque, draftPurchase, recurring = true, refJalali, settledOnly = false } = {}) {
+   const currency = _mainCurrency();
+   const isMain = row => (row.currency || currency) === currency;
+   const amountOf = value => Number.isFinite(Number(value)) ? Math.max(0, Number(value)) : 0;
+@@ -991,7 +991,7 @@ function _cashForecast(days = 30, { excludeExpenseId, draftCheque, draftPurchase
+       if (list === outgoing && extra.kind !== 'cheque' && amount > handoffCoverage) undated.push({ amount: amount - handoffCoverage, name: [party?.name, party?.lname].filter(Boolean).join(' ') || fallback, title, ...extra });
+       return;
+     }
+-    const dueIn = _daysUntil(date);
++    const dueIn = _daysUntil(date, refJalali);
+     if (dueIn <= days) {
+       list.push({ date, dueIn, amount, name: [party?.name, party?.lname].filter(Boolean).join(' ') || fallback, title, handoffCoverage, ...extra });
+     }
+@@ -1150,7 +1150,7 @@ function _cashForecast(days = 30, { excludeExpenseId, draftCheque, draftPurchase
+   let staffDue = 0;
+   for (const row of _db.staff_reminders || []) {
+     if (row.done || !isMain(row)) continue;
+-    const settlement = _staffReminderSettlement(row);
++    const settlement = _staffReminderSettlement(row, refJalali);
+     staffDue += amountOf(settlement.remaining);
+     append(outgoing, _forecastDate(row.due_date_jalali), settlement.remaining,
+       staff.get(String(row.staff_id)), 'پرسنل', row.title || 'پرداخت پرسنل', 0, { kind: 'staff', category: 'حقوق و دستمزد' });
+@@ -1158,7 +1158,7 @@ function _cashForecast(days = 30, { excludeExpenseId, draftCheque, draftPurchase
+   // حقوق ثبت‌شده و پرداخت‌نشده‌ای که یادآور تاریخ‌دار آن را پوشش نمی‌دهد.
+   const unpaidSalary = (_db.staff_monthly || []).filter(row => !row.paid && isMain(row)).reduce((sum, row) => sum + amountOf(row.total), 0);
+   append(outgoing, '', unpaidSalary - staffDue, null, 'پرسنل', 'حقوق پرداخت‌نشده', 0, { kind: 'staff', category: 'حقوق و دستمزد' });
+-  if (recurring) for (const due of _recurringExpenseDues(days)) {
++  if (recurring) for (const due of _recurringExpenseDues(days, refJalali)) {
+     append(outgoing, due.date, due.amount, null, due.category, due.label || 'هزینه تکرارشونده', 0,
+       { kind: 'recurring', category: due.category, expenseId: due.expenseId, reminderDays: due.reminderDays });
+   }
+@@ -1167,7 +1167,7 @@ function _cashForecast(days = 30, { excludeExpenseId, draftCheque, draftPurchase
+   [outgoing, cheques, incoming].forEach(list => list.sort((a, b) => a.dueIn - b.dueIn));
+   const accounts = (_db.financial_accounts || []).filter(isMain);
+   const cash = accounts
+-    .reduce((total, account) => total + _financialAccountBalance(account, { mainCurrencyOnly: true }), 0);
++    .reduce((total, account) => total + _financialAccountBalance(account, { mainCurrencyOnly: true, settledOnly }), 0);
+   const totals = { outgoing: sum(outgoing), cheques: sum(cheques), incoming: sum(incoming) };
+   const handoffCoverage = outgoing.reduce((total, item) => total + item.handoffCoverage, 0);
+   const reversedDebit = editedPayment && isMain(editedPayment) &&
+@@ -1175,7 +1175,7 @@ function _cashForecast(days = 30, { excludeExpenseId, draftCheque, draftPurchase
+     ? Number(editedPayment.amount || 0) : 0;
+   let withoutUncertainReceipts = cash + reversedDebit;
+   let ifAllCollected = cash + reversedDebit;
+-  const today = _formatJalali(..._todayJalali());
++  const today = refJalali || _formatJalali(..._todayJalali());
+   const lowest = { withoutUncertainReceipts: { amount: cash, date: today }, ifAllCollected: { amount: cash, date: today } };
+   // The stable sort keeps outflows ahead of receipts on the same effective day.
+   const timeline = [...outgoing.map(item => ({ ...item, debit: true })), ...cheques, ...incoming]
+@@ -1525,10 +1525,10 @@ function financialAccountOptionsHtml(selectedId=null, emptyLabel='بدون ات
+   const accounts=_db.financial_accounts||[];
+   return `<option value="">${emptyLabel}</option>${accounts.map(a=>`<option value="${a.id}" ${String(a.id)===String(selectedId||'')?'selected':''}>${escapeHtml(a.name)} · ${FINANCIAL_ACCOUNT_TYPES[a.type]||'سایر'}</option>`).join('')}`;
+ }
+-function _financialAccountBalance(account, { mainCurrencyOnly = false } = {}) {
++function _financialAccountBalance(account, { mainCurrencyOnly = false, settledOnly = false } = {}) {
+   const id=String(account.id);
+   const received=(_db.payments||[]).filter(p=>String(p.account_id||'')===id&&(p.currency||_mainCurrency())===_mainCurrency()&&!(p.cheque&&Number(p.cheque.status)!==1)).reduce((sum,p)=>sum+Number(p.amount||0),0);
+-  const spent=(_db.expenses||[]).filter(e=>String(e.account_id||'')===id&&(!mainCurrencyOnly||(e.currency||_mainCurrency())===_mainCurrency())).reduce((sum,e)=>sum+Number(e.amount||0),0);
++  const spent=(_db.expenses||[]).filter(e=>(!settledOnly || (!e.cheque_handoff && (!e.cheque || Number(e.cheque.status) === 1)))&&String(e.account_id||'')===id&&(!mainCurrencyOnly||(e.currency||_mainCurrency())===_mainCurrency())).reduce((sum,e)=>sum+Number(e.amount||0),0);
+   const transfers=_db.account_transfers||[];
+   const transferIn=transfers.filter(t=>String(t.to_account_id||'')===id).reduce((sum,t)=>sum+Number(t.amount||0),0);
+   const transferOut=transfers.filter(t=>String(t.from_account_id||'')===id).reduce((sum,t)=>sum+Number(t.amount||0),0);
+@@ -2854,9 +2854,11 @@ function _expenseFormHtml(expense={}, isNew=false) {
+     ${typeof _voiceGuideBannerHtml === 'function' ? _voiceGuideBannerHtml('expense') : ''}
+     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-block-end:6px">
+       <label class="form-label" style="margin:0">⚡🎤 ثبت سریع یا صوتی هزینه (اختیاری)</label>
+-      <button type="button" class="btn btn-primary btn-sm" onclick="applyExpenseVoice(this)">✨ پر کردن هوشمند فرم</button>
+     </div>
+-    <div class="tp-voice-field"><textarea class="form-textarea" id="expense-quick" data-voice data-voice-hint="expense" rows="2" oninput="_updateQuickExpensePreview()" placeholder="بگو یا بنویس — مثلاً: پانصد تومن پیک موتوری دیروز از کارت بانکی&#10;یا چند خط برای ثبت گروهی"></textarea></div>
++    <div class="voice-form-field tp-voice-field">
++      <textarea class="form-textarea" id="expense-quick" data-voice data-voice-hint="expense" rows="2" oninput="_updateQuickExpensePreview()" placeholder="بگو یا بنویس — مثلاً: پانصد تومن پیک موتوری دیروز از کارت بانکی&#10;یا چند خط برای ثبت گروهی"></textarea>
++      <button data-voice-apply type="button" class="btn btn-primary btn-sm" onclick="applyExpenseVoice(this)">✨ پر کردن هوشمند فرم</button>
++    </div>
+     <div id="expense-voice-status" class="tp-desc" role="status" style="font-size:11.5px;color:var(--accent2);margin-block-start:6px"></div>
+     <div id="expense-quick-preview" style="margin-top:6px"><div class="tp-desc" style="font-size:11px;color:var(--text3)">با دکمه «پر کردن هوشمند» مبلغ، تاریخ، دسته و حساب خودکار پر می‌شود؛ یا هر خط یک هزینه بنویس.</div></div>
+   </div>` : '';
+diff --git a/app-finance.js b/app-finance.js
+index 4f0eb99..a2546b1 100644
+--- a/app-finance.js
++++ b/app-finance.js
+@@ -9178,3 +9178,376 @@ async function downloadPartyTemplate() {
+     showToast(e?.message || 'ساخت فایل نمونه ممکن نشد', 'error');
+   }
+ }
++
++// اتاق فرمان مدیر
++function _managerDeckSales(ref, previousStart, currentStart, currency) {
++  const main = row => (row.currency || currency) === currency;
++  const types = new Map((_db.package_types || []).map(pt => [String(pt.id), pt]));
++  const costs = new Map(), previousCosts = new Map();
++  const purchases = (_db.purchases || []).filter(p => main(p) && _jalaliKey(p.date_jalali || p.date) <= ref);
++  purchases.sort((a, b) => _jalaliKey(a.date_jalali || a.date) - _jalaliKey(b.date_jalali || b.date) || Number(a.id) - Number(b.id));
++  for (const purchase of purchases) {
++    for (const item of purchase.items || []) {
++      if (!item.type_id || !(Number(item.unit_price) > 0)) continue;
++      costs.set(String(item.type_id), Number(item.unit_price));
++      if (_jalaliKey(purchase.date_jalali || purchase.date) < currentStart) {
++        previousCosts.set(String(item.type_id), Number(item.unit_price));
++      }
++    }
++  }
++  const month = () => ({ sales: 0, cost: 0, priced: 0, missing: 0, services: 0, pricedSales: 0 });
++  const current = month(), previous = month();
++  const invoicePackages = new Set((_db.invoices || []).flatMap(inv => (inv.package_ids || []).map(String)));
++  const period = date => {
++    const key = _jalaliKey(date);
++    return key < previousStart || key > ref ? null : key < currentStart ? previous : current;
++  };
++  function add(row, item, net, quantity) {
++    const id = String(item.type_id);
++    const type = types.get(id);
++    const price = (row === previous ? previousCosts : costs).get(id) || Number(type?.buy_price);
++    if (price > 0) {
++      row.priced++;
++      row.cost += quantity * price;
++      row.pricedSales += net;
++    } else if ((type?.item_kind || item.item_kind) === 'service') {
++      row.services++;
++      row.pricedSales += net;
++    } else row.missing++;
++  }
++  for (const inv of _db.invoices || []) {
++    if (!main(inv) || inv.status !== 'final' || inv.voided_at) continue;
++    const row = period(inv.date_jalali || inv.date);
++    if (!row) continue;
++    let net = 0;
++    const pricedBefore = row.pricedSales;
++    for (const line of inv.lines || []) {
++      const quantity = Number(line.quantity || 1);
++      const amount = Number(line.net ?? (quantity * Number(line.unit_price || 0) - Number(line.discount || 0)));
++      net += amount;
++      add(row, line, amount, quantity);
++    }
++    const total = Number(inv.total_amount ?? net);
++    row.sales += total;
++    if (!inv.lines?.length) row.missing++;
++    else if (net > 0) row.pricedSales = pricedBefore + (row.pricedSales - pricedBefore) * total / net;
++  }
++  for (const pkg of _db.packages || []) {
++    if (!main(pkg) || pkg.invoice_id || invoicePackages.has(String(pkg.id)) || pkg.voided_at) continue;
++    const row = period(pkg.start_date || pkg.date_jalali || pkg.date);
++    if (!row) continue;
++    const net = Number(pkg.total_amount || 0) + Number(pkg.initial_cost || 0);
++    row.sales += net;
++    add(row, pkg, net, _packageQuantity(pkg));
++  }
++  for (const row of [current, previous]) {
++    const base = row.missing ? row.pricedSales : row.sales;
++    row.margin = base > 0 && row.priced ? 100 * (base - row.cost) / base : null;
++    row.serviceOnly = row.services > 0 && !row.priced && !row.missing;
++  }
++  return { current, previous };
++}
++
++function _managerDeckAging(ref, currency) {
++  const main = row => (row.currency || currency) === currency;
++  const age = date => {
++    const due = _forecastDate(date);
++    return due ? -_daysUntil(due, ref) : null;
++  };
++  const byCustomer = new Map();
++  const sales = new Map();
++  const links = new Map();
++  const names = new Map((_db.students || []).map(s => [String(s.id), [s.name, s.lname].filter(Boolean).join(' ')]));
++  const group = id => {
++    const key = String(id ?? '');
++    if (!byCustomer.has(key)) byCustomer.set(key, { id: key, rows: [], credit: 0, cheques: [] });
++    return byCustomer.get(key);
++  };
++  function addSale(key, row, amount, due) {
++    if (!main(row) || row.voided_at || age(row.start_date || row.date_jalali || row.date) < 0) return;
++    const sale = { left: amount, days: age(due), owner: group(row.student_id) };
++    sales.set(key, sale);
++    sale.owner.rows.push(sale);
++  }
++  for (const inv of _db.invoices || []) {
++    if (inv.status !== 'final') continue;
++    const key = 'i' + inv.id;
++    addSale(key, inv, Number(inv.total_amount || 0), inv.due_date_jalali || inv.date_jalali || inv.date);
++    for (const id of inv.package_ids || []) links.set(String(id), key);
++  }
++  for (const pkg of _db.packages || []) {
++    const key = pkg.invoice_id ? 'i' + pkg.invoice_id : 'p' + pkg.id;
++    if (links.has(String(pkg.id))) continue;
++    links.set(String(pkg.id), key);
++    if (!pkg.invoice_id) addSale(key, pkg, Number(pkg.total_amount || 0) + Number(pkg.initial_cost || 0),
++      _packagePaymentDueDate(pkg) || pkg.start_date || pkg.date_jalali || pkg.date);
++  }
++  for (const payment of _db.payments || []) {
++    if (!main(payment) || age(payment.date_jalali || payment.date) < 0) continue;
++    const cheque = payment.cheque;
++    const pending = cheque && [0, 2].includes(Number(cheque.status));
++    if (cheque && !pending && Number(cheque.status) !== 1) continue;
++    const linked = sales.get(links.get(String(payment.package_id)));
++    const owner = linked?.owner || group(payment.student_id);
++    let amount = Number(pending ? cheque.amount : payment.amount) || 0;
++    if (pending && !cheque.handed_off && !['pending','confirmed'].includes(cheque.handoff_status)) {
++      owner.cheques.push({ days: age(_forecastDate(cheque.due)), left: amount });
++    }
++    if (linked) linked.left -= amount;
++    else {
++      for (const share of paymentAllocationParts(payment).shares) {
++        const sale = sales.get('i' + share.invoice_id);
++        if (sale && sale.owner === owner) {
++          sale.left -= share.amount;
++          amount -= share.amount;
++        }
++      }
++      owner.credit += amount;
++    }
++  }
++  const buckets = { '0–30': 0, '31–60': 0, '60+': 0 };
++  let total = 0;
++  const debtors = [];
++  for (const owner of byCustomer.values()) {
++    const rows = owner.rows.sort((a,b) => (b.days ?? -Infinity) - (a.days ?? -Infinity));
++    let credit = owner.credit + rows.reduce((sum, row) => sum + Math.max(0, -row.left), 0);
++    let old = 0;
++    for (const row of rows) {
++      const used = Math.min(Math.max(0, row.left), Math.max(0, credit));
++      credit -= used;
++      row.left -= used;
++    }
++    for (const { days, left } of [...rows, ...owner.cheques]) {
++      if (!(left > 0)) continue;
++      total += left;
++      if (!(days > 0)) continue;
++      buckets[days <= 30 ? '0–30' : days <= 60 ? '31–60' : '60+'] += left;
++      if (days > 30) old += left;
++    }
++    if (old) debtors.push({ id: owner.id, name: names.get(owner.id) || 'مشتری', amount: old });
++  }
++  const old = buckets['31–60'] + buckets['60+'];
++  return { total, buckets, old, top: debtors.sort((a,b) => b.amount - a.amount).slice(0, 3) };
++}
++
++function _computeManagerCommandDeck(refJalali = _formatJalali(..._todayJalali())) {
++  const parts = Array.isArray(refJalali) ? refJalali : _jalaliParse(refJalali);
++  const [year, month, day] = parts;
++  const date = _formatJalali(...parts);
++  const currency = _mainCurrency();
++  const ref = _jalaliKey(date);
++  const start = offset => _jalaliKey(_formatJalali(..._addMonths(year, month, 1, offset)));
++  const main = row => (row.currency || currency) === currency;
++  const { current, previous } = _managerDeckSales(ref, start(-1), start(0), currency);
++  const target = _financePolicy()?.min_margin_pct ?? _db.meta?.min_margin ?? _db.meta?.finance_policy?.min_margin;
++  const money = n => fmt(Math.round(n)) + ' ' + currency;
++  const pct = n => fa(Number(Number(n).toFixed(1))) + '٪';
++  const card = (id, title, period, status, value, explanation, details) => ({
++    id, title, period, status, value, explanation, details, reason: status === 'incomplete' ? explanation : ''
++  });
++  const weekly = 'هفتگی', monthly = 'ماهانه';
++  const recent = start(-3);
++  const thisMonth = start(0);
++  const payroll = (_db.staff_payments || []).filter(main);
++  const linked = new Set(payroll.filter(p => p.expense_id != null).map(p => String(p.expense_id)));
++  const staffIds = new Set(payroll.filter(p => p.id != null).map(p => String(p.id)));
++  let costs = 0, paid = 0, currentCosts = 0;
++  for (const expense of _db.expenses || []) {
++    const key = _jalaliKey(expense.date_jalali || expense.date);
++    if (!main(expense) || key > ref || key < recent || expense.cheque_handoff ||
++        (expense.cheque && Number(expense.cheque.status) !== 1)) continue;
++    const amount = Number(expense.amount) || 0;
++    const salary = expense.source === 'staff_payment' || linked.has(String(expense.id));
++    if (salary && (linked.has(String(expense.id)) || staffIds.has(String(expense.staff_payment_id)))) continue;
++    if (key >= thisMonth) {
++      if (!salary) currentCosts += amount;
++    } else if (salary) paid += amount;
++    else costs += amount;
++  }
++  for (const payment of payroll) {
++    const key = _jalaliKey(payment.date_jalali || payment.date);
++    if (key >= recent && key < thisMonth) paid += Number(payment.amount) || 0;
++  }
++  const salary = (_db.staff || []).filter(s => main(s) && staffIsActive(s) && staffIsPersonnel(s))
++    .reduce((sum, s) => sum + (Number(s.salary) || 0), 0);
++  const fixed = salary + (costs > 0 ? costs / 3 : currentCosts);
++  const average = (costs + paid) / 3;
++  const forecast = _cashForecast(28, { refJalali: date, settledOnly: true });
++  // پیش‌بینی تأمین‌کننده چک‌های هزینهٔ عادی را در فهرست تعهدها ندارد.
++  const commitments = [...forecast.outgoing];
++  for (const expense of _db.expenses || []) {
++    if (!main(expense) || expense.source === 'supplier_payment' || expense.cheque_handoff ||
++        ![0, '0'].includes(expense.cheque?.status)) continue;
++    const due = _forecastDate(expense.cheque.due);
++    if (!due) continue;
++    const dueIn = _daysUntil(due, date);
++    if (dueIn <= 28) commitments.push({ date: due, dueIn, amount: Number(expense.cheque.amount) || 0 });
++  }
++  commitments.sort((a, b) => a.dueIn - b.dueIn);
++  const cash = forecast.cash;
++  const incoming = forecast.cheques.filter(item => item.dueIn >= 0 && item.dueIn <= 14)
++    .reduce((sum, item) => sum + item.amount, 0);
++  const outgoing = commitments.filter(item => item.dueIn <= 14)
++    .reduce((sum, item) => sum + item.amount - (item.handoffCoverage || 0), 0);
++  const net = cash + incoming - outgoing;
++  let balance = cash;
++  let first = cash < 0 ? { date, amount: -cash } : null;
++  for (const item of commitments) {
++    balance -= item.amount;
++    if (!first && balance < 0) first = { date: item.dueIn <= 0 ? date : item.date, amount: -balance };
++  }
++  const accountHint = 'اول موجودی حساب‌های مالی را ثبت کن';
++  const liquidity = card('cash', 'مانده نقد و چک‌ها', weekly,
++    !forecast.hasAccounts ? 'incomplete' : first ? 'danger' : net < (average || fixed) * 14 / 30 ? 'warn' : 'ok',
++    forecast.hasAccounts ? net : null,
++    !forecast.hasAccounts ? accountHint : first ? 'اولین کسری در ' + first.date + ' · ' + money(first.amount)
++      : 'مانده ۱۴ روزه پس از چک‌ها و تعهدها' + (net < (average || fixed) * 14 / 30 ? ' کمتر از هزینه دو هفته است.' : '، بدون کسری در ۲۸ روز.'),
++    { cash, incoming, outgoing, first, twoWeeks: (average || fixed) * 14 / 30 });
++  const margin = current.margin;
++  const rate = current.serviceOnly ? 100 : margin;
++  const goal = rate > 0 && fixed > 0 ? fixed * 100 / rate : null;
++  const expected = goal === null ? null : goal * day / _jalaliDaysInMonth(year, month);
++  const lag = expected ? 100 * (expected - current.sales) / expected : null;
++  const breakeven = card('breakeven', 'فروش در برابر سربه‌سر', weekly,
++    !goal ? 'incomplete' : lag > 15 ? 'danger' : lag > 5 ? 'warn' : 'ok', goal ? current.sales : null,
++    !goal ? (fixed > 0 ? 'برای محاسبه، حاشیه فروش مثبت لازم است.' : 'حقوق یا هزینه ماهانه را ثبت کن.')
++      : 'هدف تا امروز ' + money(expected) + ' · سربه‌سر ماه ' + money(goal) + (rate === 100 ? '، برابر هزینه ثابت' : ''),
++    { sales: current.sales, fixed, salary, goal, expected, lag });
++  const drop = margin === null ? null : Math.max(0, ...[target, previous.margin].filter(n => n != null).map(n => n - margin));
++  const profit = card('margin', 'حاشیه فروش واقعی', monthly,
++    margin === null ? 'incomplete' : margin < 0 || drop > 3 ? 'danger' : drop >= 1 ? 'warn' : 'ok', margin,
++    margin === null ? (current.sales ? 'قیمت خرید کالاهای فروخته‌شده را ثبت کن.' : 'برای این ماه هنوز فروشی ثبت نشده است.')
++      : 'پس از تخفیف و با آخرین قیمت خرید' + (target != null ? ' · هدف ' + pct(target) : '') +
++        (previous.margin != null ? ' · ماه قبل ' + pct(previous.margin) : '') +
++        (current.missing ? ' · ' + fa(current.missing) + ' قلم بدون قیمت خرید' : ''),
++    { current, previous, target, drop });
++  const aging = _managerDeckAging(date, currency);
++  const lastWeek = new Date(Date.parse(jalaliStrToISO(date) + 'T00:00:00Z') - 7 * 86400000);
++  aging.previousOld = _managerDeckAging(isoToJalaliStr(lastWeek.toISOString().slice(0, 10)), currency).old;
++  const overdue = Object.values(aging.buckets).reduce((sum, n) => sum + n, 0);
++  const debt = card('debt', 'مطالبات سررسیدگذشته', weekly,
++    aging.old && (aging.old > aging.previousOld || aging.old > aging.total * .3) ? 'danger' : overdue ? 'warn' : 'ok',
++    overdue, 'بالای ۳۰ روز ' + money(aging.old) + ' · ' + (aging.top.map(p => p.name + ' ' + money(p.amount)).join('، ') || 'بدون بدهکار بالای ۳۰ روز'), aging);
++  const months = forecast.hasAccounts && average > 0 ? Math.max(0, cash / average) : null;
++  const runway = card('runway', 'دوام نقدینگی بدون فروش', monthly,
++    months === null ? 'incomplete' : months < 4 ? 'danger' : months <= 6 ? 'warn' : 'ok', months,
++    !forecast.hasAccounts ? accountHint : !average ? 'هزینه یا حقوق پرداختی سه ماه گذشته را ثبت کن.'
++      : 'میانگین هزینه و حقوق سه ماه گذشته ' + money(average), { cash, average });
++  return { date, currency, cards: [liquidity, breakeven, profit, debt, runway] };
++}
++
++const MANAGER_DECK_TITLE = '🎛️ اتاق فرمان ۵ عددی مدیر — گزارش شنبه صبح';
++const MANAGER_DECK_STATUS = { ok: '🟢 امن', warn: '🟡 احتیاط', danger: '🔴 زنگ خطر', incomplete: '⚪ ناقص' };
++const MANAGER_DECK_ACTIONS = {
++  cash: ['پیش‌بینی نقدینگی', 'openCashForecast(28)'],
++  breakeven: ['سود و زیان', "openProfitLossReport('this_month')"],
++  margin: ['تحلیل سود و کالاها', 'openCatalogInsightsModal()'],
++  debt: ['بدهکاران معوق', "_rp.open.add('aging');openDashboardFinanceSection('reports')"],
++  runway: ['حساب‌های مالی', 'openFinancialAccounts()']
++};
++
++function _managerDeckSummary(report) {
++  return Object.entries(MANAGER_DECK_STATUS).map(([key, label]) => {
++    const count = report.cards.filter(c => c.status === key).length;
++    return count ? fa(count) + ' شاخص ' + label : '';
++  }).filter(Boolean).join(' · ');
++}
++
++function _managerDeckValue(card, currency) {
++  if (card.value == null) return '—';
++  if (card.id === 'margin') return fa(Number(card.value.toFixed(1))) + '٪';
++  if (card.id === 'runway') return fa(Number(card.value.toFixed(1))) + ' ماه';
++  return fmt(Math.round(card.value)) + ' ' + currency;
++}
++
++function _managerDeckDetail(card) {
++  if (card.id !== 'debt') return card.explanation;
++  const buckets = card.details.buckets;
++  return card.explanation + ' · ۱ تا ۳۰ روز ' + fmt(buckets['0–30']) +
++    ' · ۳۱ تا ۶۰ روز ' + fmt(buckets['31–60']) + ' · بیش از ۶۰ روز ' + fmt(buckets['60+']);
++}
++
++function _managerDeckText(report) {
++  return [MANAGER_DECK_TITLE, report.date, _managerDeckSummary(report), ...report.cards.map(card =>
++    MANAGER_DECK_STATUS[card.status] + ' | ' + card.title + ' (' + card.period + ') · ' +
++    _managerDeckValue(card, report.currency) + '\n' + _managerDeckDetail(card))].join('\n\n');
++}
++
++function _managerDeckHtml(report, printing = false) {
++  const cards = report.cards.map(card => {
++    const [label, action] = card.id === 'cash' && card.status === 'incomplete'
++      ? MANAGER_DECK_ACTIONS.runway : MANAGER_DECK_ACTIONS[card.id];
++    const button = printing ? '' : `<button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();${action}">${label} ←</button>`;
++    return `<article class="manager-deck-card is-${card.status}">
++      <header><b>${card.title}</b><small>${card.period}</small></header>
++      <span>${MANAGER_DECK_STATUS[card.status]}</span>
++      <strong>${escapeHtml(_managerDeckValue(card, report.currency))}</strong>
++      <p>${escapeHtml(_managerDeckDetail(card))}</p>${button}
++    </article>`;
++  }).join('');
++  return `<section class="manager-deck" dir="rtl"><header>${escapeHtml(report.date)} · ${_managerDeckSummary(report)}</header>
++    <div class="manager-deck-grid">${cards}</div></section>`;
++}
++
++function _managerDeckPrintHtml(report) {
++  return `<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><title>${MANAGER_DECK_TITLE}</title>
++    <style>@page{size:A4;margin:14mm}body{font:12pt/1.6 Tahoma,sans-serif;color:#142536}
++    h1{font-size:17pt}article{border:1px solid #bbb;padding:3mm;margin-block:3mm;break-inside:avoid}
++    article header,article span,article strong{display:inline-block;margin-inline-end:4mm}
++    small{margin-inline-start:2mm}p{margin-block:1mm;font-size:10pt;overflow-wrap:anywhere}</style></head>
++    <body><h1>${MANAGER_DECK_TITLE}</h1>${_managerDeckHtml(report, true)}</body></html>`;
++}
++
++function _managerDeckAllowed() {
++  if (_canViewFinanceMargin() && _teamCanSeeFinanceAmounts()) return true;
++  showToast('برای دیدن اتاق فرمان، دسترسی به مبالغ و حاشیه سود لازم است.', 'error');
++  return false;
++}
++
++async function openManagerCommandDeckModal() {
++  if (!_managerDeckAllowed()) return;
++  const workspace = window._activeDBKey;
++  try {
++    await _tpEnsureExtra();
++    const parts = ['students', 'packages', 'payments', 'expenses', 'invoices', 'purchases'];
++    await Promise.all([
++      _ensureDocumentParts([..._CASH_FORECAST_DOCUMENT_PARTS, ..._COMMITMENT_EXTRA_PARTS, 'package_types', 'reminders']),
++      _ensureCompleteBusinessParts(parts)
++    ]);
++    if (workspace !== window._activeDBKey || !_managerDeckAllowed()) return;
++    if (window._initialServerLoadPending || !parts.every(_sbUser ? _businessPartCompleteAndFresh : _tpPartLoaded)) {
++      throw new Error('incomplete finance data');
++    }
++    const report = _computeManagerCommandDeck();
++    openModal(MANAGER_DECK_TITLE, _managerDeckHtml(report), [
++      { label: '📋 کپی خلاصه گزارش', cls: 'btn-primary', action: 'copyManagerCommandDeck()' },
++      { label: '🖨️ چاپ / PDF یک‌صفحه‌ای', cls: 'btn-ghost', action: 'printManagerCommandDeck()' }
++    ]);
++    document.querySelector('.manager-deck').managerReport = { workspace, report };
++  } catch {
++    showToast('داده‌های مالی کامل بارگیری نشدند. دوباره تلاش کن.', 'error');
++  }
++}
++
++function _managerDeckVisibleReport() {
++  if (!_managerDeckAllowed()) return;
++  const snapshot = document.querySelector('.manager-deck')?.managerReport;
++  if (snapshot && snapshot.workspace === window._activeDBKey) return snapshot.report;
++}
++
++function copyManagerCommandDeck() {
++  const report = _managerDeckVisibleReport();
++  if (report) copyToClipboard(_managerDeckText(report), 'خلاصه گزارش کپی شد');
++}
++
++function printManagerCommandDeck() {
++  const report = _managerDeckVisibleReport();
++  if (!report) return;
++  const popup = window.open('', '_blank');
++  if (!popup) return showToast('مرورگر پنجره چاپ را مسدود کرد', 'error');
++  popup.opener = null;
++  popup.document.write(_managerDeckPrintHtml(report));
++  popup.document.close();
++  popup.focus();
++  popup.print();
++}
+diff --git a/app-guide.js b/app-guide.js
+index 2fe426e..5a405f9 100644
+--- a/app-guide.js
++++ b/app-guide.js
+@@ -233,6 +233,10 @@ const TP_GUIDE = [
+     desc: 'برای هزینه‌های ماه یا سال سقف بگذار و پیش از رد شدن از آن هشدار بگیر.',
+     steps: ['در «مدیریت مالی» دکمه «ابزارها» و بعد «بودجه‌بندی» را بزن.', '«+ بودجه جدید» را بزن و سقف کل یا هر دسته را بنویس.'],
+     go: { page: 'dashboard', run: ['openFinanceTools'], find: 'بودجه‌بندی', in: '.bottom-sheet' } },
++  { id: 'manager-command-deck', group: 'money', icon: '🎛️', title: '🎛️ اتاق فرمان ۵ عددی مدیر', page: 'dashboard', mod: 'dashboard', keys: 'شنبه صبح سربه‌سر نقدینگی حاشیه سود مطالبات',
++    desc: 'در یک نگاه ببین پول تعهدها آماده است، فروش به سربه‌سر می‌رسد و بدون فروش تازه چند ماه دوام می‌آوری.',
++    steps: ['در مدیریت مالی، ابزارها را باز کن و اتاق فرمان ۵ عددی مدیر را بزن.', 'اول کارت‌های قرمز را بررسی کن. برای پیگیری، دکمهٔ همان کارت را بزن.', 'برای شریک یا حسابدار، خلاصه را کپی کن یا یک صفحه چاپ بگیر.'],
++    go: { page: 'dashboard', run: ['openFinanceTools'], find: 'اتاق فرمان ۵ عددی مدیر', in: '.bottom-sheet' } },
+   { id: 'cash-forecast', group: 'money', icon: '🔮', title: 'پیش‌بینی نقدینگی و تعهدها', page: 'dashboard', mod: 'dashboard', keys: 'نقدینگی کمبود پول آینده تعهد چک پیش بینی',
+     desc: 'ببین در ۷، ۳۰ یا ۹۰ روز آینده برای چک‌ها، خریدها و هزینه‌ها پول کم می‌آید یا نه.',
+     steps: ['اول موجودی حساب‌های مالی را وارد کن.', 'در «مدیریت مالی» دکمه «ابزارها» و بعد «پیش‌بینی نقدینگی» را بزن.', 'اولین روز کمبود و مبلغ آن را بالای پنجره ببین.'],
+@@ -397,7 +401,7 @@ const TP_GUIDE = [
+     tips: ['این‌ها را جواب می‌دهد: فروش و دریافت و هزینه یک دوره، مانده یک {مشتری}، بدهکارترین‌ها، کارها و {جلسات}، و چک‌های نزدیک، عقب‌افتاده یا برگشتی.', 'عددها روی همین دستگاه حساب می‌شود و به هوش مصنوعی فرستاده نمی‌شود.', 'اگر اطلاعات کامل نرسیده باشد، عدد ناقص نشان داده نمی‌شود.'] },
+   { id: 'ai-guide', group: 'ai', icon: '🎙', title: 'پرسیدن از راهنما با صدا', ai: 'guide', keys: 'هوش مصنوعی چت راهنما گفتگو مکالمه صوتی سوال پرسیدن بلند خواندن',
+     desc: 'سؤالت را درباره تیم‌پالس بگو و جواب را بشنو.',
+-    steps: ['بالای همین صفحه «گفتگوی صوتی» را بزن.', 'سؤالت را بگو و «تمام شد» را بزن تا جواب خوانده شود.', 'بعد از جواب، سؤال بعدی را بگو یا «پایان گفتگو» را بزن.'],
++    steps: ['بالای همین صفحه «گفتگوی صوتی» را بزن.', 'سؤالت را بگو و «⏹ پایان ضبط» را بزن تا جواب خوانده شود.', 'بعد از جواب، سؤال بعدی را بگو یا «پایان گفتگو» را بزن.'],
+     tips: ['برای شنیدن یک جواب نوشته‌شده، زیر همان جواب «بخوان» را بزن.'] },
+   { id: 'ai-privacy', group: 'ai', icon: '🔒', title: 'چه چیزی به هوش مصنوعی فرستاده می‌شود؟', keys: 'حریم خصوصی امنیت اطلاعات هوش مصنوعی سرویس بیرونی',
+     desc: 'متن، عکس یا صدایی که در بخش‌های ✨ می‌فرستی، برای جواب گرفتن به یک سرویس بیرون از تیم‌پالس می‌رود.',
+@@ -2146,7 +2150,7 @@ function _tpGuidePaintTalk() {
+   button.textContent = talk ? '⏹ پایان گفتگو' : '🎙 گفتگوی صوتی';
+   button.setAttribute('aria-pressed', talk ? 'true' : 'false');
+   note.hidden = !talk;
+-  note.textContent = !talk ? '' : talk.step === 'listen' ? '🔴 سؤال یا دستورت را بگو و بعد «تمام شد» را بزن.'
++  note.textContent = !talk ? '' : talk.step === 'listen' ? '🔴 سؤال یا دستورت را بگو و بعد «⏹ پایان ضبط» را بزن.'
+     : talk.step === 'think' ? 'در حال پیدا کردن جواب…' : '🔊 جواب را می‌خوانم…';
+ }
+ function tpGuideStopTalk() {
+diff --git a/app-ltr.css b/app-ltr.css
+index ebecf01..e4c52a0 100644
+--- a/app-ltr.css
++++ b/app-ltr.css
+@@ -27,13 +27,7 @@
+ :where(html[dir="ltr"]) .table-search{margin-left:auto;margin-right:0}
+ :where(html[dir="ltr"]) .table-search input{direction:ltr}
+ :where(html[dir="ltr"]) thead th{text-align:left}
+-:where(html[dir="ltr"]) .voice-mic-btn{right:10px;left:auto}
+-:where(html[dir="ltr"]) .voice-status-label{right:54px;left:auto}
+-:where(html[dir="ltr"]) .voice-mic-wide ~ .voice-status-label{right:112px;left:auto}
+ :where(html[dir="ltr"]) .voice-debug-grid{text-align:right}
+-@media(max-width:480px){
+-  :where(html[dir="ltr"]) .voice-status-label{right:54px;left:auto}
+-}
+ :where(html[dir="ltr"]) .form-input,:where(html[dir="ltr"]) .form-select,:where(html[dir="ltr"]) .form-textarea{direction:ltr}
+ :where(html[dir="ltr"]) .ses-meta-toggle{text-align:left}
+ :where(html[dir="ltr"]) .seg-sm button + button{border-left:1px solid var(--border2);border-right:none}
+@@ -186,7 +180,6 @@
+ }
+ @media (max-width:599px){
+   :where(html[dir="ltr"]) .tp-new-todo .todo-quick-box .form-textarea{padding-right:54px !important;padding-left:0 !important}
+-  :where(html[dir="ltr"]) .tp-new-todo .todo-quick-input .voice-status-label{right:54px;left:auto}
+ }
+ :where(html[dir="ltr"]) .tp-qhelp-btn{right:46px;left:auto}
+ :where(html[dir="ltr"]) .tp-qhelp-btn.is-new::after{left:-2px;right:auto}
+diff --git a/app-suppliers.js b/app-suppliers.js
+index 06af25b..aee498c 100644
+--- a/app-suppliers.js
++++ b/app-suppliers.js
+@@ -2738,9 +2738,11 @@ async function openSupplierPurchaseModal(supplierId, purchaseId, preset = null)
+       ${typeof _voiceGuideBannerHtml === 'function' ? _voiceGuideBannerHtml('purchase') : ''}
+       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-block-end:6px">
+         <label class="form-label" style="margin:0">🎤 ثبت خرید با صدا یا متن (اختیاری)</label>
+-        <button type="button" class="btn btn-primary btn-sm" onclick="applySupplierPurchaseVoice(this)">✨ استخراج اقلام خرید</button>
+       </div>
+-      <div class="tp-voice-field"><textarea class="form-textarea" id="sp-voice-text" data-voice data-voice-hint="purchase" rows="2" placeholder="بگو یا بنویس: ۵ کارتن قهوه هر کدام ۸۰۰ هزار تومان، ۱۰ بسته لیوان ۲۰۰ هزار تومان"></textarea></div>
++      <div class="voice-form-field tp-voice-field">
++        <textarea class="form-textarea" id="sp-voice-text" data-voice data-voice-hint="purchase" rows="2" placeholder="بگو یا بنویس: ۵ کارتن قهوه هر کدام ۸۰۰ هزار تومان، ۱۰ بسته لیوان ۲۰۰ هزار تومان"></textarea>
++        <button data-voice-apply type="button" class="btn btn-primary btn-sm" onclick="applySupplierPurchaseVoice(this)">✨ استخراج اقلام خرید</button>
++      </div>
+       <div id="sp-voice-status" class="tp-desc" role="status" style="font-size:11.5px;color:var(--accent2);margin-block-start:5px"></div>
+     </div>` : '';
+   const totalWordsInit = total > 0 && typeof _numToPersianWords === 'function' ? `${_numToPersianWords(total)} ${_curLabel()}` : '';
+diff --git a/app.css b/app.css
+index 78ae966..3f9949e 100644
+--- a/app.css
++++ b/app.css
+@@ -1726,9 +1726,9 @@ body.modal-keyboard-open .settings-pane .modal-actions { position: static !impor
+ /* ── Voice Input (تبدیل گفتار به متن) ───────────────────── */
+ .voice-mic-btn {
+   position: absolute;
+-  bottom: 10px;
+-  left: 10px;
+-  width: 36px; height: 36px;
++  inset-block-end: 10px;
++  inset-inline-end: 10px;
++  inline-size: 36px; block-size: 36px;
+   border-radius: 999px;
+   border: 1.5px solid var(--accent2);
+   background: color-mix(in srgb, var(--accent) 20%, var(--bg2));
+@@ -1742,12 +1742,12 @@ body.modal-keyboard-open .settings-pane .modal-actions { position: static !impor
+   box-shadow: 0 2px 8px rgba(0,0,0,.16);
+ }
+ .voice-mic-btn:hover { background: var(--accent); border-color: var(--accent); color: #fff; }
+-.voice-mic-wide { width: auto; gap: 6px; padding-inline: 12px; font: 700 12px var(--font); }
++.voice-mic-wide { inline-size: auto; gap: 6px; padding-inline: 12px; font: 700 12px var(--font); }
+ .voice-mic-wide::after { content: 'با صدا'; }
+-.voice-mic-wide.voice-recording::after { content: 'تمام شد'; }
++.voice-mic-wide.voice-recording::after { content: 'پایان ضبط'; }
+ .voice-mic-wide.voice-error::after { content: ''; display: none; }
+ :where(html[dir="ltr"]) .voice-mic-wide::after { content: 'Speak'; }
+-:where(html[dir="ltr"]) .voice-mic-wide.voice-recording::after { content: 'Done'; }
++:where(html[dir="ltr"]) .voice-mic-wide.voice-recording::after { content: 'Stop recording'; }
+ .voice-mic-btn.voice-recording {
+   background: var(--red); border-color: var(--red); color: #fff; opacity: 1;
+   animation: voice-pulse 1.2s ease-in-out infinite;
+@@ -1759,8 +1759,8 @@ body.modal-keyboard-open .settings-pane .modal-actions { position: static !impor
+ }
+ .voice-status-label {
+   position: absolute;
+-  bottom: 16px;
+-  left: 54px;
++  inset-block-end: 16px;
++  inset-inline-end: 54px;
+   font-size: 10.5px;
+   color: var(--text2);
+   background: var(--bg2);
+@@ -1772,7 +1772,7 @@ body.modal-keyboard-open .settings-pane .modal-actions { position: static !impor
+   pointer-events: none;
+   box-shadow: 0 2px 8px rgba(0,0,0,.15);
+ }
+-.voice-mic-wide ~ .voice-status-label { left: 112px; max-width: calc(100% - 122px); overflow: hidden; text-overflow: ellipsis; }
++.voice-mic-wide ~ .voice-status-label { inset-inline-end: 124px; max-inline-size: calc(100% - 134px); overflow: hidden; text-overflow: ellipsis; }
+ .voice-status-label.is-error { color: var(--amber); border-color: var(--amber); }
+ .voice-debug-panel {
+   margin-top: 8px;
+@@ -1801,7 +1801,7 @@ body.modal-keyboard-open .settings-pane .modal-actions { position: static !impor
+ .voice-debug-btn:hover { border-color: var(--accent); color: var(--accent2); }
+ @media(max-width:480px){ .voice-debug-grid{ grid-template-columns:1fr; } }
+ @media(max-width:480px){
+-  .voice-status-label{ left:54px; max-width:calc(100% - 64px); overflow:hidden; text-overflow:ellipsis; }
++  .voice-status-label{ inset-inline-end:54px; max-inline-size:calc(100% - 64px); overflow:hidden; text-overflow:ellipsis; }
+ }
+ /* ── Form ───────────────────────────────────────────────── */
+ .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+@@ -7564,9 +7564,9 @@ html[dir="ltr"] .tp-cal-arrow svg { transform:scaleX(-1); }
+ @media (min-width:600px) { .tp-new-todo .todo-quick-box .form-textarea { padding-left:112px !important; } }
+ @media (max-width:599px) {
+   .tp-new-todo .todo-quick-box .form-textarea { padding-left:54px !important; }
+-  .tp-new-todo .todo-quick-input .voice-mic-btn { width:36px; padding:0; }
++  .tp-new-todo .todo-quick-input .voice-mic-btn { inline-size:36px; padding:0; }
+   .tp-new-todo .todo-quick-input .voice-mic-btn::after { content:none; }
+-  .tp-new-todo .todo-quick-input .voice-status-label { left:54px; }
++  .tp-new-todo .todo-quick-input .voice-status-label { inset-inline-end:54px; }
+ }
+ .tp-new-todo #todo-quick-preview { margin-top:8px; }
+ .tp-new-todo .tp-quick-opts { margin:10px 0 0; }
+@@ -8664,7 +8664,19 @@ th.stu-col-extra small { display:block; font-size:9.5px; font-weight:400; opacit
+ #invoice-template-photo[hidden] { display:none; }
+ .invoice-voice-panel { margin-block: 8px; }
+ .invoice-voice-box { position: relative; margin-block-end: 8px; }
+-.invoice-voice-box textarea { padding-block-end: 52px; }
++.voice-form-field { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
++.voice-form-field textarea { flex:0 0 100%; min-inline-size:0; padding-block-end:10px; }
++.voice-form-field > .voice-mic-btn,
++.voice-form-field > .voice-status-label { position:static; flex:0 0 auto; max-inline-size:100%; }
++.voice-form-field > .voice-mic-btn { order:1; }
++.voice-form-field > .voice-mic-wide ~ .voice-status-label { max-inline-size:100%; }
++.voice-form-field > [data-voice-apply] { order:2; }
++.voice-form-field > .voice-status-label { order:3; }
++.voice-form-field > .voice-debug-panel { order:4; flex-basis:100%; }
++.voice-form-field > [data-voice-apply][hidden] { display:none; }
++@media(max-width:480px) {
++  .voice-form-field > .voice-mic-btn, .voice-form-field > [data-voice-apply] { padding-inline:8px; font-size:12px; }
++}
+ #invoice-template { min-inline-size: 0; }
+ #invoice-template-preview iframe { display: block; border: 0; }
+ #invoice-photo p { margin:6px 0; font-size:12.5px; line-height:1.9; color:var(--text2); }
+@@ -11333,3 +11345,39 @@ tr.is-role-selected > td { background:rgba(124,106,247,.1); }
+   .stu-role-bar { inset-block-start:-8px; padding-inline:10px; }
+   .mstu-top .stu-role-check { inline-size:22px; block-size:22px; }
+ }
++
++/* اتاق فرمان مدیر */
++.finance-tools-grid .manager-deck-tool {
++  grid-column: 1 / -1;
++  border-color: var(--accent);
++  background: color-mix(in srgb, var(--accent) 10%, var(--bg2));
++}
++.manager-deck { display:grid; gap:14px; line-height:1.75; }
++.manager-deck > header { font-weight:700; font-size:14px; }
++.manager-deck-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
++.manager-deck-card {
++  display:flex;
++  flex-direction:column;
++  align-items:flex-start;
++  gap:5px;
++  padding-block:14px;
++  padding-inline:16px;
++  border:1px solid var(--border);
++  border-inline-start:4px solid var(--deck-color,var(--border));
++  border-radius:14px;
++  background:var(--bg2);
++  overflow-wrap:anywhere;
++}
++.manager-deck-card.is-ok { --deck-color:var(--green); }
++.manager-deck-card.is-warn { --deck-color:var(--amber); }
++.manager-deck-card.is-danger { --deck-color:var(--red); }
++.manager-deck-card header { display:flex; align-items:center; justify-content:space-between; gap:8px; inline-size:100%; }
++.manager-deck-card small { color:var(--text2); font-size:12px; }
++.manager-deck-card span { font-size:12px; }
++.manager-deck-card strong { font-size:clamp(18px,3vw,25px); font-variant-numeric:tabular-nums; }
++.manager-deck-card p { margin-block:0 6px; color:var(--text2); font-size:13px; }
++.manager-deck-card .btn { margin-block-start:auto; }
++.manager-deck-card:last-child { grid-column:1 / -1; }
++@media(max-width:620px) {
++  .manager-deck-grid { grid-template-columns:minmax(0,1fr); }
++}
+diff --git a/app.html b/app.html
+index 3785e64..578b5fe 100644
+--- a/app.html
++++ b/app.html
+@@ -16,13 +16,13 @@
+   <link rel="apple-touch-icon" href="/app-icon-192-v3.png?v=3">
+ <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=1">
+   <link rel="preload" href="/fonts/Vazirmatn-Regular.woff2?v=tp402" as="font" type="font/woff2" crossorigin>
+-  <link rel="preload" href="/app.css?v=tp2d0b4c5d16" as="style">
++  <link rel="preload" href="/app.css?v=tpdf74e72255" as="style">
+     <link rel="preload" href="/tp-inline-bind.js?v=tpe43527fa51" as="script">
+-  <link rel="preload" href="/app.js?v=tp8042051b35" as="script">
+-  <link rel="stylesheet" href="/app.css?v=tp2d0b4c5d16">
++  <link rel="preload" href="/app.js?v=tp23104c0d5a" as="script">
++  <link rel="stylesheet" href="/app.css?v=tpdf74e72255">
+   <script src="/tp-inline-bind.js?v=tpe43527fa51" defer></script>
+   <script src="/app-allocations.js?v=tp420b2c0ee1" defer></script>
+-  <script src="/app.js?v=tp8042051b35" defer></script>
++  <script src="/app.js?v=tp23104c0d5a" defer></script>
+ 
+ </head>
+ <body>
+diff --git a/app.js b/app.js
+index f079b83..c23b788 100644
+--- a/app.js
++++ b/app.js
+@@ -1,6 +1,6 @@
+-const TP_ASSET_V = 'tp8042051b35';
++const TP_ASSET_V = 'tp23104c0d5a';
+ // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
+-const TP_FILE_V = {'app-ai.js':'tp5ce6c3b1c6','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tp1f727bd8be','app-finance.js':'tp1525c2c77c','app-guide.js':'tp65c0f44039','app-ltr.css':'tpa56c0381fb','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp74a8bdf2cc','app-todos.js':'tp1e7c3d8762','app.css':'tp2d0b4c5d16','i18n-en.js':'tp5614ff6b3c','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
++const TP_FILE_V = {'app-ai.js':'tpdf966b7a36','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tp874eb4d688','app-finance.js':'tp572b6bd6f3','app-guide.js':'tp5d63456cd6','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp91ef14b388','app-todos.js':'tp1e7c3d8762','app.css':'tpdf74e72255','i18n-en.js':'tpe8bc2a551a','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+ function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
+ const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+ window._tpChunkReady = Object.create(null);
+@@ -69,6 +69,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
+   'undoLastCatalogBulkUpdate', 'dismissCatalogBulkUndo', 'openServicePriceHistory', 'openPriceListShareModal',
+   'openAddReminder', 'savePurchaseFromReminder', 'savePurchaseFromSale', 'openRenewalPriceIncrease', 'openNewFamily', 'openStudentTransactions',
+   'openFamilySummaryStatement', 'copyFamilySummaryStatement', 'sendFamilySummaryStatement', 'printFamilySummaryStatement', 'openQuickNewFamilyProject', 'saveQuickNewFamilyProject',
++  'openManagerCommandDeckModal', 'copyManagerCommandDeck', 'printManagerCommandDeck',
+   'openDailyRegisterModal', 'copyDailyRegisterReport', 'printDailyRegisterReport',
+   '_partyTxDocumentHtml', '_partyTxFilename', 'setPartyTxPeriod', 'applyPartyTxCustomPeriod',
+   'openMigrationWizardModal', 'openPartyImportModal', 'undoLastMigrationImport', 'dismissMigrationUndo'
+@@ -5121,13 +5122,13 @@ function _sortPaymentsNewestFirst(rows) {
+     return (Number(b.id) || 0) - (Number(a.id) || 0);
+   });
+ }
+-function _daysUntil(str) {
++function _daysUntil(str, refJalali) {
+   const [jy,jm,jd]=_jalaliParse(str);
+   if(!jy)return 9999;
+   const [gy,gm,gd]=jalaliToGregorian(jy,jm,jd);
+   const t=new Date(gy,gm-1,gd);
+-  const appToday = _appTodayGregorianParts();
+-  const today=new Date(appToday.year, appToday.month-1, appToday.day);
++  const appToday = refJalali ? null : _appTodayGregorianParts();
++  const today = refJalali ? new Date(jalaliStrToISO(refJalali) + 'T00:00:00') : new Date(appToday.year, appToday.month-1, appToday.day);
+   return Math.round((t-today)/86400000);
+ }
+ function _jalaliDaysInMonth(jy,jm) {
+@@ -6202,15 +6203,15 @@ function _reconcileStaffRemindersForPaidMonths() {
+   return changed;
+ }
+ 
+-function _staffReminderSettlement(reminder) {
++function _staffReminderSettlement(reminder, refJalali) {
+   if (!reminder || reminder.done) {
+     return { settled: true, remaining: 0, paidForDueMonth: false, paidThisMonth: false, settledByPayments: false };
+   }
+   const staff = (_db.staff || []).find(s => String(s.id) === String(reminder.staff_id));
+   const expectedAmount = Number(staff ? _staffSummary(staff).expectedMonthly : reminder.amount || 0);
+-  const paidAmount = _staffReminderPaidAmount(reminder);
++  const paidAmount = _staffReminderPaidAmount(reminder, refJalali);
+   const [jy, jm, jd] = _jalaliParse(reminder.due_date_jalali || '');
+-  const [tjy, tjm, tjd] = _todayJalali();
++  const [tjy, tjm, tjd] = refJalali ? _jalaliParse(refJalali) : _todayJalali();
+   const paidForDueMonth = _staffMonthPaid(reminder.staff_id, jy, jm, jd);
+   const paidThisMonth = _staffMonthPaid(reminder.staff_id, tjy, tjm, tjd);
+   const settledByPayments = expectedAmount > 0 && paidAmount >= expectedAmount;
+@@ -6224,10 +6225,10 @@ function _staffReminderSettlement(reminder) {
+   };
+ }
+ 
+-function _staffReminderPaidAmount(reminder) {
++function _staffReminderPaidAmount(reminder, refJalali) {
+   const reminderDueDate=String(reminder.due_date_jalali||'');
+   const reminderDueKey=_jalaliKey(reminderDueDate);
+-  const todayKey=_jalaliKey(_formatJalali(..._todayJalali()));
++  const todayKey=_jalaliKey(refJalali || _formatJalali(..._todayJalali()));
+   let previousDueKey=0;
+   if((reminder.repeat_months||0)>0&&reminderDueKey){
+     const[jy,jm,jd]=_jalaliParse(reminder.due_date_jalali);
+@@ -18274,8 +18275,10 @@ async function openNewPurchase(studentId, preset = {}) {
+       <button type="button" class="btn btn-ghost btn-sm" onclick="openSaleVoice(this)">🎤 بگو تا پر شود</button>
+       <div class="invoice-voice-panel" hidden>
+         ${typeof _voiceGuideBannerHtml === 'function' ? _voiceGuideBannerHtml('invoice') : ''}
+-        <div class="invoice-voice-box"><textarea class="form-textarea" data-voice data-voice-hint="invoice" maxlength="2000" rows="3" aria-label="شرح فروش با صدا" placeholder="مثلاً: برای آقای رضایی، ۲ تا سایت ۱۰ میلیونی، نصفشو الان داد، بقیه‌اش چکیه — یا: مشتری گذری، ۳ تا تعمیرات ۲ تومنی، تسویه کامل، فاکتور هم صادر کن"></textarea></div>
+-        <button type="button" class="btn btn-primary btn-sm" onclick="applySaleVoice(this)">پر کردن فرم فروش</button>
++        <div class="voice-form-field invoice-voice-box">
++          <textarea class="form-textarea" data-voice data-voice-hint="invoice" maxlength="2000" rows="3" aria-label="شرح فروش با صدا" placeholder="مثلاً: برای آقای رضایی، ۲ تا سایت ۱۰ میلیونی، نصفشو الان داد، بقیه‌اش چکیه — یا: مشتری گذری، ۳ تا تعمیرات ۲ تومنی، تسویه کامل، فاکتور هم صادر کن"></textarea>
++          <button data-voice-apply type="button" class="btn btn-primary btn-sm" onclick="applySaleVoice(this)">پر کردن فرم فروش</button>
++        </div>
+         <span role="status" class="np-ai-voice-status"></span>
+       </div>
+     </div>
+@@ -30420,6 +30423,7 @@ function _financeToolLiveMeta() {
+   // کوتاه نوشته شده تا در کارت‌های دوستونه گوشی ۳۶۰ پیکسلی کامل خوانده شود
+   return {
+     'ثبت از پیامک بانک': 'ثبت سریع از پیامک',
++    'اتاق فرمان ۵ عددی مدیر': 'گزارش شنبه صبح',
+     'حساب‌های مالی': accounts.length ? `${fa(accounts.length)} حساب · ${fmt(totalBal)} ${_curShort()}` : 'بانک، کارت‌خوان و صندوق',
+     'چک‌ها': pendingCheques ? `${fa(pendingCheques)} چک در جریان` : 'دریافتی و پرداختی',
+     'تراکنش‌ها': txCount ? `${fa(txCount)} تراکنش` : 'دریافت‌ها و پرداخت‌ها',
+@@ -30434,6 +30438,7 @@ function _financeToolLiveMeta() {
+ }
+ // آیکون‌های خطی «ابزارهای مالی»، هم‌سبک نوار بالای مالی
+ const _FINANCE_TOOL_ICONS = {
++  deck: '<path d="M5 3v5m0 4v9M12 3v10m0 4v4M19 3v2m0 4v12"/><circle cx="5" cy="10" r="2"/><circle cx="12" cy="15" r="2"/><circle cx="19" cy="7" r="2"/>',
+   bank: '<path d="M3.5 10 12 4.5l8.5 5.5zM5.5 10v7.5m4.3-7.5v7.5m4.4-7.5v7.5m4.3-7.5v7.5M3.5 20h17"/>',
+   excel: '<path d="M12 4v11m-4-4 4 4 4-4M4 16.5V20h16v-3.5"/>',
+   drawer: '<path d="M6.5 11V5h11v6M10 8h4M10.5 15.5h3"/><rect x="3" y="11" width="18" height="9" rx="2"/>',
+@@ -30461,9 +30466,13 @@ function openFinanceTools() {
+   document.getElementById('finance-tools-sheet')?.remove();
+   const overlay=document.createElement('div');overlay.id='finance-tools-sheet';overlay.className='bottom-sheet-overlay';
+   const tools=[['bank','حساب‌های مالی',()=>openFinancialAccounts()],...(_teamCan('payments') ? [['drawer','صندوق امروز (گزارش روزانه)',()=>openDailyRegisterModal('today')],['cheque','چک‌ها',()=>openFinanceDestination('cheques')],['folder','پروژه‌ها و گروه‌های حساب',()=>openFinanceDestination('families')]] : []),...(_teamCan('payments')||_teamCan('dashboard') ? [['sms','ثبت از پیامک بانک',()=>openBankSms()]] : []),['ledger','تراکنش‌ها',()=>{currentPage='transactions';location.hash='transactions';renderPage();}],...(_teamCan('staff') ? [['people','حقوق و پرسنل',()=>{window._staffHubTab='members';currentPage='staff';location.hash='staff';renderPage();}]] : []),...(_teamCan('reports') ? [['report','مرکز گزارش‌ها',()=>{currentPage='reports';location.hash='reports';renderPage();}]] : []),['profit','گزارش سود و زیان',()=>openProfitLossReport('this_month')],['target','بودجه‌بندی',()=>openBudgetManager()],...(_teamCan('suppliers') || _teamCan('dashboard') ? [['box','تحلیل فروش و کالاهای راکد',()=>openCatalogInsightsModal()]] : []),...(_teamCan('dashboard') ? [['forecast','پیش‌بینی نقدینگی',()=>openCashForecast()]] : []),...(_canViewFinanceMargin() ? [['sparkle','۵ تصمیم مهم این هفته',()=>openWeeklyFinanceBrief()]] : []),['flag','بستن سال مالی',()=>openFiscalYearClosing()]];
++  if (_canViewFinanceMargin() && _teamCanSeeFinanceAmounts()) {
++    tools.unshift(['deck','اتاق فرمان ۵ عددی مدیر',()=>openManagerCommandDeckModal()]);
++  }
+   if (_canImportFinance()) tools.splice(1, 0, ['excel', 'ورود داده‌های مالی از اکسل', () => openFinanceImportModal()]);
+   const meta = _financeToolLiveMeta();
+   const tierOf = label => {
++    if (label === 'اتاق فرمان ۵ عددی مدیر') return 'daily';
+     if (['ثبت از پیامک بانک', 'حساب‌های مالی', 'چک‌ها', 'ورود داده‌های مالی از اکسل', 'تراکنش‌ها', 'حقوق و پرسنل'].includes(label)) return 'daily';
+     if (label === 'بستن سال مالی') return 'period';
+     return 'plan';
+@@ -30479,7 +30488,7 @@ function openFinanceTools() {
+     return `<div class="finance-tools-group">
+       <div class="finance-tools-group-title">${title}</div>
+       <div class="finance-tools-grid${key === 'period' ? ' is-single' : ''}">${items.map(item =>
+-        `<button type="button" class="finance-tool${key === 'period' ? ' is-caution' : ''}" data-tool-idx="${item.idx}"><span class="finance-tool-ic">${_financeToolIcon(item.icon)}</span><span class="finance-tool-text"><b>${item.label}</b>${item.sub ? `<small>${escapeHtml(item.sub)}</small>` : ''}</span></button>`
++        `<button type="button" class="finance-tool${item.icon === 'deck' ? ' manager-deck-tool' : ''}${key === 'period' ? ' is-caution' : ''}" data-tool-idx="${item.idx}"><span class="finance-tool-ic">${_financeToolIcon(item.icon)}</span><span class="finance-tool-text"><b>${item.label}</b>${item.sub ? `<small>${escapeHtml(item.sub)}</small>` : ''}</span></button>`
+       ).join('')}</div>
+     </div>`;
+   }).join('');
+@@ -43459,6 +43468,7 @@ class WebSpeechVoiceEngine {
+       else if (!commitFinalOnly && this._interimTranscript) onInterim && onInterim(this._interimTranscript);
+     };
+ 
++    this._finish = () => { emitReplace(true); onEnd?.(); };
+     const beginRecognition = () => {
+       if (!this._userListening) return;
+       this._recognitionBaseTranscript = this._finalTranscript;
+@@ -43474,7 +43484,7 @@ class WebSpeechVoiceEngine {
+         onStatus && onStatus('در حال ضبط... صحبت کنید');
+       };
+       rec.onresult = (e) => {
+-        if (this._recognition !== rec || !this._userListening) return;
++        if (this._recognition !== rec) return;
+         const finalParts = [];
+         const interimParts = [];
+         for (let i = 0; i < e.results.length; i++) {
+@@ -43503,7 +43513,8 @@ class WebSpeechVoiceEngine {
+         onError && onError(e.error);
+       };
+       rec.onend = () => {
+-        if (this._recognition === rec) this._recognition = null;
++        if (this._recognition !== rec) return;
++        this._recognition = null;
+         if (this._userListening) {
+           // Android Chrome معمولاً جلسه را وسط حرف قطع می‌کند. اگر همین‌جا
+           // متن را commit کنیم، جلسهٔ بعدی همان جمله را دوباره بعد از مکان‌نما
+@@ -43515,8 +43526,7 @@ class WebSpeechVoiceEngine {
+           }, _voiceIsAndroid() ? 260 : 120);
+           return;
+         }
+-        emitReplace(true);
+-        onEnd && onEnd();
++        this._finish();
+       };
+       try {
+         rec.start();
+@@ -43566,8 +43576,9 @@ class WebSpeechVoiceEngine {
+     clearTimeout(this._restartTimer);
+     this._restartTimer = null;
+     if (this._recognition) {
+-      try { this._recognition.stop(); } catch (e) {}
+-      this._recognition = null;
++      try { this._recognition.stop(); } catch (e) { this._finish(); }
++    } else {
++      this._finish?.();
+     }
+   }
+ }
+@@ -43655,6 +43666,10 @@ class MediaRecorderVoiceEngine {
+         : await navigator.mediaDevices.getUserMedia({
+             audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+           });
++      if (this._cancelled) {
++        this.stop();
++        return;
++      }
+       this._chunks = [];
+       const mimeType = this._mimeType();
+       this._recorder = new MediaRecorder(this._stream, { ...(mimeType ? { mimeType } : {}), ...(this.useAi ? { audioBitsPerSecond: 32000 } : {}) });
+@@ -43816,6 +43831,7 @@ class MediaRecorderVoiceEngine {
+     }
+   }
+   stop() {
++    this._cancelled = true;
+     if (this._recorder && this._recorder.state !== 'inactive') {
+       try { this._recorder.stop(); } catch(e) {}
+     } else {
+@@ -44011,6 +44027,10 @@ const _VOICE_ICON_STOP = '<svg width="12" height="12" viewBox="0 0 24 24" fill="
+ const _VOICE_ICON_WARN = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>';
+ 
+ function _setVoiceBtnState(btn, statusEl, state, label) {
++  const apply = btn.parentElement?.querySelector('[data-voice-apply]');
++  if (apply) apply.hidden = state === 'recording' || state === 'processing';
++  btn.disabled = state === 'processing';
++  btn.setAttribute('aria-label', state === 'recording' ? 'پایان ضبط' : 'نوشتن با صدا');
+   btn.classList.remove('voice-recording', 'voice-error');
+   if (state === 'recording') { btn.classList.add('voice-recording'); btn.innerHTML = _VOICE_ICON_STOP; btn.title = 'پایان ضبط'; }
+   else if (state === 'error') { btn.classList.add('voice-error'); btn.innerHTML = _VOICE_ICON_WARN; btn.title = 'خطا در ورودی صوتی'; }
+@@ -44209,7 +44229,7 @@ function _startVoiceTimer(session, statusEl) {
+     const sec = Math.floor((Date.now() - session.startedAt) / 1000);
+     const mm = String(Math.floor(sec / 60)).padStart(2, '0');
+     const ss = String(sec % 60).padStart(2, '0');
+-    if (statusEl) { statusEl.textContent = `🔴 ${mm}:${ss}`; statusEl.style.display = 'inline-block'; statusEl.classList.remove('is-error'); }
++    if (statusEl) { statusEl.textContent = `🔴 در حال ضبط · ${mm}:${ss}`; statusEl.style.display = 'inline-block'; statusEl.classList.remove('is-error'); }
+   }, 500);
+ }
+ function _stopVoiceTimer(session) {
+@@ -44264,18 +44284,20 @@ function _startIOSKeyboardDictation(el, btn, statusEl) {
+ 
+ function _toggleVoiceInput(el, btn, statusEl, debugEl, noAi = false) {
+   const existing = _voiceSessions.get(el);
++  const apply = el.parentElement?.querySelector('[data-voice-apply]');
+   if (existing) {
++    if (existing.stopping || existing.processing || existing.hadError) return;
++    existing.stopping = true;
++    _stopVoiceTimer(existing);
++    _setVoiceBtnState(btn, statusEl, 'processing', 'در حال تبدیل صدا به متن...');
+     existing.engine.stop();
+-    if (existing.engine.kind === 'media') {
+-      _stopVoiceTimer(existing);
+-      _setVoiceBtnState(btn, statusEl, 'recording', 'در حال تبدیل صدا به متن...');
+-      return;
++    if (existing.engine.kind === 'media' && !existing.engine._recorder) {
++      _voiceSessions.delete(el);
++      _setVoiceBtnState(btn, statusEl, 'error', 'ضبط هنوز شروع نشده بود. دوباره تلاش کن.');
+     }
+-    _stopVoiceTimer(existing);
+-    _voiceSessions.delete(el);
+-    _setVoiceBtnState(btn, statusEl, 'idle', null);
+     return;
+   }
++  if (apply?.disabled) return;
+ 
+   const engine = _createVoiceEngine(noAi);
+   engine.voicePrompt = _buildVoiceHint(el?.dataset?.voiceHint || '');
+@@ -44309,20 +44331,34 @@ function _toggleVoiceInput(el, btn, statusEl, debugEl, noAi = false) {
+   _voiceHideDebugPanel(debugEl);
+   const session = { engine, state, timerId: null, debugEl };
+   _voiceSessions.set(el, session);
+-  _setVoiceBtnState(btn, statusEl, 'recording', '🔴 00:00');
++  _setVoiceBtnState(btn, statusEl, 'recording', '🔴 در حال ضبط · 00:00');
+   _startVoiceTimer(session, statusEl);
+ 
+   engine.start({
+     lang: _voiceLangCode(),
+     onInterim: (t) => _voiceLiveInsert(el, state, t, false),
+-    onFinal: (t) => _voiceLiveInsert(el, state, t, true),
+-    onReplace: (t, commitFinalOnly) => _voiceReplaceFromRecognition(el, state, t, commitFinalOnly),
+-    onStatus: (label) => _setVoiceBtnState(btn, statusEl, 'recording', label),
++    onFinal: (t) => {
++      if (_voiceSessions.get(el) !== session || session.hadError || !t?.trim()) return;
++      session.transcribed = true;
++      _voiceLiveInsert(el, state, t, true);
++    },
++    onReplace: (t, commitFinalOnly) => {
++      if (_voiceSessions.get(el) !== session || session.hadError) return;
++      if (commitFinalOnly) session.transcribed = !!t?.trim();
++      _voiceReplaceFromRecognition(el, state, t, commitFinalOnly);
++    },
++    onStatus: (label) => {
++      if (_voiceSessions.get(el) !== session || session.hadError || label.startsWith('در حال ضبط')) return;
++      _stopVoiceTimer(session);
++      session.processing = true;
++      _setVoiceBtnState(btn, statusEl, 'processing', label);
++    },
+     onError: (err) => {
++      if (_voiceSessions.get(el) !== session || session.hadError) return;
+       const errCode = (err && typeof err === 'object') ? err.code : err;
+       const errDebug = (err && typeof err === 'object') ? err.debug : null;
+       const activeSession = _voiceSessions.get(el);
+-      if (activeSession) activeSession.hadError = true;
++      activeSession.hadError = true;
+       _stopVoiceTimer(activeSession);
+       let msg = 'خطا در تشخیص گفتار، دوباره تلاش کن';
+       if (errDebug) _voiceShowDebugPanel(activeSession?.debugEl || debugEl, errDebug);
+@@ -44385,15 +44421,21 @@ function _toggleVoiceInput(el, btn, statusEl, debugEl, noAi = false) {
+       } else if (errCode === 'debug-report') {
+         msg = 'گزارش Debug آماده شد؛ فایل‌های صدا را پخش کن';
+       }
++      if (engine.kind === 'webspeech') el.value = state.committedValue;
+       _setVoiceBtnState(btn, statusEl, 'error', msg);
+-      setTimeout(() => { _voiceSessions.delete(el); _setVoiceBtnState(btn, statusEl, 'idle', null); }, errDebug ? 8000 : 3500);
++      setTimeout(() => { if (_voiceSessions.get(el) !== session) return; _voiceSessions.delete(el); _setVoiceBtnState(btn, statusEl, 'idle', null); }, errDebug ? 8000 : 3500);
+     },
+     onEnd: () => {
+       const activeSession = _voiceSessions.get(el);
+-      _stopVoiceTimer(activeSession);
++      if (activeSession !== session || session.hadError) return;
++      _stopVoiceTimer(session);
+       _voiceSessions.delete(el);
+-      if (activeSession?.hadError) return;
++      if (!session.transcribed || !el.value.trim()) {
++        _setVoiceBtnState(btn, statusEl, 'error', 'متنی از صدا تشخیص داده نشد. دوباره تلاش کن.');
++        return;
++      }
+       _setVoiceBtnState(btn, statusEl, 'idle', null);
++      if (session.stopping && el.isConnected && apply?.isConnected && !apply.disabled) apply.click();
+     }
+   });
+ }
+@@ -44459,7 +44501,7 @@ function _attachVoiceButton(el) {
+   // اگر فیلد از صفحه حذف شد، ضبط در حال اجرا متوقف شود
+   el.addEventListener('DOMNodeRemovedFromDocument', () => {
+     const s = _voiceSessions.get(el);
+-    if (s) { s.engine.stop(); _voiceSessions.delete(el); }
++    if (s) { _voiceSessions.delete(el); _stopVoiceTimer(s); s.engine.stop(); }
+   });
+ }
+ 
+@@ -46348,8 +46390,10 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
+         <button type="button" class="btn btn-ghost btn-sm" onclick="openInvoiceVoice(this)">🎤 ${t('بگو تا پر شود', 'Fill by voice')}</button>
+         <div class="invoice-voice-panel" hidden>
+           ${typeof _voiceGuideBannerHtml === 'function' ? _voiceGuideBannerHtml('invoice') : ''}
+-          <div class="invoice-voice-box"><textarea class="form-textarea" data-voice data-voice-hint="invoice" maxlength="2000" rows="3" aria-label="${t('قلم‌های فاکتور', 'Invoice items')}" placeholder="${t('مثلاً: سه تا چیزکیک هر کدام سیصد و بیست هزار تومان، دو تا تیرامیسو سیصد و نود هزار تومان', 'Say or type the items, quantities and prices')}"></textarea></div>
+-          <button type="button" class="btn btn-primary btn-sm" onclick="applyInvoiceVoice(this)">${t('اضافه کن به فاکتور', 'Add to invoice')}</button>
++          <div class="voice-form-field invoice-voice-box">
++            <textarea class="form-textarea" data-voice data-voice-hint="invoice" maxlength="2000" rows="3" aria-label="${t('قلم‌های فاکتور', 'Invoice items')}" placeholder="${t('مثلاً: سه تا چیزکیک هر کدام سیصد و بیست هزار تومان، دو تا تیرامیسو سیصد و نود هزار تومان', 'Say or type the items, quantities and prices')}"></textarea>
++            <button data-voice-apply type="button" class="btn btn-primary btn-sm" onclick="applyInvoiceVoice(this)">${t('اضافه کن به فاکتور', 'Add to invoice')}</button>
++          </div>
+           <span role="status"></span> <button type="button" class="btn btn-ghost btn-sm invoice-voice-undo" hidden>↩ ${t('برگرداندن', 'Undo')}</button>
+           <button type="button" class="btn btn-ghost btn-sm invoice-voice-products" hidden onclick="addInvoicePhotoProducts(this)">${t('افزودن کالاهای تازه به فهرست کالا', 'Add new products to the catalog')}</button>
+         </div>
+diff --git a/backend/tests/finance-mobile-ui.test.js b/backend/tests/finance-mobile-ui.test.js
+index a54a330..14848de 100644
+--- a/backend/tests/finance-mobile-ui.test.js
++++ b/backend/tests/finance-mobile-ui.test.js
+@@ -77,7 +77,8 @@ test('finance tools: one line-icon set and subtitles short enough for a 360px ph
+   const sheet = pick(app, 'function openFinanceTools() {', 'const meta = _financeToolLiveMeta');
+   const icons = vm.runInNewContext(pick(app, 'const _FINANCE_TOOL_ICONS', 'function openFinanceTools').replace('const _FINANCE', 'var _FINANCE').split('function _canImportFinance')[0] + ';_FINANCE_TOOL_ICONS');
+   const names = [...sheet.matchAll(/\['([a-z]+)', ?'[^']+'/g)].map(m => m[1]);
+-  assert.equal(names.length, 15);
++  assert.equal(names.length, 16);
++  assert.ok(names.includes('deck'));
+   assert.deepEqual(names.filter(name => !icons[name]), []);
+   assert.equal(new Set(names).size, names.length);
+   assert.doesNotMatch(sheet, /\p{Extended_Pictographic}/u);
+diff --git a/backend/tests/manager-command-deck.test.js b/backend/tests/manager-command-deck.test.js
+new file mode 100644
+index 0000000..12baf95
+--- /dev/null
++++ b/backend/tests/manager-command-deck.test.js
+@@ -0,0 +1,152 @@
++const test = require('node:test');
++const assert = require('node:assert/strict');
++const fs = require('node:fs');
++const path = require('node:path');
++const vm = require('node:vm');
++const read = file => fs.readFileSync(path.join(__dirname, '../..', file), 'utf8').replace(/\r\n/g, '\n');
++const app = read('app.js'), extra = read('app-extra.js'), finance = read('app-finance.js');
++const functions = (source, names) => names.map(name => {
++  const start = source.indexOf('function ' + name + '(');
++  assert.notEqual(start, -1, name);
++  return source.slice(start, source.indexOf('\n}', start) + 2);
++}).join('\n');
++
++function setup(db = {}, allowed = true) {
++  const ctx = vm.createContext({
++    _db: db, _mainCurrency: () => 'تومان', _financePolicy: () => db.meta?.finance_policy,
++    _canViewFinanceMargin: () => allowed, _teamCanSeeFinanceAmounts: () => true,
++    showToast: msg => { ctx.message = msg; }, fmt: String, fa: String,
++    escapeHtml: text => String(text).replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
++    DateService: { isGregorianYear: year => year > 1700 },
++    JMONTHS: [], GMONTHS: []
++  });
++  vm.runInContext([
++    app.slice(app.indexOf('function div('), app.indexOf('function jMonthLength(')),
++    app.match(/^function (?:enDigits|faDigits|_faDigits)\(.+$/gm).join('\n'),
++    functions(app, ['_formatJalali', 'parseJalali', 'isoToJalaliStr', 'jalaliStrToISO', 'formatJalali',
++      '_jalaliKey', '_jalaliParse', '_daysUntil', '_jalaliDaysInMonth', '_addMonths',
++      '_supplierPurchaseTotal', '_packagePaymentDueDate', '_packageQuantity']),
++    functions(extra, ['staffIsPersonnel', 'staffIsActive', '_financialAccountBalance']),
++    extra.slice(extra.indexOf('function _forecastDate('), extra.indexOf('const _CASH_FORECAST_DOCUMENT_PARTS')),
++    read('app-allocations.js'), finance.slice(finance.indexOf('function _managerDeckSales('))
++  ].join('\n'), ctx);
++  return ctx;
++}
++const ref = '1405/07/15';
++const account = opening_balance => [{ id: 1, opening_balance }];
++const expense = { date_jalali: '1405/06/01', amount: 300 };
++const report = db => setup(db)._computeManagerCommandDeck(ref);
++const card = (db, id) => report(db).cards.find(c => c.id === id);
++const sale = (date, amount) => ({ date_jalali: date, status: 'final', total_amount: amount,
++  lines: [{ type_id: 1, quantity: 1, unit_price: amount + 10, discount: 10 }] });
++
++test('cash uses face values and finds the first shortage beyond day 14', () => {
++  const db = { financial_accounts: account(500), expenses: [expense,
++    { account_id: 1, amount: 100, cheque: { status: 0, amount: 100, due: '1405/07/20' } },
++    { cheque: { status: 0, amount: 600, due: '1405/08/05' } }],
++    payments: [{ cheque: { status: 0, amount: 50, due: '1405/07/25' } }] };
++  const cash = card(db, 'cash');
++  assert.equal(cash.value, 450);
++  assert.equal(cash.status, 'danger');
++  assert.equal(cash.details.first.amount, 200);
++  assert.equal(cash.details.first.date, '۱۴۰۵/۰۸/۰۵');
++  assert.equal(card({ ...db, financial_accounts: account(900) }, 'cash').status, 'ok');
++  assert.equal(card({ financial_accounts: account(30), expenses: [expense] }, 'cash').status, 'warn');
++});
++
++test('replacement price, discounts, cancelled invoices, currencies and break-even', () => {
++  const db = {
++    staff: [{ salary: 100 }, { salary: 900, is_active: false }], expenses: [expense],
++    package_types: [{ id: 1, buy_price: 10 }],
++    purchases: [{ date_jalali: '1405/06/01', items: [{ type_id: 1, unit_price: 40 }] },
++      { date_jalali: '1405/07/14', items: [{ type_id: 1, unit_price: 80 }] },
++      { date_jalali: '1405/07/20', items: [{ type_id: 1, unit_price: 1 }] }],
++    invoices: [sale('1405/06/10', 200), sale(ref, 100), { ...sale(ref, 800), status: 'void' },
++      { ...sale(ref, 800), currency: 'USD' }],
++    packages: [{ invoice_id: 1, start_date: ref, total_amount: 100 }]
++  };
++  const margin = card(db, 'margin');
++  assert.equal(margin.value, 20);
++  assert.equal(margin.status, 'danger');
++  assert.equal(margin.details.previous.margin, 80);
++  const goal = card(db, 'breakeven');
++  assert.equal(goal.details.goal, 1000);
++  assert.equal(goal.details.expected, 500);
++  assert.equal(goal.status, 'danger');
++});
++
++test('service only and missing product costs', () => {
++  const db = { invoices: [sale(ref, 100)], staff: [{ salary: 100 }], package_types: [{ id: 1, item_kind: 'service' }] };
++  assert.equal(card(db, 'breakeven').details.goal, 100);
++  assert.equal(card(db, 'margin').status, 'incomplete');
++  db.package_types[0].buy_price = 20;
++  db.packages = [{ type_id: 2, total_amount: 10, start_date: ref }];
++  assert.equal(card(db, 'margin').details.current.missing, 1);
++  assert.equal(card(db, 'margin').value, 80);
++});
++
++test('aging buckets and linked reversed cheque counted once', () => {
++  const db = { students: [{ id: 1, name: 'مشتری اول' }],
++    packages: ['1405/06/20', '1405/06/01', '1405/05/01'].map((date, i) => ({
++      id: i + 1, student_id: 1, total_amount: 100, start_date: date, payment_due_date: date
++    })), payments: [{ package_id: 3, student_id: 1, cheque: { amount: 100, status: 2, due: '1405/05/01' } }] };
++  const aging = card(db, 'debt');
++  assert.deepEqual(Object.values(aging.details.buckets), [100, 100, 100]);
++  assert.equal(aging.details.old, 200);
++  assert.equal(aging.details.top[0].name, 'مشتری اول');
++  assert.equal(aging.status, 'danger');
++  assert.equal(card({}, 'debt').status, 'ok');
++});
++
++test('runway uses three completed months and de-duplicates salary', () => {
++  const db = { expenses: [expense, { ...expense, amount: 150, source: 'staff_payment', staff_payment_id: 1 }],
++    staff_payments: [{ ...expense, id: 1, amount: 150 }] };
++  for (const [cash, status] of [[0,'danger'], [450,'danger'], [600,'warn'], [900,'warn'], [1050,'ok']]) {
++    const runway = card({ ...db, financial_accounts: account(cash) }, 'runway');
++    assert.equal(runway.value, cash / 150);
++    assert.equal(runway.status, status);
++  }
++  for (const key of ['cash', 'breakeven', 'margin', 'runway']) assert.equal(card({}, key).status, 'incomplete');
++});
++
++test('target gap and monthly pace boundaries', () => {
++  const db = { package_types: [{ id: 1, buy_price: 50 }], invoices: [sale(ref, 100)],
++    staff: [{ salary: 100 }], meta: { finance_policy: { min_margin_pct: 52 } } };
++  assert.equal(card(db, 'margin').status, 'warn');
++  assert.equal(card(db, 'breakeven').status, 'ok');
++  db.meta.finance_policy.min_margin_pct = 54;
++  assert.equal(card(db, 'margin').status, 'danger');
++  db.staff[0].salary = 110;
++  assert.equal(card(db, 'breakeven').status, 'warn');
++  db.meta.finance_policy.min_margin_pct = 50;
++  assert.equal(card(db, 'margin').status, 'ok');
++});
++
++test('permissions prevent loading and exporting financial data', async () => {
++  const ctx = setup({}, false);
++  await ctx.openManagerCommandDeckModal();
++  assert.match(ctx.message, /دسترسی/);
++  ctx.copyManagerCommandDeck();
++  ctx.printManagerCommandDeck();
++  ctx._canViewFinanceMargin = () => true;
++  ctx._teamCanSeeFinanceAmounts = () => false;
++  assert.equal(ctx._managerDeckAllowed(), false);
++});
++
++test('copy, print, guide, menu, lazy loader and responsive CSS', () => {
++  const ctx = setup({ financial_accounts: account(500) });
++  const result = ctx._computeManagerCommandDeck(ref);
++  const text = ctx._managerDeckText(result), html = ctx._managerDeckPrintHtml(result);
++  assert.equal(result.cards.length, 5);
++  for (const item of result.cards) {
++    assert.ok(text.includes(item.title));
++    assert.ok(html.includes(item.title));
++  }
++  assert.match(html, /@page\{size:A4/);
++  assert.doesNotMatch(html, /onclick|<button/);
++  assert.match(app, /'openManagerCommandDeckModal'/);
++  assert.match(app, /اتاق فرمان ۵ عددی مدیر.*openManagerCommandDeckModal/);
++  assert.match(read('app-guide.js'), /اتاق فرمان ۵ عددی مدیر/);
++  assert.match(read('app.css'), /manager-deck-grid/);
++  assert.match(finance, /کپی خلاصه گزارش/);
++});
+diff --git a/backend/tests/voice-form.test.js b/backend/tests/voice-form.test.js
+new file mode 100644
+index 0000000..b23fd75
+--- /dev/null
++++ b/backend/tests/voice-form.test.js
+@@ -0,0 +1,54 @@
++const test = require('node:test');
++const assert = require('node:assert/strict');
++const fs = require('node:fs');
++const vm = require('node:vm');
++const read = file => fs.readFileSync(require('node:path').join(__dirname, '../..', file), 'utf8');
++const app = read('app.js');
++
++test('recording labels and four form actions', () => {
++  const css = read('app.css');
++  assert.match(css, /voice-recording::after.*پایان ضبط/);
++  assert.doesNotMatch(css + read('app-ai.js') + read('app-guide.js'), /⏹ تمام شد|«تمام شد»|content: 'تمام شد'/);
++  for (const name of ['Sale', 'Invoice', 'Expense', 'SupplierPurchase']) {
++    assert.match(app + read('app-extra.js') + read('app-suppliers.js'),
++      new RegExp('voice-form-field[^]*?</textarea>\\s*<button data-voice-apply [^>]*apply' + name + 'Voice'));
++  }
++});
++
++for (const result of ['success', 'empty', 'error', 'closed']) {
++  test('voice form after stop: ' + result, () => {
++    let events, stops = 0;
++    const calls = [];
++    const apply = { isConnected: true, click() { calls.push(input.value); } };
++    const parentElement = { querySelector: () => apply };
++    const input = { parentElement, value: 'قبلی', isConnected: true, dispatchEvent() {} };
++    const classList = { add() {}, remove() {}, toggle() {} };
++    const mic = { parentElement, classList, setAttribute() {} };
++    const status = { classList, style: {} };
++    const ctx = {
++      Event, _voiceSessions: new WeakMap(), _voiceLangCode() {}, _voiceIsAndroid() {},
++      _buildVoiceHint() {}, _voiceHideDebugPanel() {}, setInterval() {}, setTimeout() {},
++      _createVoiceEngine: () => ({
++        isSupported: () => true, start(callbacks) { events = callbacks; }, stop() { stops++; }
++      })
++    };
++    vm.runInNewContext(app.slice(app.indexOf('const _VOICE_ICON_MIC'), app.indexOf('function _voiceDebugVal')) +
++      app.slice(app.indexOf('function _startVoiceTimer'), app.indexOf('function _attachVoiceButton')), ctx);
++    const toggle = () => ctx._toggleVoiceInput(input, mic, status);
++    toggle();
++    assert.equal(apply.hidden, true);
++    assert.equal(status.textContent, '🔴 در حال ضبط · 00:00');
++    toggle();
++    toggle();
++    assert.equal(stops, 1);
++    assert.equal(calls.length, 0);
++    if (result === 'error') events.onError('no-speech');
++    if (result === 'closed') input.isConnected = false;
++    events.onFinal(result === 'empty' ? ' ' : 'دو کالا');
++    events.onEnd();
++    events.onEnd();
++    assert.equal(apply.hidden, false);
++    assert.deepEqual(calls, result === 'success' ? ['قبلی دو کالا'] : []);
++    if (result === 'error' || result === 'empty') assert.ok(status.textContent);
++  });
++}
+diff --git a/i18n-en.js b/i18n-en.js
+index 9610b93..236764a 100644
+--- a/i18n-en.js
++++ b/i18n-en.js
+@@ -887,6 +887,8 @@
+     "نوتیفیکیشن این لپ‌تاپ هنوز فعال نیست": "Notifications are not on yet for this laptop",
+     "موبایل جداگانه ثبت شده؛ برای یادآور روی همین دستگاه باید اجازه مرورگر را بدهی. Chrome را هم کاملاً نبند تا اعلان سیستم برسد": "Your phone is registered separately; to get reminders on this device, allow notifications in the browser. Do not fully close Chrome either, so system notifications can arrive",
+     "به‌جای نوشتن، حرف بزن": "Speak instead of typing",
++    "پایان ضبط": "Stop recording",
++    "در حال ضبط": "Recording",
+     "نوشتن با صدا": "Type by voice",
+     "دسته": "Category",
+     "برای کارهایت فرم بساز": "Build a form for your tasks",
+diff --git a/sw.js b/sw.js
+index 4f762dc..24c2734 100644
+--- a/sw.js
++++ b/sw.js
+@@ -1,4 +1,4 @@
+-const CACHE = 'team-pulse-static-v8042051b35';
++const CACHE = 'team-pulse-static-v23104c0d5a';
+ // متن پیامک بانک که از برنامه‌ی پیامک به تیم‌پالس فرستاده شده؛ فقط روی همین دستگاه.
+ const SHARED_SMS_CACHE = 'team-pulse-shared-sms';
+ // Keep install tiny. Versioned JS/CSS are cached on first fetch via cacheFirst.
+@@ -11,7 +11,7 @@ const CORE_ASSETS = [
+ ];
+ 
+ // نشانی فایل‌های همین نسخه (scripts/bump-asset-version.js می‌نویسد). از نسخه قبل فقط همین‌ها نگه داشته می‌شود.
+-const CURRENT_ASSETS = ['/app.js?v=tp8042051b35','/app-ai.js?v=tp5ce6c3b1c6','/app-allocations.js?v=tp420b2c0ee1','/app-banksms.js?v=tpa7bfa8274a','/app-extra.js?v=tp1f727bd8be','/app-finance.js?v=tp1525c2c77c','/app-guide.js?v=tp65c0f44039','/app-ltr.css?v=tpa56c0381fb','/app-partylinks.js?v=tpa4f5477900','/app-sessions.js?v=tp12c5a5b489','/app-suppliers.js?v=tp74a8bdf2cc','/app-todos.js?v=tp1e7c3d8762','/app.css?v=tp2d0b4c5d16','/i18n-en.js?v=tp5614ff6b3c','/tp-inline-bind.js?v=tpe43527fa51','/xlsx.full.min.js?v=tpcc015130aa'];
++const CURRENT_ASSETS = ['/app.js?v=tp23104c0d5a','/app-ai.js?v=tpdf966b7a36','/app-allocations.js?v=tp420b2c0ee1','/app-banksms.js?v=tpa7bfa8274a','/app-extra.js?v=tp874eb4d688','/app-finance.js?v=tp572b6bd6f3','/app-guide.js?v=tp5d63456cd6','/app-ltr.css?v=tpa6f5bd7b26','/app-partylinks.js?v=tpa4f5477900','/app-sessions.js?v=tp12c5a5b489','/app-suppliers.js?v=tp91ef14b388','/app-todos.js?v=tp1e7c3d8762','/app.css?v=tpdf74e72255','/i18n-en.js?v=tpe8bc2a551a','/tp-inline-bind.js?v=tpe43527fa51','/xlsx.full.min.js?v=tpcc015130aa'];
+ 
+ // فایلی که با انتشار تازه عوض نشده، از کش قبلی برداشته می‌شود تا گوشی دوباره دانلودش نکند.
+ async function keepUnchangedAssets(oldKeys) {

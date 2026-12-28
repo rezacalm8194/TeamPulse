@@ -1886,7 +1886,7 @@ function _svcImportUnit(v) {
 // ستون‌های رایج هلو، محک، سپیدار، پارمیس و اکسل آزاد. هر ستون فقط به یک فیلد وصل می‌شود
 // و ترتیب قانون‌ها مهم است (مثلاً «قیمت خرید» پیش از «قیمت»، «کد کالا» پیش از «کالا»).
 const SVC_IMPORT_FIELDS = [
-  ['name', 'نام کالا / خدمت'], ['barcode', 'بارکد'], ['sku', 'کد کالا'], ['category', 'دسته‌بندی'], ['price', 'قیمت فروش'],
+  ['name', 'نام کالا / خدمت'], ['barcode', 'بارکد'], ['sku', 'کد کالا'], ['category', 'دسته‌بندی / گروه اصلی'], ['subcategory', 'گروه فرعی'], ['price', 'قیمت فروش'],
   ['partner_price', 'قیمت همکاری'], ['buy_price', 'قیمت خرید'], ['stock', 'موجودی'], ['min_stock', 'حداقل موجودی'], ['unit', 'واحد'], ['kind', 'نوع (کالا/خدمت)'], ['pack_qty', 'تعداد در بسته'],
 ];
 
@@ -1909,13 +1909,14 @@ function _svcImportHeaderMap(row) {
     ['partner_price', c => /(قیمت همکار|نرخ همکار|قیمت عمده|فی عمده|فی همکار|همکاری|partner_?price|wholesale)/.test(c)],
     ['barcode', c => /(بارکد|barcode|ean|upc)/.test(c)],
     ['sku', c => /(کد|شناسه|sku|code)/.test(c) && !/(گروه|دسته|بارکد|barcode|انبار|مالیات)/.test(c)],
+    ['subcategory', c => /(گروه فرعی|زیر ?گروه|زیر ?دسته|sub[ _]?(category|group))/.test(c) && !/^کد/.test(c)],
     ['category', c => /(دسته|گروه|category|group)/.test(c) && !/^کد/.test(c)],
     ['price', c => /(^فی|قیمت|مبلغ|price|amount)/.test(c) && !/(خرید|مرجع|cost|buy|همکار|عمده|partner|wholesale)/.test(c)],
     ['unit', c => /(واحد|unit)/.test(c)],
     ['kind', c => /(^نوع|kind|^type)/.test(c)],
     ['name', c => /^(نام|عنوان|شرح|خدمت|محصول|کالا|name|title|product|service|description)/.test(c)],
   ];
-  const map = { name: -1, price: -1, partner_price: -1, unit: -1, kind: -1, sku: -1, barcode: -1, category: -1, stock: -1, min_stock: -1, buy_price: -1, pack_qty: -1 };
+  const map = { name: -1, price: -1, partner_price: -1, unit: -1, kind: -1, sku: -1, barcode: -1, category: -1, subcategory: -1, stock: -1, min_stock: -1, buy_price: -1, pack_qty: -1 };
   cells.forEach((c, i) => {
     if (!c) return;
     const hit = rules.find(([key, test]) => map[key] < 0 && test(c));
@@ -1971,12 +1972,27 @@ function _svcImportCode(v, isBarcode = false, ruined = false) {
   return { code: s, bad: '' };
 }
 
+// یکسان‌سازی و ترکیب گروه اصلی و گروه فرعی (مثلاً در خروجی هلو) بر اساس انتخاب کاربر
+function _svcImportResolveCategory(mainRaw, subRaw, mode = 'sub') {
+  const clean = v => String(v == null ? '' : v)
+    .replace(/ي/g, 'ی').replace(/ك/g, 'ک')
+    .replace(/[\u200e\u200f]/g, '')
+    .replace(/\s+/g, ' ').trim();
+  const main = clean(mainRaw);
+  const sub = clean(subRaw);
+  let out = '';
+  if (mode === 'main') out = main || sub;
+  else if (mode === 'both') out = main && sub && main.toLowerCase() !== sub.toLowerCase() ? `${main} / ${sub}` : (sub || main);
+  else out = sub || main;
+  return out.slice(0, 40);
+}
+
 // rows: array of arrays (first sheet, or pasted lines split into cells).
 // mapOverride: نتیجه تطبیق دستی ستون‌ها (اندیس ستون برای هر فیلد، ‎-1 یعنی وصل نیست).
-function _svcImportFromRows(rows, mapOverride, rial = false) {
+function _svcImportFromRows(rows, mapOverride, rial = false, catMode = 'sub') {
   const clean = (rows || []).filter(r => Array.isArray(r) && r.some(c => String(c == null ? '' : c).trim() !== ''));
   if (!clean.length) return [];
-  const empty = { name: -1, price: -1, partner_price: -1, unit: -1, kind: -1, sku: -1, barcode: -1, category: -1, stock: -1, min_stock: -1, buy_price: -1, pack_qty: -1 };
+  const empty = { name: -1, price: -1, partner_price: -1, unit: -1, kind: -1, sku: -1, barcode: -1, category: -1, subcategory: -1, stock: -1, min_stock: -1, buy_price: -1, pack_qty: -1 };
   const headAt = _svcImportHeaderIndex(clean);
   const detected = headAt >= 0 ? _svcImportHeaderMap(clean[headAt]) : null;
   let map = mapOverride ? { ...empty, ...mapOverride } : detected;
@@ -2013,7 +2029,9 @@ function _svcImportFromRows(rows, mapOverride, rial = false) {
     const readSku = _svcImportCode(at(r, map.sku));
     let sku = _pkgTypeSku(readSku.code);
     let barcode = _normalizeCatalogBarcode(readBarcode.code);
-    const category = map.category >= 0 ? String(at(r, map.category) ?? '').replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/\s+/g, ' ').trim().slice(0, 40) : '';
+    const category = (map.category >= 0 || map.subcategory >= 0)
+      ? _svcImportResolveCategory(map.category >= 0 ? at(r, map.category) : '', map.subcategory >= 0 ? at(r, map.subcategory) : '', catMode)
+      : '';
     const stock = map.stock >= 0 ? qtyOf(at(r, map.stock)) : null;
     const minRaw = map.min_stock >= 0 ? qtyOf(at(r, map.min_stock)) : null;
     const min_stock = minRaw != null && minRaw > 0 ? minRaw : null;
@@ -8132,7 +8150,7 @@ function _importDoneToast(text, sent) {
 
 function _svcImportReparse(source) {
   const div = typeof _rialTomanDivisor === 'function' ? _rialTomanDivisor(_svcImportFile?.money) : (_svcImportFile?.money === 'rial' && _mainCurrency() === 'تومان' ? 10 : 1);
-  _svcImportRows = _svcImportFromRows(_svcImportRaw, _svcImportMap || undefined, div);
+  _svcImportRows = _svcImportFromRows(_svcImportRaw, _svcImportMap || undefined, div, _svcImportFile?.catMode || 'sub');
   const slot = _importSource('catalog');
   if (slot) _svcImportSecondSource(_svcImportRows, PKG_TYPES, _importList.catalog.apart, slot);
   _svcImportMergeDups(_svcImportRows);
@@ -8177,9 +8195,28 @@ function _importFileOptionsHtml(file, kind, sample) {
   return money || sheets || skipped ? `<div class="import-file-opts">${money}${sheets}${skipped}</div>` : '';
 }
 
+function _svcImportSetCatMode(value) {
+  if (!_svcImportFile) return;
+  _svcImportFile.catMode = ['sub', 'both', 'main'].includes(value) ? value : 'sub';
+  _svcImportReparse();
+}
+
 function _svcImportFileOptionsHtml() {
+  if (!_svcImportRaw.length) return '';
   const row = _svcImportRows.find(r => r.price > 0) || _svcImportRows.find(r => r.buy_price > 0);
-  return _svcImportRaw.length ? _importFileOptionsHtml(_svcImportFile, 'catalog', row && { name: row.label, value: row.price || row.buy_price }) : '';
+  const headAt = _svcImportHeaderIndex(_svcImportRaw);
+  const detected = headAt >= 0 ? _svcImportHeaderMap(_svcImportRaw[headAt]) : null;
+  const map = _svcImportMap || detected;
+  const hasBothCats = !!(map && map.category >= 0 && map.subcategory >= 0);
+  const curMode = _svcImportFile?.catMode || 'sub';
+  const catPicker = hasBothCats
+    ? `<div class="import-money" role="group" aria-label="نحوه خواندن دسته‌بندی"><b>دسته‌بندی از کدام ستون؟</b>${
+      [['sub', 'گروه فرعی (پیشنهادی)'], ['both', 'هر دو (اصلی / فرعی)'], ['main', 'فقط گروه اصلی']]
+        .map(([v, lbl]) => `<button type="button" class="chip${curMode === v ? ' active' : ''}" aria-pressed="${curMode === v}" onclick="_svcImportSetCatMode('${v}')">${lbl}</button>`)
+        .join('')
+    }</div>`
+    : '';
+  return _importFileOptionsHtml(_svcImportFile, 'catalog', row && { name: row.label, value: row.price || row.buy_price }) + catPicker;
 }
 
 function _importColumnHeaders(raw, detected) {
