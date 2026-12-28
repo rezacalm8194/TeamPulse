@@ -55,6 +55,7 @@ test('package type price and unit are stored and reused', () => {
   vm.runInContext(fn(app, '_pkgTypeStockPatch'), context);
   vm.runInContext(fn(app, '_applyPkgTypeStockPatch'), context);
   vm.runInContext(fn(app, '_applyPkgTypeBarcode'), context);
+  for (const name of ['_stockParseQty', '_packQty', '_applyPkgTypePack']) vm.runInContext(fn(app, name), context);
   context._mergeDuplicatePackageTypes = () => ({ merged: 0, reassigned: 0 });
   const start = app.indexOf('  packageTypes: {');
   const end = app.indexOf('\n  families:', start);

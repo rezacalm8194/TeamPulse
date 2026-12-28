@@ -146,7 +146,7 @@ test('the add button ticks the product once, then only raises its quantity', () 
   const c = setup();
   const cb = { checked: false }, qty = { value: '1' };
   const row = { dataset: { typeId: '7', label: 'کرم' }, style: { display: 'none' }, querySelector: q => (q === '.np-svc-cb' ? cb : qty) };
-  Object.assign(c, { document: { querySelectorAll: () => [row] }, enDigits: String, showToast() {}, updateNewPurchaseSummary() {},
+  Object.assign(c, { document: { querySelectorAll: () => [row] }, enDigits: String, showToast() {}, updateNewPurchaseSummary() {}, _npRow: () => null,
     setNewPurchaseServiceChecked: (_, on) => { cb.checked = on; } });
   c.addPurchaseGlanceItem('7');
   assert.deepEqual([cb.checked, qty.value, row.style.display], [true, '1', '']);

@@ -2044,6 +2044,7 @@ async function _renderSuppliersCatalogTab(search) {
           <input class="form-input sup-sku-inline sup-barcode-inline" dir="ltr" maxlength="60" autocomplete="off" placeholder="بارکد کارخانه‌ای (اختیاری)" title="بارکد کارخانه‌ای (اختیاری)" aria-label="بارکد کارخانه‌ای (اختیاری)" value="${escapeHtml(pt.barcode || '')}" onchange="saveServiceProductBarcode(${pt.id}, this.value)">
           <button type="button" class="sup-sku-inline-gen" title="اسکن بارکد جعبه" aria-label="اسکن بارکد جعبه" onclick="scanCatalogBarcodeField(${pt.id})">📷</button>
         </span>
+        ${_pkgTypeItemKind(pt.item_kind) !== 'service' || pt.track_stock === true ? `<label class="sup-pack-wrap">هر بسته <input class="form-input sup-cat-inline sup-pack-inline" type="text" inputmode="decimal" maxlength="12" placeholder="تعداد (اختیاری)" title="اگر جعبه‌ای هم می‌فروشی: هر جعبه چند تاست؟ قیمت و موجودی دانه‌ای می‌ماند" aria-label="تعداد در بسته (اختیاری)" value="${_packQty(pt) || ''}" onchange="saveServiceProductPackQty(${pt.id}, this)"> تا</label>` : ''}
         ${!(price > 0) && canFinance && stat.lastPrice > 0 ? `<button type="button" class="sup-cat-meta-btn" onclick="useLastSalePrice(${pt.id}, ${stat.lastPrice})">آخرین فروش ${fmt(stat.lastPrice)} بود؛ همین قیمت ثبت شود</button>` : ''}
         <button type="button" class="btn btn-primary btn-sm sup-cat-edit-done" onclick="_editSupCatRow(${pt.id}, false)">تمام</button>
       </div>
@@ -5314,11 +5315,15 @@ async function addSupplierPurchaseItemByBarcode(code) {
   if (!pt) { showToast('کالایی با این بارکد پیدا نشد: ' + code, 'error'); return; }
   const box = document.getElementById('sp-items');
   if (!box) return;
+  const findSame = () => [...box.querySelectorAll('.sp-item-row')].find(row => row.querySelector('[data-invoice-lookup]')?.dataset.selected === String(pt.id));
+  const step = await _askPackStep(pt, findSame(), 0, 'کدام خریده شده؟');
+  if (!step) return;
   const rows = [...box.querySelectorAll('.sp-item-row')];
-  const same = rows.find(row => row.querySelector('[data-invoice-lookup]')?.dataset.selected === String(pt.id));
+  const same = findSame();
   if (same) {
     const qty = same.querySelector('.sp-item-qty');
-    qty.value = String(Math.round(((Number(qty.value) || 0) + 1) * 1000) / 1000);
+    qty.value = String(Math.round(((_stockParseQty(qty.value) || 0) + step) * 1000) / 1000);
+    _rememberPackStep(same, pt, step);
     _recalcSupplierPurchaseTotal();
     showToast(`${pt.label} × ${fa(qty.value)}`, 'success');
     return;
@@ -5328,7 +5333,9 @@ async function addSupplierPurchaseItemByBarcode(code) {
   const input = row?.querySelector('[data-invoice-lookup]');
   if (!input) return;
   await selectInvoiceLookup(input, pt.id);
-  showToast(`${pt.label} اضافه شد ✓`, 'success');
+  if (step !== 1) { row.querySelector('.sp-item-qty').value = String(step); _recalcSupplierPurchaseTotal(); }
+  _rememberPackStep(row, pt, step);
+  showToast(step === 1 ? `${pt.label} اضافه شد ✓` : `${pt.label} × ${fa(step)} ✓`, 'success');
 }
 
 function scanSupplierPurchaseBarcode() {

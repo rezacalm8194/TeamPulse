@@ -1612,6 +1612,22 @@ async function saveServiceProductBarcode(id, value) {
   else showToast(barcode ? 'بارکد ذخیره شد ✓' : 'بارکد برداشته شد ✓', 'success');
 }
 
+async function saveServiceProductPackQty(id, input) {
+  const raw = String(input?.value ?? '').trim();
+  const before = PKG_TYPES.find(x => String(x.id) === String(id));
+  const next = _packQty({ unit: before?.unit, pack_qty: raw });
+  if (raw && !next && _stockParseQty(raw) !== 1) {
+    input.value = _packQty(before) || '';
+    showToast('تعداد در بسته باید عددی بیشتر از ۱ باشد', 'error');
+    return;
+  }
+  await window.api.packageTypes.update({ id, pack_qty: next });
+  const pt = PKG_TYPES.find(x => String(x.id) === String(id));
+  if (pt) _applyPkgTypePack(pt, { pack_qty: next });
+  input.value = next || '';
+  showToast(next ? `هر بسته ${fa(next)} تا؛ هنگام اسکن «بسته یا دانه» پرسیده می‌شود ✓` : 'تعداد در بسته برداشته شد ✓', 'success');
+}
+
 function fillSmartSkuForNewItem() {
   const inp = document.getElementById('svc-cat-new-sku');
   if (!inp) return;
