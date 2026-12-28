@@ -32,7 +32,7 @@ function importer(types = []) {
   vm.runInContext([
     ...['escapeHtml', ...CODES, '_importCellText', '_importIsFooterRow', '_importIsTotalRow', '_importMoneyHint', '_importPickTable'].map(n => extract(app, n)),
     ...['_svcImportNumber', '_svcImportUnit', '_svcImportHeadText', '_svcImportHeaderMap', '_svcImportHeaderIndex', '_svcImportCode', '_svcImportFromRows', '_svcImportMergeDups', '_importSourceOf', '_importNamesAlike', '_svcImportSecondSource',
-      '_svcImportFills', '_svcImportBadCodesHtml', '_svcImportRowHasSelectedChange', '_svcImportWillAdd', '_svcImportSplitPaste', '_importSheets', '_svcImportGuessMoney', '_svcImportLoad'].map(n => extract(finance, n)),
+      '_svcImportFills', '_svcImportFillText', '_packQtySheetRows', '_svcImportBadCodesHtml', '_svcImportRowHasSelectedChange', '_svcImportWillAdd', '_svcImportSplitPaste', '_importSheets', '_svcImportGuessMoney', '_svcImportLoad'].map(n => extract(finance, n)),
     'var _svcImportRaw, _svcImportMap, _svcImportFile;', `var api = {${api}};`,
   ].join('\n'), ctx);
   // مثل خود برنامه: فایل ← برگه‌ها ← سرستون ← ردیف‌ها
@@ -51,6 +51,7 @@ function importer(types = []) {
   // همان فیلدهایی که applyServicesImport می‌فرستد
   ctx.save = (rows, { update = false, fillCodes = true, fields = {} } = {}) => ctx.api.packageTypes.addMany({ updateExisting: update, updateFields: fields,
     items: rows.filter(r => ctx._svcImportWillAdd(r, update, { fillCodes, fields })).map(r => ({ label: r.label, price: r.price, ...(r.sku ? { sku: r.sku } : {}), ...(r.barcode ? { barcode: r.barcode } : {}),
+      ...(r.pack_qty ? { pack_qty: r.pack_qty } : {}), ...(r.item_kind ? { item_kind: r.item_kind } : {}),
       ...(fillCodes && ctx._svcImportFills(r) ? { fill: ctx._svcImportFills(r) } : {}) })) });
   ctx.list = () => plain(ctx._db.package_types).map(t => [t.label, t.sku || '', t.barcode || '', t.price]);
   return ctx;
@@ -152,8 +153,60 @@ test('the preview has a clear box and tag for filling, on by default', () => {
   assert.match(extract(finance, 'openServicesBulkImport'), /id="svc-import-fill" checked/);
   const preview = extract(finance, 'renderServicesImportPreview');
   assert.match(preview, /موجود است؛ \$\{[^}]*\} می‌گیرد/);
-  assert.match(preview, /کالای موجود بارکد یا کد می‌گیرد/);
+  assert.match(preview, /کالای موجود \$\{_svcImportFillText\(/);
   assert.match(extract(finance, 'applyServicesImport'), /opts\.fillCodes && _svcImportFills\(r\) \? \{ fill: _svcImportFills\(r\) \}/);
+});
+
+const RIVET = () => ({ id: 1, label: 'میخ پرچ', sku: '00501111', price: 3680, track_stock: true, stock_qty: 6672 });
+const PACK_HEAD = ['نام کالا', 'کد کالا', 'بارکد', 'واحد', 'تعداد در بسته'];
+
+test('pack column: only «how many in a box» is read, not the number of boxes or a stock column', () => {
+  const c = importer();
+  const at = head => c._svcImportHeaderMap(['نام کالا', head]).pack_qty;
+  for (const head of ['تعداد در بسته', 'تعداد در هر بسته', 'تعداد در كارتن', 'تعداد داخل جعبه', 'Pack Qty', 'qty per box']) assert.equal(at(head), 1, head);
+  for (const head of ['تعداد بسته', 'تعداد', 'موجودی', 'موجودی در بسته', 'بسته', 'واحد بسته‌بندی', 'قیمت در بسته']) assert.equal(at(head), -1, head);
+});
+
+test('pack column: fills existing items without the update tick, and never the price, stock or an existing pack', () => {
+  const c = importer([RIVET(), { id: 2, label: 'پیچ', sku: '7', price: 900, pack_qty: 100 }, { id: 3, label: 'نصب', item_kind: 'service', price: 5 }, { id: 4, label: 'مهره', price: 10 }]);
+  const rows = c.load([PACK_HEAD, ['میخ پرچ', '00501111', '', 'عدد', '۵۰۰'], ['پیچ', '7', '', '', 250], ['نصب', '', '', '', 12], ['مهره', '', '', '', '']]);
+  assert.deepEqual(rows.map(r => r.pack_qty), [500, 250, 0, 0]);
+  const res = c.save(rows);
+  assert.deepEqual([res.added, res.updated], [0, 1]);
+  assert.deepEqual(plain(c._db.package_types).map(t => [t.price, t.pack_qty || 0, t.stock_qty ?? null]), [[3680, 500, 6672], [900, 100, null], [5, 0, null], [10, 0, null]]);
+  assert.equal(c.save(c.load([PACK_HEAD, ['میخ پرچ', '00501111', '', '', 500]])).updated, 0, 'همان فایل دوباره چیزی را عوض نمی‌کند');
+  c.save(c.load([PACK_HEAD, ['پیچ', '7', '', '', 250]]), { update: true, fields: { price: true } });
+  assert.equal(c._db.package_types[1].pack_qty, 100, 'بدون تیک خودش عوض نمی‌شود');
+  c.save(c.load([PACK_HEAD, ['پیچ', '7', '', '', 250]]), { update: true, fields: { pack_qty: true } });
+  assert.equal(c._db.package_types[1].pack_qty, 250);
+});
+
+test('pack column: bad numbers are reported, 1 and empty are silent, new items keep it', () => {
+  const c = importer();
+  const rows = c.load([PACK_HEAD, ['الف', '1', '', '', 'پانصد'], ['ب', '2', '', '', 2.5], ['ج', '3', '', '', 1], ['د', '4', '', '', ''], ['ه', '5', '', '', 24]]);
+  assert.deepEqual(rows.map(r => [r.pack_qty, r.badPack]), [[0, 'پانصد'], [0, '2.5'], [0, ''], [0, ''], [24, '']]);
+  c.save(rows);
+  assert.deepEqual(plain(c._db.package_types).map(t => t.pack_qty || 0), [0, 0, 0, 0, 24]);
+});
+
+test('pack sheet: no price or stock column, likely boxed goods first, no services, and it reads back unchanged', () => {
+  const types = [{ id: 9, label: 'دریل', sku: '9', price: 5000000, stock_qty: 3 }, RIVET(), { id: 3, label: 'نصب', item_kind: 'service' }, { id: 4, label: 'چسب', unit: 'custom', unit_label: 'بسته', price: 1 }, { id: 5, label: 'واشر', barcode: EAN, price: 50, stock_qty: 900, pack_qty: 1000 }];
+  const c = importer(types);
+  const sheet = plain(c._packQtySheetRows(types));
+  assert.deepEqual(sheet, [['میخ پرچ', '00501111', '', '', ''], ['واشر', '', EAN, '', 1000], ['دریل', '9', '', '', '']]);
+  const back = c.load([PACK_HEAD, ...sheet]);
+  assert.deepEqual(back.map(r => [r.status, r.stock, r.price, c._svcImportFills(r)]), [['exists', null, 0, null], ['exists', null, 0, null], ['exists', null, 0, null]]);
+  assert.match(extract(finance, 'exportPackQtyExcel'), /\[\['نام کالا', 'کد کالا', 'بارکد', 'واحد', 'تعداد در بسته'\], \.\.\.rows\]/);
+});
+
+test('undo of an import puts the old pack back, and the text names only what is filled', () => {
+  const c = importer();
+  assert.equal(c._svcImportFillText([{ pack: true }]), 'تعداد در بسته');
+  assert.equal(c._svcImportFillText([{ barcode: true, sku: false }, { sku: true, pack: true }]), 'بارکد، کد و تعداد در بسته');
+  vm.runInContext(extract(finance, '_catalogUndoFields') + extract(finance, '_catalogUndoPatch'), c);
+  const before = c._catalogUndoFields(RIVET()), pt = { ...RIVET(), pack_qty: 500 };
+  assert.deepEqual(plain(c._catalogUndoPatch({ ...before, after: c._catalogUndoFields(pt) }, pt)), { pack_qty: 0 });
+  assert.equal(c._catalogUndoPatch({ ...before, after: c._catalogUndoFields(pt) }, { ...pt, pack_qty: 250 }), null);
 });
 
 test('second program: items known only by barcode are not added twice', () => {
