@@ -541,22 +541,30 @@ async function renderGuidePage() {
   setContent(`<div class="tp-guide" dir="rtl">
     <header class="tp-guide-head">
       <h2>✨ دستیار هوشمند</h2>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="tpGuideClear()">✨ گفتگوی جدید</button>
+      <button type="button" class="btn btn-ghost btn-sm" aria-controls="tp-guide-book" onclick="tpGuideToggleBook()">📖 راهنمای بخش‌ها (${fa(_tpGuideTopics().length)})</button>
+      <button type="button" class="btn btn-ghost btn-sm" id="tp-guide-video-btn" aria-controls="tp-guide-video" aria-expanded="false" onclick="tpGuideToggleVideo()" hidden>🎬 ویدیوهای آموزشی</button>
+    </header>
+    <div class="tp-guide-welcome" id="tp-guide-welcome">
+      <span aria-hidden="true">✨</span>
+      <h2>سلام${_sbUser?.name?.trim() ? ' ' + escapeHtml(_sbUser.name.trim()) : ''}! چطور کمکت کنم؟</h2>
       <p id="tp-guide-intro"></p>
       <div id="tp-guide-chips" class="tp-guide-chips" aria-label="پیشنهادهای شروع سریع"></div>
-      <div id="tp-guide-chat" class="tp-guide-chat" role="log" aria-live="polite"></div>
+    </div>
+    <div id="tp-guide-chat" class="tp-guide-chat" role="log" aria-live="polite"></div>
       <div class="tp-guide-ask">
-        <div class="tp-voice-field"><textarea id="tp-guide-q" class="form-textarea" data-voice rows="2" maxlength="1500" aria-label="سؤال، دستور یا جستجو در راهنما" oninput="tpGuideQuery(this.value)" onkeydown="tpGuideKey(event)">${escapeHtml(_tpGuideState.query)}</textarea></div>
-        <button type="button" class="btn btn-primary" id="tp-guide-send" onclick="tpGuideAsk()"${_tpGuideAi.guide ? '' : ' hidden'}>✨ بفرست</button>
+        <div class="tp-voice-field"><textarea id="tp-guide-q" class="form-textarea" data-voice rows="1" maxlength="1500" aria-label="سؤال، دستور یا جستجو در راهنما" oninput="tpGuideQuery(this.value)" onkeydown="tpGuideKey(event)">${escapeHtml(_tpGuideState.query)}</textarea></div>
+        <button type="button" class="btn btn-primary" id="tp-guide-send" onclick="tpGuideAsk()"${_tpGuideAi.guide ? '' : ' hidden'} title="ارسال پیام" aria-label="ارسال پیام">↑</button>
         <button type="button" class="btn btn-ghost" id="tp-guide-talk" onclick="tpGuideTalk()" hidden></button>
       </div>
       <p id="tp-guide-talk-note" class="tp-guide-note" role="status" hidden></p>
-    </header>
-    <div id="tp-guide-video"></div>
+    <div id="tp-guide-video" hidden></div>
     <details class="tp-guide-book" id="tp-guide-book">
       <summary><span aria-hidden="true">📖</span><b>کتابچهٔ راهنمای همهٔ بخش‌ها</b><small>(${fa(_tpGuideTopics().length)} مطلب)</small></summary>
       <div id="tp-guide-list"></div>
     </details>
   </div>`);
+  _tpGuideResize();
   _tpGuidePaintIntro();
   _tpGuidePaintChips();
   _tpGuidePaintChat();
@@ -572,9 +580,25 @@ async function renderGuidePage() {
 let _tpGuideAiKnown = false; // تا جواب سرور نیامده، کتابچه بی‌دلیل باز و بسته نشود
 let _tpGuideBookAuto = false; // برنامه بازش کرده، نه خود کاربر
 
+function tpGuideToggleVideo() {
+  const panel = document.getElementById('tp-guide-video');
+  panel.hidden = !panel.hidden;
+  document.getElementById('tp-guide-video-btn').setAttribute('aria-expanded', String(!panel.hidden));
+  if (!panel.hidden) {
+    document.getElementById('tp-guide-book').open = false;
+    panel.querySelector('details').open = true;
+  }
+}
+function tpGuideToggleBook() {
+  const book = document.getElementById('tp-guide-book');
+  book.open = !book.open;
+  _tpGuideBookAuto = false;
+  if (book.open && !document.getElementById('tp-guide-video').hidden) tpGuideToggleVideo();
+}
 function _tpGuideBookOpen() {
   const book = document.getElementById('tp-guide-book');
   if (!book || book.open) return;
+  if (document.getElementById('tp-guide-video')?.hidden === false) tpGuideToggleVideo();
   book.open = true;
   _tpGuideBookAuto = true;
 }
@@ -628,18 +652,43 @@ function _tpGuideQuickPrompts() {
   const asked = new Set(live.map(item => item.q));
   return [...live, ..._tpGuideGeneralPrompts().filter(item => !asked.has(item.q))].slice(0, 5);
 }
+function _tpGuideReportPrompts() {
+  return [
+    { type: 'sales_summary', metric: 'sales', label: '📊 فروش این ماه', q: 'فروش این ماه چقدره؟' },
+    { type: 'sales_summary', metric: 'expenses', label: '💸 هزینه این ماه', q: 'هزینه این ماه چقدره؟' },
+    { type: 'schedule_agenda', label: '⚡ کارهای امروز من', q: 'امروز چه کارهایی دارم؟' },
+    { type: 'top_debtors', label: 'بدهکاران اصلی', q: 'بدهکاران اصلی کیان؟' },
+    { type: 'upcoming_cheques', label: '🧾 چک‌های نزدیک', q: 'چک‌های این هفته را نشان بده' },
+    { type: 'schedule_agenda', label: 'کارهای عقب‌افتاده', q: 'کارهای عقب‌افتاده‌ام را نشان بده' },
+    { type: 'schedule_agenda', label: 'کارهای فردا', q: 'فردا چه کارهایی دارم؟' }
+  ].filter(item => !_tpQueryBlock(item.type, item));
+}
+function _tpGuideFollowUps(turn) {
+  if (!_tpGuideAi.guide || turn.state !== 'query' || !turn.query.view) return '';
+  const { type, params } = turn.query;
+  const items = _tpGuideReportPrompts().filter(item => item.q !== turn.q &&
+    (item.type !== type || type === 'schedule_agenda' || item.metric !== params.metric));
+  if (type === 'schedule_agenda') items.sort((a, b) => Number(b.type === type) - Number(a.type === type));
+  return '<div class="tp-guide-follow">' + items.slice(0, 3).map(item =>
+    '<button type="button" class="tp-guide-chip" onclick="tpGuideAsk(this.textContent)">' + escapeHtml(item.q) + '</button>'
+  ).join('') + '</div>';
+}
 function _tpGuideGeneralPrompts() {
   const hasSup = typeof _moduleEnabled === 'function' && _moduleEnabled('suppliers') && (typeof _teamCan !== 'function' || _teamCan('suppliers'));
   const hasPay = typeof _teamCan !== 'function' || _teamCan('payments');
   if (_tpGuideAi.guide) {
+    const prompts = _tpGuideReportPrompts();
+    if (!_tpActBlock('record_expense')) prompts.splice(4, 0, { label: '💸 ثبت سریع هزینه', q: 'می‌خواهم هزینه ثبت کنم' });
+    if (!_tpActBlock('create_todo')) prompts.push({ label: '✅ ثبت کار', q: 'می‌خواهم یک کار ثبت کنم' });
     return [
+      ...prompts,
       ...(hasPay ? [
         { label: '📊 فروش و دریافت این ماه', q: 'این ماه چقدر فروش و دریافت داشتیم؟' },
         { label: '🧾 چطور فروش چکی ثبت کنم؟', q: 'چطور فروش چکی ثبت کنم؟' },
       ] : []),
       ...(hasSup ? [{ label: '🏭 بدهی به تأمین‌کنندگان کجاست؟', q: 'بدهی به تأمین‌کنندگان را از کجا ببینم؟' }] : []),
       ...(hasPay ? [{ label: '🔔 یادآوری‌های پرداخت کجاست؟', q: 'یادآوری‌های پرداخت و مانده حساب‌ها کجاست؟' }] : []),
-      { label: '⚡ کارهای امروز من', q: 'امروز چه کارهایی دارم؟' },
+      ..._tpGuideTopics().slice(0, 4).map(topic => ({ label: _tpGuideText(topic.title), q: 'چطور ' + _tpGuideText(topic.title) + '؟' })),
     ];
   }
   return [
@@ -660,6 +709,8 @@ function _tpGuidePaintChips() {
   // چیپ زده‌شده همان است که روی صفحه بود، حتی اگر داده در این فاصله عوض شده باشد.
   const items = _tpGuideChips = turns.length ? [] : _tpGuideQuickPrompts();
   box.hidden = !items.length;
+  const welcome = document.getElementById('tp-guide-welcome');
+  if (welcome) welcome.hidden = !!turns.length;
   box.innerHTML = items.map((item, idx) =>
     `<button type="button" class="tp-guide-chip" onclick="tpGuidePickPrompt(${idx})">${escapeHtml(item.label)}</button>`
   ).join('');
@@ -680,7 +731,7 @@ function _tpGuidePaintIntro() {
   const input = document.getElementById('tp-guide-q');
   if (!intro || !input) return;
   intro.textContent = _tpGuideAi.guide
-    ? 'بپرس چطور کاری را انجام بدهی، از وضعیت کسب‌وکارت بپرس، یا دستور بده تا فرمش را پر کنم. تا خودت تأیید نکنی چیزی ثبت نمی‌شود.'
+    ? 'بپرس چطور کاری را انجام بدهی، گزارش بخواه یا با صدا فرم‌ها را پر کن.'
     : 'بنویس یا بگو چه کاری می‌خواهی انجام بدهی؛ «نشانم بده» همان‌جا را در برنامه باز می‌کند.';
   input.placeholder = _tpGuideAi.guide ? 'مثلاً: این ماه چقدر فروختیم؟ یا: مریم ۵ میلیون واریز کرد' : 'مثلاً: چطور چک ثبت کنم؟';
 }
@@ -712,6 +763,7 @@ function tpGuideQuery(value) {
   _tpGuideState.open = '';
   _tpGuidePaint();
   _tpGuideSyncBook();
+  _tpGuideResize();
 }
 function _tpGuidePaint() {
   const list = document.getElementById('tp-guide-list');
@@ -757,6 +809,12 @@ function _tpGuideTopicHtml(topic, open) {
 // info: پیام خود برنامه (نداشتن دسترسی یا انصراف) · action: کارت دستور · query: کارت گزارش
 let _tpGuideChat = { user: '', turns: [] }; // { q, a, topics, state: 'wait' | 'ok' | 'none' | 'error' | 'info' | 'action' | 'query', error, act, query, local }
 
+function _tpGuideResize() {
+  const input = document.getElementById('tp-guide-q');
+  if (!input?.style) return;
+  input.style.blockSize = 'auto';
+  input.style.blockSize = input.scrollHeight + 'px';
+}
 function tpGuideKey(event) {
   if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
   event.preventDefault();
@@ -783,8 +841,8 @@ async function tpGuideAsk(again) {
   turns.push(turn);
   if (turns.length > 20) turns.shift();
   tpGuideStopSpeak();
-  tpGuideQuery('');
   if (input) input.value = '';
+  tpGuideQuery('');
   _tpGuidePaintChat(true);
   // تشخیص محلی پیامک بانکی (بدون ارسال به هوش مصنوعی و بدون خروج اطلاعات حساب)
   if (/(?:مانده|موجودی|بانک\s+\S+|حساب[:\s\d۰-۹]|پایا|ساتنا|شبا|شماره\s*پیگیری|کارت\s*[:\d۰-۹])/.test(q) && /[\d۰-۹]{4,}/.test(q)) {
@@ -906,21 +964,26 @@ function _tpGuidePaintChat(scroll) {
   const turns = _tpGuideTurns();
   box.innerHTML = turns.map((turn, i) => {
     const topics = turn.topics.map(id => TP_GUIDE.find(topic => topic.id === id)).filter(Boolean);
-    const text = turn.state === 'wait' ? '<span class="tp-guide-wait">در حال پیدا کردن جواب…</span>'
+    if (turn.state === 'none' && _tpGuideAi.guide && !topics.some(topic => topic.id === 'ai-reports')) {
+      const reports = _tpGuideTopics().find(topic => topic.id === 'ai-reports');
+      if (reports) topics.unshift(reports);
+    }
+    const text = turn.state === 'wait' ? '<span class="tp-guide-wait">در حال بررسی<span aria-hidden="true"><i></i><i></i><i></i></span></span>'
       : turn.state === 'action' ? _tpActCardHtml(turn, i)
       : turn.state === 'query' ? _tpQueryCardHtml(turn, i)
       : turn.state === 'ok' || turn.state === 'info' ? _tpGuideHtml(turn.a).replace(/\n/g, '<br>')
-        : escapeHtml((turn.state === 'error' ? turn.error : 'جواب این سؤال در راهنما نبود.') + (topics.length ? ' شاید این‌ها کمک کند:' : turn.state === 'none' ? ' با کلمه‌های دیگری بپرس.' : ''));
+        : escapeHtml(turn.state === 'error' ? turn.error : topics.some(topic => topic.id === 'ai-reports')
+          ? 'این موضوع خارج از راهنمای بخش‌هاست. می‌توانی درباره وضعیت کسب‌وکارت بپرسی و گزارش داده‌های خودت را ببینی.'
+          : 'این موضوع خارج از راهنمای بخش‌هاست. می‌توانی سؤال را با جزئیات بیشتری بپرسی.');
     const buttons = topics.map(topic => (topic.go && !_tpGuideOff(topic)
       ? `<button type="button" class="btn btn-ghost btn-sm" onclick="tpGuideShow('${topic.id}','chat')">👁 ${_tpGuideText(topic.title)}</button>`
-      : `<button type="button" class="btn btn-ghost btn-sm" onclick="tpGuideOpen('${topic.id}')">📖 ${_tpGuideText(topic.title)}</button>`)).join('');
+      : `<button type="button" class="btn ${turn.state === 'none' && topic.id === 'ai-reports' ? 'btn-primary' : 'btn-ghost'} btn-sm" onclick="tpGuideOpen('${topic.id}')">📖 ${_tpGuideText(topic.title)}</button>`)).join('');
     const speak = turn.state === 'ok' && _tpGuideCanSpeak() ? `<button type="button" class="btn btn-ghost btn-sm" onclick="tpGuideSpeak(${i})">${_tpGuidePlaying?.turn !== turn ? '🔊 بخوان' : _tpGuidePlaying.state === 'load' ? '⏳ آماده کردن صدا…' : '⏹ قطع صدا'}</button>` : '';
     const retry = turn.state === 'error' ? `<button type="button" class="btn btn-ghost btn-sm" onclick="tpGuideRetry()">دوباره بپرس</button>` : '';
     return `${turn.q ? `<div class="tp-guide-q">${escapeHtml(turn.q)}</div>` : ''}
-      <div class="tp-guide-a${turn.state === 'action' || turn.state === 'query' ? ' is-act' : ''}">${text}${buttons || speak || retry ? `<div class="tp-guide-acts">${buttons}${speak}${retry}</div>` : ''}</div>${turn.group && turns[i + 1]?.group !== turn.group ? _tpActAllHtml(turns.findIndex(row => row.group === turn.group)) : ''}`;
-  }).join('') + (turns.length ? '<button type="button" class="tp-guide-clear" onclick="tpGuideClear()">پاک کردن گفتگو</button>' : '');
-  // کادر سؤال پایین صفحه بماند تا آخرین جواب درست بالای آن دیده شود.
-  if (scroll) document.querySelector('.tp-guide-ask')?.scrollIntoView({ block: 'end' });
+      <div class="tp-guide-a${turn.state === 'action' || turn.state === 'query' ? ' is-act' : ''}">${text}${buttons || speak || retry ? `<div class="tp-guide-acts">${buttons}${speak}${retry}</div>` : ''}</div>${_tpGuideFollowUps(turn)}${turn.group && turns[i + 1]?.group !== turn.group ? _tpActAllHtml(turns.findIndex(row => row.group === turn.group)) : ''}`;
+  }).join('');
+  if (scroll) box.scrollTop = box.scrollHeight;
 }
 function tpGuideRetry() {
   const last = _tpGuideTurns().at(-1);
@@ -929,12 +992,21 @@ function tpGuideRetry() {
 function tpGuideClear() {
   tpGuideStopTalk();
   tpGuideStopSpeak();
-  _tpGuideChat.turns = _tpGuideChat.turns.filter(turn => turn.state === 'wait');
+  _tpGuideChat.turns = [];
+  const input = document.getElementById('tp-guide-q');
+  if (input) {
+    input.value = '';
+    tpGuideQuery('');
+    const book = document.getElementById('tp-guide-book');
+    if (book && _tpGuideAi.guide) book.open = false;
+    if (document.getElementById('tp-guide-video')?.hidden === false) tpGuideToggleVideo();
+  }
   _tpGuidePaintChat();
 }
 function tpGuideOpen(id) {
   const input = document.getElementById('tp-guide-q');
   if (input) input.value = '';
+  _tpGuideResize();
   _tpGuideState.query = '';
   _tpGuideState.open = id;
   _tpGuidePaint();
@@ -2151,7 +2223,9 @@ function _tpGuidePaintTalk() {
   if (!button || !note) return;
   const talk = _tpGuideTalking;
   button.hidden = !talk && !(_tpGuideAi.guide && _tpGuideCanSpeak());
-  button.textContent = talk ? '⏹ پایان گفتگو' : '🎙 گفتگوی صوتی';
+  button.title = talk ? 'پایان گفتگو' : 'گفتگوی صوتی زنده';
+  button.setAttribute('aria-label', button.title);
+  button.textContent = talk ? '⏹' : '▂▅▇▃▆▂';
   button.setAttribute('aria-pressed', talk ? 'true' : 'false');
   note.hidden = !talk;
   note.textContent = !talk ? '' : talk.step === 'listen' ? '🔴 سؤال یا دستورت را بگو و بعد «⏹ پایان ضبط» را بزن.'
@@ -2199,7 +2273,7 @@ async function tpGuideTalk() {
       const turn = _tpGuideTurns().at(-1);
       if (!live() || turn?.state === 'error') return;
       step('speak');
-      const said = await _tpGuideSay(turn.a ? turn : { a: 'جواب این سؤال در راهنما نبود. با کلمه‌های دیگری بپرس.' });
+      const said = await _tpGuideSay(turn.a ? turn : { a: 'این موضوع خارج از راهنمای بخش‌هاست. می‌توانی سؤال را با جزئیات بیشتری بپرسی.' });
       // بعد از کارت، نوبت بررسی و لمس دکمه است؛ میکروفون دوباره روشن نمی‌شود.
       if (!said || turn.state === 'action') return;
     }
@@ -2367,6 +2441,10 @@ function _tpGuidePaintVideo() {
       <input class="form-input" id="admin-video-url" dir="ltr" aria-label="لینک ویدیو" placeholder="https://" value="${escapeAttrGuide(url)}">
       <button type="button" class="btn btn-primary btn-sm" onclick="saveGuideVideo(this)">ذخیره برای همه</button></div></details>`;
   box.innerHTML = player + editor;
+  const button = document.getElementById('tp-guide-video-btn');
+  button.hidden = !player && !editor;
+  button.textContent = admin ? '🎬 ویدیوهای آموزشی' : '🎬 ویدیوی آموزشی';
+  if (button.hidden && !box.hidden) tpGuideToggleVideo();
 }
 async function saveGuideVideo(button) {
   if (button.disabled) return;
