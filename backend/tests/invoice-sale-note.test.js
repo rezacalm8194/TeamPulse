@@ -21,7 +21,7 @@ function setup({ canWrite = true, value = '  رنگ روشن \n دوست دار�
     document: { getElementById: id => (id === 'invoice-sale-note-text' ? input : box) },
     customerContactHistory: s => s.contact_history || [], _teamCanWriteOwnerStudents: () => canWrite, _teamEmail: () => 'a@b.c',
     _invoiceText: v => v, escapeHtml: s => String(s).replace(/</g, '&lt;'), showToast: (_, kind) => calls.toasts.push(kind),
-    _queueStudentRow: s => calls.queued.push(s.id), _save: () => { calls.saved++; },
+    _isAnonymousStudent: s => s.name === 'مشتری گذری', _queueStudentRow: s => calls.queued.push(s.id), _save: () => { calls.saved++; },
   });
   vm.runInContext(code, c);
   return { c, calls, input, box };

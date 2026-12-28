@@ -26,7 +26,7 @@ function load(db = {}, els = {}) {
   vm.runInContext(read('app-allocations.js') + ['_packagePaymentDueDate', '_packageDefersUntilDue', '_packageChargeDate', '_isPackageChargeable', '_saleBalances',
     'uniquePaymentPackageOptions', 'paymentPackageOptionsHtml', '_receiptSaleRows', '_receiptSaleOptionsHtml', 'onReceiptSaleChange', '_receiptSaleFill',
     'fillReceiptSaleBalance', '_setReceiptCurrency', '_syncReceiptSaleFill', '_receiptMethodChipsHtml', 'selectReceiptMethodChip', '_receiptTracking',
-    '_noteWithTracking', '_receiptMessageText', '_receiptMessageSign', '_openReceiptMessage'].map(fn).join('') +
+    '_noteWithTracking', '_receiptMessageText', '_receiptMessageSign', '_isWalkInStudent', '_isAnonymousStudent', '_openReceiptMessage'].map(fn).join('') +
     ['_receiptPayPrefix', '_RECEIPT_METHOD_PRESETS', '_RECEIPT_TRACKED_METHODS'].map(line).join(''), context);
   return context;
 }
