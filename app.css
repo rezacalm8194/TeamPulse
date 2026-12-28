@@ -10388,6 +10388,19 @@ body:has(#tp-scan-overlay) #tp-dialog-root { z-index: 100600; }
 .np-cart-chip-x:hover { color: var(--red); }
 .np-qty-stepper { display: inline-flex; align-items: center; gap: 2px; flex: 0 0 auto; }
 .np-qty-btn { display: inline-flex; align-items: center; justify-content: center; inline-size: 26px; block-size: 28px; border-radius: 7px; border: 1px solid var(--border); background: var(--bg3); color: var(--text); font-size: 15px; font-weight: 700; line-height: 1; cursor: pointer; padding: 0; touch-action: manipulation; }
+.np-pack-btn { min-block-size: 28px; padding-block: 0; padding-inline: 8px; border: 1px dashed var(--accent); border-radius: 7px; background: transparent; color: var(--text); font: inherit; font-size: 11.5px; white-space: nowrap; cursor: pointer; }
+.np-svc-more { display: block; margin-block-start: 6px; color: var(--text2); font-size: 12px; }
+.np-svc-more[hidden] { display: none; }
+.np-svc-row:not(.is-on) .np-pack-btn { display: none; }
+.invoice-pack { display: inline-flex; align-items: center; gap: 6px; margin-inline-start: 6px; }
+.tp-pack-dialog .tp-dialog-actions { flex-direction: column; align-items: stretch; }
+.sup-pack-wrap { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text2); white-space: nowrap; }
+.sup-pack-inline { inline-size: 110px; }
+/* تعداد ۴ و ۵ رقمی باید کامل دیده شود؛ بریدن ۵۰۰ به ۵۰ یعنی اشتباه در پول */
+.np-svc-row.has-pack.is-on { flex-wrap: wrap; }
+.np-svc-row.has-pack.is-on .pkg-check { flex: 1 1 100%; }
+.np-svc-row.has-pack .np-svc-qty { inline-size: 74px; flex: 0 0 74px; }
+@media (max-width: 768px) { .np-svc-row.has-pack .np-pack-btn { flex: 1 1 100%; } }
 .np-qty-btn:active { background: var(--accent); color: #fff; border-color: var(--accent); }
 #np-due-wrap[hidden] { display: none !important; }
 .detail-row.is-final-total { font-weight: 800; font-size: .96rem; border-block-start: 1px solid var(--border2); padding-block-start: .55rem; margin-block-start: .25rem; }

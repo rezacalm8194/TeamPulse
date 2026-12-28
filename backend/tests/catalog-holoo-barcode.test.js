@@ -22,7 +22,7 @@ function extract(source, name) {
 
 const CODES = ['_serviceLabelKey', '_serviceMergeKey', '_normalizeCatalogSku', '_normalizeCatalogBarcode', '_applyPkgTypeBarcode', '_scannedCodeField', '_catalogCodeIndex', '_pkgTypeSku', '_pkgTypeSkuPatch', '_skuKey',
   '_findProductBySku', '_findProductByBarcode', '_pkgTypePrice', '_pkgTypeUnitKind', '_pkgTypeUnitPatch', '_pkgTypeItemKind', '_pkgTypeItemKindPatch', '_pkgTypeCategory', '_pkgTypeCategoryPatch', '_pkgTypeImage', '_pkgTypeImagePatch',
-  '_stockQty', '_pkgTypeStockPatch', '_applyPkgTypeStockPatch', '_mergeDuplicatePackageTypes'];
+  '_stockQty', '_pkgTypeStockPatch', '_applyPkgTypeStockPatch', '_stockParseQty', '_packQty', '_applyPkgTypePack', '_mergeDuplicatePackageTypes'];
 
 function importer(types = []) {
   const ctx = vm.createContext({ _db: { package_types: types, packages: [] }, PKG_TYPES: types, _P: v => v, _save() { ctx.saves++; }, saves: 0, _forceNextServerSync() {}, console,
@@ -184,22 +184,23 @@ class El {
   focus() {}
 }
 
-function scanner(form, types, { staff = false } = {}) {
+function scanner(form, types, { staff = false, answers = [] } = {}) {
   const els = { [form === 'sale' ? 'np-svc-list' : 'invoice-lines']: new El('DIV') };
   const box = Object.values(els)[0];
-  const log = { toasts: [], beeps: [], unknown: [] };
+  const log = { toasts: [], beeps: [], unknown: [], asked: [] };
   const ctx = vm.createContext({
     console, window: {}, Event: class {}, setTimeout() {}, fa: String, fmt: String, enDigits: String, _db: { package_types: types }, HW_SCAN_MAX_GAP: 0, HW_SCAN_AVG_GAP: 0,
     document: { getElementById: id => els[id] || null, querySelector: sel => (/data-type-id="(\d+)"/.test(sel) ? box.children.find(r => r.dataset.typeId === /data-type-id="(\d+)"/.exec(sel)[1]) || null : box), querySelectorAll: () => box.children.map(f => f.cells['[data-invoice-line="type_id"]']) },
     showToast: (...a) => log.toasts.push(a), _playScanBeep: ok => log.beeps.push(ok), openBarcodeScannerModal: o => log.unknown.push(o), _teamAccessSession: () => staff, _tpScanPaused: false, _barcodeDetected: (...a) => log.camera = a,
-    _invoiceText: fa => fa, updateNewPurchaseSummary() {}, refreshInvoiceTotals() {}, _closeInvoiceLookup() {}, _invoiceQuantityInput: String, filterNewPurchaseServices() {},
+    _saleCustomerPriceTier: () => 'retail', _invoiceActivePriceTier: () => 'retail', _mainCurrency: () => 'تومان', _packageTypesList: () => types, _moneyLabel: (n, cur) => n + ' ' + cur,
+    _tpDialog: async d => { log.asked.push(d); return answers.shift(); }, _invoiceText: fa => fa, updateNewPurchaseSummary() {}, refreshInvoiceTotals() {}, _closeInvoiceLookup() {}, _invoiceQuantityInput: String, filterNewPurchaseServices() {},
     setNewPurchaseServiceChecked: (id, on) => { box.children.find(r => r.dataset.typeId === String(id)).cells['.np-svc-cb'].checked = on; },
     selectInvoiceLookup: async (input, id) => { input.dataset.selected = String(id); input.value = types.find(t => t.id === id).label; },
     addInvoiceLine: () => { box.children.push(line()); box.lastElementChild = box.children.at(-1); },
   });
-  vm.runInContext(['_normalizeCatalogSku', '_normalizeCatalogBarcode', '_skuKey', '_findProductBySku', '_findProductByBarcode', 'invoiceQuantityThousandths', '_npPickByBarcode', 'onNewPurchaseFilterKeydown', 'addInvoiceLineByBarcode', 'addInvoiceLineByProduct', '_flashScannedRow',
+  vm.runInContext(['_normalizeCatalogSku', '_normalizeCatalogBarcode', '_skuKey', '_findProductBySku', '_findProductByBarcode', 'invoiceQuantityThousandths', '_npPickByBarcode', 'onNewPurchaseFilterKeydown', 'addInvoiceLineByBarcode', 'addInvoiceLineByProduct', '_flashScannedRow', '_stockParseQty', '_packQty', '_rememberPackStep', '_askPackStep', '_npScanPick', '_npRow', '_pkgTypeUnitKind', '_pkgTypeUnitLabel', '_pkgTypePrice', '_pkgTypeEffectivePrice',
     '_looksLikeBarcode', '_scanQuickAddFor', '_openUnknownBarcode', '_hwScanForm', '_hwScanField', '_hwScanChar', '_hwScanKeydown', '_hwScanRestore', '_hwScanSubmit'].map(n => extract(app, n)).join('\n')
-    + '\nvar _hwScan = null; ' + app.match(/^const HW_SCAN_MAX_GAP = \d+/m)[0].replace('const ', '') + '; ' + app.match(/^const HW_SCAN_AVG_GAP = \d+/m)[0].replace('const ', ''), ctx);
+    + '\nvar _packAsking = false, _hwScan = null; ' + app.match(/^const HW_SCAN_MAX_GAP = \d+/m)[0].replace('const ', '') + '; ' + app.match(/^const HW_SCAN_AVG_GAP = \d+/m)[0].replace('const ', ''), ctx);
   function line() {
     const fieldset = new El('FIELDSET');
     const input = new El('INPUT', { dataset: { invoiceLookup: 'product', selected: '' }, within: 'invoice-lines', fieldset });
@@ -325,6 +326,36 @@ test('invoice: a code typed in the product box uses the same path, and a full in
   c.addInvoiceLine = () => {};
   await c.type(SHORT);
   assert.deepEqual([c.lines(), c.log.beeps], [[['1', '1']], [true, false]]);
+});
+
+const BOX = () => [{ id: 1, label: 'میخ پرچ', sku: '00501111', price: 3680, pack_qty: 500 }, { id: 2, label: 'فنجان', barcode: SHORT }];
+
+test('a label on a box of 500: the scan asks once per form, then repeats the same choice', async () => {
+  for (const form of ['sale', 'invoice']) {
+    const c = scanner(form, BOX(), { answers: ['pack'] });
+    const rows = () => (form === 'sale' ? c.cart() : c.lines());
+    await c.type('00501111');
+    assert.deepEqual(rows(), [['1', '500']], form);
+    assert.match(c.log.asked[0].message, /هر بسته 500 عدد است/);
+    assert.deepEqual(plain(c.log.asked[0].buttons.map(b => b.value)), ['pack', 'one', 'cancel']);
+    assert.match(c.log.asked[0].buttons[0].label, /1840000 تومان/);
+    assert.match(c.log.asked[0].buttons[1].label, /3680 تومان/);
+    await c.type('00501111');
+    await c.type(SHORT);
+    assert.deepEqual([rows(), c.log.asked.length], [[['1', '1000'], ['2', '1']], 1], form);
+  }
+});
+
+test('one piece, or no answer: one is added, or nothing and no beep', async () => {
+  for (const form of ['sale', 'invoice']) {
+    const one = scanner(form, BOX(), { answers: ['one'] });
+    await one.type('00501111');
+    await one.type('00501111');
+    assert.deepEqual([form === 'sale' ? one.cart() : one.lines(), one.log.asked.length], [[['1', '2']], 1]);
+    const none = scanner(form, BOX(), { answers: ['cancel'] });
+    await none.type('00501111');
+    assert.deepEqual([form === 'sale' ? none.cart() : none.lines(), none.log.beeps, none.log.unknown.length], [form === 'sale' ? [] : [['', '1']], [], 0]);
+  }
 });
 
 test('unknown barcode: a clear message and a quick form with the code; staff only get the message', async () => {

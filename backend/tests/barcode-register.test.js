@@ -138,7 +138,7 @@ test('unknown barcode in a sale: an existing item gets the barcode and joins the
   const c = load();
   const added = [];
   c.addInvoiceLineByProduct = async pt => { added.push(pt.id); return true; };
-  c._npPickByBarcode = code => { added.push(code); return { ok: true }; };
+  c._npScanPick = async code => { added.push(code); return { ok: true }; };
   assert.equal(await c._scanQuickAddFor('invoice')(EAN, '', 0, '3'), true);
   assert.deepEqual([added, c.codes()[3]], [[3], EAN]);
   assert.equal(await c._scanQuickAddFor('sale')('777777777', '', 0, '2'), true);
@@ -148,7 +148,7 @@ test('unknown barcode in a sale: an existing item gets the barcode and joins the
 test('unknown barcode and an item with another barcode (a carton): add once, replace, or nothing', async () => {
   for (const [answer, ok, code] of [['once', true, EAN2], ['replace', true, EAN], ['cancel', false, EAN2]]) {
     const c = load(GOODS(), [answer]);
-    c._npPickByBarcode = value => ({ ok: value === code });
+    c._npScanPick = async value => ({ ok: value === code });
     assert.equal(await c._scanQuickAddFor('sale')(EAN, '', 0, '4'), ok, answer);
     assert.equal(c.codes()[4], code, answer);
   }

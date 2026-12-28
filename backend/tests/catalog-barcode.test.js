@@ -28,7 +28,7 @@ function load(types = [], extra = {}) {
   const api = app.slice(app.indexOf('  packageTypes: {\n'), app.indexOf('\n  families: {', app.indexOf('  packageTypes: {\n')));
   vm.runInContext([
     ...['escapeHtml', '_serviceLabelKey', '_serviceMergeKey', '_normalizeCatalogSku', '_normalizeCatalogBarcode', '_applyPkgTypeBarcode', '_scannedCodeField', '_catalogCodeIndex', '_pkgTypeSku', '_pkgTypeSkuPatch', '_skuKey', '_findProductBySku', '_findProductByBarcode',
-      '_pkgTypePrice', '_pkgTypeUnitKind', '_pkgTypeUnitPatch', '_pkgTypeItemKind', '_pkgTypeItemKindPatch', '_pkgTypeCategory', '_pkgTypeCategoryPatch', '_pkgTypeImage', '_pkgTypeImagePatch', '_stockQty', '_pkgTypeStockPatch', '_applyPkgTypeStockPatch', '_mergeDuplicatePackageTypes',
+      '_pkgTypePrice', '_pkgTypeUnitKind', '_pkgTypeUnitPatch', '_pkgTypeItemKind', '_pkgTypeItemKindPatch', '_pkgTypeCategory', '_pkgTypeCategoryPatch', '_pkgTypeImage', '_pkgTypeImagePatch', '_stockQty', '_pkgTypeStockPatch', '_applyPkgTypeStockPatch', '_stockParseQty', '_packQty', '_applyPkgTypePack', '_mergeDuplicatePackageTypes',
       '_saleMatchesSearchQuery', '_invoiceSearchKey', '_invoiceLookupRows', '_invoiceLookupMatches'].map(n => extract(app, n)),
     ...['_svcImportNumber', '_svcImportUnit', '_svcImportHeadText', '_svcImportHeaderMap', '_svcImportHeaderIndex', '_svcImportCode', '_svcImportFromRows', '_svcImportMergeDups', '_importSourceOf', '_importNamesAlike', '_svcImportSecondSource', '_svcImportSkuConflicts', '_svcImportBarcodeConflictsHtml', '_svcImportRowHasSelectedChange',
       '_findDuplicateBarcodeItem', '_catalogUndoFields', '_catalogUndoPatch'].map(n => extract(finance, n)),

@@ -1804,7 +1804,8 @@ async function applySaleVoice(button) {
     }
 
     // ۲) کالاها و خدمات
-    const svcRows = [...document.querySelectorAll('#np-svc-list .np-svc-row')];
+    // از خود فهرست کالا، نه ردیف‌های روی صفحه؛ در فهرست بزرگ همه ردیف‌ها ساخته نمی‌شوند.
+    const svcRows = _packageTypesList().map(pt => ({ id: pt.id, dataset: { label: pt.label || '' } }));
     const matchRow = line => {
       const candidates = [line.catalog_name, line.name].filter(Boolean);
       for (const cand of candidates) {
@@ -1829,7 +1830,8 @@ async function applySaleVoice(button) {
     let estTotal = 0;
     const unmatched = [];
     for (const line of invoice.lines) {
-      const row = matchRow(line);
+      const hit = matchRow(line);
+      const row = hit ? _npRow(hit.id) : null;
       const qty = line.quantity != null ? line.quantity : 1;
       if (row) {
         const cb = row.querySelector('.np-svc-cb');

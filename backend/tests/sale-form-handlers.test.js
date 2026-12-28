@@ -22,7 +22,8 @@ test('a typed payment stops the automatic full payment', () => {
 });
 
 test('a product added from the scanner has the fields the sale is read from', () => {
-  assert.match(fn('_npPickByBarcode'), /insertAdjacentHTML\('afterbegin', _npServiceRowHtml\(found\)\)/);
+  assert.match(fn('_npPickByBarcode'), /const row = _npRow\(found\.id\);/);
+  assert.match(fn('_npRow'), /insertAdjacentHTML\('afterbegin', _npServiceRowHtml\(pt\)\)/);
   const row = fn('_npServiceRowHtml');
   for (const cls of ['np-svc-cb', 'np-svc-qty', 'np-svc-amount', 'np-svc-currency']) {
     assert.match(fn('collectNewPurchaseServices'), new RegExp(`\\.${cls}'`));
@@ -39,7 +40,7 @@ test('coming back from the invoice keeps the price and currency of each item', a
     window: {}, document: { getElementById: () => null, querySelector: s => (s.includes('data-type-id="11"') ? row : null) },
     openNewPurchase: async () => {}, updateNewPurchaseSummary() {}, enDigits: String, fmt: String, packageTypeDefaultPrice: () => 100,
   });
-  vm.runInContext(['setNewPurchaseServiceChecked', '_restoreNewPurchaseSnapshot'].map(fn).join('\n'), c);
+  vm.runInContext(['_npRow', 'setNewPurchaseServiceChecked', '_restoreNewPurchaseSnapshot'].map(fn).join('\n'), c);
   const back = async unit_price => { await c._restoreNewPurchaseSnapshot({ services: [{ type_id: 11, quantity: 3, unit_price, currency: 'USD' }] }); return Object.values(cells).slice(0, 4).map(x => x.value || x.checked); };
   assert.deepEqual(await back(250), [true, '250', '3', 'USD']);
   await back(0);
