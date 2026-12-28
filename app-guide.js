@@ -1026,6 +1026,17 @@ async function tpGuideAsk(again) {
     // اگر متن مدل با راهنما نخواند، سرور آن را خالی می‌کند و قدم‌های خود راهنما می‌آید.
     turn.a = body.found ? body.answer || (main ? _tpGuideText(main.steps.map((step, i) => fa(i + 1) + '. ' + step).join('\n')) : '') : '';
     if (!turn.a) turn.state = 'none';
+    if (turn.state === 'none') {
+      try {
+        const uni = await _TP_QUERY_RUN.universal_search({ q });
+        if (uni && uni.rows.length) {
+          turn.query = { type: 'universal_search', params: { q }, issues: [], view: uni, at: new Date() };
+          turn.state = 'query';
+          turn.local = uni.say + '.';
+          turn.a = 'موارد مرتبط در داده‌هایت پیدا شد و روی صفحه می‌بینی.';
+        }
+      } catch (_) {}
+    }
   } else {
     turn.state = 'error';
     turn.error = body?.error === 'daily_limit' ? 'سؤال‌های امروزت تمام شد؛ فردا دوباره می‌توانی بپرسی.'
@@ -1783,6 +1794,7 @@ const TP_QUERIES = {
   payment_reminders: { icon: '🔔', name: 'یادآوری‌های پرداخت', mod: 'dashboard', can: () => _teamPerm('reminders') },
   session_notes: { icon: '📝', name: 'یادداشت {جلسات} {مشتری}', mod: 'sessions', can: () => _teamPerm('sessions') },
   knowledge_search: { icon: '💡', name: 'مرکز دانش', mod: 'instructions', can: () => _teamPerm('instructions') },
+  universal_search: { icon: '🔎', name: 'جستجوی هوشمند در داده‌ها', mod: '', can: () => true },
   trace_cheque: { icon: '🔎', name: 'ردیابی چک', mod: 'dashboard', can: () => _teamPerm('payments') },
 };
 // _teamCan('suppliers') برای «فروش و دریافت» هم باز است، ولی سرور چک‌های پرداختی را فقط با این دسترسی‌ها می‌فرستد.
@@ -1793,7 +1805,7 @@ function _tpQueryBlock(type, params) {
   if (!spec) return 'این گزارش را هنوز بلد نیستم.';
   const name = type === 'schedule_agenda' && params.scope === 'sessions' ? _tpGuideText('{جلسات}') : _tpGuideText(spec.name);
   if (!spec.can(params)) return `برای «${name}» دسترسی نداری. صاحب حساب می‌تواند این دسترسی را به تو بدهد.`;
-  if (!_moduleEnabled(spec.mod)) {
+  if (spec.mod && !_moduleEnabled(spec.mod)) {
     return `بخش لازم برای «${name}» خاموش است. ` + (_isTeamGuest() ? 'صاحب حساب می‌تواند روشنش کند.' : 'از تنظیمات، «بخش‌های اختیاری» روشنش کن.');
   }
   return '';
@@ -2032,11 +2044,18 @@ const _TP_QUERY_RUN = {
     );
     const folderNames = new Map(all.map(item => [String(item.id), String(item.title || '').trim()]));
     const docs = all.filter(item => !((item.type === 'category' || item.type === 'kcategory') && !String(item.content || '').trim()));
-    const stripHtml = value => String(value || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    const stripHtml = value => String(value || '')
+      .replace(/^\s*---[\s\S]*?---\s*/, ' ')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/[#*_`]+/g, ' ')
+      .replace(/\s+/g, ' ').trim();
     const rawWords = _tpActWords(topic || '');
-    const generic = new Set(['یادداشت', 'مطلب', 'نوشته', 'فایل', 'متن']);
-    const qWords = rawWords.filter(w => !generic.has(w));
-    const searchWords = qWords.length ? qWords : rawWords;
+    const stop = new Set(('یادداشت مطلب نوشته فایل متن نظر یک یه چه چی چیه چیست باید داشته باشه باشد این آن چیزیه چیز قبلا قبلاً ' +
+      'ثبتش ثبت کردم کرده شده هست است بود دارم داشتم برای توی تو در از با به که من ما شما رو را هم خیلی فقط برام بگو بفرست بیار').split(' '));
+    const softGeneric = new Set(['دستورالعمل', 'دستورالعملی', 'دستورالعملهای', 'قانون', 'قوانین', 'روش', 'راهنما']);
+    const qWords = rawWords.filter(w => w.length >= 2 && !stop.has(w));
+    const searchWords = qWords.length ? qWords : rawWords.filter(w => w.length >= 2);
+    const hasSpecific = searchWords.some(w => !softGeneric.has(w));
     const matchWord = (qw, ow) => {
       if (ow === qw || ow.startsWith(qw) || (qw.length >= 4 && qw.startsWith(ow))) return 1;
       const pq = _tpActPhonetic(qw), po = _tpActPhonetic(ow);
@@ -2046,26 +2065,43 @@ const _TP_QUERY_RUN = {
     };
     let ranked = docs.map(item => {
       const titleText = String(item.title || '').trim();
+      const folderText = item.parent_id ? (folderNames.get(String(item.parent_id)) || '') : '';
       const bodyText = stripHtml([item.content, item.extra_note].filter(Boolean).join(' '));
       const tagsText = Array.isArray(item.tags) ? item.tags.join(' ') : '';
       let score = 0;
       let matched = 0;
+      let titleHits = 0;
       if (searchWords.length) {
         const tWords = _tpActWords(titleText);
-        const tagWords = _tpActWords(tagsText);
+        const tJoined = tWords.join('');
+        const tJoinedP = tWords.map(_tpActPhonetic).join('');
+        const fWords = _tpActWords(`${folderText} ${tagsText}`);
+        const fJoined = fWords.join('');
         const bWords = _tpActWords(bodyText);
+        const bJoined = bWords.join('');
         for (const qw of searchWords) {
-          const ts = tWords.reduce((best, ow) => Math.max(best, matchWord(qw, ow)), 0);
-          const gs = tagWords.reduce((best, ow) => Math.max(best, matchWord(qw, ow)), 0);
-          const bs = bWords.reduce((best, ow) => Math.max(best, matchWord(qw, ow)), 0);
-          const best = Math.max(ts * 4, gs * 3, bs * 1.5);
-          if (best > 0) { score += best; matched++; }
+          const weight = hasSpecific && softGeneric.has(qw) ? 0.3 : 1;
+          const pq = _tpActPhonetic(qw);
+          let ts = tWords.reduce((best, ow) => Math.max(best, matchWord(qw, ow)), 0);
+          if (!ts && qw.length >= 4 && (tJoined.includes(qw) || tJoinedP.includes(pq))) ts = 0.95;
+          let fs = fWords.reduce((best, ow) => Math.max(best, matchWord(qw, ow)), 0);
+          if (!fs && qw.length >= 4 && fJoined.includes(qw)) fs = 0.9;
+          let bs = bWords.reduce((best, ow) => Math.max(best, matchWord(qw, ow)), 0);
+          if (!bs && qw.length >= 4 && bJoined.includes(qw)) bs = 0.85;
+          const best = Math.max(ts * 5, fs * 2.5, bs * 1.0) * weight;
+          if (best > 0) {
+            score += best;
+            matched++;
+            if (ts > 0 && weight >= 1) titleHits++;
+          }
         }
       }
-      return { item, titleText, bodyText, score, matched };
+      return { item, titleText, bodyText, score, matched, titleHits };
     });
     if (searchWords.length) {
-      ranked = ranked.filter(r => r.score > 0).sort((a, b) => (b.matched - a.matched) || (b.score - a.score) || ((Number(b.item.id) || 0) - (Number(a.item.id) || 0)));
+      ranked = ranked
+        .filter(r => r.score >= 1)
+        .sort((a, b) => (b.titleHits - a.titleHits) || (b.score - a.score) || (b.matched - a.matched) || ((Number(b.item.id) || 0) - (Number(a.item.id) || 0)));
     } else {
       ranked.sort((a, b) => String(b.item.updated_at || '').localeCompare(String(a.item.updated_at || '')) || ((Number(b.item.id) || 0) - (Number(a.item.id) || 0)));
     }
@@ -2084,6 +2120,128 @@ const _TP_QUERY_RUN = {
       fresh, plain: true, sub, rows, more: Math.max(0, ranked.length - rows.length), notes,
       go: ['instructions', 'مرکز دانش'],
       say: rows.length ? `${rows[0].main}: ${rows[0].meta.slice(0, 120)}` : (notes[0] || 'موردی در مرکز دانش پیدا نشد'),
+    };
+  },
+
+  async universal_search({ q }) {
+    const clean = String(q || '').replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').replace(/[\u200c\u200d]+/g, ' ').replace(/[؟?!.،,؛:«»"'()]+/g, ' ').trim();
+    const stop = new Set(('چطور چجور چجوری چگونه چیه چیست چی چه کجا کجاست کی کدوم کدام آیا بگو برام برای بفرست بیار نشون نشان بده پیدا کن بگرد بخون بخوان ' +
+      'بود شد هست است دارم داشتم داشتیم نوشتم نوشته گفتم گفته گفت بهم به من ما تو شما او اون این آن مورد درباره قضیه موضوع امروز دیروز فردا آخر اخیر ' +
+      'توی در از با رو را که هم یه یک خیلی فقط لطفا سلام هستی داری').split(' '));
+    const words = _tpActWords(clean).filter(w => w.length >= 2 && !stop.has(w));
+    if (!words.length) return { fresh: true, plain: true, sub: '', rows: [], more: 0, notes: [], say: '' };
+
+    const parts = [];
+    const canKb = _moduleEnabled('instructions') && _teamPerm('instructions');
+    const canSess = _moduleEnabled('sessions') && _teamPerm('sessions');
+    const canTodo = _moduleEnabled('todolist') && _teamCan('todolist');
+    const canStu = _moduleEnabled('students') && _tpAnyPerm('students', 'families', 'payments', 'dashboard');
+    const canCat = _moduleEnabled('suppliers') && _teamCan('suppliers');
+    if (canKb) parts.push('instructions');
+    if (canSess) parts.push('sessions', 'students');
+    if (canStu && !parts.includes('students')) parts.push('students');
+    if (canTodo) parts.push('todos');
+    if (canCat) parts.push('package_types');
+    const fresh = parts.length ? await _tpQueryLoad(parts) : true;
+
+    const stripHtml = value => String(value || '').replace(/^\s*---[\s\S]*?---\s*/, ' ').replace(/<[^>]+>/g, ' ').replace(/[#*_`]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const matchWord = (qw, ow) => {
+      if (ow === qw || ow.startsWith(qw) || (qw.length >= 4 && qw.startsWith(ow))) return 1;
+      const pq = _tpActPhonetic(qw), po = _tpActPhonetic(ow);
+      if (po === pq || (pq.length >= 3 && po.startsWith(pq))) return 0.9;
+      if (_tpActClose(qw, ow) || _tpActClose(pq, po)) return 0.75;
+      return 0;
+    };
+    const scoreFields = (primary, secondary) => {
+      const pWords = _tpActWords(primary);
+      const pJoined = pWords.join('');
+      const sWords = _tpActWords(secondary);
+      const sJoined = sWords.join('');
+      let score = 0, matched = 0;
+      for (const qw of words) {
+        let ps = pWords.reduce((b, ow) => Math.max(b, matchWord(qw, ow)), 0);
+        if (!ps && qw.length >= 4 && pJoined.includes(qw)) ps = 0.95;
+        let ss = sWords.reduce((b, ow) => Math.max(b, matchWord(qw, ow)), 0);
+        if (!ss && qw.length >= 4 && sJoined.includes(qw)) ss = 0.85;
+        const best = Math.max(ps * 4, ss * 1.2);
+        if (best > 0) { score += best; matched++; }
+      }
+      return { score, matched };
+    };
+    const minMatched = words.length >= 3 ? 2 : 1;
+    const hits = [];
+    const stuMap = new Map((_db.students || []).filter(s => s && !s.deleted_at).map(s => [String(s.id), _tpQueryName(s)]));
+
+    if (canKb) {
+      for (const item of _db.instructions || []) {
+        if (!item || item.deleted_at || item.status === 'archived' || item.staff_id) continue;
+        if (typeof _teamCanInstructionNode === 'function' && !_teamCanInstructionNode(item.id)) continue;
+        const body = stripHtml([item.content, item.extra_note].filter(Boolean).join(' '));
+        if ((item.type === 'category' || item.type === 'kcategory') && !body) continue;
+        const title = String(item.title || '').trim();
+        const tags = Array.isArray(item.tags) ? item.tags.join(' ') : '';
+        const { score, matched } = scoreFields(`${title} ${tags}`, body);
+        if (matched >= minMatched && score >= 1.5) {
+          hits.push({ score: score + 0.5, matched, main: `💡 ${title || 'یادداشت'}`, side: 'مرکز دانش', meta: body.length > 220 ? body.slice(0, 220) + '…' : (body || 'بدون متن'), go: ['instructions', 'مرکز دانش'] });
+        }
+      }
+    }
+    if (canSess) {
+      for (const s of _db.sessions || []) {
+        if (!s || s.deleted_at) continue;
+        const stuName = stuMap.get(String(s.student_id)) || '';
+        const title = String(s.title || s.subject || 'جلسه بدون عنوان').trim();
+        const note = stripHtml(s.notes || s.note || s.description || s.summary || '');
+        const { score, matched } = scoreFields(`${title} ${stuName}`, note);
+        if (matched >= minMatched && score >= 1.5) {
+          const dateStr = s.date_jalali ? (typeof DateService !== 'undefined' ? DateService.disp(s.date_jalali) : fa(s.date_jalali)) : '';
+          hits.push({ score, matched, main: `📝 ${title}${stuName ? ' — ' + stuName : ''}`, side: dateStr ? `جلسه ${dateStr}` : 'جلسه', meta: note.length > 220 ? note.slice(0, 220) + '…' : (note || 'بدون یادداشت'), go: s.student_id ? ['student', `پرونده ${stuName || _tpGuideText('{مشتری}')}`, s.student_id] : null });
+        }
+      }
+    }
+    if (canTodo) {
+      for (const t of _db.todos || []) {
+        if (!t || t.deleted_at || t.archived) continue;
+        const title = String(t.title || '').trim();
+        const note = stripHtml(t.notes || t.note || t.description || '');
+        const { score, matched } = scoreFields(title, note);
+        if (matched >= minMatched && score >= 1.5) {
+          hits.push({ score, matched, main: `${t.done ? '✓' : '☐'} ${title}`, side: 'کار و پیگیری', meta: note.length > 180 ? note.slice(0, 180) + '…' : (t.date_jalali ? 'تاریخ: ' + fa(t.date_jalali) : 'بدون توضیح'), go: ['todos', 'برنامه‌ریزی'] });
+        }
+      }
+    }
+    if (canStu) {
+      for (const s of _db.students || []) {
+        if (!s || s.deleted_at || s.archived) continue;
+        const name = _tpQueryName(s);
+        const extra = [s.organization_name, s.notes, s.phone].filter(Boolean).join(' ');
+        const { score, matched } = scoreFields(name, extra);
+        if (matched >= minMatched && score >= 2.5) {
+          hits.push({ score, matched, main: `👤 ${name}`, side: _tpGuideText('{مشتری}'), meta: [s.phone ? fa(s.phone) : '', s.organization_name || ''].filter(Boolean).join(' · ') || 'پرونده ثبت‌شده', go: ['student', `پرونده ${name}`, s.id] });
+        }
+      }
+    }
+    if (canCat) {
+      const catList = typeof _packageTypesList === 'function' ? _packageTypesList() : (_db.package_types || []);
+      for (const pt of catList) {
+        if (!pt || pt.deleted_at || pt.archived) continue;
+        const label = String(pt.label || pt.name || '').trim();
+        const extra = [pt.code, pt.sku, pt.barcode, pt.category].filter(Boolean).join(' ');
+        const { score, matched } = scoreFields(label, extra);
+        if (matched >= minMatched && score >= 2.5) {
+          hits.push({ score, matched, main: `📦 ${label}`, side: 'کالا / خدمت', meta: pt.default_price ? `قیمت: ${fa(Number(pt.default_price).toLocaleString())} ${_mainCurrency()}` : 'ثبت‌شده در فهرست کالاها', go: ['stock', 'کالاها و خدمات'] });
+        }
+      }
+    }
+
+    hits.sort((a, b) => (b.matched - a.matched) || (b.score - a.score));
+    const rows = hits.slice(0, 5).map(({ main, side, meta }) => ({ main, side, meta }));
+    const go = hits[0]?.go || null;
+    const sub = rows.length ? `${fa(hits.length)} مورد مرتبط در داده‌های تو پیدا شد` : '';
+    return {
+      fresh, plain: true, sub, rows, more: Math.max(0, hits.length - rows.length), notes: [],
+      go,
+      say: rows.length ? `${fa(rows.length)} مورد مرتبط پیدا شد: ${rows[0].main}` : '',
     };
   },
 
@@ -2416,6 +2574,7 @@ async function tpGuideQueryGo(index) {
   const [target, , value, direction] = go;
   if (target === 'student') return openStudentDetail(value);
   if (target === 'instructions') return _homeNavigate('instructions');
+  if (target === 'todos') return _homeNavigate('todolist');
   if (target === 'customers') return _homeNavigate('students');
   if (target === 'accounts') return openFinancialAccounts();
   if (target === 'insights') return openCatalogInsightsModal(turn.query.params.range === 'all' ? 0 : 30);

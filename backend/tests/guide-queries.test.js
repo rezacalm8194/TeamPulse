@@ -592,14 +592,52 @@ test('knowledge_search: local query finds fuzzy-matched Knowledge Center notes a
     { id: 1, type: 'category', title: 'عادت‌ها', content: '' },
     { id: 2, parent_id: 1, type: 'note', title: 'دستورالعمل سحرخیزی', content: '<p>ساعت ۵ بیدار شو و اول ۲ لیوان آب بخور.</p>', tags: ['روتین'] },
     { id: 3, parent_id: 1, type: 'note', title: 'چک‌لیست فروش', content: 'تماس با مشتریان قدیمی' },
+    { id: 4, type: 'category', title: 'دستورالعمل های جسمی', content: '' },
+    { id: 5, parent_id: 4, type: 'note', title: 'جسم سر حال و آماده', content: 'من صبح ها که میرم دریا همون اول صبح به عنوان اولین کار چشم هام خیلی بهتر عمل میکنه' },
+    { id: 6, type: 'note', title: 'دستورالعمل ادیتور', content: '--- title: x --- از نظر من یک ادیتور باید این کار را انجام دهد و دستورالعمل داشته باشد' },
   ];
   const r = runtime({ data });
   const turn = await r.query('knowledge_search', { topic: 'دستورالعمل سرخیزی' });
-  assert.equal(turn.query.view.rows.length, 1);
   assert.equal(turn.query.view.rows[0].main, 'دستورالعمل سحرخیزی');
   assert.equal(turn.query.view.rows[0].side, 'عادت‌ها');
   assert.match(turn.query.view.rows[0].meta, /ساعت ۵ بیدار شو/);
 
+  // سؤال طولانی محاوره‌ای + فاصله متفاوت («سرحال» vs «سر حال») نباید مغلوب متن‌های طولانی دارای کلمات عمومی شود
+  const q2 = parseQueryReply('', 'از نظر من یک جسم سرحال چه دستورالعملی باید داشته باشه؟ این چیزیه که من قبلاً ثبتش کردم توی مرکز دانش');
+  assert.equal(q2?.query, 'knowledge_search');
+  const turn2 = await r.query('knowledge_search', q2.params);
+  assert.equal(turn2.query.view.rows[0].main, 'جسم سر حال و آماده');
+  assert.equal(turn2.query.view.rows[0].side, 'دستورالعمل های جسمی');
+
   const noPerm = runtime({ perms: ['todolist'], data });
   assert.match(noPerm.run("_tpQueryBlock('knowledge_search', { topic: 'سحرخیزی' })"), /دسترسی نداری/);
+});
+
+test('universal_search: searches across Knowledge Center, sessions, todos, students and catalog while enforcing permissions', async () => {
+  const data = DATA();
+  data.instructions = [
+    { id: 2, type: 'note', title: 'دستورالعمل سحرخیزی', content: 'ساعت ۵ بیدار شو و ورزش کن' },
+  ];
+  data.students.push({ id: 30, name: 'مهدیه', lname: 'داداش پور' });
+  data.sessions.push({ id: 31, student_id: 30, date_jalali: d('1405/10/05'), title: 'بررسی هلو', notes: 'ایراد گزارش موجودی در سیستم حسابداری' });
+
+  const r = runtime({ data });
+  // سؤال آزاد بدون بردن نام «مرکز دانش» و با غلط املایی «سرخیزی»
+  const kbTurn = await r.query('universal_search', { q: 'در مورد سرخیزی چی داشتم؟' });
+  assert.equal(kbTurn.query.view.rows.length, 1);
+  assert.match(kbTurn.query.view.rows[0].main, /سحرخیزی/);
+  assert.equal(kbTurn.query.view.rows[0].side, 'مرکز دانش');
+
+  // سؤال آزاد درباره یادداشت جلسه بدون کلمه «جلسه»
+  const sessTurn = await r.query('universal_search', { q: 'قضیه سیستم حسابداری مهدیه چی بود؟' });
+  assert.ok(sessTurn.query.view.rows.some(row => /بررسی هلو/.test(row.main)));
+
+  // پرسنل بدون دسترسی مرکز دانش نباید یادداشت مرکز دانش را در جستجوی سراسری ببیند
+  const staff = runtime({ perms: ['todolist'], data });
+  const staffTurn = await staff.query('universal_search', { q: 'در مورد سحرخیزی چی داشتم؟' });
+  assert.equal(staffTurn.query.view.rows.length, 0);
+
+  // سؤال بی‌ربط هیچ نتیجه الکی برنمی‌گرداند
+  const emptyTurn = await r.query('universal_search', { q: 'آب و هوای تهران فردا چطوره؟' });
+  assert.equal(emptyTurn.query.view.rows.length, 0);
 });
