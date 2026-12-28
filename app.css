@@ -9590,6 +9590,13 @@ button.sup-cat-kpi:hover, .sup-cat-kpi.is-active { border-color: var(--accent); 
 }
 .sup-cat-inline:focus { border-style: solid; background: var(--bg2); color: var(--text); }
 .sup-bulk-cat-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-block-start: 10px; }
+.sup-cat-mgr-list { display: flex; flex-direction: column; gap: 6px; max-block-size: 56vh; overflow-y: auto; }
+.sup-cat-mgr-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-block: 8px; padding-inline: 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg3); }
+.sup-cat-mgr-row.is-none { border-style: dashed; }
+.sup-cat-mgr-name { display: flex; align-items: center; gap: 8px; background: none; border: none; color: var(--text); font-family: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; text-align: start; padding: 0; flex: 1; min-inline-size: 0; }
+.sup-cat-mgr-name:hover { color: var(--accent2); }
+.sup-cat-mgr-name small { font-size: 12px; font-weight: 400; color: var(--text3); }
+.sup-cat-mgr-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
 .sup-sku-input { max-inline-size: 120px; font-size: 12px; }
 .sup-sku-inline {
   inline-size: 112px; min-block-size: 24px; block-size: 24px;

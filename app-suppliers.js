@@ -280,25 +280,109 @@ function _openSupCatBulkCategoryModal() {
   requestAnimationFrame(() => document.getElementById('sup-bulk-cat-input')?.focus());
 }
 
+function _applyCatalogCategoryChange(types, matchFn, nextRaw, nowIso = new Date().toISOString()) {
+  const next = String(nextRaw ?? '').replace(/ي/g, 'ی').replace(/ك/g, 'ک')
+    .replace(/[\u200e\u200f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
+  let changed = 0;
+  for (const pt of types) {
+    if (!matchFn(pt) || (next ? pt.category === next : !Object.hasOwn(pt, 'category'))) continue;
+    if (next) pt.category = next;
+    else delete pt.category;
+    pt.updated_at = nowIso;
+    changed++;
+  }
+  return { changed, next };
+}
+
+async function _saveCatalogCategoryChange(matchFn, raw) {
+  const local = typeof _db !== 'undefined' && Array.isArray(_db?.package_types);
+  const types = local ? _db.package_types : PKG_TYPES.filter(matchFn).map(pt => ({ ...pt }));
+  const result = _applyCatalogCategoryChange(types, matchFn, raw);
+  if (result.changed && local) {
+    _forceNextServerSync();
+    _save(true, { urgent: true });
+  } else if (result.changed) {
+    for (const pt of types) {
+      await window.api.packageTypes.update({ id: pt.id, category: result.next });
+    }
+  }
+  return result;
+}
+
 async function _applySupCatBulkCategory(forcedValue) {
   const ids = [..._supCatSelectedIds];
   if (!ids.length) { closeModal(); return; }
   const raw = forcedValue !== undefined ? forcedValue : (document.getElementById('sup-bulk-cat-input')?.value || '');
-  const next = typeof _pkgTypeCategory === 'function' ? _pkgTypeCategory(raw) : String(raw || '').trim().slice(0, 40);
-  let changed = 0;
-  for (const idStr of ids) {
-    const pt = (PKG_TYPES || []).find(x => String(x.id) === idStr);
-    if (!pt) continue;
-    await window.api.packageTypes.update({ id: pt.id, category: next });
-    if (next) pt.category = next;
-    else delete pt.category;
-    changed++;
-  }
-  PKG_TYPES = await window.api.packageTypes.getAll();
+  const selected = new Set(ids);
+  const { changed, next } = await _saveCatalogCategoryChange(pt => selected.has(String(pt.id)), raw);
+  _suppliersListRenderKey = '';
   _supCatSelectedIds.clear();
   closeModal();
   showToast(next ? `دسته‌بندی «${next}» برای ${fa(changed)} مورد ثبت شد ✓` : `دسته‌بندی ${fa(changed)} مورد حذف شد ✓`, 'success');
   await renderSuppliers(currentSuppliersSearch());
+}
+
+function openCatalogCategoryManagerModal() {
+  const counts = new Map([['', 0]]);
+  for (const pt of PKG_TYPES) {
+    const name = String(pt.category || '').trim();
+    counts.set(name, (counts.get(name) || 0) + 1);
+  }
+  const categories = _catalogCategoriesList();
+  const rows = [...categories, ''].map(name => {
+    const arg = _tpOnclickStr(name);
+    return `<div class="sup-cat-mgr-row${name ? '' : ' is-none'}">
+      <button type="button" class="sup-cat-mgr-name" onclick="_filterCatalogByCategoryFromManager('${arg}')">
+        <span style="overflow-wrap:anywhere">${escapeHtml(name || 'بدون دسته')}</span>
+        <small>${fa(counts.get(name) || 0)}</small>
+      </button>
+      ${name ? `<div class="sup-cat-mgr-actions">
+        <button type="button" class="btn btn-ghost btn-sm" onclick="_renameCatalogCategory('${arg}')">تغییر نام</button>
+        ${categories.length > 1 ? `<button type="button" class="btn btn-ghost btn-sm" onclick="_renameCatalogCategory('${arg}', true)">ادغام</button>` : ''}
+      </div>` : ''}
+    </div>`;
+  });
+  openModal('📁 مدیریت و ادغام دسته‌ها', `<div class="sup-cat-mgr-list">${rows.join('')}</div>`, [
+    { label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+}
+
+function _filterCatalogByCategoryFromManager(name) {
+  closeModal();
+  _supCatListCollapsed = false;
+  return _setSuppliersCatalogCategory(name || '__none__');
+}
+
+function _renameCatalogCategory(source, merge = false) {
+  const choices = _catalogCategoriesList().filter(name => name !== source);
+  const input = merge
+    ? `<select class="form-input" id="sup-cat-mgr-target" aria-label="دسته مقصد">
+        <option value="">دسته مقصد را انتخاب کنید</option>
+        ${choices.map(name => `<option>${escapeHtml(name)}</option>`).join('')}
+      </select>`
+    : `<input class="form-input" id="sup-cat-mgr-target" aria-label="نام جدید" maxlength="40" value="${escapeHtml(source)}">`;
+  openModal(merge ? 'ادغام در دسته دیگر' : 'تغییر نام دسته',
+    `<p>${escapeHtml(source)}</p>${input}`, [
+      { label: merge ? 'ادغام' : 'ثبت نام', cls: 'btn-primary', action: `_commitCatalogCategoryRename('${_tpOnclickStr(source)}')` },
+      { label: 'بازگشت', cls: 'btn-ghost', action: 'openCatalogCategoryManagerModal()' },
+    ]);
+}
+
+async function _commitCatalogCategoryRename(source) {
+  const raw = document.getElementById('sup-cat-mgr-target')?.value;
+  const next = _svcImportResolveCategory(raw, '');
+  if (!next || next === '__none__') return showToast('نام معتبر دسته را وارد کنید', 'error');
+  if (next === source) return openCatalogCategoryManagerModal();
+  const destination = _catalogCategoriesList().find(name => name !== source && _svcImportResolveCategory(name, '') === next);
+  if (destination && !await tpConfirm(`همه کالاهای «${source}» به «${destination}» منتقل شوند؟`, { okText: 'ادغام' })) return;
+  const ids = new Set(PKG_TYPES.filter(pt => [source, destination].includes(String(pt.category || '').trim())).map(pt => String(pt.id)));
+  const { changed } = await _saveCatalogCategoryChange(pt => ids.has(String(pt.id)), next);
+  if (_suppliersCatalogCategory === source) _suppliersCatalogCategory = next;
+  _suppliersListRenderKey = '';
+  closeModal();
+  await renderSuppliers(currentSuppliersSearch());
+  showToast(`دسته‌بندی ${fa(changed)} مورد به‌روز شد`, 'success');
+  openCatalogCategoryManagerModal();
 }
 
 function _toggleSupCatToolsMenu(ev) {
@@ -2147,6 +2231,7 @@ async function _renderSuppliersCatalogTab(search) {
               <div class="sup-tools-group-label">کدگذاری و نگهداری</div>
               <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openVoiceSetupGuideModal('catalog')">🎯 راهنمای واژگان صوتی</button>
               <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openBulkAutoSkuModal()">🔢 کدگذاری کالاهای بدون کد</button>
+              <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openCatalogCategoryManagerModal()">📁 مدیریت و ادغام دسته‌ها</button>
               <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();_mergeCatalogDuplicatesFromHub()">🔗 ادغام تکراری‌ها</button>
             </div>
           </div>
@@ -2165,7 +2250,7 @@ async function _renderSuppliersCatalogTab(search) {
           <button type="button" class="btn btn-primary btn-sm" onclick="_applySupCatBulkKind('product')">📦 کالا</button>
           <button type="button" class="btn btn-primary btn-sm sup-bulk-service-btn" onclick="_applySupCatBulkKind('service')">✨ خدمت</button>
           <button type="button" class="btn btn-ghost btn-sm" onclick="_applySupCatBulkKind('')">بدون نوع</button>
-          <button type="button" class="btn btn-ghost btn-sm" onclick="_openSupCatBulkCategoryModal()">📁 دسته‌بندی</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="_openSupCatBulkCategoryModal()">📁 تغییر دسته</button>
           <button type="button" class="btn btn-ghost btn-sm" onclick="_applySupCatBulkTrackStock(true)">📦 پیگیری موجودی</button>
           <button type="button" class="btn btn-ghost btn-sm" onclick="_openSupCatBulkPrice()">⚡ تغییر قیمت</button>
           <button type="button" class="btn btn-ghost btn-sm" onclick="_openSupCatBulkSku()">🏷 کدگذاری</button>
