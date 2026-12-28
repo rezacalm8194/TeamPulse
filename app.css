@@ -11345,3 +11345,39 @@ tr.is-role-selected > td { background:rgba(124,106,247,.1); }
   .stu-role-bar { inset-block-start:-8px; padding-inline:10px; }
   .mstu-top .stu-role-check { inline-size:22px; block-size:22px; }
 }
+
+/* اتاق فرمان مدیر */
+.finance-tools-grid .manager-deck-tool {
+  grid-column: 1 / -1;
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg2));
+}
+.manager-deck { display:grid; gap:14px; line-height:1.75; }
+.manager-deck > header { font-weight:700; font-size:14px; }
+.manager-deck-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.manager-deck-card {
+  display:flex;
+  flex-direction:column;
+  align-items:flex-start;
+  gap:5px;
+  padding-block:14px;
+  padding-inline:16px;
+  border:1px solid var(--border);
+  border-inline-start:4px solid var(--deck-color,var(--border));
+  border-radius:14px;
+  background:var(--bg2);
+  overflow-wrap:anywhere;
+}
+.manager-deck-card.is-ok { --deck-color:var(--green); }
+.manager-deck-card.is-warn { --deck-color:var(--amber); }
+.manager-deck-card.is-danger { --deck-color:var(--red); }
+.manager-deck-card header { display:flex; align-items:center; justify-content:space-between; gap:8px; inline-size:100%; }
+.manager-deck-card small { color:var(--text2); font-size:12px; }
+.manager-deck-card span { font-size:12px; }
+.manager-deck-card strong { font-size:clamp(18px,3vw,25px); font-variant-numeric:tabular-nums; }
+.manager-deck-card p { margin-block:0 6px; color:var(--text2); font-size:13px; }
+.manager-deck-card .btn { margin-block-start:auto; }
+.manager-deck-card:last-child { grid-column:1 / -1; }
+@media(max-width:620px) {
+  .manager-deck-grid { grid-template-columns:minmax(0,1fr); }
+}

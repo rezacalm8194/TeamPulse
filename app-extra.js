@@ -938,7 +938,7 @@ function _forecastDate(value) {
 
 // نوبت‌های پیش روی هزینه‌های تکرارشونده (اجاره، اشتراک…). فقط‌خواندنی است: یادآور ذخیره‌شده بعد از پرداخت جلو نمی‌رود،
 // پس هزینه‌ای هم‌دسته با همان شرح (یا اگر شرح ندارد، مبلغ نزدیک تا ۲۵٪) یعنی آن نوبت پرداخت شده است.
-function _recurringExpenseDues(days = 30) {
+function _recurringExpenseDues(days = 30, refJalali) {
   const main = _mainCurrency();
   // «اجاره آذر» و «اجاره دی ۱۴۰۵» یک هزینه‌اند.
   const months = new Set([...JMONTHS, ...GMONTHS, 'ماه']);
@@ -962,12 +962,12 @@ function _recurringExpenseDues(days = 30) {
     const paidIn = Math.max(-Infinity, ...expenses.filter(e => (e.currency || main) === main &&
       (e.category || 'سایر') === (row.category || 'سایر') &&
       (label && text(e.description) ? text(e.description) === label : Math.abs(Number(e.amount) - amount) <= amount * .25) &&
-      _forecastDate(e.date_jalali)).map(e => _daysUntil(_forecastDate(e.date_jalali))));
+      _forecastDate(e.date_jalali)).map(e => _daysUntil(_forecastDate(e.date_jalali), refJalali)));
     const at = step => _formatJalali(..._addMonths(...base, step * repeat));
     let step = 0;
     // پرداختِ تا ۱۰ روز زودتر هم همان نوبت است؛ از نوبت‌های قدیمیِ ثبت‌نشده فقط آخری می‌ماند.
-    while (step < 600 && (_daysUntil(at(step)) < paidIn + 10 || _daysUntil(at(step + 1)) <= 0)) step++;
-    for (let count = 0; count < 12 && _daysUntil(at(step)) <= days; count++, step++) {
+    while (step < 600 && (_daysUntil(at(step), refJalali) < paidIn + 10 || _daysUntil(at(step + 1), refJalali) <= 0)) step++;
+    for (let count = 0; count < 12 && _daysUntil(at(step), refJalali) <= days; count++, step++) {
       dues.push({ date: at(step), amount, category: row.category || 'سایر', label: String(row.description || '').trim(), expenseId: row.expense_id,
         reminderDays: Math.max(0, Number(row.reminder_days) || 0) });
     }
@@ -975,7 +975,7 @@ function _recurringExpenseDues(days = 30) {
   return dues;
 }
 
-function _cashForecast(days = 30, { excludeExpenseId, draftCheque, draftPurchase, recurring = true } = {}) {
+function _cashForecast(days = 30, { excludeExpenseId, draftCheque, draftPurchase, recurring = true, refJalali, settledOnly = false } = {}) {
   const currency = _mainCurrency();
   const isMain = row => (row.currency || currency) === currency;
   const amountOf = value => Number.isFinite(Number(value)) ? Math.max(0, Number(value)) : 0;
@@ -991,7 +991,7 @@ function _cashForecast(days = 30, { excludeExpenseId, draftCheque, draftPurchase
       if (list === outgoing && extra.kind !== 'cheque' && amount > handoffCoverage) undated.push({ amount: amount - handoffCoverage, name: [party?.name, party?.lname].filter(Boolean).join(' ') || fallback, title, ...extra });
       return;
     }
-    const dueIn = _daysUntil(date);
+    const dueIn = _daysUntil(date, refJalali);
     if (dueIn <= days) {
       list.push({ date, dueIn, amount, name: [party?.name, party?.lname].filter(Boolean).join(' ') || fallback, title, handoffCoverage, ...extra });
     }
@@ -1150,7 +1150,7 @@ function _cashForecast(days = 30, { excludeExpenseId, draftCheque, draftPurchase
   let staffDue = 0;
   for (const row of _db.staff_reminders || []) {
     if (row.done || !isMain(row)) continue;
-    const settlement = _staffReminderSettlement(row);
+    const settlement = _staffReminderSettlement(row, refJalali);
     staffDue += amountOf(settlement.remaining);
     append(outgoing, _forecastDate(row.due_date_jalali), settlement.remaining,
       staff.get(String(row.staff_id)), 'پرسنل', row.title || 'پرداخت پرسنل', 0, { kind: 'staff', category: 'حقوق و دستمزد' });
@@ -1158,7 +1158,7 @@ function _cashForecast(days = 30, { excludeExpenseId, draftCheque, draftPurchase
   // حقوق ثبت‌شده و پرداخت‌نشده‌ای که یادآور تاریخ‌دار آن را پوشش نمی‌دهد.
   const unpaidSalary = (_db.staff_monthly || []).filter(row => !row.paid && isMain(row)).reduce((sum, row) => sum + amountOf(row.total), 0);
   append(outgoing, '', unpaidSalary - staffDue, null, 'پرسنل', 'حقوق پرداخت‌نشده', 0, { kind: 'staff', category: 'حقوق و دستمزد' });
-  if (recurring) for (const due of _recurringExpenseDues(days)) {
+  if (recurring) for (const due of _recurringExpenseDues(days, refJalali)) {
     append(outgoing, due.date, due.amount, null, due.category, due.label || 'هزینه تکرارشونده', 0,
       { kind: 'recurring', category: due.category, expenseId: due.expenseId, reminderDays: due.reminderDays });
   }
@@ -1167,7 +1167,7 @@ function _cashForecast(days = 30, { excludeExpenseId, draftCheque, draftPurchase
   [outgoing, cheques, incoming].forEach(list => list.sort((a, b) => a.dueIn - b.dueIn));
   const accounts = (_db.financial_accounts || []).filter(isMain);
   const cash = accounts
-    .reduce((total, account) => total + _financialAccountBalance(account, { mainCurrencyOnly: true }), 0);
+    .reduce((total, account) => total + _financialAccountBalance(account, { mainCurrencyOnly: true, settledOnly }), 0);
   const totals = { outgoing: sum(outgoing), cheques: sum(cheques), incoming: sum(incoming) };
   const handoffCoverage = outgoing.reduce((total, item) => total + item.handoffCoverage, 0);
   const reversedDebit = editedPayment && isMain(editedPayment) &&
@@ -1175,7 +1175,7 @@ function _cashForecast(days = 30, { excludeExpenseId, draftCheque, draftPurchase
     ? Number(editedPayment.amount || 0) : 0;
   let withoutUncertainReceipts = cash + reversedDebit;
   let ifAllCollected = cash + reversedDebit;
-  const today = _formatJalali(..._todayJalali());
+  const today = refJalali || _formatJalali(..._todayJalali());
   const lowest = { withoutUncertainReceipts: { amount: cash, date: today }, ifAllCollected: { amount: cash, date: today } };
   // The stable sort keeps outflows ahead of receipts on the same effective day.
   const timeline = [...outgoing.map(item => ({ ...item, debit: true })), ...cheques, ...incoming]
@@ -1525,10 +1525,10 @@ function financialAccountOptionsHtml(selectedId=null, emptyLabel='بدون ات�
   const accounts=_db.financial_accounts||[];
   return `<option value="">${emptyLabel}</option>${accounts.map(a=>`<option value="${a.id}" ${String(a.id)===String(selectedId||'')?'selected':''}>${escapeHtml(a.name)} · ${FINANCIAL_ACCOUNT_TYPES[a.type]||'سایر'}</option>`).join('')}`;
 }
-function _financialAccountBalance(account, { mainCurrencyOnly = false } = {}) {
+function _financialAccountBalance(account, { mainCurrencyOnly = false, settledOnly = false } = {}) {
   const id=String(account.id);
   const received=(_db.payments||[]).filter(p=>String(p.account_id||'')===id&&(p.currency||_mainCurrency())===_mainCurrency()&&!(p.cheque&&Number(p.cheque.status)!==1)).reduce((sum,p)=>sum+Number(p.amount||0),0);
-  const spent=(_db.expenses||[]).filter(e=>String(e.account_id||'')===id&&(!mainCurrencyOnly||(e.currency||_mainCurrency())===_mainCurrency())).reduce((sum,e)=>sum+Number(e.amount||0),0);
+  const spent=(_db.expenses||[]).filter(e=>(!settledOnly || (!e.cheque_handoff && (!e.cheque || Number(e.cheque.status) === 1)))&&String(e.account_id||'')===id&&(!mainCurrencyOnly||(e.currency||_mainCurrency())===_mainCurrency())).reduce((sum,e)=>sum+Number(e.amount||0),0);
   const transfers=_db.account_transfers||[];
   const transferIn=transfers.filter(t=>String(t.to_account_id||'')===id).reduce((sum,t)=>sum+Number(t.amount||0),0);
   const transferOut=transfers.filter(t=>String(t.from_account_id||'')===id).reduce((sum,t)=>sum+Number(t.amount||0),0);

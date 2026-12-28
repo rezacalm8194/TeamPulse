@@ -9178,3 +9178,376 @@ async function downloadPartyTemplate() {
     showToast(e?.message || 'ساخت فایل نمونه ممکن نشد', 'error');
   }
 }
+
+// اتاق فرمان مدیر
+function _managerDeckSales(ref, previousStart, currentStart, currency) {
+  const main = row => (row.currency || currency) === currency;
+  const types = new Map((_db.package_types || []).map(pt => [String(pt.id), pt]));
+  const costs = new Map(), previousCosts = new Map();
+  const purchases = (_db.purchases || []).filter(p => main(p) && _jalaliKey(p.date_jalali || p.date) <= ref);
+  purchases.sort((a, b) => _jalaliKey(a.date_jalali || a.date) - _jalaliKey(b.date_jalali || b.date) || Number(a.id) - Number(b.id));
+  for (const purchase of purchases) {
+    for (const item of purchase.items || []) {
+      if (!item.type_id || !(Number(item.unit_price) > 0)) continue;
+      costs.set(String(item.type_id), Number(item.unit_price));
+      if (_jalaliKey(purchase.date_jalali || purchase.date) < currentStart) {
+        previousCosts.set(String(item.type_id), Number(item.unit_price));
+      }
+    }
+  }
+  const month = () => ({ sales: 0, cost: 0, priced: 0, missing: 0, services: 0, pricedSales: 0 });
+  const current = month(), previous = month();
+  const invoicePackages = new Set((_db.invoices || []).flatMap(inv => (inv.package_ids || []).map(String)));
+  const period = date => {
+    const key = _jalaliKey(date);
+    return key < previousStart || key > ref ? null : key < currentStart ? previous : current;
+  };
+  function add(row, item, net, quantity) {
+    const id = String(item.type_id);
+    const type = types.get(id);
+    const price = (row === previous ? previousCosts : costs).get(id) || Number(type?.buy_price);
+    if (price > 0) {
+      row.priced++;
+      row.cost += quantity * price;
+      row.pricedSales += net;
+    } else if ((type?.item_kind || item.item_kind) === 'service') {
+      row.services++;
+      row.pricedSales += net;
+    } else row.missing++;
+  }
+  for (const inv of _db.invoices || []) {
+    if (!main(inv) || inv.status !== 'final' || inv.voided_at) continue;
+    const row = period(inv.date_jalali || inv.date);
+    if (!row) continue;
+    let net = 0;
+    const pricedBefore = row.pricedSales;
+    for (const line of inv.lines || []) {
+      const quantity = Number(line.quantity || 1);
+      const amount = Number(line.net ?? (quantity * Number(line.unit_price || 0) - Number(line.discount || 0)));
+      net += amount;
+      add(row, line, amount, quantity);
+    }
+    const total = Number(inv.total_amount ?? net);
+    row.sales += total;
+    if (!inv.lines?.length) row.missing++;
+    else if (net > 0) row.pricedSales = pricedBefore + (row.pricedSales - pricedBefore) * total / net;
+  }
+  for (const pkg of _db.packages || []) {
+    if (!main(pkg) || pkg.invoice_id || invoicePackages.has(String(pkg.id)) || pkg.voided_at) continue;
+    const row = period(pkg.start_date || pkg.date_jalali || pkg.date);
+    if (!row) continue;
+    const net = Number(pkg.total_amount || 0) + Number(pkg.initial_cost || 0);
+    row.sales += net;
+    add(row, pkg, net, _packageQuantity(pkg));
+  }
+  for (const row of [current, previous]) {
+    const base = row.missing ? row.pricedSales : row.sales;
+    row.margin = base > 0 && row.priced ? 100 * (base - row.cost) / base : null;
+    row.serviceOnly = row.services > 0 && !row.priced && !row.missing;
+  }
+  return { current, previous };
+}
+
+function _managerDeckAging(ref, currency) {
+  const main = row => (row.currency || currency) === currency;
+  const age = date => {
+    const due = _forecastDate(date);
+    return due ? -_daysUntil(due, ref) : null;
+  };
+  const byCustomer = new Map();
+  const sales = new Map();
+  const links = new Map();
+  const names = new Map((_db.students || []).map(s => [String(s.id), [s.name, s.lname].filter(Boolean).join(' ')]));
+  const group = id => {
+    const key = String(id ?? '');
+    if (!byCustomer.has(key)) byCustomer.set(key, { id: key, rows: [], credit: 0, cheques: [] });
+    return byCustomer.get(key);
+  };
+  function addSale(key, row, amount, due) {
+    if (!main(row) || row.voided_at || age(row.start_date || row.date_jalali || row.date) < 0) return;
+    const sale = { left: amount, days: age(due), owner: group(row.student_id) };
+    sales.set(key, sale);
+    sale.owner.rows.push(sale);
+  }
+  for (const inv of _db.invoices || []) {
+    if (inv.status !== 'final') continue;
+    const key = 'i' + inv.id;
+    addSale(key, inv, Number(inv.total_amount || 0), inv.due_date_jalali || inv.date_jalali || inv.date);
+    for (const id of inv.package_ids || []) links.set(String(id), key);
+  }
+  for (const pkg of _db.packages || []) {
+    const key = pkg.invoice_id ? 'i' + pkg.invoice_id : 'p' + pkg.id;
+    if (links.has(String(pkg.id))) continue;
+    links.set(String(pkg.id), key);
+    if (!pkg.invoice_id) addSale(key, pkg, Number(pkg.total_amount || 0) + Number(pkg.initial_cost || 0),
+      _packagePaymentDueDate(pkg) || pkg.start_date || pkg.date_jalali || pkg.date);
+  }
+  for (const payment of _db.payments || []) {
+    if (!main(payment) || age(payment.date_jalali || payment.date) < 0) continue;
+    const cheque = payment.cheque;
+    const pending = cheque && [0, 2].includes(Number(cheque.status));
+    if (cheque && !pending && Number(cheque.status) !== 1) continue;
+    const linked = sales.get(links.get(String(payment.package_id)));
+    const owner = linked?.owner || group(payment.student_id);
+    let amount = Number(pending ? cheque.amount : payment.amount) || 0;
+    if (pending && !cheque.handed_off && !['pending','confirmed'].includes(cheque.handoff_status)) {
+      owner.cheques.push({ days: age(_forecastDate(cheque.due)), left: amount });
+    }
+    if (linked) linked.left -= amount;
+    else {
+      for (const share of paymentAllocationParts(payment).shares) {
+        const sale = sales.get('i' + share.invoice_id);
+        if (sale && sale.owner === owner) {
+          sale.left -= share.amount;
+          amount -= share.amount;
+        }
+      }
+      owner.credit += amount;
+    }
+  }
+  const buckets = { '0–30': 0, '31–60': 0, '60+': 0 };
+  let total = 0;
+  const debtors = [];
+  for (const owner of byCustomer.values()) {
+    const rows = owner.rows.sort((a,b) => (b.days ?? -Infinity) - (a.days ?? -Infinity));
+    let credit = owner.credit + rows.reduce((sum, row) => sum + Math.max(0, -row.left), 0);
+    let old = 0;
+    for (const row of rows) {
+      const used = Math.min(Math.max(0, row.left), Math.max(0, credit));
+      credit -= used;
+      row.left -= used;
+    }
+    for (const { days, left } of [...rows, ...owner.cheques]) {
+      if (!(left > 0)) continue;
+      total += left;
+      if (!(days > 0)) continue;
+      buckets[days <= 30 ? '0–30' : days <= 60 ? '31–60' : '60+'] += left;
+      if (days > 30) old += left;
+    }
+    if (old) debtors.push({ id: owner.id, name: names.get(owner.id) || 'مشتری', amount: old });
+  }
+  const old = buckets['31–60'] + buckets['60+'];
+  return { total, buckets, old, top: debtors.sort((a,b) => b.amount - a.amount).slice(0, 3) };
+}
+
+function _computeManagerCommandDeck(refJalali = _formatJalali(..._todayJalali())) {
+  const parts = Array.isArray(refJalali) ? refJalali : _jalaliParse(refJalali);
+  const [year, month, day] = parts;
+  const date = _formatJalali(...parts);
+  const currency = _mainCurrency();
+  const ref = _jalaliKey(date);
+  const start = offset => _jalaliKey(_formatJalali(..._addMonths(year, month, 1, offset)));
+  const main = row => (row.currency || currency) === currency;
+  const { current, previous } = _managerDeckSales(ref, start(-1), start(0), currency);
+  const target = _financePolicy()?.min_margin_pct ?? _db.meta?.min_margin ?? _db.meta?.finance_policy?.min_margin;
+  const money = n => fmt(Math.round(n)) + ' ' + currency;
+  const pct = n => fa(Number(Number(n).toFixed(1))) + '٪';
+  const card = (id, title, period, status, value, explanation, details) => ({
+    id, title, period, status, value, explanation, details, reason: status === 'incomplete' ? explanation : ''
+  });
+  const weekly = 'هفتگی', monthly = 'ماهانه';
+  const recent = start(-3);
+  const thisMonth = start(0);
+  const payroll = (_db.staff_payments || []).filter(main);
+  const linked = new Set(payroll.filter(p => p.expense_id != null).map(p => String(p.expense_id)));
+  const staffIds = new Set(payroll.filter(p => p.id != null).map(p => String(p.id)));
+  let costs = 0, paid = 0, currentCosts = 0;
+  for (const expense of _db.expenses || []) {
+    const key = _jalaliKey(expense.date_jalali || expense.date);
+    if (!main(expense) || key > ref || key < recent || expense.cheque_handoff ||
+        (expense.cheque && Number(expense.cheque.status) !== 1)) continue;
+    const amount = Number(expense.amount) || 0;
+    const salary = expense.source === 'staff_payment' || linked.has(String(expense.id));
+    if (salary && (linked.has(String(expense.id)) || staffIds.has(String(expense.staff_payment_id)))) continue;
+    if (key >= thisMonth) {
+      if (!salary) currentCosts += amount;
+    } else if (salary) paid += amount;
+    else costs += amount;
+  }
+  for (const payment of payroll) {
+    const key = _jalaliKey(payment.date_jalali || payment.date);
+    if (key >= recent && key < thisMonth) paid += Number(payment.amount) || 0;
+  }
+  const salary = (_db.staff || []).filter(s => main(s) && staffIsActive(s) && staffIsPersonnel(s))
+    .reduce((sum, s) => sum + (Number(s.salary) || 0), 0);
+  const fixed = salary + (costs > 0 ? costs / 3 : currentCosts);
+  const average = (costs + paid) / 3;
+  const forecast = _cashForecast(28, { refJalali: date, settledOnly: true });
+  // پیش‌بینی تأمین‌کننده چک‌های هزینهٔ عادی را در فهرست تعهدها ندارد.
+  const commitments = [...forecast.outgoing];
+  for (const expense of _db.expenses || []) {
+    if (!main(expense) || expense.source === 'supplier_payment' || expense.cheque_handoff ||
+        ![0, '0'].includes(expense.cheque?.status)) continue;
+    const due = _forecastDate(expense.cheque.due);
+    if (!due) continue;
+    const dueIn = _daysUntil(due, date);
+    if (dueIn <= 28) commitments.push({ date: due, dueIn, amount: Number(expense.cheque.amount) || 0 });
+  }
+  commitments.sort((a, b) => a.dueIn - b.dueIn);
+  const cash = forecast.cash;
+  const incoming = forecast.cheques.filter(item => item.dueIn >= 0 && item.dueIn <= 14)
+    .reduce((sum, item) => sum + item.amount, 0);
+  const outgoing = commitments.filter(item => item.dueIn <= 14)
+    .reduce((sum, item) => sum + item.amount - (item.handoffCoverage || 0), 0);
+  const net = cash + incoming - outgoing;
+  let balance = cash;
+  let first = cash < 0 ? { date, amount: -cash } : null;
+  for (const item of commitments) {
+    balance -= item.amount;
+    if (!first && balance < 0) first = { date: item.dueIn <= 0 ? date : item.date, amount: -balance };
+  }
+  const accountHint = 'اول موجودی حساب‌های مالی را ثبت کن';
+  const liquidity = card('cash', 'مانده نقد و چک‌ها', weekly,
+    !forecast.hasAccounts ? 'incomplete' : first ? 'danger' : net < (average || fixed) * 14 / 30 ? 'warn' : 'ok',
+    forecast.hasAccounts ? net : null,
+    !forecast.hasAccounts ? accountHint : first ? 'اولین کسری در ' + first.date + ' · ' + money(first.amount)
+      : 'مانده ۱۴ روزه پس از چک‌ها و تعهدها' + (net < (average || fixed) * 14 / 30 ? ' کمتر از هزینه دو هفته است.' : '، بدون کسری در ۲۸ روز.'),
+    { cash, incoming, outgoing, first, twoWeeks: (average || fixed) * 14 / 30 });
+  const margin = current.margin;
+  const rate = current.serviceOnly ? 100 : margin;
+  const goal = rate > 0 && fixed > 0 ? fixed * 100 / rate : null;
+  const expected = goal === null ? null : goal * day / _jalaliDaysInMonth(year, month);
+  const lag = expected ? 100 * (expected - current.sales) / expected : null;
+  const breakeven = card('breakeven', 'فروش در برابر سربه‌سر', weekly,
+    !goal ? 'incomplete' : lag > 15 ? 'danger' : lag > 5 ? 'warn' : 'ok', goal ? current.sales : null,
+    !goal ? (fixed > 0 ? 'برای محاسبه، حاشیه فروش مثبت لازم است.' : 'حقوق یا هزینه ماهانه را ثبت کن.')
+      : 'هدف تا امروز ' + money(expected) + ' · سربه‌سر ماه ' + money(goal) + (rate === 100 ? '، برابر هزینه ثابت' : ''),
+    { sales: current.sales, fixed, salary, goal, expected, lag });
+  const drop = margin === null ? null : Math.max(0, ...[target, previous.margin].filter(n => n != null).map(n => n - margin));
+  const profit = card('margin', 'حاشیه فروش واقعی', monthly,
+    margin === null ? 'incomplete' : margin < 0 || drop > 3 ? 'danger' : drop >= 1 ? 'warn' : 'ok', margin,
+    margin === null ? (current.sales ? 'قیمت خرید کالاهای فروخته‌شده را ثبت کن.' : 'برای این ماه هنوز فروشی ثبت نشده است.')
+      : 'پس از تخفیف و با آخرین قیمت خرید' + (target != null ? ' · هدف ' + pct(target) : '') +
+        (previous.margin != null ? ' · ماه قبل ' + pct(previous.margin) : '') +
+        (current.missing ? ' · ' + fa(current.missing) + ' قلم بدون قیمت خرید' : ''),
+    { current, previous, target, drop });
+  const aging = _managerDeckAging(date, currency);
+  const lastWeek = new Date(Date.parse(jalaliStrToISO(date) + 'T00:00:00Z') - 7 * 86400000);
+  aging.previousOld = _managerDeckAging(isoToJalaliStr(lastWeek.toISOString().slice(0, 10)), currency).old;
+  const overdue = Object.values(aging.buckets).reduce((sum, n) => sum + n, 0);
+  const debt = card('debt', 'مطالبات سررسیدگذشته', weekly,
+    aging.old && (aging.old > aging.previousOld || aging.old > aging.total * .3) ? 'danger' : overdue ? 'warn' : 'ok',
+    overdue, 'بالای ۳۰ روز ' + money(aging.old) + ' · ' + (aging.top.map(p => p.name + ' ' + money(p.amount)).join('، ') || 'بدون بدهکار بالای ۳۰ روز'), aging);
+  const months = forecast.hasAccounts && average > 0 ? Math.max(0, cash / average) : null;
+  const runway = card('runway', 'دوام نقدینگی بدون فروش', monthly,
+    months === null ? 'incomplete' : months < 4 ? 'danger' : months <= 6 ? 'warn' : 'ok', months,
+    !forecast.hasAccounts ? accountHint : !average ? 'هزینه یا حقوق پرداختی سه ماه گذشته را ثبت کن.'
+      : 'میانگین هزینه و حقوق سه ماه گذشته ' + money(average), { cash, average });
+  return { date, currency, cards: [liquidity, breakeven, profit, debt, runway] };
+}
+
+const MANAGER_DECK_TITLE = '🎛️ اتاق فرمان ۵ عددی مدیر — گزارش شنبه صبح';
+const MANAGER_DECK_STATUS = { ok: '🟢 امن', warn: '🟡 احتیاط', danger: '🔴 زنگ خطر', incomplete: '⚪ ناقص' };
+const MANAGER_DECK_ACTIONS = {
+  cash: ['پیش‌بینی نقدینگی', 'openCashForecast(28)'],
+  breakeven: ['سود و زیان', "openProfitLossReport('this_month')"],
+  margin: ['تحلیل سود و کالاها', 'openCatalogInsightsModal()'],
+  debt: ['بدهکاران معوق', "_rp.open.add('aging');openDashboardFinanceSection('reports')"],
+  runway: ['حساب‌های مالی', 'openFinancialAccounts()']
+};
+
+function _managerDeckSummary(report) {
+  return Object.entries(MANAGER_DECK_STATUS).map(([key, label]) => {
+    const count = report.cards.filter(c => c.status === key).length;
+    return count ? fa(count) + ' شاخص ' + label : '';
+  }).filter(Boolean).join(' · ');
+}
+
+function _managerDeckValue(card, currency) {
+  if (card.value == null) return '—';
+  if (card.id === 'margin') return fa(Number(card.value.toFixed(1))) + '٪';
+  if (card.id === 'runway') return fa(Number(card.value.toFixed(1))) + ' ماه';
+  return fmt(Math.round(card.value)) + ' ' + currency;
+}
+
+function _managerDeckDetail(card) {
+  if (card.id !== 'debt') return card.explanation;
+  const buckets = card.details.buckets;
+  return card.explanation + ' · ۱ تا ۳۰ روز ' + fmt(buckets['0–30']) +
+    ' · ۳۱ تا ۶۰ روز ' + fmt(buckets['31–60']) + ' · بیش از ۶۰ روز ' + fmt(buckets['60+']);
+}
+
+function _managerDeckText(report) {
+  return [MANAGER_DECK_TITLE, report.date, _managerDeckSummary(report), ...report.cards.map(card =>
+    MANAGER_DECK_STATUS[card.status] + ' | ' + card.title + ' (' + card.period + ') · ' +
+    _managerDeckValue(card, report.currency) + '\n' + _managerDeckDetail(card))].join('\n\n');
+}
+
+function _managerDeckHtml(report, printing = false) {
+  const cards = report.cards.map(card => {
+    const [label, action] = card.id === 'cash' && card.status === 'incomplete'
+      ? MANAGER_DECK_ACTIONS.runway : MANAGER_DECK_ACTIONS[card.id];
+    const button = printing ? '' : `<button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();${action}">${label} ←</button>`;
+    return `<article class="manager-deck-card is-${card.status}">
+      <header><b>${card.title}</b><small>${card.period}</small></header>
+      <span>${MANAGER_DECK_STATUS[card.status]}</span>
+      <strong>${escapeHtml(_managerDeckValue(card, report.currency))}</strong>
+      <p>${escapeHtml(_managerDeckDetail(card))}</p>${button}
+    </article>`;
+  }).join('');
+  return `<section class="manager-deck" dir="rtl"><header>${escapeHtml(report.date)} · ${_managerDeckSummary(report)}</header>
+    <div class="manager-deck-grid">${cards}</div></section>`;
+}
+
+function _managerDeckPrintHtml(report) {
+  return `<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><title>${MANAGER_DECK_TITLE}</title>
+    <style>@page{size:A4;margin:14mm}body{font:12pt/1.6 Tahoma,sans-serif;color:#142536}
+    h1{font-size:17pt}article{border:1px solid #bbb;padding:3mm;margin-block:3mm;break-inside:avoid}
+    article header,article span,article strong{display:inline-block;margin-inline-end:4mm}
+    small{margin-inline-start:2mm}p{margin-block:1mm;font-size:10pt;overflow-wrap:anywhere}</style></head>
+    <body><h1>${MANAGER_DECK_TITLE}</h1>${_managerDeckHtml(report, true)}</body></html>`;
+}
+
+function _managerDeckAllowed() {
+  if (_canViewFinanceMargin() && _teamCanSeeFinanceAmounts()) return true;
+  showToast('برای دیدن اتاق فرمان، دسترسی به مبالغ و حاشیه سود لازم است.', 'error');
+  return false;
+}
+
+async function openManagerCommandDeckModal() {
+  if (!_managerDeckAllowed()) return;
+  const workspace = window._activeDBKey;
+  try {
+    await _tpEnsureExtra();
+    const parts = ['students', 'packages', 'payments', 'expenses', 'invoices', 'purchases'];
+    await Promise.all([
+      _ensureDocumentParts([..._CASH_FORECAST_DOCUMENT_PARTS, ..._COMMITMENT_EXTRA_PARTS, 'package_types', 'reminders']),
+      _ensureCompleteBusinessParts(parts)
+    ]);
+    if (workspace !== window._activeDBKey || !_managerDeckAllowed()) return;
+    if (window._initialServerLoadPending || !parts.every(_sbUser ? _businessPartCompleteAndFresh : _tpPartLoaded)) {
+      throw new Error('incomplete finance data');
+    }
+    const report = _computeManagerCommandDeck();
+    openModal(MANAGER_DECK_TITLE, _managerDeckHtml(report), [
+      { label: '📋 کپی خلاصه گزارش', cls: 'btn-primary', action: 'copyManagerCommandDeck()' },
+      { label: '🖨️ چاپ / PDF یک‌صفحه‌ای', cls: 'btn-ghost', action: 'printManagerCommandDeck()' }
+    ]);
+    document.querySelector('.manager-deck').managerReport = { workspace, report };
+  } catch {
+    showToast('داده‌های مالی کامل بارگیری نشدند. دوباره تلاش کن.', 'error');
+  }
+}
+
+function _managerDeckVisibleReport() {
+  if (!_managerDeckAllowed()) return;
+  const snapshot = document.querySelector('.manager-deck')?.managerReport;
+  if (snapshot && snapshot.workspace === window._activeDBKey) return snapshot.report;
+}
+
+function copyManagerCommandDeck() {
+  const report = _managerDeckVisibleReport();
+  if (report) copyToClipboard(_managerDeckText(report), 'خلاصه گزارش کپی شد');
+}
+
+function printManagerCommandDeck() {
+  const report = _managerDeckVisibleReport();
+  if (!report) return;
+  const popup = window.open('', '_blank');
+  if (!popup) return showToast('مرورگر پنجره چاپ را مسدود کرد', 'error');
+  popup.opener = null;
+  popup.document.write(_managerDeckPrintHtml(report));
+  popup.document.close();
+  popup.focus();
+  popup.print();
+}
