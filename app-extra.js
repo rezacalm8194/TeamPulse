@@ -2854,9 +2854,11 @@ function _expenseFormHtml(expense={}, isNew=false) {
     ${typeof _voiceGuideBannerHtml === 'function' ? _voiceGuideBannerHtml('expense') : ''}
     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-block-end:6px">
       <label class="form-label" style="margin:0">⚡🎤 ثبت سریع یا صوتی هزینه (اختیاری)</label>
-      <button type="button" class="btn btn-primary btn-sm" onclick="applyExpenseVoice(this)">✨ پر کردن هوشمند فرم</button>
     </div>
-    <div class="tp-voice-field"><textarea class="form-textarea" id="expense-quick" data-voice data-voice-hint="expense" rows="2" oninput="_updateQuickExpensePreview()" placeholder="بگو یا بنویس — مثلاً: پانصد تومن پیک موتوری دیروز از کارت بانکی&#10;یا چند خط برای ثبت گروهی"></textarea></div>
+    <div class="voice-form-field tp-voice-field">
+      <textarea class="form-textarea" id="expense-quick" data-voice data-voice-hint="expense" rows="2" oninput="_updateQuickExpensePreview()" placeholder="بگو یا بنویس — مثلاً: پانصد تومن پیک موتوری دیروز از کارت بانکی&#10;یا چند خط برای ثبت گروهی"></textarea>
+      <button data-voice-apply type="button" class="btn btn-primary btn-sm" onclick="applyExpenseVoice(this)">✨ پر کردن هوشمند فرم</button>
+    </div>
     <div id="expense-voice-status" class="tp-desc" role="status" style="font-size:11.5px;color:var(--accent2);margin-block-start:6px"></div>
     <div id="expense-quick-preview" style="margin-top:6px"><div class="tp-desc" style="font-size:11px;color:var(--text3)">با دکمه «پر کردن هوشمند» مبلغ، تاریخ، دسته و حساب خودکار پر می‌شود؛ یا هر خط یک هزینه بنویس.</div></div>
   </div>` : '';

@@ -887,6 +887,8 @@
     "نوتیفیکیشن این لپ‌تاپ هنوز فعال نیست": "Notifications are not on yet for this laptop",
     "موبایل جداگانه ثبت شده؛ برای یادآور روی همین دستگاه باید اجازه مرورگر را بدهی. Chrome را هم کاملاً نبند تا اعلان سیستم برسد": "Your phone is registered separately; to get reminders on this device, allow notifications in the browser. Do not fully close Chrome either, so system notifications can arrive",
     "به‌جای نوشتن، حرف بزن": "Speak instead of typing",
+    "پایان ضبط": "Stop recording",
+    "در حال ضبط": "Recording",
     "نوشتن با صدا": "Type by voice",
     "دسته": "Category",
     "برای کارهایت فرم بساز": "Build a form for your tasks",

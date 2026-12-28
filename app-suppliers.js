@@ -2738,9 +2738,11 @@ async function openSupplierPurchaseModal(supplierId, purchaseId, preset = null) 
       ${typeof _voiceGuideBannerHtml === 'function' ? _voiceGuideBannerHtml('purchase') : ''}
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-block-end:6px">
         <label class="form-label" style="margin:0">🎤 ثبت خرید با صدا یا متن (اختیاری)</label>
-        <button type="button" class="btn btn-primary btn-sm" onclick="applySupplierPurchaseVoice(this)">✨ استخراج اقلام خرید</button>
       </div>
-      <div class="tp-voice-field"><textarea class="form-textarea" id="sp-voice-text" data-voice data-voice-hint="purchase" rows="2" placeholder="بگو یا بنویس: ۵ کارتن قهوه هر کدام ۸۰۰ هزار تومان، ۱۰ بسته لیوان ۲۰۰ هزار تومان"></textarea></div>
+      <div class="voice-form-field tp-voice-field">
+        <textarea class="form-textarea" id="sp-voice-text" data-voice data-voice-hint="purchase" rows="2" placeholder="بگو یا بنویس: ۵ کارتن قهوه هر کدام ۸۰۰ هزار تومان، ۱۰ بسته لیوان ۲۰۰ هزار تومان"></textarea>
+        <button data-voice-apply type="button" class="btn btn-primary btn-sm" onclick="applySupplierPurchaseVoice(this)">✨ استخراج اقلام خرید</button>
+      </div>
       <div id="sp-voice-status" class="tp-desc" role="status" style="font-size:11.5px;color:var(--accent2);margin-block-start:5px"></div>
     </div>` : '';
   const totalWordsInit = total > 0 && typeof _numToPersianWords === 'function' ? `${_numToPersianWords(total)} ${_curLabel()}` : '';
