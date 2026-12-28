@@ -664,8 +664,8 @@ test('the guide book stays closed and opens by itself for a search, a topic, or 
   r.run('_tpGuideAiKnown = true; _tpGuideSyncBook()');
   assert.equal(r.book.open, false);
   r.run("tpGuideQuery('فاکتور')");
-  assert.equal(r.book.open, true);
-  r.run("tpGuideQuery('')"); // بعد از فرستادن سؤال، صفحه دوباره خلوت می‌شود
+  assert.equal(r.book.open, false); // هنگام تایپ در چتِ هوشمند، کتابچه ناخواسته باز نشود
+  r.run("tpGuideQuery('')");
   assert.equal(r.book.open, false);
   r.run("tpGuideOpen('install')");
   assert.equal(r.book.open, true);

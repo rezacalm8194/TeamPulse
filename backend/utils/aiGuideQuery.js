@@ -5,13 +5,17 @@
 
 const { readJson } = require('./aiExpenseVoice');
 const { normalize, spokenNumbers } = require('./spokenNumbers');
-const { _tpTopCustomersQuery } = require('../../app-guide');
+const { _tpLocalReportQuery } = require('../../app-guide');
 
 const QUERIES = {
   sales_summary: { ranges: ['today', 'yesterday', 'this_week', 'this_month', 'last_month', 'this_year'], fallback: 'this_month', metric: ['all', 'sales', 'payments', 'expenses'] },
   customer_balance: { name: true },
   top_debtors: {},
   top_customers: { ranges: ['all', 'today', 'yesterday', 'this_week', 'this_month', 'last_month', 'this_year'], fallback: 'all' },
+  top_products: { ranges: ['all', 'today', 'yesterday', 'this_week', 'this_month', 'last_month', 'this_year'], fallback: 'all', metric: ['sales', 'profit'] },
+  account_balances: {},
+  monthly_profit: { ranges: ['this_month', 'last_month'], fallback: 'this_month' },
+  low_stock: {},
   schedule_agenda: { ranges: ['today', 'tomorrow', 'this_week', 'overdue'], fallback: 'today', scope: ['all', 'todos', 'sessions'] },
   upcoming_cheques: { ranges: ['today', 'this_week', 'this_month', 'overdue', 'bounced'], fallback: 'this_week', direction: ['all', 'incoming', 'outgoing'] },
   payment_reminders: { ranges: ['today', 'this_week', 'this_month', 'overdue'], fallback: 'today' },
@@ -24,6 +28,10 @@ const PROMPT = [
   '- مانده، بدهی یا وضعیت حساب یک مشتری: {"query":"customer_balance","params":{"customer_name":null}}',
   '- چه کسانی بدهکارند یا بدهکارترین‌ها: {"query":"top_debtors","params":{}}',
   '- مشتریان یا شاگردان برتر، پرخریدترین‌ها، چه کسی بیشترین پول یا درآمد را ساخته: {"query":"top_customers","params":{"range":null}}',
+  '- پرفروش‌ترین یا پرسودترین کالاها و خدمات: {"query":"top_products","params":{"range":null,"metric":"sales"}}؛ برای پرسودترین metric برابر profit است.',
+  '- موجودی فعلی حساب‌های مالی، کارت‌ها و صندوق: {"query":"account_balances","params":{}}',
+  '- سود و زیان کل کسب‌وکار در این ماه یا ماه قبل: {"query":"monthly_profit","params":{"range":null}}',
+  '- کالاهای ناموجود یا رو به اتمام: {"query":"low_stock","params":{}}',
   '- کارها، قرارها یا جلسه‌های پیش رو یا عقب‌افتاده: {"query":"schedule_agenda","params":{"range":null,"scope":"all"}}',
   '- چک‌های نزدیک سررسید، عقب‌افتاده یا برگشتی: {"query":"upcoming_cheques","params":{"range":null,"direction":"all"}}',
   '- یادآوری‌های پرداخت یا سررسید تمدید مشتری‌ها (امروز، این هفته، این ماه یا عقب‌افتاده): {"query":"payment_reminders","params":{"range":null}}',
@@ -61,8 +69,8 @@ function readRange(text, spec, given) {
 
 // null یعنی گزارش نیست.
 function parseQueryReply(reply, text) {
-  const ranking = _tpTopCustomersQuery(text);
-  if (ranking) return ranking;
+  const local = _tpLocalReportQuery(text);
+  if (local) return local;
   const data = readJson(reply);
   const spec = typeof data?.query === 'string' && Object.hasOwn(QUERIES, data.query) ? QUERIES[data.query] : null;
   if (!spec) return null;
@@ -74,7 +82,7 @@ function parseQueryReply(reply, text) {
     params.range = range;
     if (!clear) issues.push('range_unsupported');
   }
-  for (const key of ['metric', 'scope', 'direction']) if (spec[key]) params[key] = spec[key].includes(given[key]) ? given[key] : 'all';
+  for (const key of ['metric', 'scope', 'direction']) if (spec[key]) params[key] = spec[key].includes(given[key]) ? given[key] : spec[key][0];
   if (spec.name) {
     const name = typeof given.customer_name === 'string' ? given.customer_name.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 80) : '';
     params.customer_name = name && squeeze(text).includes(squeeze(name)) ? name : null;
