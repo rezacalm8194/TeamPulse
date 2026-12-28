@@ -299,6 +299,8 @@ const TEAM_DOCUMENT_KEY_PERMISSIONS = Object.freeze({
   _deletedItems: '*',
   // Customer screens need these lookups to render.
   package_types: CUSTOMER_VIEW_PERMISSIONS,
+  // نام، تلفن، کارت و متن پایین فیش فروش: همان چیزی که روی فیش به دست مشتری می‌رسد. فقط صاحب حساب عوضش می‌کند.
+  invoice_settings: CUSTOMER_FINANCE_READ,
   case_forms: CUSTOMER_VIEW_PERMISSIONS,
   eval_forms: ['students', 'sessions', 'archive'],
   archive_columns: CUSTOMER_VIEW_PERMISSIONS,
