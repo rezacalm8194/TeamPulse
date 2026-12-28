@@ -10956,6 +10956,24 @@ summary.tp-team-head::-webkit-details-marker { display:none; }
 .tp-guide-welcome p { color: var(--text2); font-size: 14px; margin-block: 4px 14px; }
 .tp-guide-welcome .tp-guide-chips { justify-content: center; gap: 8px; }
 .tp-guide .tp-guide-chip { border-radius: 22px; min-block-size: 38px; padding-inline: 14px; }
+.tp-guide-book, .tp-guide-chat, #tp-guide-video {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.28) transparent;
+}
+.tp-guide-book::-webkit-scrollbar, .tp-guide-chat::-webkit-scrollbar, #tp-guide-video::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.tp-guide-book::-webkit-scrollbar-track, .tp-guide-chat::-webkit-scrollbar-track, #tp-guide-video::-webkit-scrollbar-track {
+  background: transparent;
+}
+.tp-guide-book::-webkit-scrollbar-thumb, .tp-guide-chat::-webkit-scrollbar-thumb, #tp-guide-video::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.28);
+  border-radius: 6px;
+}
+.tp-guide-book::-webkit-scrollbar-thumb:hover, .tp-guide-chat::-webkit-scrollbar-thumb:hover, #tp-guide-video::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.45);
+}
 .tp-guide-book, #tp-guide-video {
   order: -1;
   max-block-size: 42%;
