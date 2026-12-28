@@ -3760,7 +3760,7 @@ function salesRecordButtonsHtml() {
   if (!_teamPerm('payments')) return '';
   const t = _invoiceText;
   const button = (cls, action, label) => `<button type="button" class="btn ${cls}" onclick="${action}">+ ${label}</button>`;
-  return `<div class="sales-record" role="group" aria-label="${t('ثبت سریع', 'Quick record')}">
+  return `<div class="sales-record tp-mobile-fab" role="group" aria-label="${t('ثبت سریع', 'Quick record')}">
     ${button('btn-primary sales-add', 'openGeneralPurchaseModal()', t('فروش', 'Sale'))}
     ${button('receipt-add', 'openGeneralPaymentModal()', t('دریافت', 'Receipt'))}
   </div>`;
@@ -4318,15 +4318,16 @@ function accountCustomerTabsHtml(tab, search = '') {
     const canRem = typeof _teamPerm !== 'function' || _teamPerm('reminders');
     const canBal = typeof _teamPerm !== 'function' || _teamPerm('payments');
     return `
-      <div class="payments-toolbar account-tabs-toolbar">
+      <div class="payments-toolbar account-tabs-toolbar tp-page-head-bar">
         <div class="payments-segmented" role="tablist" aria-label="مطالبات و سررسیدها">
           ${canRem ? `<button class="${tab==='reminders'?'active':''}" role="tab" aria-selected="${tab==='reminders'}" onclick="_tpPaymentsTab('reminders')">🔔 یادآوری‌ها</button>` : ''}
           ${canBal ? `<button class="${tab==='families'?'active':''}" role="tab" aria-selected="${tab==='families'}" onclick="_tpPaymentsTab('families')">👤 مانده حساب‌ها</button>` : ''}
         </div>
+        ${tab === 'families' ? familyAddButtonHtml() : ''}
       </div>`;
   }
   return `
-    <div class="payments-toolbar account-tabs-toolbar">
+    <div class="payments-toolbar account-tabs-toolbar tp-page-head-bar">
       <div class="payments-segmented" role="tablist" aria-label="فروش و دریافت">
         <button class="${tab==='purchases'?'active':''}" role="tab" aria-selected="${tab==='purchases'}" onclick="_tpPaymentsTab('purchases')">🛒 فروش‌ها</button>
         <button class="${tab==='payments'?'active':''}" role="tab" aria-selected="${tab==='payments'}" onclick="_tpPaymentsTab('payments')">💳 دریافتی‌ها</button>
@@ -5148,13 +5149,16 @@ function _paymentHistoryMobileCardHtml(p, showAccountColumn) {
   </div>`;
 }
 
+function familyAddButtonHtml() {
+  return !_isTeamGuest() ? '<button class="btn btn-primary tp-mobile-fab" onclick="openNewFamily()">+ گروه جدید</button>' : '';
+}
+
 function accountCustomerTopbarHtml(tab, search = '') {
   if (tab === 'families') {
     return `<div class="table-search income-topbar-search">
     <svg width="14" height="14" viewBox="0 0 20 20" fill="none"><circle cx="9" cy="9" r="6" stroke="currentColor" stroke-width="2"/><path d="M15 15l3 3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
     <input placeholder="جستجوی مشتری..." oninput="renderPayments(this.value)" value="${escapeHtml(search)}">
-  </div>
-  <button class="btn btn-primary" onclick="openNewFamily()"><span class="btn-icon">+</span><span> افزودن گروه جدید</span></button>`;
+  </div>`;
   }
   if (!['purchases', 'payments'].includes(tab)) return '';
   const searchPlaceholder = 'جستجو با نام...';
@@ -5476,7 +5480,6 @@ function familyGroupsSectionHtml(families, search = '', { showWalletColumn = tru
       <div class="table-header"><span class="title">گروه‌های مشترک</span></div>
       <div class="empty"><span>👨‍👩‍👧</span>
         هنوز گروه مشترکی ساخته نشده. اگر چند ${_entityWord()} با هم (مثلاً زن و شوهر) پرداخت می‌کنند، یک گروه بسازید.
-        <div style="margin-top:12px"><button class="btn btn-ghost btn-sm" onclick="openNewFamily()">+ افزودن گروه</button></div>
       </div>
     </div>`;
   }
@@ -5549,13 +5552,14 @@ function familyGroupsSectionHtml(families, search = '', { showWalletColumn = tru
 async function renderFamilies(embedded = currentPage === 'payments', search = '') {
   await _ensureCompleteBusinessParts(['students', 'payments', 'families']);
   const familyPaging = _businessPagingState('families');
-  if (!embedded) updateTopbarActions(`<button class="btn btn-primary" onclick="openNewFamily()">+ افزودن گروه جدید</button>`);
+  if (!embedded) updateTopbarActions('');
   else updateTopbarActions(accountCustomerTopbarHtml('families', search));
   FAMILIES = await window.api.families.getAll();
   allStudents = await window.api.students.getAll();
   const financeStudents = _studentsForFinance();
   { const _sb = document.getElementById('student-badge'); if (_sb) { _sb.textContent = fa(allStudents.length); _sb.style.display = allStudents.length ? '' : 'none'; } }
-  const prefix = embedded ? accountCustomerTabsHtml('families') + incomeInlineSearchHtml(search) : '';
+  const prefix = embedded ? accountCustomerTabsHtml('families') + incomeInlineSearchHtml(search)
+    : `<div class="tp-page-head-bar">${familyAddButtonHtml()}</div>`;
   const filtered = _sortAccountStudentsDefault(filterAccountStudents(financeStudents, search));
   const totalReceivedToman = _totalTomanPaymentsReceived();
   const showWalletColumn = financeStudents.some(s => Number(s.wallet) !== 0)

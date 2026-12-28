@@ -42,7 +42,7 @@ function _todoStaffOpenCount() {
   return count;
 }
 
-function _todoTopbarActionsHtml() {
+function _todoPageHeaderHtml() {
   const tabs = [_todoTabButton('mine','<span class="todo-tab-full">کارهای من</span><span class="todo-tab-short">من</span>')];
   if (_todoCanOpenStaffTasksTab()) {
     const staffOpenCnt = _todoStaffOpenCount();
@@ -52,12 +52,17 @@ function _todoTopbarActionsHtml() {
       : staffText;
     tabs.push(_todoTabButton('staff', staffLabel));
   }
-  // ۱۴۰۵/۰۹/۲۴: دکمه «+» افزودن کار به نوار بالا، کنار عنوان صفحه آمد (کادر جست‌وجوی تکراری داخل صفحه حذف شد).
-  const add = _todoActiveTab !== 'staff' && _todoCanCreateForStaff('') ? `<button type="button" class="todo-topbar-add" onclick="openAddTodo()">+</button>` : '';
-  setTimeout(_tpSyncTopbarAdd, 0);
-  return `${add}<div class="payments-segmented todo-topbar-tabs" role="tablist" aria-label="فهرست کارها">${tabs.join('')}</div>
-    ${_todoGcalChipHtml()}
-    ${_todoActiveTab === 'staff' ? '<button class="btn btn-ghost btn-sm todo-archive-btn" onclick="openTodoArchive()" title="بایگانی کارها" aria-label="بایگانی کارها">📦</button>' : ''}`;
+  const category = _TP_TODO_CATS.find(c => c.key === (_tpTodoCat === 'work' ? 'general' : _tpTodoCat) && c.key !== 'all');
+  const add = _todoActiveTab !== 'staff' && _todoCanCreateForStaff('')
+    ? `<button type="button" class="btn btn-primary tp-mobile-fab" onclick="openAddTodo()">+ کار جدید${category ? ' · ' + category.label : ''}</button>` : '';
+  return `<div class="tp-page-head-bar">
+    <div class="tp-page-actions">
+      <div class="payments-segmented todo-topbar-tabs" role="tablist" aria-label="فهرست کارها">${tabs.join('')}</div>
+      ${_todoGcalChipHtml()}
+      ${_todoActiveTab === 'staff' ? '<button class="btn btn-ghost btn-sm todo-archive-btn" onclick="openTodoArchive()" title="بایگانی کارها" aria-label="بایگانی کارها">📦</button>' : ''}
+    </div>
+    ${add}
+  </div>`;
   // ۱۴۰۵/۰۹/۲۵: در «کارهای من» بایگانی فقط در منوی «⋯» تقویم است (دکمه‌ی 📦 نوار بالا حذف شد).
 }
 
@@ -4825,14 +4830,15 @@ function renderTodoList(options = {}) {
     if (_isTeamGuest() && _todoActiveTab === 'staff' && !_todoStaffTabExplicit) _todoActiveTab = 'mine';
     if (_isTeamGuest() && _todoActiveTab !== 'mine' && !(_todoActiveTab === 'staff' && _todoCanOpenStaffTasksTab())) _todoActiveTab = 'mine';
     if (['my_report','report'].includes(_todoActiveTab)) _todoActiveTab = 'mine';
-    updateTopbarActions(_todoTopbarActionsHtml());
+    updateTopbarActions('');
   }
+  const pageBar = _todoPageHeaderHtml();
   if (_todoActiveTab === 'staff') {
-    setContent(`${_todoCalendarResponsiveCss()}<div class="todo-calendar-shell">${_todoStaffDashboardHtml()}</div>`);
+    setContent(`${pageBar}${_todoCalendarResponsiveCss()}<div class="todo-calendar-shell">${_todoStaffDashboardHtml()}</div>`);
     return;
   }
   if (_todoActiveTab === 'report' || _todoActiveTab === 'my_report') {
-    setContent(`${_todoCalendarResponsiveCss()}<div class="todo-calendar-shell">${_todoReportHtml(_todoActiveTab === 'my_report')}</div>`);
+    setContent(`${pageBar}${_todoCalendarResponsiveCss()}<div class="todo-calendar-shell">${_todoReportHtml(_todoActiveTab === 'my_report')}</div>`);
     return;
   }
 
@@ -5245,7 +5251,7 @@ function renderTodoList(options = {}) {
   if (!paging.done && !paging.failed && typeof _scheduleTodoBackgroundPaging === 'function') {
     _scheduleTodoBackgroundPaging(false);
   }
-  setContent(`${_todoCalendarResponsiveCss()}<div class="todo-calendar-shell tp-todo-v2">${_tpLinkCustomersBannerHtml()}${html}</div>`);
+  setContent(`${pageBar}${_todoCalendarResponsiveCss()}<div class="todo-calendar-shell tp-todo-v2">${_tpLinkCustomersBannerHtml()}${html}</div>`);
   if (!skipMaintenance) _checkTodoReminders();
   _initTodoDragDrop();
   const _renderMs = ((typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now()) - _renderT0;
@@ -12159,26 +12165,6 @@ function _tpTodoSetCat(key) {
   _tpTodoCat = key === 'work' || _TP_TODO_CATS.some(c => c.key === key) ? key : 'all';
   _tpTodoLsSet('tp_todo_list_cat', _tpTodoCat);
   _tpTodoRerender();
-  _tpSyncTopbarAdd();
-}
-// ۱۴۰۵/۰۹/۲۴: وقتی دسته‌ای انتخاب شده، «+» نوار بالا اسم و رنگ همان دسته را می‌گیرد («+ روتین»).
-function _tpSyncTopbarAdd() {
-  let btn = document.querySelector('#topbar-actions .todo-topbar-add, .topbar > .todo-topbar-add');
-  if (!btn) return;
-  // «+» درست کنار عنوان صفحه و قبل از ذره‌بین جست‌وجو (ذره‌بین قبل از #topbar-actions قرار دارد).
-  const actions = document.getElementById('topbar-actions');
-  const title = document.getElementById('page-title');
-  if (actions && title && title.parentNode === actions.parentNode && btn.parentNode !== actions.parentNode) title.after(btn);
-  const category = _TP_TODO_CATS.find(c => c.key === (_tpTodoCat === 'work' ? 'general' : _tpTodoCat) && c.key !== 'all');
-  const label = category ? 'افزودن کار در دستهٔ ' + category.label : 'افزودن کار';
-  btn.classList.toggle('is-category', !!category);
-  if (category) btn.style.setProperty('--cat', category.color); else btn.style.removeProperty('--cat');
-  btn.title = label;
-  btn.setAttribute('aria-label', label);
-  // ساختار دکمه ثابت می‌ماند و فقط متن دسته عوض می‌شود؛ باز و بسته شدن اسم دسته با انیمیشن (CSS) است، نه پرش.
-  if (!btn.querySelector('.tta-plus')) btn.innerHTML = '<span class="tta-plus" aria-hidden="true">+</span><span class="tta-cat"></span>';
-  const catEl = btn.querySelector('.tta-cat');
-  if (category) catEl.textContent = category.label;
 }
 let _tpTodoOverdueOpen = false;
 function _tpTodoOverdueToggle(open) { _tpTodoOverdueOpen = open; }

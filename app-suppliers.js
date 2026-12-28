@@ -98,10 +98,11 @@ function suppliersTabsHtml(tab) {
       ).join('')}
     </div>`;
   }
-  return `<div class="payments-toolbar account-tabs-toolbar sup-main-tabs">
+  return `<div class="payments-toolbar account-tabs-toolbar sup-main-tabs tp-page-head-bar">
     <div class="payments-segmented" role="tablist" aria-label="تأمین و خدمات">
       ${btns}
     </div>
+    ${suppliersPageActionsHtml(tab)}
   </div>${subHtml}`;
 }
 
@@ -116,22 +117,25 @@ function supplierAccountTabsHtml(tab) {
 }
 
 function suppliersTopbarHtml(tab, search) {
-  if (tab === 'catalog') {
-    return `${suppliersInlineSearchHtml(search, 'جستجو در کالاها و خدمات…')}
-      <button class="btn btn-ghost tp-scan-btn" type="button" onclick="_suppliersScanBarcode()" title="اسکن بارکد" aria-label="اسکن بارکد">📷</button>
-      <button class="btn btn-primary sup-new-item-btn" type="button" onclick="_supFocusNewCatalogItem()"><span class="btn-icon">+</span><span> مورد جدید</span></button>`;
-  }
-  if (tab === 'suppliers') {
-    return `${suppliersInlineSearchHtml(search, 'جستجو با نام تامین‌کننده…')}
-      <button class="btn btn-primary" type="button" onclick="openAddSupplierStudent()"><span class="btn-icon">+</span><span> تامین‌کننده جدید</span></button>`;
-  }
-  if (tab === 'stock') return `${suppliersInlineSearchHtml(search, 'جستجو در کالاهای انبار…')}
-      <button class="btn btn-ghost tp-scan-btn" type="button" onclick="_suppliersScanBarcode()" title="اسکن بارکد" aria-label="اسکن بارکد">📷</button>`;
+  if (tab === 'catalog') return suppliersInlineSearchHtml(search, 'جستجو در کالاها و خدمات…');
+  if (tab === 'suppliers') return suppliersInlineSearchHtml(search, 'جستجو با نام تامین‌کننده…');
+  if (tab === 'stock') return suppliersInlineSearchHtml(search, 'جستجو در کالاهای انبار…');
   if (tab === 'buys' || tab === 'payments' || tab === 'debts') {
     const ph = tab === 'payments' ? 'جستجو در پرداخت‌ها…' : tab === 'buys' ? 'جستجو در خریدها…' : 'جستجو در بدهی‌ها…';
     return suppliersInlineSearchHtml(search, ph);
   }
   return '';
+}
+
+function suppliersPageActionsHtml(tab) {
+  if (tab === 'suppliers' && _canManageSuppliers()) {
+    return `<button class="btn btn-primary tp-mobile-fab" type="button" onclick="openAddSupplierStudent()">+ تأمین‌کننده جدید</button>`;
+  }
+  if (tab !== 'catalog' && tab !== 'stock') return '';
+  return `<div class="tp-page-actions">
+    <button class="btn btn-ghost tp-scan-btn" type="button" onclick="_suppliersScanBarcode()" title="اسکن بارکد" aria-label="اسکن بارکد">📷</button>
+    ${tab === 'catalog' && !_teamAccessSession() ? '<button class="btn btn-primary sup-new-item-btn tp-mobile-fab" type="button" onclick="_supFocusNewCatalogItem()">+ کالا / خدمت جدید</button>' : ''}
+  </div>`;
 }
 
 function _supFocusNewCatalogItem() {
@@ -2237,7 +2241,7 @@ async function _renderSuppliersCatalogTab(search) {
           </div>
         </div>
       </div>
-      ${addBoxHtml}
+      ${_teamAccessSession() ? '' : addBoxHtml}
       <div class="sup-cat-bulk-bar" id="sup-cat-bulk-bar"${_supCatSelectedIds.size ? '' : ' hidden'}>
         <div class="sup-cat-bulk-info">
           <label class="sup-cat-bulk-all">
