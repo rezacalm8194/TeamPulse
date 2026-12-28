@@ -11059,7 +11059,14 @@ summary.tp-team-head::-webkit-details-marker { display:none; }
 .tp-guide-ask .voice-mic-btn:hover, #tp-guide-talk:hover { background: #8970ff20; color: var(--accent2); }
 .tp-guide-ask .voice-mic-wide:not(.voice-recording)::after { content: none; }
 .tp-guide-ask .voice-mic-wide.voice-recording { inline-size: auto; padding-inline: 12px; }
+.tp-guide-ask .tp-voice-field:has(.voice-recording) ~ #tp-guide-talk { display: none; }
 .tp-guide-ask .voice-status-label { inset-inline-end: 0; max-inline-size: 70%; }
+.tp-guide-ask .voice-recording ~ .voice-status-label {
+  position: static;
+  max-inline-size: 100%;
+  margin-inline-start: 6px;
+  vertical-align: middle;
+}
 #tp-guide-talk, #tp-guide-send {
   display: grid;
   place-items: center;

@@ -2231,7 +2231,7 @@ function _tpGuidePaintTalk() {
   </svg>`;
   button.setAttribute('aria-pressed', talk ? 'true' : 'false');
   note.hidden = !talk;
-  note.textContent = !talk ? '' : talk.step === 'listen' ? '🔴 سؤال یا دستورت را بگو و بعد «⏹ پایان ضبط» را بزن.'
+  note.textContent = !talk ? '' : talk.step === 'listen' ? 'سؤال یا دستورت را بگو و بعد «پایان ضبط» را بزن.'
     : talk.step === 'think' ? 'در حال پیدا کردن جواب…' : '🔊 جواب را می‌خوانم…';
 }
 function tpGuideStopTalk() {
