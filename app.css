@@ -1726,9 +1726,9 @@ body.modal-keyboard-open .settings-pane .modal-actions { position: static !impor
 /* ── Voice Input (تبدیل گفتار به متن) ───────────────────── */
 .voice-mic-btn {
   position: absolute;
-  bottom: 10px;
-  left: 10px;
-  width: 36px; height: 36px;
+  inset-block-end: 10px;
+  inset-inline-end: 10px;
+  inline-size: 36px; block-size: 36px;
   border-radius: 999px;
   border: 1.5px solid var(--accent2);
   background: color-mix(in srgb, var(--accent) 20%, var(--bg2));
@@ -1742,12 +1742,12 @@ body.modal-keyboard-open .settings-pane .modal-actions { position: static !impor
   box-shadow: 0 2px 8px rgba(0,0,0,.16);
 }
 .voice-mic-btn:hover { background: var(--accent); border-color: var(--accent); color: #fff; }
-.voice-mic-wide { width: auto; gap: 6px; padding-inline: 12px; font: 700 12px var(--font); }
+.voice-mic-wide { inline-size: auto; gap: 6px; padding-inline: 12px; font: 700 12px var(--font); }
 .voice-mic-wide::after { content: 'با صدا'; }
-.voice-mic-wide.voice-recording::after { content: 'تمام شد'; }
+.voice-mic-wide.voice-recording::after { content: 'پایان ضبط'; }
 .voice-mic-wide.voice-error::after { content: ''; display: none; }
 :where(html[dir="ltr"]) .voice-mic-wide::after { content: 'Speak'; }
-:where(html[dir="ltr"]) .voice-mic-wide.voice-recording::after { content: 'Done'; }
+:where(html[dir="ltr"]) .voice-mic-wide.voice-recording::after { content: 'Stop recording'; }
 .voice-mic-btn.voice-recording {
   background: var(--red); border-color: var(--red); color: #fff; opacity: 1;
   animation: voice-pulse 1.2s ease-in-out infinite;
@@ -1759,8 +1759,8 @@ body.modal-keyboard-open .settings-pane .modal-actions { position: static !impor
 }
 .voice-status-label {
   position: absolute;
-  bottom: 16px;
-  left: 54px;
+  inset-block-end: 16px;
+  inset-inline-end: 54px;
   font-size: 10.5px;
   color: var(--text2);
   background: var(--bg2);
@@ -1772,7 +1772,7 @@ body.modal-keyboard-open .settings-pane .modal-actions { position: static !impor
   pointer-events: none;
   box-shadow: 0 2px 8px rgba(0,0,0,.15);
 }
-.voice-mic-wide ~ .voice-status-label { left: 112px; max-width: calc(100% - 122px); overflow: hidden; text-overflow: ellipsis; }
+.voice-mic-wide ~ .voice-status-label { inset-inline-end: 124px; max-inline-size: calc(100% - 134px); overflow: hidden; text-overflow: ellipsis; }
 .voice-status-label.is-error { color: var(--amber); border-color: var(--amber); }
 .voice-debug-panel {
   margin-top: 8px;
@@ -1801,7 +1801,7 @@ body.modal-keyboard-open .settings-pane .modal-actions { position: static !impor
 .voice-debug-btn:hover { border-color: var(--accent); color: var(--accent2); }
 @media(max-width:480px){ .voice-debug-grid{ grid-template-columns:1fr; } }
 @media(max-width:480px){
-  .voice-status-label{ left:54px; max-width:calc(100% - 64px); overflow:hidden; text-overflow:ellipsis; }
+  .voice-status-label{ inset-inline-end:54px; max-inline-size:calc(100% - 64px); overflow:hidden; text-overflow:ellipsis; }
 }
 /* ── Form ───────────────────────────────────────────────── */
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
@@ -7564,9 +7564,9 @@ html[dir="ltr"] .tp-cal-arrow svg { transform:scaleX(-1); }
 @media (min-width:600px) { .tp-new-todo .todo-quick-box .form-textarea { padding-left:112px !important; } }
 @media (max-width:599px) {
   .tp-new-todo .todo-quick-box .form-textarea { padding-left:54px !important; }
-  .tp-new-todo .todo-quick-input .voice-mic-btn { width:36px; padding:0; }
+  .tp-new-todo .todo-quick-input .voice-mic-btn { inline-size:36px; padding:0; }
   .tp-new-todo .todo-quick-input .voice-mic-btn::after { content:none; }
-  .tp-new-todo .todo-quick-input .voice-status-label { left:54px; }
+  .tp-new-todo .todo-quick-input .voice-status-label { inset-inline-end:54px; }
 }
 .tp-new-todo #todo-quick-preview { margin-top:8px; }
 .tp-new-todo .tp-quick-opts { margin:10px 0 0; }
@@ -8664,7 +8664,19 @@ th.stu-col-extra small { display:block; font-size:9.5px; font-weight:400; opacit
 #invoice-template-photo[hidden] { display:none; }
 .invoice-voice-panel { margin-block: 8px; }
 .invoice-voice-box { position: relative; margin-block-end: 8px; }
-.invoice-voice-box textarea { padding-block-end: 52px; }
+.voice-form-field { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.voice-form-field textarea { flex:0 0 100%; min-inline-size:0; padding-block-end:10px; }
+.voice-form-field > .voice-mic-btn,
+.voice-form-field > .voice-status-label { position:static; flex:0 0 auto; max-inline-size:100%; }
+.voice-form-field > .voice-mic-btn { order:1; }
+.voice-form-field > .voice-mic-wide ~ .voice-status-label { max-inline-size:100%; }
+.voice-form-field > [data-voice-apply] { order:2; }
+.voice-form-field > .voice-status-label { order:3; }
+.voice-form-field > .voice-debug-panel { order:4; flex-basis:100%; }
+.voice-form-field > [data-voice-apply][hidden] { display:none; }
+@media(max-width:480px) {
+  .voice-form-field > .voice-mic-btn, .voice-form-field > [data-voice-apply] { padding-inline:8px; font-size:12px; }
+}
 #invoice-template { min-inline-size: 0; }
 #invoice-template-preview iframe { display: block; border: 0; }
 #invoice-photo p { margin:6px 0; font-size:12.5px; line-height:1.9; color:var(--text2); }

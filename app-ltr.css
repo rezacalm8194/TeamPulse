@@ -27,13 +27,7 @@
 :where(html[dir="ltr"]) .table-search{margin-left:auto;margin-right:0}
 :where(html[dir="ltr"]) .table-search input{direction:ltr}
 :where(html[dir="ltr"]) thead th{text-align:left}
-:where(html[dir="ltr"]) .voice-mic-btn{right:10px;left:auto}
-:where(html[dir="ltr"]) .voice-status-label{right:54px;left:auto}
-:where(html[dir="ltr"]) .voice-mic-wide ~ .voice-status-label{right:112px;left:auto}
 :where(html[dir="ltr"]) .voice-debug-grid{text-align:right}
-@media(max-width:480px){
-  :where(html[dir="ltr"]) .voice-status-label{right:54px;left:auto}
-}
 :where(html[dir="ltr"]) .form-input,:where(html[dir="ltr"]) .form-select,:where(html[dir="ltr"]) .form-textarea{direction:ltr}
 :where(html[dir="ltr"]) .ses-meta-toggle{text-align:left}
 :where(html[dir="ltr"]) .seg-sm button + button{border-left:1px solid var(--border2);border-right:none}
@@ -186,7 +180,6 @@
 }
 @media (max-width:599px){
   :where(html[dir="ltr"]) .tp-new-todo .todo-quick-box .form-textarea{padding-right:54px !important;padding-left:0 !important}
-  :where(html[dir="ltr"]) .tp-new-todo .todo-quick-input .voice-status-label{right:54px;left:auto}
 }
 :where(html[dir="ltr"]) .tp-qhelp-btn{right:46px;left:auto}
 :where(html[dir="ltr"]) .tp-qhelp-btn.is-new::after{left:-2px;right:auto}

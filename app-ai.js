@@ -797,7 +797,7 @@ function _aiVoiceBenchHtml() {
     const recording = busy === i && recorder;
     return `<div style="border-top:1px solid var(--border);padding:10px 0">
       <div style="font-size:13px;line-height:2">${fa(i + 1)}. ${escapeHtml(sentence)}</div>
-      <button type="button" class="btn ${recording ? 'btn-danger' : 'btn-ghost'} btn-sm" onclick="_aiVoiceRecord(${i})"${busy >= 0 && !recording ? ' disabled' : ''}>${recording ? '⏹ تمام شد' : busy === i ? 'در حال تبدیل…' : results[i] ? '🎙 دوباره' : '🎙 بخوان'}</button>
+      <button type="button" class="btn ${recording ? 'btn-danger' : 'btn-ghost'} btn-sm" onclick="_aiVoiceRecord(${i})"${busy >= 0 && !recording ? ' disabled' : ''}>${recording ? '⏹ پایان ضبط' : busy === i ? 'در حال تبدیل…' : results[i] ? '🎙 دوباره' : '🎙 بخوان'}</button>
       ${(results[i] || []).map(r => `<div style="font-size:12px;line-height:2;margin-top:6px"><b>${escapeHtml(r.engine)}</b> ${r.error
     ? `<span style="color:var(--red)">${escapeHtml(r.error)}</span>`
     : `<span style="color:${r.score >= 95 ? 'var(--green)' : r.score >= 85 ? 'var(--amber)' : 'var(--red)'}">${fa(r.score)}٪</span> <span style="color:var(--text3)">${fa(r.seconds)} ثانیه</span><br>${escapeHtml(r.text || '— چیزی نشنید —')}`}</div>`).join('')}</div>`;

@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp9078699f0f';
+const TP_ASSET_V = 'tp9a5d795a6f';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp5ce6c3b1c6','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tp1f727bd8be','app-finance.js':'tp1525c2c77c','app-guide.js':'tp65c0f44039','app-ltr.css':'tpa56c0381fb','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp74a8bdf2cc','app-todos.js':'tp1e7c3d8762','app.css':'tp2d0b4c5d16','i18n-en.js':'tp5614ff6b3c','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpdf966b7a36','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tp6681c943ed','app-finance.js':'tp1525c2c77c','app-guide.js':'tpa8edf64a9d','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp91ef14b388','app-todos.js':'tp1e7c3d8762','app.css':'tp96a87306bc','i18n-en.js':'tpe8bc2a551a','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -18274,8 +18274,10 @@ async function openNewPurchase(studentId, preset = {}) {
       <button type="button" class="btn btn-ghost btn-sm" onclick="openSaleVoice(this)">🎤 بگو تا پر شود</button>
       <div class="invoice-voice-panel" hidden>
         ${typeof _voiceGuideBannerHtml === 'function' ? _voiceGuideBannerHtml('invoice') : ''}
-        <div class="invoice-voice-box"><textarea class="form-textarea" data-voice data-voice-hint="invoice" maxlength="2000" rows="3" aria-label="شرح فروش با صدا" placeholder="مثلاً: برای آقای رضایی، ۲ تا سایت ۱۰ میلیونی، نصفشو الان داد، بقیه‌اش چکیه — یا: مشتری گذری، ۳ تا تعمیرات ۲ تومنی، تسویه کامل، فاکتور هم صادر کن"></textarea></div>
-        <button type="button" class="btn btn-primary btn-sm" onclick="applySaleVoice(this)">پر کردن فرم فروش</button>
+        <div class="voice-form-field invoice-voice-box">
+          <textarea class="form-textarea" data-voice data-voice-hint="invoice" maxlength="2000" rows="3" aria-label="شرح فروش با صدا" placeholder="مثلاً: برای آقای رضایی، ۲ تا سایت ۱۰ میلیونی، نصفشو الان داد، بقیه‌اش چکیه — یا: مشتری گذری، ۳ تا تعمیرات ۲ تومنی، تسویه کامل، فاکتور هم صادر کن"></textarea>
+          <button data-voice-apply type="button" class="btn btn-primary btn-sm" onclick="applySaleVoice(this)">پر کردن فرم فروش</button>
+        </div>
         <span role="status" class="np-ai-voice-status"></span>
       </div>
     </div>
@@ -43459,6 +43461,7 @@ class WebSpeechVoiceEngine {
       else if (!commitFinalOnly && this._interimTranscript) onInterim && onInterim(this._interimTranscript);
     };
 
+    this._finish = () => { emitReplace(true); onEnd?.(); };
     const beginRecognition = () => {
       if (!this._userListening) return;
       this._recognitionBaseTranscript = this._finalTranscript;
@@ -43474,7 +43477,7 @@ class WebSpeechVoiceEngine {
         onStatus && onStatus('در حال ضبط... صحبت کنید');
       };
       rec.onresult = (e) => {
-        if (this._recognition !== rec || !this._userListening) return;
+        if (this._recognition !== rec) return;
         const finalParts = [];
         const interimParts = [];
         for (let i = 0; i < e.results.length; i++) {
@@ -43503,7 +43506,8 @@ class WebSpeechVoiceEngine {
         onError && onError(e.error);
       };
       rec.onend = () => {
-        if (this._recognition === rec) this._recognition = null;
+        if (this._recognition !== rec) return;
+        this._recognition = null;
         if (this._userListening) {
           // Android Chrome معمولاً جلسه را وسط حرف قطع می‌کند. اگر همین‌جا
           // متن را commit کنیم، جلسهٔ بعدی همان جمله را دوباره بعد از مکان‌نما
@@ -43515,8 +43519,7 @@ class WebSpeechVoiceEngine {
           }, _voiceIsAndroid() ? 260 : 120);
           return;
         }
-        emitReplace(true);
-        onEnd && onEnd();
+        this._finish();
       };
       try {
         rec.start();
@@ -43566,8 +43569,9 @@ class WebSpeechVoiceEngine {
     clearTimeout(this._restartTimer);
     this._restartTimer = null;
     if (this._recognition) {
-      try { this._recognition.stop(); } catch (e) {}
-      this._recognition = null;
+      try { this._recognition.stop(); } catch (e) { this._finish(); }
+    } else {
+      this._finish?.();
     }
   }
 }
@@ -43655,6 +43659,10 @@ class MediaRecorderVoiceEngine {
         : await navigator.mediaDevices.getUserMedia({
             audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
           });
+      if (this._cancelled) {
+        this.stop();
+        return;
+      }
       this._chunks = [];
       const mimeType = this._mimeType();
       this._recorder = new MediaRecorder(this._stream, { ...(mimeType ? { mimeType } : {}), ...(this.useAi ? { audioBitsPerSecond: 32000 } : {}) });
@@ -43816,6 +43824,7 @@ class MediaRecorderVoiceEngine {
     }
   }
   stop() {
+    this._cancelled = true;
     if (this._recorder && this._recorder.state !== 'inactive') {
       try { this._recorder.stop(); } catch(e) {}
     } else {
@@ -44011,6 +44020,10 @@ const _VOICE_ICON_STOP = '<svg width="12" height="12" viewBox="0 0 24 24" fill="
 const _VOICE_ICON_WARN = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>';
 
 function _setVoiceBtnState(btn, statusEl, state, label) {
+  const apply = btn.parentElement?.querySelector('[data-voice-apply]');
+  if (apply) apply.hidden = state === 'recording' || state === 'processing';
+  btn.disabled = state === 'processing';
+  btn.setAttribute('aria-label', state === 'recording' ? 'پایان ضبط' : 'نوشتن با صدا');
   btn.classList.remove('voice-recording', 'voice-error');
   if (state === 'recording') { btn.classList.add('voice-recording'); btn.innerHTML = _VOICE_ICON_STOP; btn.title = 'پایان ضبط'; }
   else if (state === 'error') { btn.classList.add('voice-error'); btn.innerHTML = _VOICE_ICON_WARN; btn.title = 'خطا در ورودی صوتی'; }
@@ -44209,7 +44222,7 @@ function _startVoiceTimer(session, statusEl) {
     const sec = Math.floor((Date.now() - session.startedAt) / 1000);
     const mm = String(Math.floor(sec / 60)).padStart(2, '0');
     const ss = String(sec % 60).padStart(2, '0');
-    if (statusEl) { statusEl.textContent = `🔴 ${mm}:${ss}`; statusEl.style.display = 'inline-block'; statusEl.classList.remove('is-error'); }
+    if (statusEl) { statusEl.textContent = `🔴 در حال ضبط · ${mm}:${ss}`; statusEl.style.display = 'inline-block'; statusEl.classList.remove('is-error'); }
   }, 500);
 }
 function _stopVoiceTimer(session) {
@@ -44264,18 +44277,20 @@ function _startIOSKeyboardDictation(el, btn, statusEl) {
 
 function _toggleVoiceInput(el, btn, statusEl, debugEl, noAi = false) {
   const existing = _voiceSessions.get(el);
+  const apply = el.parentElement?.querySelector('[data-voice-apply]');
   if (existing) {
-    existing.engine.stop();
-    if (existing.engine.kind === 'media') {
-      _stopVoiceTimer(existing);
-      _setVoiceBtnState(btn, statusEl, 'recording', 'در حال تبدیل صدا به متن...');
-      return;
-    }
+    if (existing.stopping || existing.processing || existing.hadError) return;
+    existing.stopping = true;
     _stopVoiceTimer(existing);
-    _voiceSessions.delete(el);
-    _setVoiceBtnState(btn, statusEl, 'idle', null);
+    _setVoiceBtnState(btn, statusEl, 'processing', 'در حال تبدیل صدا به متن...');
+    existing.engine.stop();
+    if (existing.engine.kind === 'media' && !existing.engine._recorder) {
+      _voiceSessions.delete(el);
+      _setVoiceBtnState(btn, statusEl, 'error', 'ضبط هنوز شروع نشده بود. دوباره تلاش کن.');
+    }
     return;
   }
+  if (apply?.disabled) return;
 
   const engine = _createVoiceEngine(noAi);
   engine.voicePrompt = _buildVoiceHint(el?.dataset?.voiceHint || '');
@@ -44309,20 +44324,34 @@ function _toggleVoiceInput(el, btn, statusEl, debugEl, noAi = false) {
   _voiceHideDebugPanel(debugEl);
   const session = { engine, state, timerId: null, debugEl };
   _voiceSessions.set(el, session);
-  _setVoiceBtnState(btn, statusEl, 'recording', '🔴 00:00');
+  _setVoiceBtnState(btn, statusEl, 'recording', '🔴 در حال ضبط · 00:00');
   _startVoiceTimer(session, statusEl);
 
   engine.start({
     lang: _voiceLangCode(),
     onInterim: (t) => _voiceLiveInsert(el, state, t, false),
-    onFinal: (t) => _voiceLiveInsert(el, state, t, true),
-    onReplace: (t, commitFinalOnly) => _voiceReplaceFromRecognition(el, state, t, commitFinalOnly),
-    onStatus: (label) => _setVoiceBtnState(btn, statusEl, 'recording', label),
+    onFinal: (t) => {
+      if (_voiceSessions.get(el) !== session || session.hadError || !t?.trim()) return;
+      session.transcribed = true;
+      _voiceLiveInsert(el, state, t, true);
+    },
+    onReplace: (t, commitFinalOnly) => {
+      if (_voiceSessions.get(el) !== session || session.hadError) return;
+      if (commitFinalOnly) session.transcribed = !!t?.trim();
+      _voiceReplaceFromRecognition(el, state, t, commitFinalOnly);
+    },
+    onStatus: (label) => {
+      if (_voiceSessions.get(el) !== session || session.hadError || label.startsWith('در حال ضبط')) return;
+      _stopVoiceTimer(session);
+      session.processing = true;
+      _setVoiceBtnState(btn, statusEl, 'processing', label);
+    },
     onError: (err) => {
+      if (_voiceSessions.get(el) !== session || session.hadError) return;
       const errCode = (err && typeof err === 'object') ? err.code : err;
       const errDebug = (err && typeof err === 'object') ? err.debug : null;
       const activeSession = _voiceSessions.get(el);
-      if (activeSession) activeSession.hadError = true;
+      activeSession.hadError = true;
       _stopVoiceTimer(activeSession);
       let msg = 'خطا در تشخیص گفتار، دوباره تلاش کن';
       if (errDebug) _voiceShowDebugPanel(activeSession?.debugEl || debugEl, errDebug);
@@ -44385,15 +44414,21 @@ function _toggleVoiceInput(el, btn, statusEl, debugEl, noAi = false) {
       } else if (errCode === 'debug-report') {
         msg = 'گزارش Debug آماده شد؛ فایل‌های صدا را پخش کن';
       }
+      if (engine.kind === 'webspeech') el.value = state.committedValue;
       _setVoiceBtnState(btn, statusEl, 'error', msg);
-      setTimeout(() => { _voiceSessions.delete(el); _setVoiceBtnState(btn, statusEl, 'idle', null); }, errDebug ? 8000 : 3500);
+      setTimeout(() => { if (_voiceSessions.get(el) !== session) return; _voiceSessions.delete(el); _setVoiceBtnState(btn, statusEl, 'idle', null); }, errDebug ? 8000 : 3500);
     },
     onEnd: () => {
       const activeSession = _voiceSessions.get(el);
-      _stopVoiceTimer(activeSession);
+      if (activeSession !== session || session.hadError) return;
+      _stopVoiceTimer(session);
       _voiceSessions.delete(el);
-      if (activeSession?.hadError) return;
+      if (!session.transcribed || !el.value.trim()) {
+        _setVoiceBtnState(btn, statusEl, 'error', 'متنی از صدا تشخیص داده نشد. دوباره تلاش کن.');
+        return;
+      }
       _setVoiceBtnState(btn, statusEl, 'idle', null);
+      if (session.stopping && el.isConnected && apply?.isConnected && !apply.disabled) apply.click();
     }
   });
 }
@@ -44459,7 +44494,7 @@ function _attachVoiceButton(el) {
   // اگر فیلد از صفحه حذف شد، ضبط در حال اجرا متوقف شود
   el.addEventListener('DOMNodeRemovedFromDocument', () => {
     const s = _voiceSessions.get(el);
-    if (s) { s.engine.stop(); _voiceSessions.delete(el); }
+    if (s) { _voiceSessions.delete(el); _stopVoiceTimer(s); s.engine.stop(); }
   });
 }
 
@@ -46348,8 +46383,10 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
         <button type="button" class="btn btn-ghost btn-sm" onclick="openInvoiceVoice(this)">🎤 ${t('بگو تا پر شود', 'Fill by voice')}</button>
         <div class="invoice-voice-panel" hidden>
           ${typeof _voiceGuideBannerHtml === 'function' ? _voiceGuideBannerHtml('invoice') : ''}
-          <div class="invoice-voice-box"><textarea class="form-textarea" data-voice data-voice-hint="invoice" maxlength="2000" rows="3" aria-label="${t('قلم‌های فاکتور', 'Invoice items')}" placeholder="${t('مثلاً: سه تا چیزکیک هر کدام سیصد و بیست هزار تومان، دو تا تیرامیسو سیصد و نود هزار تومان', 'Say or type the items, quantities and prices')}"></textarea></div>
-          <button type="button" class="btn btn-primary btn-sm" onclick="applyInvoiceVoice(this)">${t('اضافه کن به فاکتور', 'Add to invoice')}</button>
+          <div class="voice-form-field invoice-voice-box">
+            <textarea class="form-textarea" data-voice data-voice-hint="invoice" maxlength="2000" rows="3" aria-label="${t('قلم‌های فاکتور', 'Invoice items')}" placeholder="${t('مثلاً: سه تا چیزکیک هر کدام سیصد و بیست هزار تومان، دو تا تیرامیسو سیصد و نود هزار تومان', 'Say or type the items, quantities and prices')}"></textarea>
+            <button data-voice-apply type="button" class="btn btn-primary btn-sm" onclick="applyInvoiceVoice(this)">${t('اضافه کن به فاکتور', 'Add to invoice')}</button>
+          </div>
           <span role="status"></span> <button type="button" class="btn btn-ghost btn-sm invoice-voice-undo" hidden>↩ ${t('برگرداندن', 'Undo')}</button>
           <button type="button" class="btn btn-ghost btn-sm invoice-voice-products" hidden onclick="addInvoicePhotoProducts(this)">${t('افزودن کالاهای تازه به فهرست کالا', 'Add new products to the catalog')}</button>
         </div>
