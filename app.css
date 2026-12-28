@@ -10395,6 +10395,7 @@ body:has(#tp-scan-overlay) #tp-dialog-root { z-index: 100600; }
 .invoice-pack { display: inline-flex; align-items: center; gap: 6px; margin-inline-start: 6px; }
 .tp-pack-dialog .tp-dialog-actions { flex-direction: column; align-items: stretch; }
 .sup-pack-wrap { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text2); white-space: nowrap; }
+.svc-imp-pack { color: var(--accent); white-space: nowrap; }
 .sup-pack-inline { inline-size: 110px; }
 /* تعداد ۴ و ۵ رقمی باید کامل دیده شود؛ بریدن ۵۰۰ به ۵۰ یعنی اشتباه در پول */
 .np-svc-row.has-pack.is-on { flex-wrap: wrap; }

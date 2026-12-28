@@ -37,7 +37,7 @@ function stockContext(db) {
 
 function importContext(existing = []) {
   const ctx = vm.createContext({ PKG_TYPES: existing });
-  for (const n of ['_serviceLabelKey', '_serviceMergeKey', '_normalizeCatalogSku', '_normalizeCatalogBarcode', '_catalogCodeIndex', '_applyPkgTypeBarcode', '_pkgTypeSku', '_pkgTypeItemKind']) vm.runInContext(extract(app, n), ctx);
+  for (const n of ['_serviceLabelKey', '_serviceMergeKey', '_normalizeCatalogSku', '_normalizeCatalogBarcode', '_catalogCodeIndex', '_stockParseQty', '_packQty', '_applyPkgTypePack', '_applyPkgTypeBarcode', '_pkgTypeSku', '_pkgTypeItemKind']) vm.runInContext(extract(app, n), ctx);
   for (const n of ['_svcImportNumber', '_svcImportUnit', '_svcImportHeadText', '_svcImportHeaderMap', '_svcImportHeaderIndex', '_svcImportCode', '_svcImportFromRows', '_importMapSet']) vm.runInContext(extract(finance, n), ctx);
   return ctx;
 }
@@ -46,7 +46,7 @@ test('phase2: Holoo / Mahak / Sepidar headers are detected automatically', () =>
   const ctx = importContext([{ id: 5, label: 'ماگ', sku: 'M-1' }]);
   const header = ['ردیف', 'کد کالا', 'نام کالا', 'گروه اصلی', 'واحد سنجش', 'موجودی', 'فی خرید', 'فی فروش', 'حداقل موجودی', 'ارزش موجودی'];
   const map = ctx._svcImportHeaderMap(header);
-  assert.equal(json(map), json({ name: 2, price: 7, partner_price: -1, unit: 4, kind: -1, sku: 1, barcode: -1, category: 3, stock: 5, min_stock: 8, buy_price: 6 }));
+  assert.equal(json(map), json({ name: 2, price: 7, partner_price: -1, unit: 4, kind: -1, sku: 1, barcode: -1, category: 3, stock: 5, min_stock: 8, buy_price: 6, pack_qty: -1 }));
   const alt = ctx._svcImportHeaderMap(['شرح کالا', 'بارکد', 'قیمت مصرف‌کننده', 'بهای تمام شده', 'موجودی انبار', 'نقطه سفارش', 'دسته', 'قیمت فروش ۱']);
   assert.equal(json([alt.name, alt.barcode, alt.price, alt.buy_price, alt.stock, alt.min_stock, alt.category, alt.sku]), json([0, 1, 2, 3, 4, 5, 6, -1]));
   const rows = ctx._svcImportFromRows([header,

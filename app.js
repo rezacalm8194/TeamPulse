@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpfb3ed83843';
+const TP_ASSET_V = 'tp68a6f397d2';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp5ce6c3b1c6','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tp1f727bd8be','app-finance.js':'tp00ed6c4228','app-guide.js':'tp495285e008','app-ltr.css':'tpa56c0381fb','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp74a8bdf2cc','app-todos.js':'tp1e7c3d8762','app.css':'tp93acb0b0be','i18n-en.js':'tp5614ff6b3c','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp5ce6c3b1c6','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tp1f727bd8be','app-finance.js':'tp1525c2c77c','app-guide.js':'tp1f421f1c39','app-ltr.css':'tpa56c0381fb','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp74a8bdf2cc','app-todos.js':'tp1e7c3d8762','app.css':'tpbb5afc0479','i18n-en.js':'tp5614ff6b3c','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -65,7 +65,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'saveServiceProductUnit', 'saveServiceProductColor', 'saveServiceProductKind', 'saveServiceProductSku', 'saveServiceProductBarcode', 'saveServiceProductPackQty', 'saveServiceProductCategory',
   'saveServiceProductImage', 'openCatalogItemMediaModal', '_pickCatalogItemImageFile', '_onCatalogItemImageSelected', '_removeCatalogItemImage', '_pickCatalogItemPresetColor',
   'fillSmartSkuForNewItem', 'generateSmartSkuForCatalogItem', 'openBulkAutoSkuModal', 'applyBulkAutoSku', '_renderBulkAutoSkuPreview',
-  'addServiceProductFromCatalog', 'openServicesBulkImport', 'exportServicesCatalogExcel', 'openBulkPriceUpdateModal',
+  'addServiceProductFromCatalog', 'openServicesBulkImport', 'exportServicesCatalogExcel', 'exportPackQtyExcel', 'openBulkPriceUpdateModal',
   'undoLastCatalogBulkUpdate', 'dismissCatalogBulkUndo', 'openServicePriceHistory', 'openPriceListShareModal',
   'openAddReminder', 'savePurchaseFromReminder', 'savePurchaseFromSale', 'openRenewalPriceIncrease', 'openNewFamily', 'openStudentTransactions',
   'openFamilySummaryStatement', 'copyFamilySummaryStatement', 'sendFamilySummaryStatement', 'printFamilySummaryStatement', 'openQuickNewFamilyProject', 'saveQuickNewFamilyProject',
@@ -6648,6 +6648,7 @@ window.api = {
           // fill: پیش‌نمایش گفته این کالا بارکد یا کد ندارد؛ فقط جای خالی پر می‌شود، حتی بدون «به‌روزرسانی موارد موجود».
           if(it?.fill?.barcode&&barcode&&!existing.barcode){existing.barcode=barcode;changed=true;}
           if(it?.fill?.sku&&skuKey&&(!bySku.get(skuKey)||bySku.get(skuKey)===existing)&&(!existing.sku||_skuKey(existing.sku)===_skuKey(existing.barcode))){existing.sku=skuPatch.sku;bySku.set(skuKey,existing);changed=true;}
+          if(it?.fill?.pack&&!_packQty(existing)&&_packQty({unit:existing.unit,pack_qty:it.pack_qty})){_applyPkgTypePack(existing,{pack_qty:it.pack_qty});changed=true;}
           if(!updateExisting){if(changed){existing.updated_at=new Date().toISOString();updated++;}else skipped++;return;}
           if(allowField('category')&&catPatch.category&&(existing.category||'')!==catPatch.category){existing.category=catPatch.category;changed=true;}
           if(allowField('buy_price')&&buyPrice>0&&_pkgTypePrice(existing.buy_price)!==buyPrice){existing.buy_price=buyPrice;changed=true;}
@@ -6678,12 +6679,15 @@ window.api = {
             }
           }
           if(allowField('barcode')&&barcode&&(existing.barcode||'')!==barcode){existing.barcode=barcode;changed=true;}
+          const packNew=_packQty({unit:existing.unit,pack_qty:it?.pack_qty});
+          if(fields?.pack_qty===true&&packNew&&packNew!==_packQty(existing)){existing.pack_qty=packNew;changed=true;}
           if(changed){existing.updated_at=new Date().toISOString();updated++;}else skipped++;
           return;
         }
         if(!addNew||!label){skipped++;return;}
         const id=newId();
         const next={id,key:'pt'+id,label,color:it.color||'#7c6af7',price:_pkgTypePrice(it.price),...(partnerPrice>0?{partner_price:partnerPrice}:{}),...unitPatch,...kindPatch,...skuPatch,...(barcode?{barcode}:{}),...(catPatch.category?{category:catPatch.category}:{}),...(buyPrice>0?{buy_price:buyPrice}:{}),...(batchId?{import_batch:batchId}:{})};
+        if(next.item_kind!=='service')_applyPkgTypePack(next,{pack_qty:it?.pack_qty});
         _db.package_types.push(next);
         ids[itemIndex]=id;
         if(key)byKey.set(key,next);
@@ -34389,7 +34393,19 @@ async function _syncToServerOnce(conflictAttempt = 0, todoCollisionAttempt = 0) 
       if (documentPatch) useDocumentDelta = true;
       else {
         await _ensureDocumentParts([...(window._tpAvailableParts || [])]);
-        if (_documentHasUnloadedParts() && !forceSync) return null;
+        if (_documentHasUnloadedParts()) {
+          if (!forceSync) return null;
+          // ارسال اجباری (ورود گروهی، تغییر گروهی قیمت، حذف) سند کامل می‌خواهد، ولی بایگانی کارها و صفحه‌های بعدی فقط وقتی
+          // کاربر بازشان کند بار می‌شوند. قبلاً تا بستن و باز کردن برنامه هیچ تغییری به سرور نمی‌رسید؛ حالا فقط تفاوت فرستاده می‌شود.
+          if (!manualRestore) documentPatch = _buildServerSyncPatch(syncPayload);
+          if (documentPatch) {
+            useDocumentDelta = true;
+            if (JSON.stringify({ collections: documentPatch.collections, scalars: documentPatch.scalars }).length > 350000) {
+              const capped = _capDocumentPatch(documentPatch);
+              if (capped) documentPatch = cappedPatch = capped;
+            }
+          }
+        }
       }
     }
     const sendFullDocument = async () => {
