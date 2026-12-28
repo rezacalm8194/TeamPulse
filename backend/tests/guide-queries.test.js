@@ -42,7 +42,8 @@ const QUESTIONS = {
   account_balances: ['موجودی حساب‌هام چقدره؟', {}],
   monthly_profit: ['سود ماه قبل چقدر شد؟', { range: 'last_month' }],
   low_stock: ['چی داره تموم میشه؟', {}],
-  session_notes: ['نکات جلسه آخر با مریم احمدی چی بود؟', { customer_name: 'مریم احمدی' }],
+  session_notes: ['نکات جلسه آخر با مریم احمدی چی بود؟', { customer_name: 'مریم احمدی', range: 'all' }],
+  knowledge_search: ['دستورالعمل سحرخیزی که توی مرکز دانش نوشتم چیه؟', { topic: 'دستورالعمل سحرخیزی' }],
   schedule_agenda: ['فردا چه جلساتی دارم؟', { range: 'tomorrow', scope: 'sessions' }],
   upcoming_cheques: ['چک‌های این هفته چیا هستن؟', { range: 'this_week', direction: 'all' }],
   payment_reminders: ['یادآوری‌های پرداخت امروز چیا هستن؟', { range: 'today' }],
@@ -547,12 +548,20 @@ test('session_notes: local query detects colloquial session questions, matches p
   const q2 = parseQueryReply('', 'امروز توی جلسه‌ام با رضا حسن توار در مورد چی صحبت کردم؟');
   assert.equal(q2?.query, 'session_notes');
   assert.equal(q2?.params?.customer_name, 'رضا حسن توار');
+  assert.equal(q2?.params?.range, 'today');
+
+  const q3 = parseQueryReply('', 'ایراداتی که مهدیه داداش پور در مورد سیستم حسابداریشون بهم گفت امروز چی بود؟');
+  assert.equal(q3?.query, 'session_notes');
+  assert.equal(q3?.params?.customer_name, 'مهدیه داداش پور');
+  assert.equal(q3?.params?.range, 'today');
 
   const data = DATA();
-  data.students.push({ id: 20, name: 'رضا', lname: 'حسن تبار' });
+  data.students.push({ id: 20, name: 'رضا', lname: 'حسن تبار' }, { id: 21, name: 'مهدیه', lname: 'داداش پور' });
   data.sessions.push(
     { id: 10, student_id: 20, date_jalali: d('1405/10/01'), title: 'جلسه اول', notes: 'بررسی اهداف فصل زمستان' },
-    { id: 11, student_id: 20, date_jalali: d('1405/10/05'), title: 'جلسه فروش', notes: 'تمرکز روی پیگیری سرنخ‌ها و افزایش نرخ تبدیل' }
+    { id: 11, student_id: 20, date_jalali: d('1405/10/05'), title: 'جلسه فروش', notes: 'تمرکز روی پیگیری سرنخ‌ها و افزایش نرخ تبدیل' },
+    { id: 12, student_id: 21, date_jalali: d('1405/09/20'), title: 'جلسه قبل', notes: 'صحبت کلی' },
+    { id: 13, student_id: 21, date_jalali: d('1405/10/05'), title: 'بررسی هلو', notes: 'ایراد اصلی گزارش سود و موجودی انبار بود' }
   );
   const r = runtime({ data });
   const turn = await r.query('session_notes', { customer_name: 'رضا حسن توار' });
@@ -561,6 +570,36 @@ test('session_notes: local query detects colloquial session questions, matches p
   assert.equal(turn.query.view.rows[0].main, 'جلسه فروش');
   assert.match(turn.query.view.rows[0].meta, /پیگیری سرنخ‌ها/);
 
+  const todayTurn = await r.query('session_notes', { customer_name: 'مهدیه داداش پور', range: 'today' });
+  assert.equal(todayTurn.query.customerId, 21);
+  assert.equal(todayTurn.query.view.rows.length, 1);
+  assert.equal(todayTurn.query.view.rows[0].main, 'بررسی هلو');
+  assert.match(todayTurn.query.view.rows[0].meta, /موجودی انبار/);
+
   const noPerm = runtime({ perms: ['todolist'], data });
   assert.match(noPerm.run("_tpQueryBlock('session_notes', {})"), /دسترسی نداری/);
+});
+
+test('knowledge_search: local query finds fuzzy-matched Knowledge Center notes and enforces permissions', async () => {
+  const q1 = parseQueryReply('', 'دستورالعمل سرخیزی من که توی مرکزی دانش نوشتم چیه؟');
+  assert.equal(q1?.query, 'knowledge_search');
+  assert.equal(q1?.params?.topic, 'دستورالعمل سرخیزی');
+
+  assert.equal(parseQueryReply('{}', 'تو به بخش مرکز دانش تیمپالس هم دسترسی داری؟'), null);
+
+  const data = DATA();
+  data.instructions = [
+    { id: 1, type: 'category', title: 'عادت‌ها', content: '' },
+    { id: 2, parent_id: 1, type: 'note', title: 'دستورالعمل سحرخیزی', content: '<p>ساعت ۵ بیدار شو و اول ۲ لیوان آب بخور.</p>', tags: ['روتین'] },
+    { id: 3, parent_id: 1, type: 'note', title: 'چک‌لیست فروش', content: 'تماس با مشتریان قدیمی' },
+  ];
+  const r = runtime({ data });
+  const turn = await r.query('knowledge_search', { topic: 'دستورالعمل سرخیزی' });
+  assert.equal(turn.query.view.rows.length, 1);
+  assert.equal(turn.query.view.rows[0].main, 'دستورالعمل سحرخیزی');
+  assert.equal(turn.query.view.rows[0].side, 'عادت‌ها');
+  assert.match(turn.query.view.rows[0].meta, /ساعت ۵ بیدار شو/);
+
+  const noPerm = runtime({ perms: ['todolist'], data });
+  assert.match(noPerm.run("_tpQueryBlock('knowledge_search', { topic: 'سحرخیزی' })"), /دسترسی نداری/);
 });
