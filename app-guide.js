@@ -142,6 +142,7 @@ const TP_GUIDE = [
   { id: 'customer-excel', group: 'customers', icon: '📥', title: 'ورود و خروجی اکسل {مشتریان}', page: 'students', keys: 'اکسل excel csv وارد کردن دانلود لیست مخاطبین گروهی',
     desc: 'فهرست {مشتریان} را یک‌جا از فایل اکسل بیاور، یا از برنامه خروجی بگیر.',
     steps: ['در «پرونده‌ها» دکمه «⋯ ابزارها» را بزن.', '«ورود از اکسل» را بزن، فایل را انتخاب کن و ستون‌ها را پیش از ثبت بررسی کن.', 'اگر فایل مانده بدهکار یا بستانکار دارد، واحد (ریال یا تومان) و جمع‌ها را با فایل مقایسه کن و بعد ثبت کن.', 'برای خروجی «خروجی اکسل» را بزن.'],
+    tips: ['بعد از ورود اکسل اشخاص، در ابزارهای پرونده‌ها «تغییر نقش گروهی / انتقال به پرسنل» را بزن و نقش افراد انتخاب‌شده را اصلاح کن.'],
     go: { page: 'students', files: true, run: ['openStudentsToolsSheet'], find: 'ورود از اکسل', in: '.bottom-sheet' } },
   { id: 'customer-roles', group: 'customers', icon: '☑', title: 'تغییر نقش گروهی و انتقال به پرسنل', page: 'students', owner: true, keys: 'تأمین کننده همکار کارمند تبدیل نقش چند نفر دسته جمعی انتخاب همه اکسل اشتباه وارد شده',
     desc: 'اگر تأمین‌کننده یا همکارت با اکسل بین {مشتریان} آمده، نقش چند نفر را یک‌جا درست کن.',
@@ -155,14 +156,14 @@ const TP_GUIDE = [
   { id: 'customer-message', group: 'customers', icon: '💬', title: 'پیام آماده به {مشتری}', page: 'students', perm: 'sessions', keys: 'واتساپ پیامک اس ام اس یادآوری پرداخت تشکر ارسال',
     desc: 'متن آماده برای خبر گرفتن، یادآوری قرار یا پرداخت و تشکر.',
     steps: ['در بُرد {جلسات}، منوی ⋯ ستون {مشتری} و بعد «💬 پیام» را بزن.', 'نوع پیام را انتخاب کن و متن را اگر خواستی عوض کن.', 'در واتساپ یا پیامک بازش کن، یا کپی کن.'],
-    tips: ['برنامه خودش چیزی نمی‌فرستد؛ دکمه ارسال با خود توست.'],
+    tips: ['در پنجره پیام، «پیامک مستقیم» را انتخاب کن و شماره و متن را بررسی کن. با «⚡ ارسال مستقیم پیامک» هزینه از کیف پول کسر می‌شود.'],
     go: { page: 'students', tab: 'sessions', find: '.scn-menu-btn', hint: 'اول باید دست‌کم یک {مشتری} در بُرد باشد.' } },
 
   // ── فروش و مالی ──
   { id: 'sale', group: 'money', icon: '🛒', title: 'ثبت فروش', page: 'payments', keys: 'فروش خرید مشتری پکیج خدمت کالا قسط سررسید نسیه فیش حرارتی بارکد صدور فاکتور',
     desc: 'هر چیزی را که به {مشتری} می‌فروشی ثبت کن تا بدهی، موجودی و درآمد درست حساب شود.',
     steps: ['در «فروش و دریافت» تب «🛒 فروش‌ها» را باز کن و «+ فروش» را بزن.', '{مشتری} و کالا یا خدمت را انتخاب کن؛ با «اسکن بارکد کالا» یا «افزودن کالا/خدمت با ویس» هم می‌توانی سریع اضافه کنی.', 'اگر همان لحظه پول گرفتی، مبلغ دریافتی را بنویس؛ برای فروش چکی «ثبت فروش + چک» و برای تبدیل به فاکتور «صدور فاکتور» را بزن.', 'اگر می‌خواهی بلافاصله فیش چاپ شود، تیک «چاپ فیش حرارتی بلافاصله بعد از ثبت فروش» را روشن کن.'],
-    tips: ['بالای صفحه فروش این ماه، دریافت این ماه و کل طلب را می‌بینی؛ با زدن «کل طلب» مستقیم به «مانده حساب‌ها» می‌روی.', 'کنار هر فروش تکی «تسویه» یا «مانده» نوشته شده؛ با زدن «دریافت»، فرم با همان {مشتری} و مبلغ باز می‌شود.', 'با «تسویه‌نشده» و «سررسید گذشته» فقط فروش‌هایی را ببین که پولشان نرسیده.', 'در پنجره فیش، «⚙ مشخصات فیش» نام، تلفن، آدرس، شماره کارت و شبای فروشگاه و مانده کل حساب مشتری را روی فیش تنظیم می‌کند.'],
+    tips: ['در کروم اندروید، در پنجره فیش «📶 چاپ مستقیم بلوتوث» را بزن و چاپگر سازگار را انتخاب کن.', 'بالای صفحه فروش این ماه، دریافت این ماه و کل طلب را می‌بینی؛ با زدن «کل طلب» مستقیم به «مانده حساب‌ها» می‌روی.', 'کنار هر فروش تکی «تسویه» یا «مانده» نوشته شده؛ با زدن «دریافت»، فرم با همان {مشتری} و مبلغ باز می‌شود.', 'با «تسویه‌نشده» و «سررسید گذشته» فقط فروش‌هایی را ببین که پولشان نرسیده.', 'در پنجره فیش، «⚙ مشخصات فیش» نام، تلفن، آدرس، شماره کارت و شبای فروشگاه و مانده کل حساب مشتری را روی فیش تنظیم می‌کند.'],
     go: { page: 'payments', tab: 'purchases', find: '.sales-add', in: '#content' } },
   { id: 'invoice', group: 'money', icon: '🧾', title: 'فاکتور و پیش‌فاکتور', page: 'payments', mod: 'invoices', keys: 'فاکتور چاپ پیش فاکتور صدور تخفیف مالیات قلم pdf ابطال',
     desc: 'فاکتور چندقلمی با تخفیف، سررسید و چاپ.',
@@ -262,7 +263,7 @@ const TP_GUIDE = [
   { id: 'catalog', group: 'goods', icon: '📦', title: 'کالاها و خدمات', page: 'suppliers', keys: 'محصول کالا خدمت قیمت واحد کد کد بعدی ترتیب مرتب کاتالوگ لیست',
     desc: 'فهرست چیزهایی که می‌فروشی، با قیمت، واحد و کد.',
     steps: ['در «تأمین و خدمات» تب «📦 کالا و خدمات» را باز کن.', '«+ کالا / خدمت جدید» را بزن و نام، نوع و قیمت را بنویس.', 'روی هر ردیف بزن تا فروش، خرید و ویرایش همان مورد را ببینی.'],
-    tips: ['کد کالا به سبک کدهای خودت پیشنهاد می‌شود (بعد از 010045، کد 010046). می‌توانی عوضش کنی. بارکد روی جعبه جدا در «بارکد کارخانه‌ای» می‌نشیند.', 'با مرتب‌سازی «🔢 کد کالا (منظم)» فهرست به ترتیب کد می‌آید و موارد بدون کد آخر می‌مانند.', 'برای کد دادن به همه موارد بدون کد، «⋯ ابزارها» و بعد «🔢 کدگذاری کالاهای بدون کد» را بزن؛ کدهای قبلی عوض نمی‌شوند.'],
+    tips: ['در ابزارهای کاتالوگ «📁 مدیریت و ادغام دسته‌ها» را بزن. هنگام ورود اکسل می‌توانی گروه اصلی، گروه فرعی یا هر دو را برای دسته‌بندی انتخاب کنی.', 'کد کالا به سبک کدهای خودت پیشنهاد می‌شود (بعد از 010045، کد 010046). می‌توانی عوضش کنی. بارکد روی جعبه جدا از کد داخلی کالا در «بارکد کارخانه‌ای» می‌نشیند.', 'با مرتب‌سازی «🔢 کد کالا (منظم)» فهرست به ترتیب کد می‌آید و موارد بدون کد آخر می‌مانند.', 'برای کد دادن به همه موارد بدون کد، «⋯ ابزارها» و بعد «🔢 کدگذاری کالاهای بدون کد» را بزن؛ کدهای قبلی عوض نمی‌شوند.'],
     go: { page: 'suppliers', run: ['_tpSuppliersTab', 'catalog'], find: '+ کالا / خدمت جدید', in: '#content' } },
   { id: 'prices', group: 'goods', icon: '⚡', title: 'تغییر گروهی قیمت و لیست قیمت', page: 'suppliers', owner: true, keys: 'گران افزایش درصد قیمت لیست قیمت اشتراک',
     desc: 'قیمت چند کالا را یک‌جا عوض کن یا لیست قیمت را برای {مشتری} بفرست.',
@@ -459,16 +460,15 @@ const TP_GUIDE = [
     go: { run: ['_tpWalletNav'], find: 'کپی شماره کارت', in: '#modals' } },
 ];
 
-if (typeof module !== 'undefined' && module.exports) module.exports = { TP_GUIDE_GROUPS, TP_GUIDE, _tpTopCustomersQuery };
+if (typeof module !== 'undefined' && module.exports) module.exports = { TP_GUIDE_GROUPS, TP_GUIDE, _tpLocalReportQuery };
 
 // تشخیص مشترک مرورگر و سرور، بدون نیاز به فهرست مشتریان
-function _tpTopCustomersQuery(text) {
+function _tpLocalReportQuery(text) {
   const q = String(text || '').replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').replace(/[\s\u200c\u200d]+/g, '');
   if (/چطور|چجور|چگونه|کجا|نحوه|طریقه|بدهکار|کمترین|بیشترینهزینه/.test(q)) return null;
   const customer = /مشتری|شاگرد/.test(q);
   const ranking = /بهترین|برتر|پرخریدترین|پرفروشترین|بیشترین(?:پول|خرید|درآمد|پرداخت|فروش)/.test(q);
   const who = /(?:کی|کسی|کسانی|کدوم|کدام).*بیشترین(?:پول|خرید|درآمد|پرداخت|فروش)|بیشترین(?:پول|خرید|درآمد|پرداخت|فروش).*(?:کی|کسی|کسانی|کدوم|کدام)/.test(q);
-  if (!(customer && ranking) && !who) return null;
   let range = 'all';
   if (/ماه(?:قبل|پیش|گذشته)/.test(q)) range = 'last_month';
   else if (/اینماه|ماهجاری/.test(q)) range = 'this_month';
@@ -477,7 +477,26 @@ function _tpTopCustomersQuery(text) {
   else if (/دیروز/.test(q)) range = 'yesterday';
   else if (/امروز/.test(q)) range = 'today';
   const issues = /پارسال|سال(?:قبل|پیش|گذشته)|هفته(?:قبل|پیش|گذشته)/.test(q) ? ['range_unsupported'] : [];
-  return { kind: 'query', query: 'top_customers', params: { range }, issues };
+  const report = (query, params = {}) => ({ kind: 'query', query, params, issues });
+  if (customer && ranking) return report('top_customers', { range });
+  if (/چیدارهتموم|چیدارهتمام|چیبایدبخرم|موجودیانبار.*کم|(?:کالا|اجناس|محصول).*?(?:ناموجود|روبهاتمام|روبهتمام|تمومشده|تمامشده)|(?:ناموجود|روبهاتمام).*?(?:کالا|اجناس|محصول)/.test(q)) {
+    return report('low_stock');
+  }
+  const product = /کالا|محصول|خدمت|خدمات|جنس|اجناس/.test(q);
+  const profit = /پرسودترین|بیشترینسود|بیشترسود|سودبیشتر/.test(q);
+  if ((product && (profit || /پرفروشترین|بیشترینفروش|بیشترفروش|بیشترفروخته|بیشترینفروخته/.test(q))) ||
+      /(?:چی|کدوم|کدام)بیشترسود(?:داده|داشته|کرده)/.test(q)) {
+    return report('top_products', { range, metric: profit ? 'profit' : 'sales' });
+  }
+  if (who) return report('top_customers', { range });
+  if (/موجودی(?:حساب|کارت|بانک|صندوق)|چقدر(?:نقد|پولنقد)دارم|(?:بانک|صندوق|حساب|کارت).*چقدر(?:پول|نقد|موجودی)|چقدرپول.*(?:بانک|صندوق|حساب|کارت)/.test(q)) {
+    return report('account_balances');
+  }
+  if (!product && /سود|زیان/.test(q) && /ماه|سودوزیان|چقدرسود|سودخالص/.test(q)) {
+    if (range !== 'all' && range !== 'this_month' && range !== 'last_month') issues.push('range_unsupported');
+    return report('monthly_profit', { range: range === 'last_month' ? range : 'this_month' });
+  }
+  return null;
 }
 
 // ── جستجو و دسترسی ──
@@ -573,7 +592,7 @@ async function renderGuidePage() {
     <div id="tp-guide-chat" class="tp-guide-chat" role="log" aria-live="polite"></div>
       <div class="tp-guide-ask">
         <div class="tp-voice-field"><textarea id="tp-guide-q" class="form-textarea" data-voice rows="1" maxlength="1500" aria-label="سؤال، دستور یا جستجو در راهنما" oninput="tpGuideQuery(this.value)" onkeydown="tpGuideKey(event)">${escapeHtml(_tpGuideState.query)}</textarea></div>
-        <button type="button" class="btn btn-primary" id="tp-guide-send" onclick="tpGuideAsk()"${_tpGuideAi.guide ? '' : ' hidden'} title="ارسال پیام" aria-label="ارسال پیام">↑</button>
+        <button type="button" data-voice-apply class="btn btn-primary" id="tp-guide-send" onclick="tpGuideAsk()"${_tpGuideAi.guide ? '' : ' hidden'} title="ارسال پیام" aria-label="ارسال پیام">↑</button>
         <button type="button" class="btn btn-ghost" id="tp-guide-talk" onclick="tpGuideTalk()" hidden></button>
       </div>
       <p id="tp-guide-talk-note" class="tp-guide-note" role="status" hidden></p>
@@ -622,7 +641,7 @@ function _tpGuideBookOpen() {
   _tpGuideBookAuto = true;
 }
 function _tpGuideSyncBook() {
-  if (_tpGuideState.query.trim() || _tpGuideState.open || (_tpGuideAiKnown && !_tpGuideAi.guide)) { _tpGuideBookOpen(); return; }
+  if (_tpGuideState.open || (_tpGuideAiKnown && !_tpGuideAi.guide)) { _tpGuideBookOpen(); return; }
   const book = document.getElementById('tp-guide-book');
   if (book && _tpGuideBookAuto && _tpGuideAi.guide) { book.open = false; _tpGuideBookAuto = false; }
 }
@@ -687,6 +706,14 @@ function _tpGuideFollowUps(turn) {
   const { type, params } = turn.query;
   const items = _tpGuideReportPrompts().filter(item => item.q !== turn.q &&
     (item.type !== type || type === 'schedule_agenda' || item.metric !== params.metric));
+  if (type === 'top_products') {
+    const related = [
+      { type: 'low_stock', q: 'چی داره تموم میشه؟' },
+      { type: 'monthly_profit', q: 'سود این ماه چقدره؟' },
+      { type: 'top_products', metric: 'profit', q: 'پرسودترین کالاها کدومان؟' },
+    ];
+    items.unshift(...related.filter(item => item.metric !== params.metric && !_tpQueryBlock(item.type, item)));
+  }
   if (type === 'top_customers') {
     items.sort((a, b) => Number(b.type === 'top_debtors') - Number(a.type === 'top_debtors'));
   }
@@ -855,7 +882,7 @@ async function tpGuideAsk(again) {
   const q = String(again || input?.value || '').trim();
   if (q.length < 2) { input?.focus(); return; }
   if (q.length > 1500) { showToast('متن خیلی بلند است؛ کوتاه‌تر بگو یا در چند پیام بفرست.', 'warning'); return; }
-  const localReport = _tpTopCustomersQuery(q);
+  const localReport = _tpLocalReportQuery(q);
   if (!localReport && !(await _aiConsent())) return;
   if (turns.some(turn => turn.state === 'wait')) return;
   const history = turns.filter(turn => turn.state === 'ok' && turn.a).slice(-3).map(({ q: question, a }) => ({ q: question, a }));
@@ -868,7 +895,7 @@ async function tpGuideAsk(again) {
   tpGuideQuery('');
   _tpGuidePaintChat(true);
   // تشخیص محلی پیامک بانکی (بدون ارسال به هوش مصنوعی و بدون خروج اطلاعات حساب)
-  if (/(?:مانده|موجودی|بانک\s+\S+|حساب[:\s\d۰-۹]|پایا|ساتنا|شبا|شماره\s*پیگیری|کارت\s*[:\d۰-۹])/.test(q) && /[\d۰-۹]{4,}/.test(q)) {
+  if (!localReport && /(?:مانده|موجودی|بانک\s+\S+|حساب[:\s\d۰-۹]|پایا|ساتنا|شبا|شماره\s*پیگیری|کارت\s*[:\d۰-۹])/.test(q) && /[\d۰-۹]{4,}/.test(q)) {
     try {
       await _tpEnsureChunk('app-banksms.js');
       if (typeof parseBankSms === 'function') {
@@ -1717,6 +1744,12 @@ const TP_QUERIES = {
   customer_balance: { icon: '👤', name: 'وضعیت حساب {مشتری}', mod: 'dashboard', can: () => _tpAnyPerm('payments', 'families', 'dashboard') },
   top_debtors: { icon: '🔴', name: 'بدهکارترین {مشتریان}', mod: 'dashboard', can: () => _tpAnyPerm('payments', 'families', 'dashboard') },
   top_customers: { icon: '🏆', name: '{مشتریان} برتر', mod: 'dashboard', can: () => _tpAnyPerm('payments', 'dashboard') },
+  top_products: { icon: '📊', name: 'کالاها و خدمات برتر', mod: 'dashboard',
+    can: p => _tpAnyPerm('payments', 'dashboard', 'families', 'students', 'reminders', 'archive') &&
+      (_teamCan('suppliers') || _teamCan('dashboard')) && (p.metric !== 'profit' || _canViewFinanceMargin()) },
+  account_balances: { icon: '🏦', name: 'موجودی حساب‌ها', mod: 'dashboard', can: () => _teamPerm('dashboard') },
+  monthly_profit: { icon: '📈', name: 'سود و زیان ماهانه', mod: 'dashboard', can: () => _teamPerm('dashboard') && _canViewFinanceMargin() },
+  low_stock: { icon: '📦', name: 'کالاهای رو به اتمام', mod: 'suppliers', can: () => _teamCan('suppliers') },
   schedule_agenda: { icon: '🗓', name: 'برنامه کارها', mod: 'todolist', can: () => _teamCan('todolist') },
   upcoming_cheques: { icon: '🧾', name: 'چک‌ها', mod: 'dashboard', can: p => _teamPerm('payments') && (p.direction !== 'outgoing' || _tpActSuppliersOn()) },
   payment_reminders: { icon: '🔔', name: 'یادآوری‌های پرداخت', mod: 'dashboard', can: () => _teamPerm('reminders') },
@@ -1737,7 +1770,11 @@ function _tpQueryBlock(type, params) {
 }
 
 // true: تازه از سرور · false: فقط نسخه کامل روی دستگاه (آفلاین). اگر هیچ‌کدام نباشد خطا می‌دهد تا عدد ناقص نشان داده نشود.
-async function _tpQueryLoad(keys) {
+async function _tpQueryLoad(keys, documents = []) {
+  if (documents.length) {
+    await _ensureDocumentParts(documents);
+    if (window._initialServerLoadPending || !documents.every(_tpPartLoaded)) throw new Error('incomplete');
+  }
   const fresh = () => keys.every(key => _businessPartCompleteAndFresh(key));
   if (fresh()) return true;
   try { await _ensureCompleteBusinessParts(keys); } catch (_) { /* پایین سنجیده می‌شود */ }
@@ -1761,6 +1798,7 @@ function _tpQueryWeek() {
 }
 // بازه گزارش مالی: { has, label }. ماه و سال با تقویم خود حساب و همان قاعده «سود و زیان».
 function _tpQueryRange(range) {
+  if (range === 'all') return { has: () => true, label: 'همه زمان‌ها' };
   const between = (from, to) => { const a = _jalaliKey(from), b = _jalaliKey(to); return date => { const key = _jalaliKey(date); return key >= a && key <= b; }; };
   if (range === 'today' || range === 'yesterday') {
     const day = _tpQueryShift(range === 'today' ? 0 : -1);
@@ -1839,10 +1877,95 @@ const _TP_QUERY_RUN = {
     return { fresh, sub: name + (person.archived ? ' (بایگانی)' : ''), stats, rows, plain: true, notes: [], go: _teamCan('students') ? ['student', 'پرونده ' + _tpGuideText('{مشتری}'), person.id] : null, say };
   },
 
+  async top_products({ range, metric }) {
+    await Promise.all([_tpEnsureChunk('app-extra.js'), _tpEnsureChunk('app-suppliers.js')]);
+    const canMoney = _canViewFinanceMargin();
+    const withPurchases = canMoney && _moduleEnabled('suppliers');
+    const fresh = await _tpQueryLoad(['packages', ...(withPurchases ? ['purchases'] : [])], ['package_types']);
+    const { has, label } = _tpQueryRange(range);
+    const main = _mainCurrency();
+    const result = _computeCatalogInsights({
+      types: _db.package_types || [], packages: (_db.packages || []).filter(row => row && has(row.start_date)),
+      costs: withPurchases ? _lastPurchasePrices() : new Map(),
+      today: _jalaliDayNum(_todayJalaliStr()), days: 0, dayOf: _jalaliDayNum,
+      resolveId: id => _resolvePackageType(id)?.id, inMain: row => _moneyCurrency(row.currency) === main, canMoney,
+    });
+    const byProfit = metric === 'profit';
+    const profits = new Map(result.profitable.map(row => [row.id, row.profit]));
+    const ranked = byProfit ? result.profitable : result.best;
+    const rows = ranked.slice(0, 5).map(row => ({
+      main: row.label, side: canMoney ? fmt(row.revenue) + ' ' + main : '',
+      meta: fa(row.qty) + ' واحد · ' + fa(row.count) + ' فروش' +
+        (profits.has(row.id) ? ' · سود تقریبی ' + fmt(profits.get(row.id)) + ' ' + main : ''),
+    }));
+    const notes = [];
+    if (!rows.length) notes.push(byProfit ? 'فروشی با قیمت خرید ثبت‌شده پیدا نشد.' : 'در این بازه فروشی ثبت نشده است.');
+    if (profits.size) notes.push('سود تقریبی با آخرین قیمت خرید محاسبه شده است.');
+    return { fresh, sub: label + (byProfit ? ' · به‌ترتیب سود' : ' · به‌ترتیب فروش'), rows, notes,
+      go: ['insights', 'تحلیل فروش و کالاهای راکد'], say: rows.length ? 'در رتبه اول ' + rows[0].main : notes[0] };
+  },
+
+  async account_balances() {
+    await _tpEnsureChunk('app-extra.js');
+    const fresh = await _tpQueryLoad(['payments', 'expenses'], ['financial_accounts', 'account_transfers', 'loans']);
+    const main = _mainCurrency();
+    let total = 0;
+    const rows = (_db.financial_accounts || []).map(account => {
+      const balance = _financialAccountBalance(account, { mainCurrencyOnly: true, settledOnly: true });
+      total += balance;
+      return { main: account.name || 'حساب', side: fmt(balance) + ' ' + main };
+    });
+    return { fresh, plain: true, rows, stats: [{ label: 'جمع نقدینگی حساب‌ها و صندوق', money: new Map([[main, total]]) }],
+      notes: rows.length ? [] : ['حساب مالی ثبت نشده است.'], go: ['accounts', 'حساب‌های مالی'],
+      say: 'جمع موجودی ' + _numToPersianWords(total) + ' ' + main };
+  },
+
+  async monthly_profit({ range }) {
+    await _tpEnsureChunk('app-extra.js');
+    const withPurchases = _moduleEnabled('suppliers');
+    const fresh = await _tpQueryLoad(['packages', 'expenses', ...(withPurchases ? ['purchases'] : [])], ['package_types']);
+    const main = _mainCurrency();
+    const { has, label } = _tpQueryRange(range);
+    const packages = (_db.packages || []).filter(row => row && !row.deleted_at && !row.voided && row.status !== 'void' && !row.opening_balance);
+    const expenses = (_db.expenses || []).filter(row => row.source !== 'supplier_payment');
+    const { bookedSales, totalExpenses } = _computeProfitLossReport(range, { packages, expenses, payments: [] });
+    const costOf = _rpCosts();
+    let cost = 0, missing = 0, priced = 0;
+    for (const row of packages) {
+      const date = row.start_date || row.date_jalali;
+      if (!_rpMain(row) || !has(date) || !(Number(row.total_amount) > 0)) continue;
+      const type = _resolvePackageType(row.type_id);
+      const unit = costOf(type, date);
+      if (unit) { cost += Math.round(unit.price * _packageQuantity(row)); priced++; }
+      else if (!type || type.track_stock || type.item_kind === 'product') missing++;
+    }
+    const profit = bookedSales - totalExpenses - cost;
+    const stat = (label, amount) => ({ label, money: new Map([[main, amount]]) });
+    const stats = [stat('فروش', bookedSales), stat('هزینه‌ها', totalExpenses)];
+    if (priced) stats.push(stat('بهای تمام‌شده ثبت‌شده', cost));
+    stats.push({ ...stat('سود تقریبی', profit), tone: profit < 0 ? 'bad' : 'good' });
+    const notes = ['پرداخت به تأمین‌کننده جدا از بهای خرید کالا حساب نشده است.'];
+    if (missing) notes.push(fa(missing) + ' فروش قیمت خرید ندارد؛ سود ممکن است بیشتر از واقع باشد.');
+    return { fresh, sub: label, stats, notes, go: ['overview', 'مدیریت مالی'],
+      say: 'سود تقریبی ' + _numToPersianWords(profit) + ' ' + main };
+  },
+
+  async low_stock() {
+    const fresh = await _tpQueryLoad([], ['package_types']);
+    const items = (_db.package_types || []).filter(pt => pt && !pt.archived && ['out', 'low'].includes(_stockStatus(pt)))
+      .sort((a, b) => _stockQty(a.stock_qty) - _stockQty(b.stock_qty));
+    const rows = items.slice(0, 5).map(pt => ({
+      main: pt.label, side: _stockStatus(pt) === 'out' ? 'ناموجود' : 'رو به اتمام',
+      meta: 'موجودی ' + fa(_stockQty(pt.stock_qty)) + ' · حداقل ' + fa(Number(pt.min_stock) || 0),
+    }));
+    const sub = fa(items.length) + ' کالا در حداقل موجودی یا کمتر';
+    return { fresh, sub, rows, more: items.length - rows.length, notes: [], go: ['stock', 'انبار و موجودی'], say: sub };
+  },
+
   async top_customers({ range }) {
     await Promise.all([_tpEnsureChunk('app-finance.js'), _tpEnsureChunk('app-extra.js')]);
     const fresh = await _tpQueryLoad(['students', 'packages', 'payments']);
-    const { has, label } = range === 'all' ? { has: () => true, label: 'همه زمان‌ها' } : _tpQueryRange(range);
+    const { has, label } = _tpQueryRange(range);
     const main = _mainCurrency();
     const customers = new Map();
     for (const person of _db.students || []) {
@@ -2166,6 +2289,13 @@ async function tpGuideQueryGo(index) {
   const [target, , value, direction] = go;
   if (target === 'student') return openStudentDetail(value);
   if (target === 'customers') return _homeNavigate('students');
+  if (target === 'accounts') return openFinancialAccounts();
+  if (target === 'insights') return openCatalogInsightsModal(turn.query.params.range === 'all' ? 0 : 30);
+  if (target === 'stock') {
+    await _tpEnsureChunk('app-suppliers.js');
+    await _homeNavigate('suppliers');
+    return openStockTab('alert');
+  }
   if (target === 'debt') {
     // فیلترهای دیگر، بخشی از همین جمع را از فهرست پنهان می‌کرد.
     stuCatFilter = ''; stuLevelFilter = ''; stuQuietDays = 0;

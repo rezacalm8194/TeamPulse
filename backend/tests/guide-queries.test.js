@@ -38,6 +38,10 @@ const QUESTIONS = {
   customer_balance: ['مریم احمدی چقدر بدهکاره؟', { customer_name: 'مریم احمدی' }],
   top_debtors: ['بدهکارترین مشتری‌ها کیان؟', {}],
   top_customers: ['بهترین مشتری‌هام که بیشترین پول رو برام ساختن کیا بودن', { range: 'all' }],
+  top_products: ['پرفروش‌ترین خدمات امسال', { range: 'this_year', metric: 'sales' }],
+  account_balances: ['موجودی حساب‌هام چقدره؟', {}],
+  monthly_profit: ['سود ماه قبل چقدر شد؟', { range: 'last_month' }],
+  low_stock: ['چی داره تموم میشه؟', {}],
   schedule_agenda: ['فردا چه جلساتی دارم؟', { range: 'tomorrow', scope: 'sessions' }],
   upcoming_cheques: ['چک‌های این هفته چیا هستن؟', { range: 'this_week', direction: 'all' }],
   payment_reminders: ['یادآوری‌های پرداخت امروز چیا هستن؟', { range: 'today' }],
@@ -136,13 +140,19 @@ test('figures and names of an answer are never sent out: not in a request, not t
 const FILES = ['app.js', 'app-extra.js', 'app-finance.js', 'app-todos.js', 'app-suppliers.js'].map(read);
 // تعریف‌ها به ترتیب خود فایل‌ها چیده می‌شوند، چون بعضی ثابت‌ها از ثابت قبلی ساخته شده‌اند.
 function pick(name) {
+  const fnRe = new RegExp(`^(?:async )?function ${name}\\([^\\n]*\\}$|^(?:async )?function ${name}\\([\\s\\S]*?\\)\\s*\\{[\\s\\S]*?\\n\\}`, 'm');
+  const varRe = new RegExp(`^(?:const|let) ${name} = [^\\n]*;(?=\\s|$)|^(?:const|let) ${name} = [\\s\\S]*?\\n[\\]})]+;`, 'm');
   for (const [n, source] of FILES.entries()) {
-    const found = source.match(new RegExp(`^(?:async )?function ${name}\\([^\\n]*\\}$|^(?:async )?function ${name}\\([\\s\\S]*?\\n\\}|^(?:const|let) ${name} = [^\\n]*;(?=\\s|$)|^(?:const|let) ${name} = [\\s\\S]*?\\n[\\]})]+;`, 'm'));
+    const found = source.match(fnRe) || source.match(varRe);
     if (found) return { at: n * 1e8 + found.index, code: found[0].replace(/^(?:const|let) /, 'var ') };
   }
   throw new Error('not found in the app: ' + name);
 }
 const NEEDS = ['escapeHtml', 'fa', 'faDigits', 'fmt', 'DateService', 'GMONTHS', 'JMONTHS', '_tpSearchNormalize', '_formatJalali', '_isClientStudent', '_mainCurrency', '_todayJalaliStr', 'chequeQueueRows', '_plPeriodLabel', '_moneyCurrency', '_addDays', '_partyRoles', '_isKnownCurrency', '_jalaliKey', 'chequeQueueDueDate', 'salesSummaryFigures', 'jalaliToGregorian', '_studentSummary', '_ALL_CURRENCIES', '_jalaliParse', 'parseJalali', '_plInPeriod', 'div', '_studentSummaryCache', '_studentsForFinance', '_todoCanView', 'enDigits', '_receiptState', '_normalizeQuickTodoText', '_numToPersianWords', '_isSupplierStudent', 'mod', '_studentRelMaps', '_studentListSummary', '_todoBelongsToActiveAccount', '_jalaliDaysInMonth', '_faNumWordAlt', 'gregorianToJalali', '_studentRelIndex', '_studentListSummaryCache', '_todoActiveOwnerId', '_daysUntil', '_FA_NUM_WORDS', 'jalaliWeekdayName', '_groupRowsByStudentId', '_rowsForStudent', '_todoIsMineScope', '_appTodayGregorianParts', '_quickTodoDayWordsToDigits', 'JWEEKDAY_FULL', '_resolvePackageType', '_todoIsOwnAssigned', '_timeZoneParts', '_quickTodoDayWordRe', '_packageTypeDisplayFields', '_teamEmail', '_appTimeZone', '_QUICK_TODO_ALL_MONTHS', '_QUICK_TODO_MONTHS', '_QUICK_TODO_GREGORIAN_NAMES', '_QUICK_TODO_GREGORIAN_MONTHS', 'PACKAGE_TYPE_ORPHAN_LABEL', '_todoOwnStaffIds', 'sortChequeQueueRows', '_QUICK_TODO_MONTH_END', 'PACKAGE_TYPE_ORPHAN_COLOR', '_todoOwnIdsCache', '_faDigits', '_isPackageChargeable', '_packagePaymentDueDate', '_todoSessionStaff', '_packageDefersUntilDue', '_todoCurrentTeamMember', '_packageQuantity', '_isTomanCurrency', '_todoIsStaffAssignedTask', '_fxBooksFrom', '_todoIsOverdue', '_jalaliToday', '_customerOwes', '_todoScheduledDate', '_tpTodoItemsForDay', '_homeIsAutoTodo', '_tpTodoWeekStartOf', '_expensePrevMonth'];
+NEEDS.push('_canViewFinanceMargin', '_stockQty', '_stockStatus', '_computeCatalogInsights', '_salesPaceMap',
+  '_jalaliDayNum', '_lastPurchasePrices', '_sortPurchasesNewestFirst', '_serviceMergeKey', '_serviceLabelKey',
+  '_financialAccountBalance', 'loanDebit', 'loanAmountIn', '_computeProfitLossReport', '_rpCosts', '_rpMain',
+  '_rpDay', '_forecastDate');
 const APP = NEEDS.map(pick).sort((a, b) => a.at - b.at).map(row => row.code).join('\n');
 const TODAY = [1405, 10, 5]; // شنبه
 const d = value => value.replace(/\d/g, x => '۰۱۲۳۴۵۶۷۸۹'[x]);
@@ -185,7 +195,7 @@ function runtime({ perms = null, modules = {}, complete = true, data = DATA() } 
     _sbUser: { id: 'u' }, _teamAccessSession: () => (perms ? { ownerUserId: 'o', staffId: 1 } : null), _isTeamGuest: () => !!perms,
     _teamPerm: key => !perms || perms.includes(key), _teamCan: key => !perms || perms.includes(key) || (key === 'suppliers' && perms.includes('payments')), _moduleEnabled: key => modules[key] !== false,
     _tpEnsureChunk: async () => {}, _ensureCompleteBusinessParts: async () => {}, _ensureDocumentParts: async () => {},
-    _businessPartCompleteAndFresh: () => complete, _tpLocalPartsWhole: () => false, _loadTodoPage: async () => complete, _todoPagingState: () => ({ done: complete }),
+    _tpPartLoaded: () => complete, _businessPartCompleteAndFresh: () => complete, _tpLocalPartsWhole: () => false, _loadTodoPage: async () => complete, _todoPagingState: () => ({ done: complete }),
     _packageTypesList: () => [{ id: 7, label: 'طراحی سایت' }, { id: 8, label: 'دوره آموزش' }], packageTypeDefaultPrice: () => 1500000, _saleCustomerPriceTier: () => 'retail',
     _entityWordPlain: plural => (plural ? 'مشتریان' : 'مشتری'), showToast: (...args) => calls.push(['toast', ...args]), currentPage: 'tutorial',
     openGeneralPaymentModal: opener('payment'), openSupplierPaymentModal: opener('supplierPayment'), openInvoiceForm: opener('invoice'), openSupplierPurchaseModal: opener('purchase'),
@@ -235,6 +245,71 @@ test('customer balance: wallet included, foreign currency apart, one chosen from
   assert.deepEqual(money(many.query.view), { 'بدهکار است': [['تومان', 8000000]] });
   await r.query('customer_balance', { customer_name: 'بهروز' });
   assert.match(r.html(), /«بهروز» در فهرست .* پیدا نشد/);
+});
+
+test('local reports recognize Persian variants and keep how-to questions in the guide', () => {
+  const cases = [
+    ['top_products', { range: 'all', metric: 'sales' }, ['پرفروش‌ترین کالاها', 'کدوم کالا بیشتر فروخته']],
+    ['top_products', { range: 'all', metric: 'profit' }, ['پرسودترین کالاهام کدومان', 'چی بیشتر سود داده']],
+    ['top_products', { range: 'this_month', metric: 'sales' }, ['پرفروش‌ترین خدمات این ماه']],
+    ['account_balances', {}, ['توی بانک چقدر پول دارم', 'توی صندوق چقدر پول دارم', 'چقدر نقد دارم', 'موجودی کارت‌هام']],
+    ['monthly_profit', { range: 'this_month' }, ['این ماه چقدر سود کردم', 'سود این ماه چقدر شد', 'تراز سود و زیان این ماه']],
+    ['low_stock', {}, ['کالاهای ناموجود', 'کالاهای رو به اتمام', 'موجودی انبار چی کمه', 'چی باید بخرم']],
+  ];
+  for (const [query, params, questions] of cases) {
+    for (const q of questions) assert.deepEqual(ask('other', {}, q), { kind: 'query', query, params, issues: [] }, q);
+  }
+  for (const q of ['موجودی حساب‌ها رو کجا ببینم؟', 'چطور پرفروش‌ترین کالاها را ببینم؟']) assert.equal(ask('other', {}, q), null);
+});
+
+test('local reports enforce staff access and module visibility before loading data', async () => {
+  const denied = runtime({ perms: ['todolist'] });
+  denied.context._apiFetch = () => assert.fail('local reports must not send a request');
+  for (const key of ['top_products', 'account_balances', 'monthly_profit', 'low_stock']) {
+    await denied.run('tpGuideAsk(' + JSON.stringify(QUESTIONS[key][0]) + ')');
+    assert.match(denied.run('_tpGuideTurns().at(-1).a'), /دسترسی نداری/, key);
+  }
+  const stock = runtime({ perms: ['suppliers'] });
+  assert.equal(stock.run("_tpQueryBlock('low_stock', {})"), '');
+  assert.match(stock.run("_tpQueryBlock('top_products', {})"), /دسترسی نداری/);
+  const sales = runtime({ perms: ['payments'] });
+  assert.equal(sales.run("_tpQueryBlock('top_products', { metric: 'profit' })"), '');
+  for (const type of ['monthly_profit', 'account_balances']) assert.match(sales.run("_tpQueryBlock('" + type + "', {})"), /دسترسی نداری/);
+  assert.match(runtime({ modules: { suppliers: false } }).run("_tpQueryBlock('low_stock', {})"), /خاموش است/);
+});
+
+test('local report cards use real sales, purchase costs, settled cash and tracked stock', async () => {
+  const data = DATA();
+  data.package_types = [
+    { id: 7, label: 'کالا', track_stock: true, min_stock: 2, stock_qty: 2, buy_price: 1000000 },
+    { id: 8, label: 'ناموجود', track_stock: true, stock_qty: 0 },
+    { id: 9, label: 'خدمت', stock_qty: 0 },
+  ];
+  data.financial_accounts = [{ id: 1, name: 'صندوق', opening_balance: 1000000 }];
+  data.payments[0].account_id = data.payments[4].account_id = 1;
+  data.expenses[0].account_id = 1;
+  const r = runtime({ data });
+  r.context._apiFetch = () => assert.fail('local report must not send a request');
+  r.run('_tpGuideAi.guide = true');
+  for (const type of ['top_products', 'account_balances', 'monthly_profit', 'low_stock']) {
+    const q = type === 'monthly_profit' ? 'سود این ماه چقدره؟' : QUESTIONS[type][0];
+    await r.run('tpGuideAsk(' + JSON.stringify(q) + ')');
+    const turn = r.run('_tpGuideTurns().at(-1)');
+    assert.equal(turn.query.type, type);
+    assert.ok(turn.query.view, type);
+    assert.match(r.html(), /رفتن به/);
+    if (type === 'top_products') {
+      assert.match(r.html(), /سود تقریبی/);
+      assert.equal(r.run('_tpGuideFollowUps(_tpGuideTurns().at(-1))').match(/<button/g).length, 3);
+    }
+    if (type === 'account_balances') assert.deepEqual(money(turn.query.view)['جمع نقدینگی حساب‌ها و صندوق'], [['تومان', 3150000]]);
+    if (type === 'monthly_profit') assert.deepEqual(money(turn.query.view)['سود تقریبی'], [['تومان', 7850000]]);
+    if (type === 'low_stock') assert.deepEqual(plain(turn.query.view.rows.map(row => row.main)), ['ناموجود', 'کالا']);
+  }
+  const limited = runtime({ data, perms: ['students', 'suppliers'] });
+  await limited.query('top_products', { range: 'all', metric: 'sales' });
+  assert.doesNotMatch(limited.html(), /تومان|سود تقریبی/);
+  assert.match(limited.run("_tpQueryBlock('top_products', { metric: 'profit' })"), /دسترسی نداری/);
 });
 
 test('top customers: colloquial questions, explicit periods and how-to exclusion', () => {
