@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp8b1ba0ed25';
+const TP_ASSET_V = 'tp407805534b';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp5ce6c3b1c6','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tp1f727bd8be','app-finance.js':'tp1525c2c77c','app-guide.js':'tp1f421f1c39','app-ltr.css':'tpa56c0381fb','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp74a8bdf2cc','app-todos.js':'tp1e7c3d8762','app.css':'tpbb5afc0479','i18n-en.js':'tp5614ff6b3c','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp5ce6c3b1c6','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tp1f727bd8be','app-finance.js':'tp1525c2c77c','app-guide.js':'tp65c0f44039','app-ltr.css':'tpa56c0381fb','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp74a8bdf2cc','app-todos.js':'tp1e7c3d8762','app.css':'tp2d0b4c5d16','i18n-en.js':'tp5614ff6b3c','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -18626,6 +18626,7 @@ async function saveNewPurchase(studentId, reminderId = 0, openChequeAfter = fals
       receiptNo: firstPkgId != null ? `S-${firstPkgId}` : '',
       date,
       time: timeStr,
+      studentId,
       customer: stu ? `${stu.name || ''} ${stu.lname || ''}`.trim() : '',
       currency: _moneyCurrency(services[0]?.currency || payCurrency),
       lines: services.map(svc => ({
@@ -48928,6 +48929,7 @@ function printInvoiceExport() {
 const _TP_RECEIPT_PAPER_KEY = 'tp_receipt_paper';
 const _TP_SALE_AUTO_PRINT_KEY = 'tp_sale_auto_print';
 let _tpReceiptPreview = null;
+let _tpReceiptReady = Promise.resolve();
 
 function _getAutoPrintReceipt() {
   try { return localStorage.getItem(_TP_SALE_AUTO_PRINT_KEY) === '1'; } catch { return false; }
@@ -48956,14 +48958,83 @@ function _setReceiptPaper(paper) {
   return val;
 }
 
+// مشخصات فروشگاه روی فیش در _db.invoice_settings می‌ماند (با «⚙ مشخصات فیش» پر می‌شود). تا وقتی پر نشده،
+// همان «اطلاعات فاکتور» روی سرور جایگزین است تا کاربر یک چیز را دو بار ننویسد.
+let _receiptBrandFallback = { workspace: '', settings: null };
+function _receiptSettings() {
+  const own = (typeof _db !== 'undefined' && _db && _db.invoice_settings) || {};
+  if (Object.keys(own).length) return own;
+  return (_receiptBrandFallback.workspace === (window._activeDBKey || '') && _receiptBrandFallback.settings) || {};
+}
+
+const _receiptCardText = card => String(card || '').replace(/\D/g, '').replace(/(.{4})(?=.)/g, '$1-');
+
+// رقم کنترل کارت و شبا: یک رقم اشتباه روی فیش یعنی پول مشتری به حساب کس دیگری برود.
+function _receiptCardValid(card) {
+  if (!/^\d{16}$/.test(card)) return false;
+  return [...card].reduce((sum, d, i) => { const n = Number(d) * (i % 2 ? 1 : 2); return sum + (n > 9 ? n - 9 : n); }, 0) % 10 === 0;
+}
+function _receiptIbanValid(iban) {
+  if (!/^IR\d{24}$/.test(iban)) return false;
+  return BigInt(iban.slice(4) + '1827' + iban.slice(2, 4)) % 97n === 1n;
+}
+
+// متن راست‌به‌چپ گروه‌های «6037-9900-…» را برعکس نشان می‌دهد؛ شماره باید جدا و چپ‌به‌راست بماند.
+const _receiptPayRowText = (label, value) => (/^[\dA-Z-]+$/.test(value) ? `${label}: \u2066${value}\u2069` : `${label}: ${value}`);
+
+function _receiptPayLines(source) {
+  const s = source || {};
+  const card = s.show_card && s.card ? _receiptCardText(s.card) : '';
+  const iban = s.show_iban && s.iban ? String(s.iban) : '';
+  if (!card && !iban) return [];
+  return [...(card ? [['کارت', card]] : []), ...(iban ? [['شبا', iban]] : []), ...(s.account_name ? [['به نام', String(s.account_name)]] : [])];
+}
+
 function _thermalReceiptBrand() {
-  const inv = (_db && _db.invoice_settings) || {};
+  const inv = _receiptSettings();
   return {
     name: String(inv.store_name || (typeof META !== 'undefined' && META?.appTitle) || 'فروشگاه').trim(),
     phone: String(inv.phone || '').trim(),
     address: String(inv.address || '').trim(),
     footer: String(inv.footer || 'ممنون از خرید شما 🙏').trim(),
+    pay: _receiptPayLines(inv),
   };
+}
+
+// «مانده کل حساب»: همه فروش‌ها و دریافت‌های مشتری تا امروز، نه فقط همین فیش.
+function _receiptAccountText(data, cur) {
+  const n = Number(data?.accountBalance);
+  if (data?.accountBalance == null || !Number.isFinite(n) || !n) return null;
+  return { label: `${n > 0 ? 'مانده کل حساب' : 'بستانکاری مشتری'}${data.accountDate ? ` تا ${data.accountDate}` : ''}:`, value: `${fmt(Math.round(Math.abs(n)))} ${cur}` };
+}
+
+// بخش‌هایی که کمی طول می‌کشد: مانده حساب به فهرست کامل فروش و دریافت نیاز دارد. اگر کامل نشد، چیزی چاپ نمی‌شود؛ مانده غلط بدتر از نبودنش است.
+async function _loadThermalReceiptExtras(data) {
+  const ws = window._activeDBKey || '';
+  if (!Object.keys(_db.invoice_settings || {}).length && _receiptBrandFallback.workspace !== ws && !_teamAccessSession() && _moduleEnabled('invoices')) {
+    try {
+      const { branding: b } = await _requestInvoiceAction('branding', {});
+      if ((window._activeDBKey || '') !== ws) return;
+      _receiptBrandFallback = { workspace: ws, settings: b?.name || b?.phone || b?.card || b?.iban ? { store_name: b.name || '', phone: b.phone || '', address: b.address || '', footer: b.footer || '',
+        account_name: b.account_name || '', card: b.card || '', iban: b.iban || '', show_card: !!b.show_card, show_iban: !!b.show_iban } : null };
+    } catch { /* بدون اینترنت: همان نام برنامه چاپ می‌شود */ }
+  }
+  const student = (_db.students || []).find(s => String(s.id) === String(data.studentId ?? ''))
+    || (typeof allStudents !== 'undefined' ? allStudents : []).find(s => String(s.id) === String(data.studentId ?? ''));
+  const settings = _receiptSettings();
+  if (!student || _isWalkInStudent(student)) return;
+  if (settings.show_customer_phone !== false) data.customerPhone = _tpPhoneCanonical(student.phone).split('، ')[0] || '';
+  if (settings.show_balance === false || !_canViewFinanceMargin()) return;
+  try { await _ensureCompleteBusinessParts(_FINANCE_DECISION_PARTS); } catch { return; }
+  if (!_FINANCE_DECISION_PARTS.every(key => _businessPartCompleteAndFresh(key))) return;
+  if ((window._activeDBKey || '') !== ws) return;
+  const summary = _resolveStudentFinanceSummary(student.id);
+  const balance = data.currency === _mainCurrency() ? summary?.balance : (summary?.fxBooks || []).find(book => book.currency === data.currency)?.balance;
+  if (!Number.isFinite(Number(balance))) return;
+  // همان «مانده» همین فیش را دوباره نمی‌نویسد.
+  if (Math.round(balance) === Math.max(0, Math.round(Number(data.total || 0) - Number(data.paid || 0)))) return;
+  data.accountBalance = Number(balance);
+  data.accountDate = formatJalali(...todayJalali());
 }
 
 function _thermalReceiptHtml(data, paper = '80') {
@@ -48982,6 +49053,7 @@ function _thermalReceiptHtml(data, paper = '80') {
   const statusText = total <= 0
     ? ''
     : (remaining === 0 ? '✓ تسویه شد' : (paid > 0 ? 'پرداخت جزئی' : 'نسیه / در انتظار پرداخت'));
+  const account = _receiptAccountText(data, cur);
   const rowsHtml = lines.map((item, idx) => {
     const qty = Number(item.quantity || 1);
     const unit = Number(item.unit_price || 0);
@@ -49015,6 +49087,7 @@ body{margin:0 auto;max-width:${is58 ? '52mm' : '74mm'};padding:${is58 ? '4px' : 
 .rc-words{font-size:.86em;color:#333;text-align:center;margin:2px 0 4px}
 .rc-status{text-align:center;font-weight:700;margin:4px 0;font-size:.95em}
 .rc-note{font-size:.9em;white-space:pre-wrap;margin:4px 0}
+.rc-box{border:1px solid #333;border-radius:3px;padding:3px 5px;margin:4px 0;font-size:.95em}
 .rc-foot{text-align:center;font-size:.88em;color:#333;margin-top:6px}
 @media print{body{padding:0;max-width:none}}
 </style></head><body>
@@ -49027,6 +49100,7 @@ body{margin:0 auto;max-width:${is58 ? '52mm' : '74mm'};padding:${is58 ? '4px' : 
   ${receiptNo ? `<div><span>شماره فیش:</span><strong dir="ltr">${e(receiptNo)}</strong></div>` : ''}
   <div><span>تاریخ:</span><span>${e(data.date || '')}${data.time ? ' · ' + e(data.time) : ''}</span></div>
   ${data.customer ? `<div><span>مشتری:</span><strong>${e(data.customer)}</strong></div>` : ''}
+  ${data.customerPhone ? `<div><span>تلفن مشتری:</span><bdi dir="ltr">${e(data.customerPhone)}</bdi></div>` : ''}
 </div>
 <div class="rc-items">${rowsHtml}</div>
 <div class="rc-sums">
@@ -49038,7 +49112,9 @@ body{margin:0 auto;max-width:${is58 ? '52mm' : '74mm'};padding:${is58 ? '4px' : 
   ${remaining > 0 ? `<div class="rc-sum-row"><span>مانده:</span><strong>${e(money(remaining))}</strong></div>` : ''}
 </div>
 ${statusText ? `<div class="rc-status">${statusText}</div>` : ''}
+${account ? `<div class="rc-box rc-sum-row"><span>${e(account.label)}</span><strong>${e(account.value)}</strong></div>` : ''}
 ${data.publicNote ? `<p class="rc-note">${e(data.publicNote)}</p>` : ''}
+${brand.pay?.length ? `<div class="rc-box">${brand.pay.map(([label, value]) => `<div class="rc-sum-row"><span>${e(label)}:</span><bdi dir="auto">${e(value)}</bdi></div>`).join('')}</div>` : ''}
 <div class="rc-foot">${e(brand.footer)}</div>
 </body></html>`;
 }
@@ -49046,6 +49122,7 @@ ${data.publicNote ? `<p class="rc-note">${e(data.publicNote)}</p>` : ''}
 function _thermalReceiptPlainText(data) {
   const brand = data.brand || _thermalReceiptBrand();
   const cur = data.currency || (typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان');
+  const account = _receiptAccountText(data, cur);
   const lines = [
     brand.name,
     brand.phone ? `تلفن: ${brand.phone}` : '',
@@ -49058,7 +49135,10 @@ function _thermalReceiptPlainText(data) {
     `جمع کل: ${fmt(data.total || 0)} ${cur}`,
     Number(data.paid || 0) > 0 ? `پرداخت‌شده: ${fmt(data.paid)} ${cur}` : '',
     Math.max(0, Number(data.total || 0) - Number(data.paid || 0)) > 0 ? `مانده: ${fmt(Math.max(0, Number(data.total || 0) - Number(data.paid || 0)))} ${cur}` : '✓ تسویه شد',
+    account ? `${account.label} ${account.value}` : '',
     data.publicNote || '',
+    // بدون خط تیره: هم در پیام برعکس نمی‌شود، هم مستقیم در همراه‌بانک جای‌گذاری می‌شود.
+    ...(brand.pay || []).map(([label, value]) => `${label}: ${/^[\d-]+$/.test(value) ? value.replace(/-/g, '') : value}`),
     brand.footer || '',
   ];
   return lines.filter(Boolean).join('\n');
@@ -49067,6 +49147,9 @@ function _thermalReceiptPlainText(data) {
 function openThermalReceiptModal(data) {
   if (!data) return;
   _tpReceiptPreview = data;
+  _tpReceiptReady = _loadThermalReceiptExtras(data).catch(() => {}).then(() => {
+    if (_tpReceiptPreview === data) refreshThermalReceiptPreview();
+  });
   const paper = _getReceiptPaper();
   const canBt = typeof navigator !== 'undefined' && !!navigator.bluetooth;
   openModal('🧾 پیش‌نمایش فیش فروش', `
@@ -49080,14 +49163,13 @@ function openThermalReceiptModal(data) {
     { label: '🖨 چاپ فیش', cls: 'btn-primary', action: 'printThermalReceiptNow()' },
     ...(canBt ? [{ label: '📶 چاپ مستقیم بلوتوث', cls: 'btn-ghost', action: 'printThermalReceiptBluetooth()' }] : []),
     { label: '📋 کپی متن', cls: 'btn-ghost', action: 'copyThermalReceiptText()' },
+    ...(_teamAccessSession() ? [] : [{ label: '⚙ مشخصات فیش', cls: 'btn-ghost', action: 'openReceiptSettings()' }]),
     { label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' },
   ]);
   const frame = document.createElement('iframe');
   frame.id = 'rc-preview-frame';
   frame.title = 'پیش‌نمایش فیش';
   frame.setAttribute('sandbox', '');
-  const lineCount = Array.isArray(data.lines) ? data.lines.length : 1;
-  frame.style.blockSize = `${Math.min(500, Math.max(245, 225 + (lineCount * 38)))}px`;
   document.getElementById('rc-preview-wrap')?.append(frame);
   refreshThermalReceiptPreview();
 }
@@ -49103,14 +49185,21 @@ function switchThermalReceiptPaper(paper) {
 
 function refreshThermalReceiptPreview() {
   const frame = document.getElementById('rc-preview-frame');
-  if (frame && _tpReceiptPreview) frame.srcdoc = _thermalReceiptHtml(_tpReceiptPreview, _getReceiptPaper());
+  if (!frame || !_tpReceiptPreview) return;
+  const data = _tpReceiptPreview, brand = data.brand || _thermalReceiptBrand();
+  const rows = (Array.isArray(data.lines) ? data.lines.length : 1) * 38 + (brand.pay?.length ? 16 + brand.pay.length * 20 : 0) + (data.accountBalance ? 30 : 0) + (data.customerPhone ? 17 : 0);
+  frame.style.blockSize = `${Math.min(620, 290 + rows)}px`;
+  frame.srcdoc = _thermalReceiptHtml(data, _getReceiptPaper());
 }
 
-function printThermalReceiptNow() {
+async function printThermalReceiptNow() {
   if (!_tpReceiptPreview) return;
+  // پنجره باید همان لحظه کلیک باز شود وگرنه مرورگر مسدودش می‌کند؛ متن بعد از رسیدن مانده حساب نوشته می‌شود.
   const popup = window.open('', '_blank', 'width=420,height=680');
   if (!popup) return showToast('مرورگر پنجره چاپ را مسدود کرد', 'error');
   popup.opener = null;
+  await _thermalReceiptReady();
+  if (popup.closed) return;
   popup.document.open();
   popup.document.write(_thermalReceiptHtml(_tpReceiptPreview, _getReceiptPaper()));
   popup.document.close();
@@ -49118,8 +49207,75 @@ function printThermalReceiptNow() {
   setTimeout(() => { if (!popup.closed) popup.print(); }, 300);
 }
 
+// اینترنت کند نباید مشتری را پای صندوق نگه دارد؛ حداکثر ۴ ثانیه.
+function _thermalReceiptReady() {
+  return Promise.race([_tpReceiptReady, new Promise(resolve => setTimeout(resolve, 4000))]);
+}
+
+function openReceiptSettings() {
+  if (_teamAccessSession()) return;
+  const s = _receiptSettings();
+  const input = (key, label, opts = {}) => `<div class="form-group${opts.full ? ' full' : ''}"><label class="form-label" for="rcs-${key}">${label}</label>
+    <input class="form-input" id="rcs-${key}" maxlength="${opts.max || 120}"${opts.ltr ? ' dir="ltr" inputmode="text"' : ''} placeholder="${escapeHtml(opts.ph || '')}" value="${escapeHtml(String(opts.value ?? s[key] ?? ''))}"></div>`;
+  const check = (key, label, on) => `<label class="invoice-brand-check"><input type="checkbox" id="rcs-${key}"${on ? ' checked' : ''}><span>${label}</span></label>`;
+  openModal('⚙ مشخصات فیش', `
+    <div class="form-grid">
+      ${input('store_name', 'نام فروشگاه', { max: 80 })}
+      ${input('phone', 'تلفن فروشگاه', { ltr: true, max: 60 })}
+      ${input('address', 'آدرس', { full: true, max: 200 })}
+      ${input('footer', 'متن پایین فیش', { full: true, max: 200, ph: 'ممنون از خرید شما 🙏' })}
+      ${input('card', 'شماره کارت (۱۶ رقم)', { ltr: true, max: 24, value: _receiptCardText(s.card) })}
+      ${input('account_name', 'به نام (صاحب کارت یا حساب)', { max: 80 })}
+      ${input('iban', 'شماره شبا (IR و ۲۴ رقم)', { ltr: true, full: true, max: 40 })}
+    </div>
+    <div class="invoice-brand-checks">
+      ${check('show_card', 'چاپ شماره کارت', s.show_card)}
+      ${check('show_iban', 'چاپ شبا', s.show_iban)}
+      ${check('show_customer_phone', 'چاپ تلفن مشتری', s.show_customer_phone !== false)}
+      ${check('show_balance', 'چاپ «مانده کل حساب» مشتری', s.show_balance !== false)}
+    </div>
+    <small class="tp-field-hint">برای همه دستگاه‌های همین حساب ذخیره می‌شود. فاکتور قطعی، مشخصات زمان صدور خودش را چاپ می‌کند.</small>
+    <p id="rcs-error" class="rc-settings-error" role="alert"></p>
+  `, [
+    { label: 'ذخیره', cls: 'btn-primary', action: 'saveReceiptSettings()' },
+    { label: 'بازگشت به فیش', cls: 'btn-ghost', action: 'openThermalReceiptAgain()' },
+  ]);
+}
+
+function openThermalReceiptAgain() {
+  if (_tpReceiptPreview) openThermalReceiptModal(_tpReceiptPreview);
+  else closeModal();
+}
+
+function saveReceiptSettings() {
+  if (_teamAccessSession()) return;
+  const el = key => document.getElementById('rcs-' + key);
+  const text = key => String(el(key)?.value || '').replace(/\s+/g, ' ').trim();
+  const fail = (key, message) => { const box = document.getElementById('rcs-error'); if (box) box.textContent = message; el(key)?.focus(); };
+  const latin = v => enDigits(v).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
+  const card = latin(text('card')).replace(/\D/g, '');
+  let iban = latin(text('iban')).replace(/[\s\-]/g, '').toUpperCase();
+  if (/^\d{24}$/.test(iban)) iban = 'IR' + iban;
+  if (text('card') && !_receiptCardValid(card)) return fail('card', 'شماره کارت درست نیست؛ ۱۶ رقم را دوباره از روی کارت بررسی کن.');
+  if (iban && !_receiptIbanValid(iban)) return fail('iban', 'شبا درست نیست؛ باید IR و ۲۴ رقم باشد. رقم‌ها را دوباره بررسی کن.');
+  if (el('show_card')?.checked && !card) return fail('card', 'برای چاپ کارت، شماره آن را بنویس یا تیکش را بردار.');
+  if (el('show_iban')?.checked && !iban) return fail('iban', 'برای چاپ شبا، شماره آن را بنویس یا تیکش را بردار.');
+  _db.invoice_settings = {
+    ...(_db.invoice_settings || {}),
+    ...Object.fromEntries(['store_name', 'phone', 'address', 'footer', 'account_name'].map(key => [key, text(key)])),
+    card, iban,
+    ...Object.fromEntries(['show_card', 'show_iban', 'show_customer_phone', 'show_balance'].map(key => [key, !!el(key)?.checked])),
+  };
+  _save(true, { urgent: true });
+  showToast('مشخصات فیش ذخیره شد ✓', 'success');
+  const data = _tpReceiptPreview;
+  if (data) ['customerPhone', 'accountBalance', 'accountDate'].forEach(key => { delete data[key]; });
+  openThermalReceiptAgain();
+}
+
 async function copyThermalReceiptText() {
   if (!_tpReceiptPreview) return;
+  await _thermalReceiptReady();
   try {
     await navigator.clipboard.writeText(_thermalReceiptPlainText(_tpReceiptPreview));
     showToast('متن فیش کپی شد ✓', 'success');
@@ -49173,6 +49329,7 @@ function _renderThermalReceiptCanvas(data, paper = '80') {
   if (receiptNo) rowList.push({ type: 'pair', right: 'شماره فیش:', left: receiptNo });
   if (data.date) rowList.push({ type: 'pair', right: 'تاریخ:', left: `${data.date}${data.time ? ' · ' + data.time : ''}` });
   if (data.customer) rowList.push({ type: 'pair', right: 'مشتری:', left: data.customer });
+  if (data.customerPhone) rowList.push({ type: 'pair', right: 'تلفن مشتری:', left: data.customerPhone });
   rowList.push({ type: 'hr' });
   lines.forEach((it, idx) => {
     const qty = Number(it.quantity || 1);
@@ -49186,6 +49343,9 @@ function _renderThermalReceiptCanvas(data, paper = '80') {
   if (paid > 0) rowList.push({ type: 'pair', right: 'پرداخت‌شده:', left: `${fmt(paid)} ${cur}` });
   if (remaining > 0) rowList.push({ type: 'pair', right: 'مانده:', left: `${fmt(remaining)} ${cur}` });
   if (total > 0) rowList.push({ type: 'center', text: remaining === 0 ? '✓ تسویه شد' : (paid > 0 ? 'پرداخت جزئی' : 'در انتظار پرداخت') });
+  const account = _receiptAccountText(data, cur);
+  if (account) rowList.push({ type: 'hr' }, { type: 'center', text: account.label }, { type: 'center', text: account.value });
+  if (brand.pay?.length) rowList.push({ type: 'hr' }, ...brand.pay.map(([label, value]) => ({ type: 'center', text: _receiptPayRowText(label, value) })), { type: 'hr' });
   if (brand.footer) rowList.push({ type: 'center', text: brand.footer });
 
   const lineH = Math.round(fontBase * 1.45);
@@ -49280,6 +49440,7 @@ async function printThermalReceiptBluetooth() {
   try {
     showToast('در حال اتصال به فیش‌پرینتر بلوتوثی…', 'info');
     const ch = await _ensureBluetoothPrinterChar();
+    await _thermalReceiptReady();
     const canvas = _renderThermalReceiptCanvas(_tpReceiptPreview, _getReceiptPaper());
     const bytes = _canvasToEscPosRaster(canvas);
     const chunkSize = 180;
@@ -49382,6 +49543,7 @@ function _buildSaleOrderReceiptData(pkg) {
     receiptNo: `S-${first.id}`,
     date: first.date_jalali || first.start_date || first.date || formatJalali(...todayJalali()),
     time: timeStr,
+    studentId: pkg.student_id,
     customer: stu ? `${stu.name || ''} ${stu.lname || ''}`.trim() : `${pkg.name || ''} ${pkg.lname || ''}`.trim(),
     currency: _moneyCurrency(first.currency),
     lines,
@@ -49680,12 +49842,15 @@ function printInvoiceThermalReceipt(invoiceId) {
         phone: String(inv.branding.phone || '').trim(),
         address: String(inv.branding.address || '').trim(),
         footer: String(inv.branding.footer || fallbackBrand.footer).trim(),
+        ...(_receiptPayLines(inv.branding).length ? { pay: _receiptPayLines(inv.branding) } : { pay: fallbackBrand.pay }),
       }
     : undefined;
   openThermalReceiptModal({
     receiptNo: inv.number || inv.id,
     ...(invBrand ? { brand: invBrand } : {}),
-    date: inv.date || formatJalali(...todayJalali()),
+    // فاکتور تاریخ را در date_jalali دارد؛ قبلاً inv.date خوانده می‌شد و روی چاپ دوباره، تاریخ امروز می‌آمد.
+    date: inv.date_jalali || inv.date || formatJalali(...todayJalali()),
+    studentId: inv.student_id,
     customer: inv.customer_name || '',
     currency: _moneyCurrency(inv.currency),
     lines: (inv.lines || []).map(l => ({
