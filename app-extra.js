@@ -3271,14 +3271,15 @@ function renderLoans() {
   const list = loanFilter === 'active' ? sorted : loans.filter(l => l.status === 'settled');
   const debts = typeof _suppliersForFinance === 'function' && _canSeeSupplierDebts()
     ? _suppliersForFinance({ includeArchived: true }).filter(s => Number(s.balance) > 0).length : 0;
-  setContent(`${_expensesMainTabsHtml(debts)}
+  const canAddLoan = _teamPerm('dashboard') || _teamPerm('payments');
+  const actions = _expensesPageActionsHtml(canAddLoan ? ['+ وام جدید', 'openLoanForm()'] : null);
+  setContent(`${_expensesMainTabsHtml(debts, actions)}
     <div class="loan-summary">
       <div>کل مانده اقساط<strong>${display(totals)}</strong></div>
       <div>اقساط این ماه<strong>${display(monthly)}</strong></div>
       <div>نزدیک‌ترین سررسید<strong>${nearest ? escapeHtml(nearest.next_due_date) : '—'}</strong></div>
     </div>
     <div class="loan-actions">
-      <button class="btn btn-primary" onclick="openLoanForm()">➕ ثبت وام جدید</button>
       <select aria-label="وضعیت وام" class="form-select" onchange="filterLoans(this.value)">
         <option value="active">فعال</option><option value="settled" ${loanFilter === 'settled' ? 'selected' : ''}>تسویه‌شده</option>
       </select>
@@ -3439,6 +3440,8 @@ async function deleteLoan(id) {
     _recordDeletedItems('loans',id);
     _db.loans = _db.loans.filter(l => Number(l.id) !== id);
     _enqueueDurableBusinessDelta('loans',loan,'delete');
+    _save();
+    renderLoans();
   }});
 }
 
@@ -3481,10 +3484,10 @@ async function _openSupplierPaymentFromFinance(supplierId = null, chequeOnly = f
 
 // دکمه‌های بالای «هزینه و بدهی». دسکتاپ: همه کنار هم؛ گوشی: فقط «+» می‌ماند و بقیه زیر ⋮ می‌روند.
 // نام کارها داخل ⋮ هم (پنهان) هست تا صفحه‌خوان و «نشانم بده» راهنما پیدایش کنند.
-function _expensesTopbarHtml(add, more = []) {
+function _expensesPageActionsHtml(add, more = []) {
   return `<div class="exp-topbar-actions">
     ${more.map(([label, action]) => `<button type="button" class="btn btn-ghost btn-sm mob-hide" onclick="${action}">${label}</button>`).join('')}
-    ${add ? `<button type="button" class="btn btn-primary exp-topbar-add" onclick="${add[1]}"><span class="btn-icon">+</span><span>${add[0].replace('+', '')}</span></button>` : ''}
+    ${add ? `<button type="button" class="btn btn-primary exp-topbar-add tp-mobile-fab" onclick="${add[1]}"><span class="btn-icon">+</span><span>${add[0].replace('+', '')}</span></button>` : ''}
     ${more.length ? `<div class="row-menu exp-topbar-more">
       <button type="button" class="row-menu-btn" onclick="toggleRowMenu(event,'exp-topbar-menu')" aria-haspopup="menu" title="کارهای بیشتر">⋮<span class="exp-topbar-more-names">${more.map(([label]) => label).join('، ')}</span></button>
       <div class="row-menu-panel" id="exp-topbar-menu">${more.map(([label, action]) => `<div class="row-menu-item" role="menuitem" onclick="${action}">${label}</div>`).join('')}</div>
@@ -3498,19 +3501,20 @@ function _toggleExpMobileFilters(btn) {
   btn?.setAttribute('aria-expanded', window._expMobileFiltersOpen ? 'true' : 'false');
 }
 
-function _expensesMainTabsHtml(debtCount = 0) {
+function _expensesMainTabsHtml(debtCount = 0, actions = '') {
   const canDebts = typeof _canSeeSupplierDebts === 'function' && _canSeeSupplierDebts();
   const canLoans = typeof _teamCan === 'function' && _teamCan('expenses');
-  if (!canDebts && !canLoans) return '';
+  if (!canDebts && !canLoans) return `<div class="tp-page-head-bar">${actions}</div>`;
   const active = _expensesMainTab;
   const count = (canLoans ? _db.loans || [] : []).reduce((sum, loan) => sum + loanSchedule(loan, 7).length, 0);
   const badge = debtCount > 0 ? ` (${fa(debtCount)})` : '';
-  return `<div class="payments-toolbar account-tabs-toolbar">
+  return `<div class="payments-toolbar account-tabs-toolbar tp-page-head-bar">
     <div class="payments-segmented" role="tablist" aria-label="هزینه و بدهی">
       <button type="button" class="${active === 'expenses' ? 'active' : ''}" role="tab" aria-selected="${active === 'expenses'}" onclick="_setExpensesMainTab('expenses')">🧾 هزینه‌ها</button>
       ${canDebts ? `<button type="button" class="${active === 'debts' ? 'active' : ''}" role="tab" aria-selected="${active === 'debts'}" onclick="_setExpensesMainTab('debts')">🏭 بدهی به تأمین‌کنندگان${badge}</button>` : ''}
       ${canLoans ? `<button type="button" role="tab" class="${active === 'loans' ? 'active' : ''}" aria-selected="${active === 'loans'}" onclick="_setExpensesMainTab('loans')">🏦 وام‌ها و اقساط${count ? ' ('+fa(count)+')' : ''}</button>` : ''}
     </div>
+    ${actions}
   </div>`;
 }
 
@@ -3519,10 +3523,11 @@ async function _renderSupplierDebtsTab() {
     await _ensureCompleteBusinessParts(['students', 'purchases', 'expenses']);
   }
   const canPay = typeof _teamPerm !== 'function' || _teamPerm('suppliers');
-  updateTopbarActions(_expensesTopbarHtml(
+  updateTopbarActions('');
+  const actions = _expensesPageActionsHtml(
     canPay ? ['+ پرداخت به تأمین‌کننده', '_openSupplierPaymentFromFinance(null, false)'] : null,
     [['🏭 تأمین و خدمات', '_openSuppliersPageFromFinance()']],
-  ));
+  );
 
   const allSuppliers = typeof _suppliersForFinance === 'function' ? _suppliersForFinance({ includeArchived: true }) : [];
   const expenses = _db.expenses || [];
@@ -3596,7 +3601,7 @@ async function _renderSupplierDebtsTab() {
     </tr>`;
   }).join('');
 
-  const html = `${_expensesMainTabsHtml(debtCount)}
+  const html = `${_expensesMainTabsHtml(debtCount, actions)}
   <div class="stats-row stats-bento exp-stats">
     <div class="stat-card s-red">
       <div class="stat-label">کل بدهی به تأمین‌کنندگان</div>
@@ -3644,10 +3649,11 @@ async function renderExpenses() {
   }
   const supplierDebtCount = canDebts && typeof _suppliersForFinance === 'function'
     ? _suppliersForFinance({ includeArchived: true }).filter(s => Number(s.balance || 0) > 0).length : 0;
-  updateTopbarActions(_expensesTopbarHtml(['+ هزینه جدید', 'openExpenseForm()'], [
+  updateTopbarActions('');
+  const actions = _expensesPageActionsHtml(!_isTeamGuest() ? ['+ هزینه جدید', 'openExpenseForm()'] : null, [
     ...(_canImportFinance() ? [['📥 ورود اکسل هزینه‌ها', 'openFinanceImportModal()']] : []),
     ['📩 از پیامک بانک', 'openBankSms()'],
-  ]));
+  ]);
   const f = _expensesFilters();
   const all = _db.expenses || [];
   const curMonth = DateService.currentMonth();
@@ -3724,7 +3730,7 @@ async function renderExpenses() {
   // فیلترهایی که در گوشی پشت دکمه «فیلترها» می‌روند؛ بازه و جست‌وجو همیشه دیده می‌شوند.
   const foldedFilterCount = (f.category !== 'all' ? 1 : 0) + (f.account !== 'all' ? 1 : 0) + (f.hidePayroll ? 1 : 0);
   const filtersOpen = !!window._expMobileFiltersOpen;
-  const html = `${_expensesMainTabsHtml(supplierDebtCount)}
+  const html = `${_expensesMainTabsHtml(supplierDebtCount, actions)}
   <div class="stats-row stats-bento exp-stats">
     <div class="stat-card s-red">
       <div class="stat-label">هزینه این ماه (${DateService.monthName(curMonth.m)})</div>
@@ -4416,7 +4422,7 @@ async function renderStaff() {
     return;
   }
 
-  updateTopbarActions(`<button class="btn btn-primary" onclick="openAddStaffChoice()">+ پرسنل جدید</button>`);
+  updateTopbarActions('');
   STAFF_ROLES = await window.api.staffRoles.getAll();
   const staffList = (await window.api.staff.getAll())
     .map((s, i) => ({ s, i }))
@@ -4438,6 +4444,13 @@ async function renderStaff() {
   _scheduleFeedbackRefresh();
   const feedbackScope = escapeHtml(_feedbackScope());
   let html = `${hubNav}
+  <div class="tp-page-head-bar">
+    ${endedStaffList.length ? `<div class="staff-status-tabs" role="tablist" aria-label="فیلتر وضعیت همکاری">
+      <button type="button" class="btn btn-sm ${_staffListFilter==='active'?'btn-primary':'btn-ghost'}" onclick="setStaffListFilter('active')">فعال (${fa(activeStaffList.length)})</button>
+      <button type="button" class="btn btn-sm ${_staffListFilter==='ended'?'btn-primary':'btn-ghost'}" onclick="setStaffListFilter('ended')">پایان همکاری (${fa(endedStaffList.length)})</button>
+    </div>` : '<strong>پرسنل و همکاران</strong>'}
+    ${!_isTeamGuest() ? '<button class="btn btn-primary tp-mobile-fab" onclick="openAddStaffChoice()">+ پرسنل جدید</button>' : ''}
+  </div>
   <div data-feedback-alerts data-feedback-scope="${feedbackScope}"></div>
   <div class="stats-row stats-bento">
     <div class="stat-card s-accent">
@@ -4469,10 +4482,6 @@ async function renderStaff() {
         <span class="title">لیست پرسنل و اعضا</span>
         <span class="subtitle">${fa(activeStaffList.length)} نفر فعال${endedStaffList.length ? ` · ${fa(endedStaffList.length)} پایان همکاری` : ''}</span>
       </div>
-      ${endedStaffList.length ? `<div class="staff-status-tabs" role="tablist" aria-label="فیلتر وضعیت همکاری">
-        <button type="button" class="btn btn-sm ${_staffListFilter==='active'?'btn-primary':'btn-ghost'}" onclick="setStaffListFilter('active')">فعال (${fa(activeStaffList.length)})</button>
-        <button type="button" class="btn btn-sm ${_staffListFilter==='ended'?'btn-primary':'btn-ghost'}" onclick="setStaffListFilter('ended')">پایان همکاری (${fa(endedStaffList.length)})</button>
-      </div>` : ''}
       ${!_isTeamGuest()?'<button class="btn btn-ghost btn-sm" onclick="openWorksite()">تعیین محل کار</button>':''}
       <button class="btn btn-ghost btn-sm" style="margin-inline-start:auto" onclick="openManageRoles()">🏷 مدیریت نقش‌ها</button>
       ${!_isTeamGuest()?'<button class="btn btn-ghost btn-sm" onclick="openStaffGuide()">📜 قوانین و انتظارات</button>':''}
@@ -10740,23 +10749,6 @@ function toggleGoalPin(id) {
   if (currentPage === 'goals') renderGoals();
   showToast(g.pinned ? 'هدف در بالای صفحه پین شد 📌' : 'پین برداشته شد', 'success');
 }
-function _goalsStickyAddHtml() {
-  return `<div class="todo-sticky-add-box goals-sticky-add-box">
-    <button class="tp-cta" onclick="openAddGoal()"
-      style="width:100%;padding:14px 20px;border-radius:14px;border:none;cursor:pointer;
-        font-family:var(--font);font-size:15px;font-weight:700;
-        background:linear-gradient(135deg,#7c6af7,#5b4de0);
-        color:white;letter-spacing:.01em;
-        box-shadow:0 4px 20px rgba(124,106,247,.4);
-        display:flex;align-items:center;justify-content:center;gap:10px">
-      <span>🎯 هدف جدید اضافه کن</span>
-      <span style="width:28px;height:28px;border-radius:8px;background:rgba(255,255,255,.2);
-        display:flex;align-items:center;justify-content:center;font-size:16px;flex-shrink:0">+</span>
-    </button>
-    ${_goalAiButtonHtml()}
-  </div>`;
-}
-
 function _goalAiButtonHtml() {
   return `<div data-ai-text${_aiTextHidden()}>
       <button class="btn btn-ghost" onclick="openGoalAi()" style="width:100%;min-height:44px;margin-top:8px;justify-content:center;color:var(--accent2);border-color:var(--accent2)">✨ خواسته‌ام را به برنامه تبدیل کن</button>
@@ -11362,19 +11354,22 @@ function renderGoals() {
   _goalsInit();
   _scheduleGoalVisionPersist();
   _syncGoalAchievements();
-  updateTopbarActions(`
-    <button class="btn btn-ghost btn-sm" onclick="openGoalsReportPicker()">📊 گزارش</button>
-    <button class="btn btn-ghost btn-sm" data-ai-text${_aiTextHidden()} onclick="openGoalAi()">✨ هوش مصنوعی</button>
-    <button class="btn btn-primary btn-sm" onclick="openAddGoal()">+ هدف جدید</button>
-  `);
+  updateTopbarActions('');
+  const pageBar = `<div class="tp-page-head-bar">
+    <div class="tp-page-actions">
+      <button class="btn btn-ghost btn-sm" onclick="openGoalsReportPicker()">📊 گزارش</button>
+      <button class="btn btn-ghost btn-sm" data-ai-text${_aiTextHidden()} onclick="openGoalAi()">✨ هوش مصنوعی</button>
+    </div>
+    ${_teamPerm('goals') ? `<button class="btn btn-primary tp-mobile-fab" onclick="openAddGoal()">+ هدف جدید</button>` : ''}
+  </div>`;
 
   const goals = _db.goals || [];
   const fa = n => String(n).replace(/[0-9]/g, d => '۰۱۲۳۴۵۶۷۸۹'[+d]);
 
   if (goals.length === 0) {
-    setContent(`
+    setContent(`${pageBar}
       <div style="max-width:920px;margin:0 auto">
-        ${_goalsStickyAddHtml()}
+        ${_goalAiButtonHtml()}
         <div style="margin:40px auto;text-align:center;padding:40px 20px">
           <div style="font-size:56px;margin-bottom:16px">🎯</div>
           <h2 style="font-size:18px;font-weight:700;margin-bottom:8px;color:var(--text)">هنوز هدفی تعریف نکرده‌ای</h2>
@@ -11598,7 +11593,7 @@ function renderGoals() {
 
   const achievementsSection = _goalsStatusFilter === 'done' ? _goalAchievementsHtml() : '';
 
-  setContent(`
+  setContent(`${pageBar}
     <div class="goals-page-wrap${_goalsViewMode === 'compact' ? ' is-compact' : ''}">
       ${headerBarHTML}
       ${todayWidgetHTML}
@@ -13712,10 +13707,13 @@ function _habitLastDone(habitId) {
 
 function renderHabits() {
   _habitsInit();
-  updateTopbarActions(`
-    <button class="btn btn-ghost btn-sm" data-ai-text${_aiTextHidden()} onclick="openHabitAiCoach()">✨ تحلیل عادت‌ها</button>
-    <button class="btn btn-primary btn-sm" onclick="openAddHabit()">+ عادت جدید</button>
-  `);
+  updateTopbarActions('');
+  const pageBar = `<div class="tp-page-head-bar">
+    <div class="tp-page-actions">
+      <button class="btn btn-ghost btn-sm" data-ai-text${_aiTextHidden()} onclick="openHabitAiCoach()">✨ تحلیل عادت‌ها</button>
+    </div>
+    ${_teamPerm('habits') ? `<button class="btn btn-primary tp-mobile-fab" onclick="openAddHabit()">+ عادت جدید</button>` : ''}
+  </div>`;
 
   const habits = _db.habits || [];
   const logs = _db.habit_logs || [];
@@ -13724,16 +13722,13 @@ function renderHabits() {
   const weekdayLabels = ['ش','ی','د','س','چ','پ','ج'];
 
   if (habits.length === 0) {
-    setContent(`
+    setContent(`${pageBar}
       <div style="max-width:920px;margin:40px auto;text-align:center;padding:40px 20px">
         <div style="font-size:56px;margin-bottom:16px">🔥</div>
         <h2 style="font-size:18px;font-weight:700;margin-bottom:8px;color:var(--text)">هنوز عادتی تعریف نکرده‌ای</h2>
         <p style="color:var(--text2);font-size:13px;margin-bottom:24px;line-height:1.8">
           عادت‌های مثبت روزانه‌ات را اینجا پیگیری کن. استمرار بساز و ثابت‌قدم باش!
         </p>
-        <button class="btn btn-primary" style="padding:12px 28px;font-size:14px" onclick="openAddHabit()">
-          🔥 اولین عادتم را بسازم
-        </button>
       </div>`);
     return;
   }
@@ -13803,7 +13798,7 @@ function renderHabits() {
     </div>`;
 
   if (displayHabits.length === 0) {
-    setContent(`
+    setContent(`${pageBar}
       <div class="habits-page-wrap">
         ${topToolbarHTML}
         ${todayProgressBarHTML}
@@ -13931,7 +13926,7 @@ function renderHabits() {
     </div>`;
   }).join('');
 
-  setContent(`
+  setContent(`${pageBar}
     <div class="habits-page-wrap">
       ${topToolbarHTML}
       ${todayProgressBarHTML}

@@ -579,7 +579,7 @@
     'امروز با این مشتری کار داری؛ برای همین اول بُرد آمده': 'You have a task with this client today, so it is first on the board',
     'مشتری‌هایی که امروز (یا عقب‌افتاده) کاری در فهرست کارها دارند': 'Clients with a task today (or overdue) in the task list',
     // goals & habits
-    'هدف جدید اضافه کن': 'Add a new goal', 'گزارش': 'Report', '+ جدید': '+ New', 
+    'گزارش': 'Report', '+ جدید': '+ New',
     'در حال انجام': 'In progress', 'تکمیل‌شده': 'Completed', 'تکمیل شده': 'Completed', 'میانگین پیشرفت': 'Average progress',
     'دستاوردها': 'Achievements', '+ افزودن دستاورد': '+ Add achievement', 'لیست اهداف': 'Goal list',
     
@@ -1464,7 +1464,10 @@
     "سررسید پرداخت": "Payment due",
     "جست‌وجو در گروه‌ها…": "Search groups…",
     "جست‌وجو در گروه‌ها": "Search groups",
-    "افزودن گروه جدید": "Add new group",
+    "گروه جدید": "New group",
+    "وام جدید": "New loan",
+    "پرداخت به تأمین‌کننده": "Pay supplier",
+    "تأمین‌کننده جدید": "New supplier",
     "کلیک برای نمایش فقط بدهکاران به ترتیب بیشترین بدهی": "Click to show only debtors, largest debt first",
     "کلیک برای فیلتر": "Click to filter",
     "بدهکار / تسویه": "Owes / settled",
@@ -1830,7 +1833,6 @@
     "فرم یا دستهٔ مقصد را انتخاب کن": "Choose the target form or category",
     "مرتب‌سازی امروز بر اساس ساعت": "Sort today by time",
     "برای این روز کاری ثبت نشده": "No tasks recorded for this day",
-    "افزودن کار در دستهٔ شخصی": "Add task in the Personal category",
     "تعیین تکلیف عقب‌افتاده‌ها": "Sort out overdue tasks",
     "همه را به امروز ببر": "Move all to today",
     "همه رد شوند": "Skip all",

@@ -8056,26 +8056,11 @@ a.tp-travel-chip { display:inline-flex; align-items:center; text-decoration:none
   .tp-db-date,.tp-db-prog{margin-inline-start:3px}
 }
 
-/* ۱۴۰۵/۰۹/۲۴: «+» افزودن کار در نوار بالا، کنار عنوان؛ بقیه دکمه‌ها سمت مقابل */
-.todo-topbar-add{flex:0 0 auto;display:grid;place-items:center;width:36px;height:36px;padding:0;border:0;border-radius:11px;background:#6754db;color:#fff;font:700 22px/1 var(--font);cursor:pointer}
-.todo-topbar-add:hover{background:#5845c7}
-@media (max-width:480px){
-  .topbar:has(.todo-topbar-add) .todo-archive-btn{display:none}
-  .todo-topbar-add{width:34px;height:34px;font-size:20px;border-radius:10px}
-}
-@media (max-width:400px){
-  .topbar:has(.todo-topbar-add) .page-title{display:none}
-  .topbar:has(.todo-topbar-add) .todo-topbar-tabs button{padding:6px 7px !important;font-size:10.5px}
-}
-
 /* ۱۴۰۵/۰۹/۲۴ (ادامه): منوی ⋯ بالای نوار دسته‌ها؛ دسته‌ها رنگی؛ «+ دسته»؛ مناسبت‌ها و یادآورهای روز */
 .tp-todo-top:has(.tp-cal-options[open]){position:relative;z-index:40}
 .tp-cal-options-panel{z-index:45}
 .tp-day-bar .tp-cat-chip:not(.is-on){border-color:color-mix(in srgb,var(--cat) 50%,var(--border2));color:color-mix(in srgb,var(--cat) 70%,var(--text))}
 .tp-day-bar .tp-cat-chip:not(.is-on) b{color:inherit}
-.todo-topbar-add.is-category{width:auto;padding-inline:9px 11px;gap:4px;display:inline-flex;align-items:center;background:var(--cat);color:#181322}
-.todo-topbar-add.is-category:hover{filter:brightness(.93)}
-.todo-topbar-add .tta-cat{font-size:12px;font-weight:800;white-space:nowrap}
 .tp-day-extras{display:flex;flex-wrap:wrap;gap:5px;max-width:680px;margin:0 auto 8px}
 .tp-dx{display:inline-flex;align-items:center;gap:5px;max-width:100%;padding:2px 9px;border-radius:999px;border:1px solid var(--border);background:var(--bg2);font-size:11px;color:var(--text2);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .tp-dx i{font-style:normal;font-size:10px;font-weight:700}
@@ -8093,14 +8078,6 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
 .tp-rt-chip.is-preview{opacity:.6}
 .tp-rt-chip.is-preview .tp-rt-tick{border-style:dashed;cursor:default}
 
-/* ۱۴۰۵/۰۹/۲۴: «+ دسته» بدون پرش — اسم دسته با max-width باز و بسته می‌شود */
-.todo-topbar-add{display:inline-flex !important;align-items:center;justify-content:center;width:auto !important;min-width:36px;padding-inline:0 !important;gap:0;transition:background-color .2s ease,padding .2s ease,gap .2s ease}
-.todo-topbar-add .tta-plus{display:inline-block;width:36px;text-align:center;transition:width .22s ease}
-.todo-topbar-add .tta-cat{display:inline-block;max-width:0;overflow:hidden;white-space:nowrap;opacity:0;font-size:12px;font-weight:800;transition:max-width .22s ease,opacity .18s ease,margin .22s ease}
-.todo-topbar-add.is-category{padding-inline:0 10px !important}
-.todo-topbar-add.is-category .tta-plus{width:24px}
-.todo-topbar-add.is-category .tta-cat{max-width:80px;opacity:1}
-@media (max-width:480px){.todo-topbar-add{min-width:34px}.todo-topbar-add .tta-plus{width:34px}.todo-topbar-add.is-category .tta-plus{width:22px}}
 /* ۱۴۰۵/۰۹/۲۴ ویرایش گروهی کارها */
 .tp-bulk-tag { font-size:10.5px; color:var(--text3); background:rgba(255,255,255,.06); border:1px solid var(--border); border-radius:999px; padding:1px 7px; white-space:nowrap; }
 .tp-bulk-cust-results { display:flex; flex-direction:column; gap:4px; margin-top:4px; }
@@ -8345,8 +8322,6 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
   .account-tabs-toolbar { flex-wrap: wrap; }
   .account-tabs-toolbar .payments-segmented { display: flex; flex: 1 1 100%; gap: 4px; }
   .account-tabs-toolbar .payments-segmented button { flex: 1 1 0; justify-content: center; text-align: center; font-size: 12.5px; padding-block: 8px; padding-inline: 8px; }
-  .sales-record { flex: 1 1 100%; order: -1; margin: 0; }
-  .sales-record .btn { flex: 1 1 0; min-height: 44px; padding: 0 8px; }
 }
 .sales-filters { display: flex; align-items: center; gap: 8px; flex: 1 1 100%; min-width: 0; }
 /* Filters stay smaller than the add button above them. The viewport's maximum-scale keeps iOS from zooming. */
@@ -11027,8 +11002,6 @@ summary.tp-team-head::-webkit-details-marker { display:none; }
   .home-qa-pill{min-height:34px;padding-block:5px}
   .todo-tab-full{display:none}
   .todo-tab-short{display:inline}
-  .topbar:has(.todo-topbar-add) .page-title{display:block;font-size:15px}
-  .topbar:has(.todo-topbar-add) .todo-topbar-tabs button{padding-inline:10px!important;font-size:11.5px}
   body .topbar .page-title{max-inline-size:165px;font-size:13.5px;flex:0 1 auto}
   body .topbar .topbar-actions:empty{display:none}
   body .topbar:has(.topbar-actions:empty) #topbar-user-btns,
@@ -11417,7 +11390,7 @@ tr.is-role-selected > td { background:rgba(124,106,247,.1); }
   align-content: start;
 }
 .loan-card progress {
-  width: 100%;
+  inline-size: 100%;
   accent-color: var(--accent);
 }
 .loan-actions {
@@ -11427,9 +11400,9 @@ tr.is-role-selected > td { background:rgba(124,106,247,.1); }
   align-items: center;
   justify-content: space-between;
 }
-.loan-actions select { width: auto; }
+.loan-actions select { inline-size: auto; }
 .loan-actions summary { cursor: pointer; padding-block: 10px; }
-.loan-actions details[open] { width: 100%; }
+.loan-actions details[open] { inline-size: 100%; }
 .loan-late { color: var(--red); }
 .account-tabs-toolbar .payments-segmented { flex-wrap: wrap; }
 @media (max-width: 560px) {
@@ -11438,4 +11411,69 @@ tr.is-role-selected > td { background:rgba(124,106,247,.1); }
     font-size: 12px;
   }
   .loan-summary { gap: 5px; }
+}
+
+/* ابزارهای صفحه و افزودن */
+.tp-page-head-bar,
+.tp-page-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.tp-page-head-bar {
+  margin-block-end: 12px;
+  min-inline-size: 0;
+}
+.tp-page-head-bar > :is(.tp-page-actions, .exp-topbar-actions, .tp-mobile-fab):last-child {
+  margin-inline-start: auto;
+}
+.tp-page-head-bar > .students-section-nav {
+  margin-block: 0;
+  max-inline-size: 100%;
+  overflow-x: auto;
+}
+.tp-page-head-bar .payments-segmented {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-x: auto;
+}
+.tp-page-head-bar .btn.tp-mobile-fab,
+.tp-page-head-bar .sales-record .btn {
+  min-block-size: 42px;
+  padding-inline: 16px;
+  border-radius: 12px;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+@media (max-width: 768px) {
+  #content:has(.tp-mobile-fab) {
+    padding-block-end: 84px;
+  }
+  .tp-page-head-bar .tp-mobile-fab {
+    position: fixed;
+    inset-inline-end: max(14px, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
+    inset-block-end: calc(80px + env(safe-area-inset-bottom, 0px));
+    z-index: 45;
+    max-inline-size: calc(100vw - 32px);
+    margin-inline: 0;
+    filter: drop-shadow(0 5px 10px rgba(0,0,0,.24));
+  }
+  .tp-page-head-bar .btn.tp-mobile-fab,
+  .tp-page-head-bar .sales-record .btn {
+    block-size: 48px;
+    padding-inline: 14px;
+    border-radius: 24px;
+  }
+  .sales-record .receipt-add {
+    background: var(--bg2);
+  }
+  .sales-record .receipt-add:hover {
+    background: var(--bg3);
+  }
+  body:is(.modal-open, .modal-keyboard-open, :has(.modal-overlay.open, .tp-dialog-overlay, input:focus, textarea:focus, [contenteditable="true"]:focus)) .tp-mobile-fab {
+    display: none;
+  }
 }

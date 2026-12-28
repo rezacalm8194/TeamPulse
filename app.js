@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpdd957675c6';
+const TP_ASSET_V = 'tpc86ea668e6';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpdf966b7a36','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tp041707ba04','app-finance.js':'tpff7e037ac2','app-guide.js':'tpb5e249ffb2','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp2b81d86bc1','app-todos.js':'tp1e7c3d8762','app.css':'tp8a28cde592','i18n-en.js':'tpe8bc2a551a','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpdf966b7a36','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tpdf09bf9fa4','app-finance.js':'tpe3b711df4a','app-guide.js':'tpe428930d88','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp7f47a017e1','app-todos.js':'tp8b2fe30293','app.css':'tp9e2b029502','i18n-en.js':'tpd9a54f2f41','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -10911,7 +10911,7 @@ const _PAGE_DOCUMENT_PARTS = {
   dashboard: ['payments', 'packages', 'students', 'sessions', 'reminders', 'expenses', 'expense_reminders', 'purchases', 'financial_accounts', 'loans','account_transfers', 'financial_budgets', 'fiscal_year_closings', 'wallet_tx', 'staff', 'staff_payments', 'staff_reminders', 'staff_adjustments', 'staff_monthly'],
   reports: ['payments', 'packages', 'students', 'sessions', 'reminders', 'expenses', 'purchases', 'financial_accounts', 'loans','account_transfers', 'financial_budgets', 'fiscal_year_closings', 'wallet_tx', 'staff', 'staff_payments', 'staff_reminders', 'staff_adjustments', 'staff_monthly'],
   transactions: ['payments', 'expenses', 'wallet_tx', 'financial_accounts', 'loans','account_transfers', 'students', 'packages'],
-  expenses: ['loans', 'expenses', 'expense_reminders', 'financial_accounts', 'staff', 'staff_payments'],
+  expenses: ['expenses', 'expense_reminders', 'loans', 'financial_accounts', 'staff', 'staff_payments'],
   settings: ['team_members', 'team_invites', 'staff'],
   tutorial: [],
   admin_panel: [],
@@ -11104,7 +11104,8 @@ function _overlayPartialServerData(target, payload) {
     if (!Object.prototype.hasOwnProperty.call(src, key)) return;
     const serverVal = src[key];
     if (_SYNC_ID_COLLECTION_KEYS.has(key) || _isSyncIdCollection(key, serverVal)) {
-      target[key] = _mergeIdList(target[key], serverVal, 'id', key === 'loans' ? mergeLoanRows : null);
+      if (key === 'loans') target[key] = _mergeIdList(target[key], serverVal, 'id', mergeLoanRows);
+      else target[key] = _mergeIdList(target[key], serverVal);
     } else {
       target[key] = serverVal;
     }
@@ -16820,8 +16821,6 @@ async function _paintStudentsUi(search = '') {
       <span class="search-toggle-icon" style="color:var(--text3)">🔍</span>
       <input placeholder="جستجو با نام، شماره یا …" aria-label="جستجوی ${_entityWordPlain(true)} با نام، شماره، دسته‌بندی یا ستون‌های اختصاصی" title="نام، شماره، نام مجموعه، دسته‌بندی و ستون‌های اختصاصی (و فرم‌های پرونده)" oninput="queueRenderStudents(this.value)" value="${escapeHtml(search)}">
     </div>
-    <button type="button" class="btn btn-primary" onclick="openStudentModal()" style="flex-shrink:0"><span class="btn-icon">+</span><span> ${_entityWord()} جدید</span></button>
-    <button type="button" class="btn btn-ghost stu-tools-btn" onclick="openStudentsToolsSheet()" aria-label="ابزارهای پرونده‌ها" style="flex-shrink:0">⋯ ابزارها</button>
   `);
 
   allStudents = await window.api.students.getAll();
@@ -16838,7 +16837,13 @@ async function _paintStudentsUi(search = '') {
     ? _tpRevealCaseForms(search)
     : '<div data-tp-lazy="case-forms" style="margin-top:12px;padding:6px;color:var(--text3);font-size:11px;text-align:center;opacity:.7">…</div>';
   const html = `
-  ${studentSectionNav('students')}
+  <div class="tp-page-head-bar">
+    ${studentSectionNav('students')}
+    <div class="tp-page-actions">
+      <button type="button" class="btn btn-ghost stu-tools-btn" onclick="openStudentsToolsSheet()" aria-label="ابزارهای پرونده‌ها">⋯ ابزارها</button>
+      ${_teamCanWriteOwnerStudents() ? `<button type="button" class="btn btn-primary tp-mobile-fab" onclick="openStudentModal()">+ ${_entityWord()} جدید</button>` : ''}
+    </div>
+  </div>
   ${archiveLastImportBannerHtml('customer')}
   ${financeReady ? '' : '<div class="todo-show-more" style="cursor:default;opacity:.85">در حال تکمیل مانده‌حساب‌ها…</div>'}
   ${studentAccountOverviewHtml(allStudents, filtered, { showSessions: sessionsReady, financeReady, menuPrefix: 'stu', statsStudents: _studentsForFinance(), showWalletColumn: _tpAnyWalletInUse(allStudents), extraColumns: _customerExtraColumns(allStudents).shown, roleSelect: _stuBulkRoleMode })}
@@ -30572,10 +30577,6 @@ function updateTopbarActions(html) {
   const prevPos = prev ? prev.selectionStart : null;
   
   document.getElementById('topbar-actions').innerHTML = html;
-  // «+» فهرست کارها که کنار عنوان منتقل شده، با عوض شدن صفحه برداشته می‌شود (۱۴۰۵/۰۹/۲۴).
-  document.querySelectorAll('.topbar > .todo-topbar-add').forEach(n => n.remove());
-  // همان لحظه کنار عنوان و با حالت دسته‌ی فعلی قرار می‌گیرد (نه با تأخیر) تا جابه‌جایی دیده نشود.
-  if (typeof _tpSyncTopbarAdd === 'function') { try { _tpSyncTopbarAdd(); } catch (e) {} }
   _tpPlacePageSearch();
   
   // Restore search focus after rebuild — فقط اگه قبلاً واقعاً متن جستجو وارد شده بود

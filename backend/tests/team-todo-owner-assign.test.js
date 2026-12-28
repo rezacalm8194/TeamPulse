@@ -230,7 +230,7 @@ test('frontend _todoCanCreateForStaff and _buildTodoRecord support __owner__ ass
   assert.equal(ctx._todoIsMineScope(rec), true);
 });
 
-test('staff tab open-task badge counts today+overdue staff tasks and renders in topbar', () => {
+test('staff tab open-task badge counts today+overdue staff tasks and renders in page header', () => {
   const ctx = vm.createContext({
     _db: {
       todos: [
@@ -256,24 +256,24 @@ test('staff tab open-task badge counts today+overdue staff tasks and renders in 
     _todoCanOpenStaffTasksTab: () => true,
     _todoCanCreateForStaff: () => true,
     _todoGcalChipHtml: () => '',
-    _tpSyncTopbarAdd: () => {},
-    setTimeout: () => {},
+    _TP_TODO_CATS: [],
+    _tpTodoCat: 'all',
     fa: (n) => String(n),
   });
 
   vm.runInContext(extractFn(appTodosJs, '_todoTabButton'), ctx);
   vm.runInContext(extractFn(appTodosJs, '_todoStaffOpenCount'), ctx);
-  vm.runInContext(extractFn(appTodosJs, '_todoTopbarActionsHtml'), ctx);
+  vm.runInContext(extractFn(appTodosJs, '_todoPageHeaderHtml'), ctx);
 
   assert.equal(ctx._todoStaffOpenCount(), 3);
-  const html = ctx._todoTopbarActionsHtml();
+  const html = ctx._todoPageHeaderHtml();
   assert.match(html, /class="todo-tab-badge"/);
   assert.match(html, />3<\/span>/);
 
   // When no open staff tasks exist, no badge is rendered.
   ctx._db.todos = [{ id: 8, assignee_id: null, done: false, archived: false, date_jalali: '1405/09/28' }];
   assert.equal(ctx._todoStaffOpenCount(), 0);
-  const htmlEmpty = ctx._todoTopbarActionsHtml();
+  const htmlEmpty = ctx._todoPageHeaderHtml();
   assert.doesNotMatch(htmlEmpty, /todo-tab-badge/);
 });
 

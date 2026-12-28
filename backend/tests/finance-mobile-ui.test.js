@@ -18,21 +18,24 @@ const pick = (src, from, to) => {
 const block = css.slice(css.indexOf('/* ── مدیریت مالی در گوشی'));
 const phone = block.slice(block.indexOf('@media(max-width:768px){'));
 
-test('expenses header: every action on desktop, only «+» and ⋮ on a phone', () => {
+test('expenses header: every action on desktop, floating add button and ⋮ on a phone', () => {
   const c = vm.createContext({});
-  vm.runInContext(pick(extra, 'function _expensesTopbarHtml(', 'function _toggleExpMobileFilters('), c);
-  const html = c._expensesTopbarHtml(['+ هزینه جدید', 'openExpenseForm()'], [['📥 ورود اکسل هزینه‌ها', 'openFinanceImportModal()'], ['📩 از پیامک بانک', 'openBankSms()']]);
+  vm.runInContext(pick(extra, 'function _expensesPageActionsHtml(', 'function _toggleExpMobileFilters('), c);
+  const html = c._expensesPageActionsHtml(['+ هزینه جدید', 'openExpenseForm()'], [['📥 ورود اکسل هزینه‌ها', 'openFinanceImportModal()'], ['📩 از پیامک بانک', 'openBankSms()']]);
   for (const action of ['openFinanceImportModal()', 'openBankSms()']) {
     assert.ok(html.includes(`btn-ghost btn-sm mob-hide" onclick="${action}"`), 'desktop button');
     assert.ok(html.includes(`row-menu-item" role="menuitem" onclick="${action}"`), 'phone menu');
   }
   assert.match(html, /onclick="openExpenseForm\(\)"><span class="btn-icon">\+<\/span><span> هزینه جدید<\/span>/);
   assert.match(html, /toggleRowMenu\(event,'exp-topbar-menu'\)[^>]*>⋮<span[^>]*>📥 ورود اکسل هزینه‌ها، 📩 از پیامک بانک</, 'the guide can still find both');
-  assert.doesNotMatch(c._expensesTopbarHtml(null, []), /<button/);
+  assert.doesNotMatch(c._expensesPageActionsHtml(null, []), /<button/);
   assert.match(css, /@media \(max-width:768px\)\{\n  \.mob-hide\{display:none\}/);
   assert.match(block, /^\.exp-topbar-more \{ display:none; \}/m);
   assert.match(phone, /\.exp-topbar-more \{ display:inline-flex; \}/);
-  assert.equal((extra.match(/updateTopbarActions\(_expensesTopbarHtml\(/g) || []).length, 2, 'expenses and supplier debts');
+  assert.match(html, /exp-topbar-add tp-mobile-fab/);
+  assert.doesNotMatch(extra, /updateTopbarActions\(_expensesPageActionsHtml/);
+  assert.match(extra, /_expensesMainTabsHtml\(debtCount, actions\)/);
+  assert.match(extra, /_expensesMainTabsHtml\(supplierDebtCount, actions\)/);
 });
 
 test('expense filters fold behind a counted button and stay open after a change', () => {
