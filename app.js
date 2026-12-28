@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpc86ea668e6';
+const TP_ASSET_V = 'tp944fdf59f1';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpdf966b7a36','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tpdf09bf9fa4','app-finance.js':'tpe3b711df4a','app-guide.js':'tpe428930d88','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp7f47a017e1','app-todos.js':'tp8b2fe30293','app.css':'tp9e2b029502','i18n-en.js':'tpd9a54f2f41','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp01d0f96f88','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tpdf09bf9fa4','app-finance.js':'tpe3b711df4a','app-guide.js':'tpe428930d88','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp7f47a017e1','app-todos.js':'tp8b2fe30293','app.css':'tp9e2b029502','i18n-en.js':'tpd9a54f2f41','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -18034,10 +18034,11 @@ async function resolveNewPurchaseExtraService() {
   return { type_id: typeId, quantity, unit_price, currency, total_amount: quantity * unit_price, label };
 }
 
-function _npFilterStudents(query) {
+function _npFilterStudents(query, voice = false) {
   const q = String(query || '').trim().toLowerCase();
   const source = (allStudents && allStudents.length ? allStudents : (_db.students || []));
   const active = source.filter(x => x && !x.archived && (typeof _partyRoles !== 'function' || _partyRoles(x).is_client !== false));
+  if (voice) return active;
   if (!q) return active.slice(0, 12);
   return active.filter(x => {
     const full = `${x.name || ''} ${x.lname || ''} ${x.phone || ''} ${x.organization_name || ''}`.toLowerCase();
@@ -18045,10 +18046,10 @@ function _npFilterStudents(query) {
   }).slice(0, 15);
 }
 
-function _npRenderStudentPickerResults(query) {
+function _npRenderStudentPickerResults(query, suggestions) {
   const box = document.getElementById('np-student-results');
   if (!box) return;
-  const list = _npFilterStudents(query);
+  const list = suggestions?.length ? suggestions.slice(0, 15) : _npFilterStudents(query);
   if (!list.length) {
     box.innerHTML = `<div class="np-stu-empty">موردی پیدا نشد — می‌توانید با «+ ${_entityWord()} جدید» همین‌جا ثبت کنید.</div>`;
     box.hidden = false;
@@ -18144,12 +18145,12 @@ function _npClearStudent() {
   _npRenderStudentPickerResults('');
 }
 
-function _npOnStudentSearchInput(query) {
+function _npOnStudentSearchInput(query, suggestions) {
   const hiddenEl = document.getElementById('np-student-id');
   const clearBtn = document.getElementById('np-student-clear');
   if (hiddenEl) hiddenEl.value = '';
   if (clearBtn) clearBtn.hidden = true;
-  _npRenderStudentPickerResults(query);
+  _npRenderStudentPickerResults(query, suggestions);
 }
 
 function _npToggleQuickNewStudent(force) {
@@ -46046,12 +46047,12 @@ function _closeInvoiceLookup(input) {
   input.removeAttribute('aria-activedescendant');
 }
 
-function _openInvoiceLookup(input, showAll = false) {
+function _openInvoiceLookup(input, showAll = false, suggestions) {
   const list = document.getElementById(input.id + '-options');
   const none = input.closest('#sp-items')
     ? _invoiceText('در فهرست کالا نیست؛ همین متن ثبت می‌شود', 'Not in the product list; this text will be saved as is')
     : _invoiceText('موردی پیدا نشد', 'No matches');
-  const rows = _invoiceLookupMatches(input.dataset.invoiceLookup, showAll || input.dataset.selected ? '' : input.value);
+  const rows = suggestions?.length ? suggestions.slice(0, 20) : _invoiceLookupMatches(input.dataset.invoiceLookup, showAll || input.dataset.selected ? '' : input.value);
   list.innerHTML = rows.map((row, i) => `<div role="option" id="${input.id}-option-${i}" data-id="${escapeHtml(row.id)}" aria-selected="false">
     <span>${escapeHtml(row.label)}</span>${row.phone ? `<small dir="ltr">${escapeHtml(row.phone)}</small>` : ''}${row.stock || ''}</div>`).join('') ||
     `<p>${none}</p>`;
