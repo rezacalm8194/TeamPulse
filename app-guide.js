@@ -2057,7 +2057,9 @@ const _TP_QUERY_RUN = {
     const searchWords = qWords.length ? qWords : rawWords.filter(w => w.length >= 2);
     const hasSpecific = searchWords.some(w => !softGeneric.has(w));
     const matchWord = (qw, ow) => {
-      if (ow === qw || ow.startsWith(qw) || (qw.length >= 4 && qw.startsWith(ow))) return 1;
+      if (ow === qw) return 1;
+      if (qw.length >= 3 && ow.startsWith(qw)) return 0.95;
+      if (ow.length >= 4 && qw.startsWith(ow)) return 0.85;
       const pq = _tpActPhonetic(qw), po = _tpActPhonetic(ow);
       if (po === pq || (pq.length >= 3 && po.startsWith(pq))) return 0.9;
       if (_tpActClose(qw, ow) || _tpActClose(pq, po)) return 0.75;
@@ -2146,7 +2148,9 @@ const _TP_QUERY_RUN = {
 
     const stripHtml = value => String(value || '').replace(/^\s*---[\s\S]*?---\s*/, ' ').replace(/<[^>]+>/g, ' ').replace(/[#*_`]+/g, ' ').replace(/\s+/g, ' ').trim();
     const matchWord = (qw, ow) => {
-      if (ow === qw || ow.startsWith(qw) || (qw.length >= 4 && qw.startsWith(ow))) return 1;
+      if (ow === qw) return 1;
+      if (qw.length >= 3 && ow.startsWith(qw)) return 0.95;
+      if (ow.length >= 4 && qw.startsWith(ow)) return 0.85;
       const pq = _tpActPhonetic(qw), po = _tpActPhonetic(ow);
       if (po === pq || (pq.length >= 3 && po.startsWith(pq))) return 0.9;
       if (_tpActClose(qw, ow) || _tpActClose(pq, po)) return 0.75;
