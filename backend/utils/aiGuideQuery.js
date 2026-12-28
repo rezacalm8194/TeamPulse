@@ -19,7 +19,8 @@ const QUERIES = {
   schedule_agenda: { ranges: ['today', 'tomorrow', 'this_week', 'overdue'], fallback: 'today', scope: ['all', 'todos', 'sessions'] },
   upcoming_cheques: { ranges: ['today', 'this_week', 'this_month', 'overdue', 'bounced'], fallback: 'this_week', direction: ['all', 'incoming', 'outgoing'] },
   payment_reminders: { ranges: ['today', 'this_week', 'this_month', 'overdue'], fallback: 'today' },
-  session_notes: { name: true },
+  session_notes: { name: true, ranges: ['all', 'today', 'yesterday', 'this_week', 'this_month'], fallback: 'all' },
+  knowledge_search: { topic: true },
   trace_cheque: { cheque: true },
 };
 
@@ -36,7 +37,8 @@ const PROMPT = [
   '- کارها، قرارها یا جلسه‌های پیش رو یا عقب‌افتاده: {"query":"schedule_agenda","params":{"range":null,"scope":"all"}}',
   '- چک‌های نزدیک سررسید، عقب‌افتاده یا برگشتی: {"query":"upcoming_cheques","params":{"range":null,"direction":"all"}}',
   '- یادآوری‌های پرداخت یا سررسید تمدید مشتری‌ها (امروز، این هفته، این ماه یا عقب‌افتاده): {"query":"payment_reminders","params":{"range":null}}',
-  '- یادداشت، نکات یا موضوع آخرین جلسه یا جلسات با یک مشتری یا شاگرد (مثل «تو جلسه آخر با رضا چی گفتیم؟» یا «نکات جلسه آخر مریم رو بگو»): {"query":"session_notes","params":{"customer_name":null}}',
+  '- یادداشت، نکات یا موضوع آخرین جلسه یا صحبت‌های یک مشتری یا شاگرد (مثل «تو جلسه آخر با رضا چی گفتیم؟» یا «مهدیه امروز در مورد سیستمش چی بهم گفت؟»): {"query":"session_notes","params":{"customer_name":null,"range":null}}',
+  '- خواندن یا جستجوی یک یادداشت، دستورالعمل یا مطلب از «مرکز دانش» کاربر (مثل «دستورالعمل سحرخیزی که توی مرکز دانش نوشتم چیه؟»): {"query":"knowledge_search","params":{"topic":null}}',
   '- استعلام یا ردیابی یک چک خاص (با شناسه صیاد، سریال، مبلغ یا نام طرف حساب، مثل «چک با صیادی ۵۸۲۳... مال کیه؟» یا «چک سریال ۱۲۳۴ از کی گرفتیم و به کی دادیم؟»): {"query":"trace_cheque","params":{"sayad_id":null,"serial":null,"amount":null,"party_name":null}}',
   'metric: فروش sales، پول دریافت‌شده payments، خرج expenses، و اگر چند تا یا کلی all. scope: فقط کارها todos، فقط جلسه و قرار sessions، وگرنه all.',
   'direction: چکی که از مشتری گرفته incoming، چکی که خودش داده outgoing، وگرنه all.',
@@ -88,6 +90,10 @@ function parseQueryReply(reply, text) {
   if (spec.name) {
     const name = typeof given.customer_name === 'string' ? given.customer_name.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 80) : '';
     params.customer_name = name && squeeze(text).includes(squeeze(name)) ? name : null;
+  }
+  if (spec.topic) {
+    const topic = typeof given.topic === 'string' ? given.topic.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 80) : '';
+    params.topic = topic && squeeze(text).includes(squeeze(topic)) ? topic : null;
   }
   if (spec.cheque) {
     const cleanStr = v => (typeof v === 'string' || typeof v === 'number' ? String(v).replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 80) : '');

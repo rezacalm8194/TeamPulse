@@ -496,12 +496,33 @@ function _tpLocalReportQuery(text) {
     if (range !== 'all' && range !== 'this_month' && range !== 'last_month') issues.push('range_unsupported');
     return report('monthly_profit', { range: range === 'last_month' ? range : 'this_month' });
   }
+  const sessionRange = ['all', 'today', 'yesterday', 'this_week', 'this_month'].includes(range) ? range : 'all';
+  if (/(?:مرکز|مرکزی)دانش/.test(q) && !/دسترسیداری/.test(q) &&
+      !/^(?:بخش)?(?:مرکز|مرکزی)دانش(?:چیه|چیست)[؟?!.]?$/.test(q) &&
+      /دستورالعمل|یادداشت|مطلب|نوشتم|نوشته|ثبتکردم|ذخیرهکردم|بیار|بفرست|بخون|بخوان|پیداکن|بگرد|درباره|درمورد|چیه|چیست|چیبود/.test(q)) {
+    const cleanText = String(text || '').replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').replace(/[\u200c\u200d]+/g, ' ').replace(/[؟?!.،,؛:«»"'()]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const topic = cleanText
+      .replace(/(?:در\s*بخش|توی|تو|در|از)\s*مرکزی?\s*دانش(?:\s*تیم\s*پالس)?/g, ' ')
+      .replace(/مرکزی?\s*دانش(?:\s*تیم\s*پالس)?/g, ' ')
+      .replace(/(?:^|\s)(?:من|خودم|که|نوشتم|نوشته\s*بودم|نوشته\s*ام|ثبت\s*کردم|ذخیره\s*کردم|چیه|چیست|چی\s*بود|چی|برام|برای\s*من|بیار|بفرست|بگو|بخون|بخوان|نشون\s*بده|نشان\s*بده|پیدا\s*کن|رو|را|هم|در\s*مورد|درباره|مربوط\s*به|توی|تو|در|از)(?=\s|$)/g, ' ')
+      .replace(/\s+/g, ' ').trim();
+    return report('knowledge_search', { topic: topic.length >= 2 ? topic : null });
+  }
   if (/جلسه|جلسات/.test(q) && /نکات|نوکات|یادداشت|خلاصه|گفتهشده|صحبتکرد|صحبتشد|موضوع|چیبود|چیگفت/.test(q)) {
     const cleanText = String(text || '').replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').replace(/[\u200c\u200d]+/g, ' ').replace(/\s+/g, ' ').trim();
     const mWith = cleanText.match(/با\s+([\u0600-\u06FFa-zA-Z0-9\s]{2,45}?)(?=\s+(?:گفته|داشته|داشتم|داشتیم|در\s*مورد|درباره|صحبت|چی|چه|رو|را|برام|برای|بگو|بفرست|نشان|نشون|بود|شد)|[؟?!.]|$)/);
     const mAfter = !mWith && cleanText.match(/(?:جلسه|جلسات)\s*(?:آخر|اخیر|آخرم|امروز|دیروز)?\s*(?:من\s+)?([\u0600-\u06FFa-zA-Z0-9\s]{2,45}?)(?=\s+(?:رو|را|چی|چه|بگو|بفرست|نشان|نشون|بود)|[؟?!.]|$)/);
     const rawName = (mWith?.[1] || mAfter?.[1] || '').replace(/^(?:آقای|خانم|جناب|سرکار)\s+/, '').trim();
-    return report('session_notes', { customer_name: rawName || null });
+    return report('session_notes', { customer_name: rawName || null, range: sessionRange });
+  }
+  if (/بهمگفت|بهمنگفت|گفتهبود|چیگفت|چهگفت|صحبتکرد/.test(q)) {
+    const cleanText = String(text || '').replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').replace(/[\u200c\u200d]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const mThat = cleanText.match(/که\s+([\u0600-\u06FFa-zA-Z0-9\s]{2,45}?)(?=\s+(?:در\s*مورد|درباره|بهم|به\s*من|امروز|دیروز|گفت|گفته|صحبت|کرد|بود)|[؟?!.]|$)/);
+    const mStart = !mThat && cleanText.match(/^([\u0600-\u06FFa-zA-Z0-9\s]{2,35}?)(?=\s+(?:امروز|دیروز)?\s*(?:در\s*مورد|درباره|بهم|به\s*من|چی|چه|صحبت|گفت))/);
+    const rawName = (mThat?.[1] || mStart?.[1] || '').replace(/^(?:آقای|خانم|جناب|سرکار)\s+/, '').trim();
+    if (rawName && !/^(?:من|تو|ما|شما|او|اون|این|آن|چی|چه|کی|کسی|همه)$/.test(rawName)) {
+      return report('session_notes', { customer_name: rawName, range: sessionRange });
+    }
   }
   return null;
 }
@@ -1761,6 +1782,7 @@ const TP_QUERIES = {
   upcoming_cheques: { icon: '🧾', name: 'چک‌ها', mod: 'dashboard', can: p => _teamPerm('payments') && (p.direction !== 'outgoing' || _tpActSuppliersOn()) },
   payment_reminders: { icon: '🔔', name: 'یادآوری‌های پرداخت', mod: 'dashboard', can: () => _teamPerm('reminders') },
   session_notes: { icon: '📝', name: 'یادداشت {جلسات} {مشتری}', mod: 'sessions', can: () => _teamPerm('sessions') },
+  knowledge_search: { icon: '💡', name: 'مرکز دانش', mod: 'instructions', can: () => _teamPerm('instructions') },
   trace_cheque: { icon: '🔎', name: 'ردیابی چک', mod: 'dashboard', can: () => _teamPerm('payments') },
 };
 // _teamCan('suppliers') برای «فروش و دریافت» هم باز است، ولی سرور چک‌های پرداختی را فقط با این دسترسی‌ها می‌فرستد.
@@ -1970,14 +1992,18 @@ const _TP_QUERY_RUN = {
     return { fresh, sub, rows, more: items.length - rows.length, notes: [], go: ['stock', 'انبار و موجودی'], say: sub };
   },
 
-  async session_notes(_, id) {
+  async session_notes(params, id) {
     const fresh = await _tpQueryLoad(['students', 'sessions']);
     const person = (_db.students || []).find(row => String(row.id) === String(id));
     if (!person) throw new Error('missing');
     const name = _tpQueryName(person);
-    const list = (_db.sessions || [])
+    const allList = (_db.sessions || [])
       .filter(s => s && !s.deleted_at && String(s.student_id) === String(person.id))
       .sort((a, b) => (_jalaliKey(b.date_jalali || b.date || '') - _jalaliKey(a.date_jalali || a.date || '')) || ((Number(b.id) || 0) - (Number(a.id) || 0)));
+    const rangeKey = params?.range && params.range !== 'all' ? params.range : 'all';
+    const rangeObj = rangeKey !== 'all' ? _tpQueryRange(rangeKey) : null;
+    const inRange = rangeObj ? allList.filter(s => rangeObj.has(s.date_jalali || s.date || '')) : allList;
+    const list = inRange.length ? inRange : allList;
     const rows = list.slice(0, 3).map(s => {
       const title = String(s.title || s.subject || 'جلسه بدون عنوان').trim();
       const rawNote = String(s.notes || s.note || s.description || s.summary || '').replace(/\s+/g, ' ').trim();
@@ -1987,11 +2013,77 @@ const _TP_QUERY_RUN = {
     });
     const notes = [];
     if (!rows.length) notes.push(`برای ${name} هنوز جلسه‌ای ثبت نشده است.`);
-    const sub = rows.length ? `${name} · ${fa(list.length)} جلسه ثبت‌شده` : name;
+    else if (rangeObj && !inRange.length) notes.push(`در بازه «${rangeObj.label}» جلسه‌ای ثبت نشده؛ آخرین جلسات نمایش داده شد.`);
+    const sub = rows.length
+      ? `${name} · ${fa(list.length)} جلسه${rangeObj && inRange.length ? ' (' + rangeObj.label + ')' : ' ثبت‌شده'}`
+      : name;
     return {
       fresh, plain: true, sub, rows, more: Math.max(0, list.length - rows.length), notes,
       go: ['student', `پرونده ${name}`, person.id],
       say: rows.length ? `${fa(rows.length)} جلسه آخر ${name}: ${rows[0].main}` : `برای ${name} جلسه‌ای ثبت نشده است`,
+    };
+  },
+
+  async knowledge_search({ topic }) {
+    const fresh = await _tpQueryLoad(['instructions']);
+    const all = (_db.instructions || []).filter(item =>
+      item && !item.deleted_at && item.status !== 'archived' && !item.staff_id &&
+      (typeof _teamCanInstructionNode !== 'function' || _teamCanInstructionNode(item.id))
+    );
+    const folderNames = new Map(all.map(item => [String(item.id), String(item.title || '').trim()]));
+    const docs = all.filter(item => !((item.type === 'category' || item.type === 'kcategory') && !String(item.content || '').trim()));
+    const stripHtml = value => String(value || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    const rawWords = _tpActWords(topic || '');
+    const generic = new Set(['یادداشت', 'مطلب', 'نوشته', 'فایل', 'متن']);
+    const qWords = rawWords.filter(w => !generic.has(w));
+    const searchWords = qWords.length ? qWords : rawWords;
+    const matchWord = (qw, ow) => {
+      if (ow === qw || ow.startsWith(qw) || (qw.length >= 4 && qw.startsWith(ow))) return 1;
+      const pq = _tpActPhonetic(qw), po = _tpActPhonetic(ow);
+      if (po === pq || (pq.length >= 3 && po.startsWith(pq))) return 0.9;
+      if (_tpActClose(qw, ow) || _tpActClose(pq, po)) return 0.75;
+      return 0;
+    };
+    let ranked = docs.map(item => {
+      const titleText = String(item.title || '').trim();
+      const bodyText = stripHtml([item.content, item.extra_note].filter(Boolean).join(' '));
+      const tagsText = Array.isArray(item.tags) ? item.tags.join(' ') : '';
+      let score = 0;
+      let matched = 0;
+      if (searchWords.length) {
+        const tWords = _tpActWords(titleText);
+        const tagWords = _tpActWords(tagsText);
+        const bWords = _tpActWords(bodyText);
+        for (const qw of searchWords) {
+          const ts = tWords.reduce((best, ow) => Math.max(best, matchWord(qw, ow)), 0);
+          const gs = tagWords.reduce((best, ow) => Math.max(best, matchWord(qw, ow)), 0);
+          const bs = bWords.reduce((best, ow) => Math.max(best, matchWord(qw, ow)), 0);
+          const best = Math.max(ts * 4, gs * 3, bs * 1.5);
+          if (best > 0) { score += best; matched++; }
+        }
+      }
+      return { item, titleText, bodyText, score, matched };
+    });
+    if (searchWords.length) {
+      ranked = ranked.filter(r => r.score > 0).sort((a, b) => (b.matched - a.matched) || (b.score - a.score) || ((Number(b.item.id) || 0) - (Number(a.item.id) || 0)));
+    } else {
+      ranked.sort((a, b) => String(b.item.updated_at || '').localeCompare(String(a.item.updated_at || '')) || ((Number(b.item.id) || 0) - (Number(a.item.id) || 0)));
+    }
+    const rows = ranked.slice(0, 3).map(({ item, titleText, bodyText }) => {
+      const folder = item.parent_id ? (folderNames.get(String(item.parent_id)) || '') : '';
+      const dateStr = item.date_jalali ? (typeof DateService !== 'undefined' ? DateService.disp(item.date_jalali) : fa(item.date_jalali)) : '';
+      const snippet = bodyText.length > 320 ? bodyText.slice(0, 320) + '…' : bodyText;
+      return { main: titleText || 'یادداشت بدون عنوان', side: folder || dateStr, meta: snippet || 'بدون متن' };
+    });
+    const notes = [];
+    if (!rows.length) {
+      notes.push(topic ? `در مرکز دانش موردی برای «${topic}» پیدا نشد.` : 'هنوز یادداشتی در مرکز دانش ثبت نشده است.');
+    }
+    const sub = topic ? `جستجو در مرکز دانش: «${topic}»` : `آخرین یادداشت‌های مرکز دانش (${fa(docs.length)} مورد)`;
+    return {
+      fresh, plain: true, sub, rows, more: Math.max(0, ranked.length - rows.length), notes,
+      go: ['instructions', 'مرکز دانش'],
+      say: rows.length ? `${rows[0].main}: ${rows[0].meta.slice(0, 120)}` : (notes[0] || 'موردی در مرکز دانش پیدا نشد'),
     };
   },
 
@@ -2323,6 +2415,7 @@ async function tpGuideQueryGo(index) {
   tpGuideStopSpeak();
   const [target, , value, direction] = go;
   if (target === 'student') return openStudentDetail(value);
+  if (target === 'instructions') return _homeNavigate('instructions');
   if (target === 'customers') return _homeNavigate('students');
   if (target === 'accounts') return openFinancialAccounts();
   if (target === 'insights') return openCatalogInsightsModal(turn.query.params.range === 'all' ? 0 : 30);
