@@ -496,6 +496,13 @@ function _tpLocalReportQuery(text) {
     if (range !== 'all' && range !== 'this_month' && range !== 'last_month') issues.push('range_unsupported');
     return report('monthly_profit', { range: range === 'last_month' ? range : 'this_month' });
   }
+  if (/جلسه|جلسات/.test(q) && /نکات|نوکات|یادداشت|خلاصه|گفتهشده|صحبتکرد|صحبتشد|موضوع|چیبود|چیگفت/.test(q)) {
+    const cleanText = String(text || '').replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').replace(/[\u200c\u200d]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const mWith = cleanText.match(/با\s+([\u0600-\u06FFa-zA-Z0-9\s]{2,45}?)(?=\s+(?:گفته|داشته|داشتم|داشتیم|در\s*مورد|درباره|صحبت|چی|چه|رو|را|برام|برای|بگو|بفرست|نشان|نشون|بود|شد)|[؟?!.]|$)/);
+    const mAfter = !mWith && cleanText.match(/(?:جلسه|جلسات)\s*(?:آخر|اخیر|آخرم|امروز|دیروز)?\s*(?:من\s+)?([\u0600-\u06FFa-zA-Z0-9\s]{2,45}?)(?=\s+(?:رو|را|چی|چه|بگو|بفرست|نشان|نشون|بود)|[؟?!.]|$)/);
+    const rawName = (mWith?.[1] || mAfter?.[1] || '').replace(/^(?:آقای|خانم|جناب|سرکار)\s+/, '').trim();
+    return report('session_notes', { customer_name: rawName || null });
+  }
   return null;
 }
 
@@ -1753,6 +1760,7 @@ const TP_QUERIES = {
   schedule_agenda: { icon: '🗓', name: 'برنامه کارها', mod: 'todolist', can: () => _teamCan('todolist') },
   upcoming_cheques: { icon: '🧾', name: 'چک‌ها', mod: 'dashboard', can: p => _teamPerm('payments') && (p.direction !== 'outgoing' || _tpActSuppliersOn()) },
   payment_reminders: { icon: '🔔', name: 'یادآوری‌های پرداخت', mod: 'dashboard', can: () => _teamPerm('reminders') },
+  session_notes: { icon: '📝', name: 'یادداشت {جلسات} {مشتری}', mod: 'sessions', can: () => _teamPerm('sessions') },
   trace_cheque: { icon: '🔎', name: 'ردیابی چک', mod: 'dashboard', can: () => _teamPerm('payments') },
 };
 // _teamCan('suppliers') برای «فروش و دریافت» هم باز است، ولی سرور چک‌های پرداختی را فقط با این دسترسی‌ها می‌فرستد.
@@ -1960,6 +1968,31 @@ const _TP_QUERY_RUN = {
     }));
     const sub = fa(items.length) + ' کالا در حداقل موجودی یا کمتر';
     return { fresh, sub, rows, more: items.length - rows.length, notes: [], go: ['stock', 'انبار و موجودی'], say: sub };
+  },
+
+  async session_notes(_, id) {
+    const fresh = await _tpQueryLoad(['students', 'sessions']);
+    const person = (_db.students || []).find(row => String(row.id) === String(id));
+    if (!person) throw new Error('missing');
+    const name = _tpQueryName(person);
+    const list = (_db.sessions || [])
+      .filter(s => s && !s.deleted_at && String(s.student_id) === String(person.id))
+      .sort((a, b) => (_jalaliKey(b.date_jalali || b.date || '') - _jalaliKey(a.date_jalali || a.date || '')) || ((Number(b.id) || 0) - (Number(a.id) || 0)));
+    const rows = list.slice(0, 3).map(s => {
+      const title = String(s.title || s.subject || 'جلسه بدون عنوان').trim();
+      const rawNote = String(s.notes || s.note || s.description || s.summary || '').replace(/\s+/g, ' ').trim();
+      const snippet = rawNote.length > 260 ? rawNote.slice(0, 260) + '…' : rawNote;
+      const dateStr = s.date_jalali ? (typeof DateService !== 'undefined' ? DateService.disp(s.date_jalali) : fa(s.date_jalali)) : '';
+      return { main: title, side: dateStr, meta: snippet || 'بدون یادداشت متنی' };
+    });
+    const notes = [];
+    if (!rows.length) notes.push(`برای ${name} هنوز جلسه‌ای ثبت نشده است.`);
+    const sub = rows.length ? `${name} · ${fa(list.length)} جلسه ثبت‌شده` : name;
+    return {
+      fresh, plain: true, sub, rows, more: Math.max(0, list.length - rows.length), notes,
+      go: ['student', `پرونده ${name}`, person.id],
+      say: rows.length ? `${fa(rows.length)} جلسه آخر ${name}: ${rows[0].main}` : `برای ${name} جلسه‌ای ثبت نشده است`,
+    };
   },
 
   async top_customers({ range }) {
@@ -2198,12 +2231,14 @@ async function _tpQueryRun(turn) {
   query.error = '';
   turn.local = null;
   try {
-    if (query.type === 'customer_balance' && !query.customerId) {
+    if (['customer_balance', 'session_notes'].includes(query.type) && !query.customerId) {
       if (!query.customer) {
         const fresh = await _tpQueryLoad(['students']);
         query.customer = _tpActFindCustomer(query.type, query.params.customer_name || '');
         query.stale = !fresh;
-        if (query.customer.status === 'one') query.customerId = query.customer.rows[0].id;
+        if (query.customer.status === 'one' || (query.type === 'session_notes' && query.customer.status === 'near' && query.customer.rows.length === 1)) {
+          query.customerId = query.customer.rows[0].id;
+        }
       }
       if (!query.customerId) return;
     }

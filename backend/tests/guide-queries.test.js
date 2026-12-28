@@ -42,6 +42,7 @@ const QUESTIONS = {
   account_balances: ['موجودی حساب‌هام چقدره؟', {}],
   monthly_profit: ['سود ماه قبل چقدر شد؟', { range: 'last_month' }],
   low_stock: ['چی داره تموم میشه؟', {}],
+  session_notes: ['نکات جلسه آخر با مریم احمدی چی بود؟', { customer_name: 'مریم احمدی' }],
   schedule_agenda: ['فردا چه جلساتی دارم؟', { range: 'tomorrow', scope: 'sessions' }],
   upcoming_cheques: ['چک‌های این هفته چیا هستن؟', { range: 'this_week', direction: 'all' }],
   payment_reminders: ['یادآوری‌های پرداخت امروز چیا هستن؟', { range: 'today' }],
@@ -536,4 +537,30 @@ test('payment_reminders: parses ranges, totals open payment reminders and respec
 
   assert.match(runtime({ perms: ['todolist'] }).run("_tpQueryBlock('payment_reminders', { range: 'today' })"), /دسترسی نداری/);
   assert.equal(runtime({ perms: ['reminders'] }).run("_tpQueryBlock('payment_reminders', { range: 'today' })"), '');
+});
+
+test('session_notes: local query detects colloquial session questions, matches phonetically, and returns newest notes', async () => {
+  const q1 = parseQueryReply('', 'نکاتی که تو جلسه آخر من با رضا حسن تبار گفته شده رو برام بفرست');
+  assert.equal(q1?.query, 'session_notes');
+  assert.equal(q1?.params?.customer_name, 'رضا حسن تبار');
+
+  const q2 = parseQueryReply('', 'امروز توی جلسه‌ام با رضا حسن توار در مورد چی صحبت کردم؟');
+  assert.equal(q2?.query, 'session_notes');
+  assert.equal(q2?.params?.customer_name, 'رضا حسن توار');
+
+  const data = DATA();
+  data.students.push({ id: 20, name: 'رضا', lname: 'حسن تبار' });
+  data.sessions.push(
+    { id: 10, student_id: 20, date_jalali: d('1405/10/01'), title: 'جلسه اول', notes: 'بررسی اهداف فصل زمستان' },
+    { id: 11, student_id: 20, date_jalali: d('1405/10/05'), title: 'جلسه فروش', notes: 'تمرکز روی پیگیری سرنخ‌ها و افزایش نرخ تبدیل' }
+  );
+  const r = runtime({ data });
+  const turn = await r.query('session_notes', { customer_name: 'رضا حسن توار' });
+  assert.equal(turn.query.customerId, 20);
+  assert.equal(turn.query.view.rows.length, 2);
+  assert.equal(turn.query.view.rows[0].main, 'جلسه فروش');
+  assert.match(turn.query.view.rows[0].meta, /پیگیری سرنخ‌ها/);
+
+  const noPerm = runtime({ perms: ['todolist'], data });
+  assert.match(noPerm.run("_tpQueryBlock('session_notes', {})"), /دسترسی نداری/);
 });
