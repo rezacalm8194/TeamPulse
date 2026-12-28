@@ -17,15 +17,81 @@ const extractFn = (source, name) => {
   return source.slice(start, source.indexOf('\n}', start) + 2);
 };
 
+const BRAND_CODE = ["var _receiptBrandFallback = { workspace: '', settings: null };", ...appSrc.match(/^const _receipt(?:CardText|PayRowText) = .*$/gm),
+  ...['_receiptSettings', '_receiptCardValid', '_receiptIbanValid', '_receiptPayLines', '_receiptAccountText'].map(n => extractFn(appSrc, n))].join('\n');
+// شماره‌های ساختگی با رقم کنترل درست
+const CARD = '6037990000000006';
+
+function receiptContext(settings = {}, extra = {}) {
+  const ctx = vm.createContext({ escapeHtml: String, fmt: n => Number(n).toLocaleString('en-US'), fa: String, _mainCurrency: () => 'تومان', window: { _activeDBKey: 'a' },
+    _db: { invoice_settings: settings, students: [], invoices: [] }, allStudents: [], formatJalali: (...p) => p.join('/'), todayJalali: () => [1405, 10, 7], ...extra });
+  vm.runInContext([BRAND_CODE, ...['_formatReceiptNo', '_thermalReceiptBrand', '_thermalReceiptHtml', '_thermalReceiptPlainText', '_loadThermalReceiptExtras', '_isWalkInStudent', 'printInvoiceThermalReceipt'].map(n => extractFn(appSrc, n))].join('\n'), ctx);
+  return ctx;
+}
+
+test('card and IBAN: only numbers with a correct check digit pass, and nothing prints without its tick', () => {
+  const c = receiptContext();
+  assert.deepEqual([CARD, CARD.replace(/6$/, '7'), '123', ''].map(v => c._receiptCardValid(v)), [true, false, false, false]);
+  const digits = '0170000000000000000001';
+  const check = String(98n - BigInt(digits + '182700') % 97n).padStart(2, '0');
+  const iban = 'IR' + check + digits;
+  assert.deepEqual([iban, iban.replace(/1$/, '2'), 'IR12', ''].map(v => c._receiptIbanValid(v)), [true, false, false, false]);
+  assert.equal(c._receiptPayLines({ card: CARD, iban, account_name: 'الف' }).length, 0);
+  assert.equal(JSON.stringify(c._receiptPayLines({ card: CARD, iban, account_name: 'الف', show_card: true })), JSON.stringify([['کارت', '6037-9900-0000-0006'], ['به نام', 'الف']]));
+});
+
+test('receipt prints card, customer phone and the whole account balance, in both HTML and copied text', () => {
+  const c = receiptContext({ store_name: 'فروشگاه', phone: '02112345678', address: 'بازار', card: CARD, show_card: true });
+  const data = { customer: 'علی', customerPhone: '09120000001', currency: 'تومان', lines: [{ name: 'تیغ', quantity: 30, unit_price: 18500, total_amount: 555000 }], total: 555000, paid: 0, accountBalance: 3555000, accountDate: '1405/10/07' };
+  for (const out of [c._thermalReceiptHtml(data, '80'), c._thermalReceiptHtml(data, '58'), c._thermalReceiptPlainText(data)]) {
+    for (const part of ['02112345678', 'مانده کل حساب تا 1405/10/07', '3,555,000 تومان']) assert.ok(out.includes(part), part);
+  }
+  assert.ok(c._thermalReceiptHtml(data).includes('09120000001') && c._thermalReceiptHtml(data).includes('بازار'));
+  assert.ok(c._thermalReceiptHtml(data).includes('<bdi dir="auto">6037-9900-0000-0006</bdi>'));
+  assert.ok(c._thermalReceiptPlainText(data).includes('کارت: 6037990000000006'));
+  // چاپ بلوتوثی متن را روی تصویر راست‌به‌چپ می‌نویسد؛ بدون جداسازی، گروه‌های کارت برعکس چاپ می‌شد.
+  assert.equal(vm.runInContext("_receiptPayRowText('کارت', '6037-9900-0000-0006')", c), 'کارت: \u20666037-9900-0000-0006\u2069');
+  assert.match(extractFn(appSrc, '_renderThermalReceiptCanvas'), /_receiptPayRowText\(label, value\)/);
+  assert.match(c._thermalReceiptPlainText({ ...data, accountBalance: -20000 }), /بستانکاری مشتری تا 1405\/10\/07: 20,000 تومان/);
+  assert.doesNotMatch(c._thermalReceiptHtml({ ...data, accountBalance: undefined }), /مانده کل/);
+});
+
+test('account balance is left out unless every sale and payment is loaded, for walk-ins, and when it repeats this receipt', async () => {
+  const run = async ({ settings = { store_name: 'x' }, fresh = true, balance = 900, student = { id: 5, name: 'علی', phone: '0912' }, allowed = true, data = {} } = {}) => {
+    const c = receiptContext(settings, { _FINANCE_DECISION_PARTS: ['packages'], _ensureCompleteBusinessParts: async () => {}, _businessPartCompleteAndFresh: () => fresh, _resolveStudentFinanceSummary: () => ({ balance, fxBooks: [{ currency: 'دلار', balance: 7 }] }),
+      _canViewFinanceMargin: () => allowed, _tpPhoneCanonical: String, _teamAccessSession: () => null, _moduleEnabled: () => false });
+    c._db.students = [student];
+    const row = { studentId: 5, currency: 'تومان', total: 100, paid: 0, ...data };
+    await c._loadThermalReceiptExtras(row);
+    return [row.accountBalance, row.customerPhone];
+  };
+  assert.deepEqual(await run(), [900, '0912']);
+  assert.deepEqual(await run({ fresh: false }), [undefined, '0912']);
+  assert.deepEqual(await run({ allowed: false }), [undefined, '0912']);
+  assert.deepEqual(await run({ balance: 100 }), [undefined, '0912']);
+  assert.deepEqual(await run({ data: { currency: 'دلار' } }), [7, '0912']);
+  assert.deepEqual(await run({ student: { id: 5, name: 'مشتری', lname: 'گذری', phone: '0912' } }), [undefined, undefined]);
+  assert.deepEqual(await run({ settings: { show_balance: false, show_customer_phone: false } }), [undefined, undefined]);
+});
+
+test('reprinting an old invoice keeps its own date, not today', () => {
+  let shown;
+  const c = receiptContext({}, { showToast() {}, openThermalReceiptModal: d => { shown = d; }, _moneyCurrency: v => v });
+  c._db.invoices = [{ id: 'a', number: 778, student_id: 5, date_jalali: '1405/09/20', currency: 'تومان', total_amount: 10, lines: [], branding: { name: 'شعبه', card: CARD, show_card: true } }];
+  c.printInvoiceThermalReceipt('a');
+  assert.deepEqual([shown.date, shown.studentId, shown.brand.name, shown.brand.pay[0][1]], ['1405/09/20', 5, 'شعبه', '6037-9900-0000-0006']);
+});
+
 test('thermal receipt HTML supports both 80mm and 58mm widths, itemized totals, and settlement status', () => {
   const ctx = vm.createContext({
     escapeHtml: String,
     fmt: n => Number(n).toLocaleString('en-US'),
     fa: String,
-    _mainCurrency: () => 'تومان',
+    _mainCurrency: () => 'تومان', window: {},
     _db: { invoice_settings: { store_name: 'فروشگاه نمونه', phone: '09120000000', address: 'تهران', footer: 'ممنون از خرید شما' } },
   });
   vm.runInContext([
+    BRAND_CODE,
     extractFn(appSrc, '_formatReceiptNo'),
     extractFn(appSrc, '_thermalReceiptBrand'),
     extractFn(appSrc, '_thermalReceiptHtml'),

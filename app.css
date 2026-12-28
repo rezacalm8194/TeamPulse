@@ -10357,6 +10357,7 @@ body:has(#tp-scan-overlay) #tp-dialog-root { z-index: 100600; }
 .cheque-fast-status { font-size: .76rem; color: var(--text2); inline-size: 100%; }
 .cheque-fast-status[hidden] { display: none !important; }
 .rc-paper-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; margin-block-end: .6rem; }
+.rc-settings-error { color: var(--red); font-size: .82rem; margin-block: .4rem 0; min-block-size: 1.2em; }
 .rc-paper-label { font-size: .78rem; color: var(--text2); }
 .rc-preview-wrap { display: flex; justify-content: center; padding: .6rem; border-radius: 10px; background: var(--bg3); border: 1px solid var(--border); }
 #rc-preview-frame { inline-size: 100%; max-inline-size: 340px; min-block-size: 245px; block-size: 280px; border: 0; border-radius: 6px; background: #fff; }

@@ -152,3 +152,8 @@ test('teammate app adopts the owner calendar even when its cached copy looks new
   assert.equal(applied, 1);
   assert.match(app, /if \(teamSession\) _teamAdoptOwnerDisplayMeta\(data, localBeforeLoad\);/);
 });
+
+test('receipt header reaches staff who sell, not everyone', () => {
+  assert.equal(teamCanReadDocumentKey(['payments'], 'invoice_settings'), true);
+  assert.equal(teamCanReadDocumentKey(['instructions'], 'invoice_settings'), false);
+});
