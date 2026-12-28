@@ -2225,7 +2225,10 @@ function _tpGuidePaintTalk() {
   button.hidden = !talk && !(_tpGuideAi.guide && _tpGuideCanSpeak());
   button.title = talk ? 'پایان گفتگو' : 'گفتگوی صوتی زنده';
   button.setAttribute('aria-label', button.title);
-  button.textContent = talk ? '⏹' : '▂▅▇▃▆▂';
+  button.innerHTML = talk ? '⏹' : `<svg viewBox="0 0 18 18" aria-hidden="true" focusable="false">
+    <path d="M2 7v4 M5.5 4v10 M9 2v14 M12.5 5v8 M16 7v4"
+      fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+  </svg>`;
   button.setAttribute('aria-pressed', talk ? 'true' : 'false');
   note.hidden = !talk;
   note.textContent = !talk ? '' : talk.step === 'listen' ? '🔴 سؤال یا دستورت را بگو و بعد «⏹ پایان ضبط» را بزن.'

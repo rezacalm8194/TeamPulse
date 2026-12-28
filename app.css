@@ -11007,10 +11007,11 @@ summary.tp-team-head::-webkit-details-marker { display:none; }
 .tp-guide-ask {
   position: sticky;
   inset-block-end: 0;
+  margin-block-end: 6px;
   display: flex;
   align-items: end;
   gap: 6px;
-  padding-block: 10px 8px;
+  padding-block: 10px 12px;
   padding-inline: 12px;
   border-radius: 24px;
   border: 1px solid var(--border2);
@@ -11040,9 +11041,9 @@ summary.tp-team-head::-webkit-details-marker { display:none; }
 .tp-guide-ask .voice-mic-btn, .tp-guide-ask .btn {
   position: static;
   flex: none;
-  inline-size: 40px;
-  block-size: 40px;
-  min-block-size: 40px;
+  inline-size: 36px;
+  block-size: 36px;
+  min-block-size: 36px;
   min-inline-size: 0;
   padding: 0;
   border: 0;
@@ -11059,7 +11060,17 @@ summary.tp-team-head::-webkit-details-marker { display:none; }
 .tp-guide-ask .voice-mic-wide:not(.voice-recording)::after { content: none; }
 .tp-guide-ask .voice-mic-wide.voice-recording { inline-size: auto; padding-inline: 12px; }
 .tp-guide-ask .voice-status-label { inset-inline-end: 0; max-inline-size: 70%; }
-#tp-guide-talk { font-size: 13px; letter-spacing: 1px; }
+#tp-guide-talk, #tp-guide-send {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  line-height: 1;
+}
+#tp-guide-talk svg {
+  display: block;
+  inline-size: 18px;
+  block-size: 18px;
+}
 #tp-guide-send { font-size: 24px; }
 .tp-guide [hidden] { display: none !important; }
 .tp-guide-chat {
