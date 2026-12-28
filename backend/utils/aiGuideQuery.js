@@ -5,11 +5,13 @@
 
 const { readJson } = require('./aiExpenseVoice');
 const { normalize, spokenNumbers } = require('./spokenNumbers');
+const { _tpTopCustomersQuery } = require('../../app-guide');
 
 const QUERIES = {
   sales_summary: { ranges: ['today', 'yesterday', 'this_week', 'this_month', 'last_month', 'this_year'], fallback: 'this_month', metric: ['all', 'sales', 'payments', 'expenses'] },
   customer_balance: { name: true },
   top_debtors: {},
+  top_customers: { ranges: ['all', 'today', 'yesterday', 'this_week', 'this_month', 'last_month', 'this_year'], fallback: 'all' },
   schedule_agenda: { ranges: ['today', 'tomorrow', 'this_week', 'overdue'], fallback: 'today', scope: ['all', 'todos', 'sessions'] },
   upcoming_cheques: { ranges: ['today', 'this_week', 'this_month', 'overdue', 'bounced'], fallback: 'this_week', direction: ['all', 'incoming', 'outgoing'] },
   payment_reminders: { ranges: ['today', 'this_week', 'this_month', 'overdue'], fallback: 'today' },
@@ -21,6 +23,7 @@ const PROMPT = [
   '- فروش، دریافت یا هزینه یک دوره: {"query":"sales_summary","params":{"range":null,"metric":"all"}}',
   '- مانده، بدهی یا وضعیت حساب یک مشتری: {"query":"customer_balance","params":{"customer_name":null}}',
   '- چه کسانی بدهکارند یا بدهکارترین‌ها: {"query":"top_debtors","params":{}}',
+  '- مشتریان یا شاگردان برتر، پرخریدترین‌ها، چه کسی بیشترین پول یا درآمد را ساخته: {"query":"top_customers","params":{"range":null}}',
   '- کارها، قرارها یا جلسه‌های پیش رو یا عقب‌افتاده: {"query":"schedule_agenda","params":{"range":null,"scope":"all"}}',
   '- چک‌های نزدیک سررسید، عقب‌افتاده یا برگشتی: {"query":"upcoming_cheques","params":{"range":null,"direction":"all"}}',
   '- یادآوری‌های پرداخت یا سررسید تمدید مشتری‌ها (امروز، این هفته، این ماه یا عقب‌افتاده): {"query":"payment_reminders","params":{"range":null}}',
@@ -58,6 +61,8 @@ function readRange(text, spec, given) {
 
 // null یعنی گزارش نیست.
 function parseQueryReply(reply, text) {
+  const ranking = _tpTopCustomersQuery(text);
+  if (ranking) return ranking;
   const data = readJson(reply);
   const spec = typeof data?.query === 'string' && Object.hasOwn(QUERIES, data.query) ? QUERIES[data.query] : null;
   if (!spec) return null;

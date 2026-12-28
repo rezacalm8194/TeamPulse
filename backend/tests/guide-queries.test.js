@@ -37,13 +37,14 @@ const QUESTIONS = {
   sales_summary: ['این ماه چقدر دریافتی داشتیم؟', { range: 'this_month', metric: 'payments' }],
   customer_balance: ['مریم احمدی چقدر بدهکاره؟', { customer_name: 'مریم احمدی' }],
   top_debtors: ['بدهکارترین مشتری‌ها کیان؟', {}],
+  top_customers: ['بهترین مشتری‌هام که بیشترین پول رو برام ساختن کیا بودن', { range: 'all' }],
   schedule_agenda: ['فردا چه جلساتی دارم؟', { range: 'tomorrow', scope: 'sessions' }],
   upcoming_cheques: ['چک‌های این هفته چیا هستن؟', { range: 'this_week', direction: 'all' }],
   payment_reminders: ['یادآوری‌های پرداخت امروز چیا هستن؟', { range: 'today' }],
   trace_cheque: ['چک با صیادی 1234567890123456 مال کیه؟', { sayad_id: '1234567890123456', serial: null, amount: null, party_name: null }],
 };
 
-test('each of the five questions comes back as a structured query, without any figure', async t => {
+test('each question comes back as a structured query, without any figure', async t => {
   assert.deepEqual(Object.keys(QUESTIONS).sort(), Object.keys(QUERIES).sort());
   for (const [query, [text, params]] of Object.entries(QUESTIONS)) {
     assert.equal(isHowTo(text), false, text);
@@ -234,6 +235,39 @@ test('customer balance: wallet included, foreign currency apart, one chosen from
   assert.deepEqual(money(many.query.view), { 'بدهکار است': [['تومان', 8000000]] });
   await r.query('customer_balance', { customer_name: 'بهروز' });
   assert.match(r.html(), /«بهروز» در فهرست .* پیدا نشد/);
+});
+
+test('top customers: colloquial questions, explicit periods and how-to exclusion', () => {
+  for (const [q, range] of [
+    [QUESTIONS.top_customers[0], 'all'], ['کی بیشترین پول رو برام ساخته؟', 'all'],
+    ['پرخریدترین شاگردها امسال', 'this_year'], ['مشتری‌های برتر این ماه', 'this_month'],
+    ['پرفروش‌ترین مشتری‌ها در کل', 'all'], ['کدام مشتری بیشترین پرداخت را داشت؟', 'all'],
+    ['کیا بیشترین درآمد رو ساختن؟', 'all'], ['بیشترین خرید رو کی داشته؟', 'all'],
+  ]) {
+    assert.deepEqual(ask('other', {}, q), { kind: 'query', query: 'top_customers', params: { range }, issues: [] }, q);
+  }
+  assert.equal(ask('other', {}, 'بهترین مشتری‌ها را از کجا ببینم؟'), null);
+});
+
+test('top customers: local report ranks sales, shows settled receipts and respects permissions', async () => {
+  const r = runtime({ perms: ['payments'] });
+  r.context._db.students.push({ id: 7, name: 'هفتم' }, { id: 8, name: 'هشتم' });
+  for (const id of [7, 8]) r.context._db.packages.push({ student_id: id, total_amount: 100000 * id });
+  r.context._apiFetch = () => assert.fail('local report must not send a request');
+  r.run('_tpGuideAi.guide = true');
+  await r.run('tpGuideAsk(' + JSON.stringify(QUESTIONS.top_customers[0]) + ')');
+  const rows = r.run('_tpGuideTurns().at(-1).query.view.rows');
+  assert.deepEqual(plain(rows.map(row => row.main)), ['مریم احمدی', 'مريم رضایی', 'سارا محمودی', 'هشتم', 'هفتم']);
+  assert.equal(rows[0].side, 'فروش ' + r.run('fmt(10200000)') + ' تومان');
+  assert.equal(rows[0].meta, 'دریافت ' + r.run('fmt(2500000)') + ' تومان');
+  assert.match(r.html(), /رفتن به پرونده‌ها/);
+  assert.match(r.run('_tpGuideFollowUps(_tpGuideTurns().at(-1))'), /بدهکاران اصلی/);
+  await r.run('tpGuideQueryGo(0)');
+  assert.deepEqual(plain(r.calls.at(-1)), ['page', 'students']);
+  const month = await r.query('top_customers', { range: 'this_month' });
+  assert.equal(month.query.view.rows.length, 1);
+  const denied = runtime({ perms: ['todolist'] });
+  assert.match(denied.run("_tpQueryBlock('top_customers', {})"), /دسترسی نداری/);
 });
 
 test('top debtors: sorted, totalled and the same people as the balances page', async () => {
