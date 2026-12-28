@@ -19,7 +19,7 @@ const plain = v => JSON.parse(JSON.stringify(v));
 function load(existing = []) {
   const ctx = vm.createContext({ PKG_TYPES: existing, fa: String, escapeHtml: v => String(v).replace(/</g, '&lt;') });
   vm.runInContext([
-    ...['_serviceLabelKey', '_serviceMergeKey', '_normalizeCatalogSku', '_normalizeCatalogBarcode', '_catalogCodeIndex', '_applyPkgTypeBarcode', '_pkgTypeSku', '_pkgTypeItemKind', '_skuKey', '_suggestNextCatalogSku', '_importCellText'].map(n => fn(app, n)),
+    ...['_serviceLabelKey', '_serviceMergeKey', '_normalizeCatalogSku', '_normalizeCatalogBarcode', '_catalogCodeIndex', '_stockParseQty', '_packQty', '_applyPkgTypePack', '_applyPkgTypeBarcode', '_pkgTypeSku', '_pkgTypeItemKind', '_skuKey', '_suggestNextCatalogSku', '_importCellText'].map(n => fn(app, n)),
     ...['_svcImportNumber', '_svcImportUnit', '_svcImportHeadText', '_svcImportHeaderMap', '_svcImportHeaderIndex', '_svcImportCode', '_svcImportFromRows', '_svcImportMergeDups', '_importSourceOf', '_importNamesAlike', '_svcImportSecondSource',
       '_svcImportSkuConflicts', '_svcImportSkuConflictsHtml', '_importSheets', '_planMissingSkus'].map(n => fn(finance, n)),
   ].join('\n'), ctx);

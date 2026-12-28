@@ -140,7 +140,7 @@ test('import price warnings, selective column updates, SKU matching, addNew=fals
     _serviceMergeKey: (s) => String(s || '').trim().toLowerCase(),
     _pkgTypePrice: (v) => Math.max(0, Math.round(Number(v) || 0)),
   });
-  for (const fn of ['_pkgTypeItemKind', '_normalizeCatalogSku', '_normalizeCatalogBarcode', '_catalogCodeIndex', '_pkgTypeSku']) {
+  for (const fn of ['_pkgTypeItemKind', '_normalizeCatalogSku', '_normalizeCatalogBarcode', '_catalogCodeIndex', '_stockParseQty', '_packQty', '_applyPkgTypePack', '_pkgTypeSku']) {
     vm.runInContext(functionText(appJs, fn), ctx);
   }
   for (const fn of [
