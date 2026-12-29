@@ -244,7 +244,7 @@ test('«بلاتکلیف» marks only sales with no receipt, no cheque and no du
   assert.match(html, /sale-undecided[\s\S]*بلاتکلیف[\s\S]*openSaleReceipt\(1\)[\s\S]*settleOpenSale\('s1','(?:کارت‌به‌کارت|کارت‌خوان|نقدی)'\)/);
   const due = ctx.saleStateHtml(packages[1], ctx._saleLeft(packages[1]));
   assert.doesNotMatch(due, /بلاتکلیف/);
-  assert.match(due, /settleOpenSale\('s2'/);
+  assert.doesNotMatch(due, /settleOpenSale/);
   ctx._teamPerm = () => false;
   assert.doesNotMatch(ctx.saleStateHtml(packages[0], ctx._saleLeft(packages[0])), /settleOpenSale/);
 });
