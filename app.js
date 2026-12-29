@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpaf84446d6c';
+const TP_ASSET_V = 'tp67eb16b9d4';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
 const TP_FILE_V = {'app-ai.js':'tpef89a7cb47','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tpdf09bf9fa4','app-finance.js':'tp39a146e4a0','app-guide.js':'tp9c333ae005','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp7f47a017e1','app-todos.js':'tp8b2fe30293','app.css':'tpcd0e219726','i18n-en.js':'tpd9a54f2f41','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
@@ -17710,10 +17710,32 @@ function _npRenderMatches(list, types, q, qSku) {
   if (more) { more.textContent = found.length || kept.size ? _npMoreText(found.length - NP_ROWS_SHOWN) : 'موردی پیدا نشد.'; more.hidden = !more.textContent; }
 }
 
+// مرتب‌سازی کالاها و خدمات در فرم فروش: پرفروش‌ترین‌ها اول، بقیه به ترتیب حروف الفبای فارسی.
+function _npSortedPackageTypes() {
+  const counts = new Map();
+  for (const pkg of (_db?.packages || [])) {
+    if (!pkg || pkg.deleted_at || pkg.voided || pkg.status === 'void') continue;
+    const key = String(pkg.type_id ?? '');
+    if (key) counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  for (const inv of (_db?.invoices || [])) {
+    if (!inv || inv.deleted_at || inv.status === 'void' || inv.type === 'purchase' || !Array.isArray(inv.lines)) continue;
+    for (const line of inv.lines) {
+      const key = String(line?.type_id ?? '');
+      if (key) counts.set(key, (counts.get(key) || 0) + 1);
+    }
+  }
+  return [..._packageTypesList()].sort((a, b) => {
+    const diff = (counts.get(String(b.id)) || 0) - (counts.get(String(a.id)) || 0);
+    if (diff !== 0) return diff;
+    return String(a.label || '').localeCompare(String(b.label || ''), 'fa');
+  });
+}
+
 function newPurchaseServicePickerHtml(preset = {}) {
   _npKindFilter = '';
   const selectedId = preset.type_id != null && preset.type_id !== '' ? String(preset.type_id) : '';
-  const types = _packageTypesList();
+  const types = typeof _npSortedPackageTypes === 'function' ? _npSortedPackageTypes() : _packageTypesList();
   const productCount = types.filter(pt => _npKindOf(pt) === 'product').length;
   const serviceCount = types.filter(pt => _npKindOf(pt) === 'service').length;
   const showKindFilter = productCount > 0 && types.length > productCount;
@@ -17877,7 +17899,7 @@ function filterNewPurchaseServices() {
   const raw = document.getElementById('np-svc-filter')?.value || '';
   const q = _serviceLabelKey(raw);
   const qSku = enDigits(raw).replace(/\s+/g, '').toLowerCase();
-  const types = _packageTypesList();
+  const types = typeof _npSortedPackageTypes === 'function' ? _npSortedPackageTypes() : _packageTypesList();
   if (types.length > NP_ROWS_ALL) {
     const list = document.getElementById('np-svc-list');
     if (list) _npRenderMatches(list, types, q, qSku);

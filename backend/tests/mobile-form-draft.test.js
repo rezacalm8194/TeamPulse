@@ -65,3 +65,28 @@ test('new sale modal UI: multi-column chip list, hidden voice toggle fix, and li
   assert.match(cssSrc, /\.np-pay-live\s*\{/);
   assert.match(appSrc, /id="np-pay-live"/);
 });
+
+test('new sale service sorting: best sellers first, then Persian alphabetical', () => {
+  const sortCtx = vm.createContext({
+    _db: {
+      packages: [
+        { type_id: 3 },
+        { type_id: 3 },
+        { type_id: 2, voided: true },
+      ],
+      invoices: [
+        { status: 'final', lines: [{ type_id: 1 }] },
+        { status: 'void', lines: [{ type_id: 2 }, { type_id: 2 }, { type_id: 2 }] },
+      ],
+    },
+    _packageTypesList: () => [
+      { id: 4, label: 'کوچینگ' },
+      { id: 2, label: 'ادیتور' },
+      { id: 1, label: 'سایت' },
+      { id: 3, label: 'متفرقه' },
+    ],
+  });
+  vm.runInContext(fn('_npSortedPackageTypes'), sortCtx);
+  const ordered = Array.from(sortCtx._npSortedPackageTypes(), x => x.label);
+  assert.deepEqual(ordered, ['متفرقه', 'سایت', 'ادیتور', 'کوچینگ']);
+});
