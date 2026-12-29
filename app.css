@@ -2326,6 +2326,28 @@ input[type="date"]::-webkit-datetime-edit {
   padding: 0 4px;
 }
 .modal-actions:has(.np-submit-btn) { gap: .5rem; align-items: center; }
+.modal-actions:has(.gp-submit-btn) { flex-direction: row; justify-content: flex-start; align-items: center; gap: 8px; }
+.modal-actions .btn.gp-submit-btn { flex: 0 0 auto; min-inline-size: 8.5rem; font-weight: 700; }
+.modal-actions .btn.gp-cancel-btn { flex: 0 0 auto; border: 1px solid var(--border2); background: var(--bg2); }
+.modal-actions .btn.gp-cancel-btn:hover { border-color: var(--accent2); background: var(--bg3); }
+.tp-receipt-quick-btns { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.tp-receipt-photo-btn[hidden] { display: none !important; }
+.tp-receipt-photo-btn {
+  border: 1px solid rgba(124, 106, 247, .45);
+  background: rgba(124, 106, 247, .10);
+  color: var(--accent2);
+  font-weight: 600;
+}
+.tp-receipt-photo-btn:hover { border-color: var(--accent); background: rgba(124, 106, 247, .18); color: var(--text); }
+.gp-full-pay-btn[hidden] { display: none !important; }
+.gp-full-pay-btn { flex: 0 0 auto; white-space: nowrap; border: 1px solid rgba(124, 106, 247, .42); background: rgba(124, 106, 247, .08); color: var(--accent2); font-weight: 600; }
+.gp-full-pay-btn:hover { border-color: var(--accent); background: rgba(124, 106, 247, .16); color: var(--text); }
+.np-stu-meta { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.np-stu-debt {
+  font-size: 11px; font-weight: 700; padding-block: 1px; padding-inline: 6px;
+  border-radius: 999px; background: rgba(239, 68, 68, .14); color: var(--red);
+  white-space: nowrap; font-variant-numeric: tabular-nums;
+}
 .modal-actions .btn.np-submit-btn { flex: 0 0 auto; min-inline-size: 7.5rem; font-weight: 700; }
 .modal-actions .btn.np-cheque-btn { flex: 0 0 auto; border: 1px solid rgba(124, 106, 247, .55); background: rgba(124, 106, 247, .08); color: var(--accent2); font-weight: 600; white-space: nowrap; }
 .modal-actions .btn.np-cheque-btn:hover { border-color: var(--accent); background: rgba(124, 106, 247, .16); color: var(--text); }
