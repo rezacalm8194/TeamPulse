@@ -1977,6 +1977,13 @@ async function applySaleVoice(button) {
     if (typeof updateNewPurchaseSummary === 'function') updateNewPurchaseSummary();
     if (input && input.value.trim() === text) input.value = '';
     if (status) status.textContent = summary.length ? summary.join(' · ') : 'اطلاعاتی برای پر کردن پیدا نشد.';
+    if (summary.length) {
+      const panel = box.querySelector('.invoice-voice-panel');
+      if (panel) {
+        if (status && panel.contains(status)) panel.before(status);
+        panel.hidden = true;
+      }
+    }
   } catch (error) {
     if (box.isConnected && status) status.textContent = error.message || 'ارتباط قطع شد. دوباره تلاش کن.';
   } finally { button.disabled = false; }

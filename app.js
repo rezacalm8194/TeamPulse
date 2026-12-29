@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp2e327c12c2';
+const TP_ASSET_V = 'tpaf84446d6c';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpe78a4bf9ce','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tpdf09bf9fa4','app-finance.js':'tpb6b07f515c','app-guide.js':'tp9c333ae005','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp7f47a017e1','app-todos.js':'tp8b2fe30293','app.css':'tp9f9ef98e23','i18n-en.js':'tpd9a54f2f41','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpef89a7cb47','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tpdf09bf9fa4','app-finance.js':'tp39a146e4a0','app-guide.js':'tp9c333ae005','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp7f47a017e1','app-todos.js':'tp8b2fe30293','app.css':'tpcd0e219726','i18n-en.js':'tpd9a54f2f41','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -2297,14 +2297,29 @@ function _importPickTable(sheets, detect, only = null) {
 }
 
 // ورود اشخاص (مشتری / تأمین‌کننده) با مانده اول دوره
+// «شماره ملی»، «شماره کارت» یا «شماره حساب» تلفن نیست.
+function _partyPhoneHead(c) {
+  return /(موبایل|همراه|تلفن|شماره|mobile|phone|tel)/.test(c) && !/(ملی|کارت|حساب|شبا|اقتصادی|ثبت|چک|فاکتور|سند|پرونده|اشتراک|عضویت|سریال|ردیف|national|card|account|iban)/.test(c);
+}
+// در بعضی برنامه‌ها موبایل در ستون «تلفن» نشسته و صفر اولش افتاده؛ اول موبایل از هر ستون تلفن، وگرنه خط ثابت.
+function _partyImportPhone(values) {
+  const list = (values || []).map(v => String(v ?? '').replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).trim()).filter(Boolean);
+  for (const v of list) {
+    const m = v.replace(/[\s\-_.]/g, '').match(/(?:^|\D)(?:0098|\+?98|0)?(9\d{9})(?!\d)/);
+    if (m) return '0' + m[1];
+  }
+  const first = list[0] || '';
+  return /^[1-8]\d{9}$/.test(first) ? '0' + first : first.slice(0, 30);
+}
+
 function _partyImportHeaderMap(row) {
   const cells = (row || []).map(c => String(c == null ? '' : c).replace(/\s+/g, ' ').replace(/ي/g, 'ی').replace(/ك/g, 'ک').trim().toLowerCase());
   const rules = [
     ['side', c => /^(تشخیص|ماهیت|بد ?[/\\و-] ?بس|وضعیت مانده|وضعیت حساب|نوع مانده)/.test(c)],
-    ['debit', c => /(بدهکار|debit|debtor)/.test(c)],
+    ['debit', c => /(بدهکار|debit|debtor)/.test(c) && !/مثبت/.test(c)], // «مانده حساب (مثبت = بدهکار)» خروجی خود تیم‌پالس است
     ['credit', c => /(بستانکار|credit|creditor)/.test(c)],
     ['balance', c => /^(مانده|بالانس|balance)/.test(c)],
-    ['phone', c => /(موبایل|همراه|تلفن|شماره|mobile|phone|tel)/.test(c)],
+    ['phone', _partyPhoneHead],
     ['role', c => /(نقش|نوع شخص|نوع طرف|^نوع$|^گروه|role|type)/.test(c)],
     ['lname', c => /(نام خانوادگی|نام‌خانوادگی|فامیل|last ?name|surname)/.test(c) && !/^نام و /.test(c)], // «نام و نام خانوادگی» نام کامل است
     ['name', c => /^(نام|طرف حساب|شخص|عنوان|شرح حساب|تفصیلی|حساب تفصیلی|name|full ?name|party|customer|مشتری)/.test(c)],
@@ -2318,9 +2333,11 @@ function _partyImportHeaderMap(row) {
   // در سپیدار «نوع» یعنی حقیقی/حقوقی و مشتری یا تأمین‌کننده در «جزئیات» است.
   const detail = cells.findIndex(c => /^جزئیات/.test(c));
   if (detail >= 0 && (map.role < 0 || cells[map.role] === 'نوع')) map.role = detail;
+  const mobile = map.phone >= 0 ? cells.findIndex(c => /(موبایل|همراه|mobile)/.test(c) && _partyPhoneHead(c)) : -1;
+  if (mobile >= 0) map.phone = mobile;
   // اگر گزارش هم «گردش بدهکار» و هم «مانده بدهکار» دارد، مانده درست است.
   [['debit', /بدهکار/], ['credit', /بستانکار/]].forEach(([key, test]) => {
-    const i = cells.findIndex(c => /^مانده/.test(c) && test.test(c));
+    const i = cells.findIndex(c => /^مانده/.test(c) && test.test(c) && !/مثبت/.test(c));
     if (i >= 0) map[key] = i;
   });
   return map.name >= 0 ? map : null;
@@ -2427,28 +2444,39 @@ function _partyImportFromRows(rows, opts = {}) {
   const secondByName = new Map();
   if (opts.second) for (const s of opts.existing || []) if (s && !s.archived && /^pimp2-/.test(String(s.import_batch || '')) === (opts.second.slot !== '1')) secondByName.set(nameKey([s.name, s.lname].filter(Boolean).join(' ')), s);
   const cell = (r, i) => (i >= 0 && i < r.length ? r[i] : '');
+  // ستون‌های دیگر تلفن، برای ردیفی که ستون اصلی‌اش موبایل ندارد.
+  const used = Object.values(map);
+  const heads = detected ? clean[0].map(c => _importCellText(c).toLowerCase()) : [];
+  const phoneCols = map.phone >= 0 ? [map.phone, ...heads.flatMap((c, i) => (!used.includes(i) && _partyPhoneHead(c) ? [i] : []))] : [];
+  // یک شماره برای دو نام (دو پروژه یک نفر، یا دو نفر): هر نام حساب خودش را دارد و مانده‌ها قاطی نمی‌شود.
+  const wordsKey = r => _importCellText([cell(r, map.name), cell(r, map.lname)].join(' ')).toLowerCase().split(/[\s.\-_،,]+/).filter(Boolean).sort().join(' ');
+  const phoneNames = new Map();
+  body.forEach(r => { const k = phoneKey(_partyImportPhone(phoneCols.map(i => cell(r, i)))); if (k.length >= 7) phoneNames.set(k, (phoneNames.get(k) || new Set()).add(wordsKey(r))); });
   const seen = new Set();
   const unit = Number(opts.unit) > 0 ? Number(opts.unit) : (opts.rial ? 10 : 1);
   return body.map((r, idx) => {
     const name = _importCleanName(cell(r, map.name)).slice(0, 80);
     const lname = _importCleanName(cell(r, map.lname)).slice(0, 80);
-    const phone = String(cell(r, map.phone) ?? '').trim().slice(0, 30);
+    const phone = _partyImportPhone(phoneCols.map(i => cell(r, i)));
     const money = key => _partyImportMoney(cell(r, map[key] ?? -1));
     const parsed = [money('debit'), money('credit'), money('balance')];
     let debit = Math.max(0, Math.round(parsed[0].n / unit));
     let credit = Math.max(0, Math.round(parsed[1].n / unit));
     const bal = Math.round(parsed[2].n / unit);
+    let signed = false;
     const side = _partyImportSide(cell(r, map.side ?? -1)) || parsed[2].side;
     if (bal && side) {
       debit = side === 'debit' ? Math.abs(bal) : 0;
       credit = side === 'credit' ? Math.abs(bal) : 0;
     } else if (bal && !debit && !credit) {
-      if (bal > 0) debit = bal; else credit = -bal;
+      // معنی علامت در هر برنامه فرق دارد: در حساب‌پرداز منفی یعنی بدهکار. opts.negative را کاربر می‌گوید.
+      signed = bal < 0;
+      if ((bal > 0) !== (opts.negative === 'debit')) debit = Math.abs(bal); else credit = Math.abs(bal);
     }
     const amountWarn = parsed.some(x => x.bad);
     const net = debit - credit;
     const full = [name, lname].filter(Boolean).join(' ');
-    const pk = phoneKey(phone);
+    const pk = (phoneNames.get(phoneKey(phone))?.size || 0) > 1 ? '' : phoneKey(phone);
     const found = (pk.length >= 7 && byPhone.get(pk)) || byName.get(nameKey(full)) || null;
     // دو نرم‌افزار: کسی که قبلاً از همین نرم‌افزار ساخته شده اول است؛ وگرنه کاربر می‌تواند هم‌نام را جدا کند.
     const mine = opts.second && found ? secondByName.get(nameKey(full)) || null : null;
@@ -2462,7 +2490,7 @@ function _partyImportFromRows(rows, opts = {}) {
     else if (seen.has(key)) status = 'dup';
     else if (ex) status = 'exists';
     if (name) seen.add(key);
-    return { row: idx + 1, name, lname, phone, role, roleFrom: from, debit: net > 0 ? net : 0, credit: net < 0 ? -net : 0, amountWarn, status, key, existingId: ex ? ex.id : null, ...(opts.second && found && !mine ? { linked: true, apart } : {}) };
+    return { row: idx + 1, name, lname, phone, role, roleFrom: from, debit: net > 0 ? net : 0, credit: net < 0 ? -net : 0, amountWarn, ...(signed ? { signed } : {}), status, key, existingId: ex ? ex.id : null, ...(opts.second && found && !mine ? { linked: true, apart } : {}) };
   });
 }
 

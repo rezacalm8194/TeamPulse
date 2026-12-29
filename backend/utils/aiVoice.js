@@ -35,13 +35,23 @@ function readPrompt(value) {
 const NOISE_TAG_RE = /(?:\[[^\]\n]{1,60}\]|\([^)\n]{1,60}\)|♪[^♪\n]{0,60}♪|♫[^♫\n]{0,60}♫)/g;
 const NOISE_WORD_RE = /(?:صدا(?:ی)?|موسیقی|آهنگ|خنده|سکوت|نفس|سرفه|مکث|نویز|تشویق|کف\s*زدن|زنگ|خش[\u200c\s]*خش|ناله|آه|عطسه|تلفن|در\s*زدن|پچ[\u200c\s]*پچ|زمزمه|نامفهوم|غیرقابل\s*تشخیص|music|noise|applause|laughter|silence|cough|sigh|inaudible|blank_audio|sound|clicking|typing|breathing|background)/i;
 
+// اصلاح پسوندهای فارسی که مدل تبدیل صدا گاهی به شکل لاتین به انتهای نام فارسی می‌چسباند (مثل «اسرافیلian» → «اسرافیلیان»).
+const GLUED_LATIN_SUFFIXES = [
+  [/([\u0600-\u06FF])(?:iyan|ian|yan)\b/gi, '$1یان'],
+  [/([\u0600-\u06FF])(?:pour|poor)\b/gi, '$1پور'],
+  [/([\u0600-\u06FF])zadeh?\b/gi, '$1زاده'],
+  [/([\u0600-\u06FF])khani\b/gi, '$1خانی'],
+  [/([\u0600-\u06FF])far\b/gi, '$1فر'],
+  [/([\u0600-\u06FF])rad\b/gi, '$1راد'],
+  [/([\u0600-\u06FF])nia\b/gi, '$1نیا'],
+];
+
 function cleanTranscript(value) {
-  const s = String(value ?? '');
+  let s = String(value ?? '');
   if (!s) return '';
-  return s
-    .replace(NOISE_TAG_RE, (m) => (NOISE_WORD_RE.test(m) || m.startsWith('♪') || m.startsWith('♫') ? ' ' : m))
-    .replace(/\s+/g, ' ')
-    .trim();
+  s = s.replace(NOISE_TAG_RE, (m) => (NOISE_WORD_RE.test(m) || m.startsWith('♪') || m.startsWith('♫') ? ' ' : m));
+  for (const [re, fa] of GLUED_LATIN_SUFFIXES) s = s.replace(re, fa);
+  return s.replace(/\s+/g, ' ').trim();
 }
 
 // دکمه میکروفون برنامه
