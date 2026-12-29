@@ -2336,6 +2336,15 @@ function _invoicePhotoStart(message = '') {
     <button type="button" class="btn btn-ghost btn-sm" onclick="pickInvoicePhoto()">📷 ورود از عکس</button>`;
 }
 
+// فرم فاکتور و دستیار هوشمند هر دو همین متن را نشان می‌دهند.
+function _invoicePhotoErrorText(body, status) {
+  // مدیر سایت علت دقیق را می‌بیند تا مدل یا اعتبار را درست کند.
+  if (_auth.isAdmin()) return status === 413 ? AI_ERRORS.image_too_large : _aiErrorText(body, status);
+  const own = ['image_wait', 'too_many_jobs', 'job_not_found', 'invalid_image', 'image_too_large', 'not_an_invoice', 'no_invoice_lines', 'ai_bad_answer', 'ai_not_allowed', 'daily_limit', 'provider_timeout', 'too_many_ai_requests'];
+  return own.includes(body?.error) ? AI_ERRORS[body.error]
+    : status === 413 ? AI_ERRORS.image_too_large : 'عکس خوانده نشد. کمی بعد امتحان کن یا فاکتور را دستی وارد کن.';
+}
+
 async function readInvoicePhoto() {
   const box = document.getElementById('invoice-photo');
   const photo = _invoicePhoto;
@@ -2350,13 +2359,7 @@ async function readInvoicePhoto() {
   const { ok, status, body } = await _aiJob('/invoice-photo', { image: photo.url }, () => box.isConnected && _invoicePhoto === photo);
   clearInterval(clock);
   if (!box.isConnected || _invoicePhoto !== photo) return;
-  if (!ok || !body?.invoice) {
-    // مدیر سایت علت دقیق را می‌بیند تا مدل یا اعتبار را درست کند.
-    if (_auth.isAdmin()) return _invoicePhotoStart(status === 413 ? AI_ERRORS.image_too_large : _aiErrorText(body, status));
-    const own = ['image_wait', 'too_many_jobs', 'job_not_found', 'invalid_image', 'image_too_large', 'not_an_invoice', 'no_invoice_lines', 'ai_bad_answer', 'ai_not_allowed', 'daily_limit', 'provider_timeout', 'too_many_ai_requests'];
-    return _invoicePhotoStart(own.includes(body?.error) ? AI_ERRORS[body.error]
-      : status === 413 ? AI_ERRORS.image_too_large : 'عکس خوانده نشد. کمی بعد امتحان کن یا فاکتور را دستی وارد کن.');
-  }
+  if (!ok || !body?.invoice) return _invoicePhotoStart(_invoicePhotoErrorText(body, status));
   photo.invoice = body.invoice;
   if (photo.invoice.currency !== 'unknown') return _fillInvoiceFromPhoto(photo.invoice.currency);
   _renderInvoicePhotoPanel();
@@ -2370,6 +2373,19 @@ function _invoicePhotoCurrency() {
 function _invoicePhotoDivisor(unit) {
   const cur = _invoicePhotoCurrency();
   return unit === 'rial' && cur === 'تومان' ? 10 : unit === 'toman' && cur === 'ریال' ? 0.1 : 1;
+}
+
+// عکسی که در دستیار هوشمند خوانده شده: فرم نو باز و با همان منطق ورود از عکس پر می‌شود. ثبت با کاربر است.
+async function openInvoiceFromPhoto({ url, invoice, unit }) {
+  // prefill خالی: فاکتور نیمه‌تمام قبلی روی دستگاه می‌ماند و با ردیف‌های این عکس قاطی نمی‌شود.
+  await openInvoiceForm('', false, false, '', {});
+  const box = document.getElementById('invoice-photo');
+  if (!box) return false;
+  box.hidden = false;
+  _invoicePhoto = { url, invoice, unit: '', box };
+  await _fillInvoiceFromPhoto(unit);
+  _persistOpenInvDraft();
+  return true;
 }
 
 async function _fillInvoiceFromPhoto(unit) {
@@ -2445,13 +2461,17 @@ function _fillInvoicePhotoHead(invoice) {
   if (note && !note.value.trim()) note.value = 'از عکس' + (invoice.number ? '، شماره ' + invoice.number : '');
 }
 
-function _markInvoicePhotoLine(item, line, issues, divisor) {
-  const voice = item.dataset.invoiceVoice;
-  const texts = issues.map(issue => issue === 'catalog_guess'
+function _invoicePhotoIssueTexts(line, issues, divisor, voice) {
+  return issues.map(issue => issue === 'catalog_guess'
     ? `گفتی «${line.name}»، «${line.catalog_name}» از فهرستت گذاشته شد؛ درست است؟`
     : voice && issue === 'total' ? 'جمع گفته‌شده را بررسی کن' : issue === 'total'
     ? `تعداد × قیمت می‌شود ${fmt(line.quantity * line.unit_price / divisor)}، ولی در عکس ${fmt(line.total / divisor)} نوشته شده`
     : PHOTO_ISSUES[issue]).filter(Boolean);
+}
+
+function _markInvoicePhotoLine(item, line, issues, divisor) {
+  const voice = item.dataset.invoiceVoice;
+  const texts = _invoicePhotoIssueTexts(line, issues, divisor, voice);
   item.classList.add('invoice-photo-check');
   const note = document.createElement('div');
   note.className = 'invoice-photo-note';

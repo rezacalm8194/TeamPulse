@@ -387,6 +387,10 @@ const TP_GUIDE = [
     desc: 'همه قلم‌ها را یک‌جا بگو تا به فاکتور اضافه شوند.',
     steps: ['فاکتور جدید باز کن و دکمه صدا را بزن.', 'کالا، تعداد و قیمت را پشت هم بگو.', 'ردیف‌های علامت‌دار را پیش از قطعی کردن بررسی کن.'],
     go: { page: 'payments', tab: 'purchases', find: 'فاکتورها', in: '#content' } },
+  { id: 'ai-invoice-photo', group: 'ai', icon: '📷', title: 'فاکتور از روی عکس', page: 'payments', mod: 'invoices', ai: 'image', keys: 'هوش مصنوعی عکس فاکتور دوربین گالری خواندن اسکن کاغذ دست‌نویس چسباندن دستیار',
+    desc: 'عکس فاکتور کاغذی را در همین گفتگو بفرست تا خوانده شود و فرم فاکتور پر شود.',
+    steps: ['در کادر پایین همین صفحه، دکمه دوربین کنار میکروفون را بزن و «گرفتن عکس با دوربین» یا «انتخاب عکس از دستگاه/گالری» را انتخاب کن.', 'پیش‌نمایش عکس را ببین و دکمه ارسال را بزن؛ نوشتن متن لازم نیست.', 'خلاصه را بخوان. اگر واحد پول معلوم نبود، «تومان» یا «ریال» را انتخاب کن.', '«باز کردن در فرم فاکتور» را بزن، ردیف‌های علامت‌دار را با کاغذ مقایسه کن و خودت ثبت کن.'],
+    tips: ['روی کامپیوتر می‌توانی عکس را با Ctrl+V بچسبانی یا روی صفحه گفتگو بکشی.', 'داخل خود فرم فاکتور هم «📷 ورود از عکس» همین کار را می‌کند.', 'عکس ذخیره نمی‌شود، ولی برای خواندن به سرویس هوش مصنوعی می‌رود؛ شماره کارت و اطلاعات خصوصی را از عکس ببُر.', 'در فاکتور دست‌نویس احتمال اشتباه بیشتر است؛ همه ردیف‌ها را مرور کن.', 'هیچ فاکتوری خودکار ثبت یا قطعی نمی‌شود.'] },
   { id: 'ai-cheque', group: 'ai', icon: '📷', title: 'ثبت چک از روی عکس', page: 'payments', ai: 'image', keys: 'هوش مصنوعی عکس چک خواندن دوربین',
     desc: 'از چک عکس بگیر تا مبلغ، تاریخ و شناسه صیادی در فرم پر شود.',
     steps: ['در صفحه چک‌ها دکمه ثبت با عکس یا پیامک را بزن.', 'عکس را انتخاب کن.', 'مبلغ، تاریخ و شناسه را با خود چک مقایسه کن و بعد ذخیره کن.'],
@@ -619,8 +623,13 @@ async function renderGuidePage() {
     </div>
     <div id="tp-guide-chat" class="tp-guide-chat" role="log" aria-live="polite"></div>
       <div class="tp-guide-ask">
-        <div class="tp-voice-field"><textarea id="tp-guide-q" class="form-textarea" data-voice rows="1" maxlength="1500" aria-label="سؤال، دستور یا جستجو در راهنما" oninput="tpGuideQuery(this.value)" onkeydown="tpGuideKey(event)">${escapeHtml(_tpGuideState.query)}</textarea></div>
-        <button type="button" data-voice-apply class="btn btn-primary" id="tp-guide-send" onclick="tpGuideAsk()"${_tpGuideAi.guide ? '' : ' hidden'} title="ارسال پیام" aria-label="ارسال پیام">↑</button>
+        <div class="tp-guide-photo" id="tp-guide-photo" hidden></div>
+        <div class="tp-voice-field"><textarea id="tp-guide-q" class="form-textarea" data-voice rows="1" maxlength="1500" aria-label="سؤال، دستور یا جستجو در راهنما" oninput="tpGuideQuery(this.value)" onkeydown="tpGuideKey(event)">${escapeHtml(_tpGuideState.query)}</textarea><button type="button" class="btn btn-ghost" id="tp-guide-attach" onclick="tpGuidePhotoMenu()" title="افزودن عکس فاکتور" aria-label="افزودن عکس فاکتور" aria-haspopup="menu" aria-controls="tp-guide-attach-menu" aria-expanded="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h3l1.6-2.5h6.8L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z M12 16.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></button></div>
+        <div class="tp-guide-attach-menu" id="tp-guide-attach-menu" role="menu" aria-label="افزودن عکس فاکتور" hidden>
+          <button type="button" role="menuitem" onclick="tpGuidePhotoPick(true)"><span aria-hidden="true">📷</span>گرفتن عکس با دوربین</button>
+          <button type="button" role="menuitem" onclick="tpGuidePhotoPick(false)"><span aria-hidden="true">🖼</span>انتخاب عکس از دستگاه/گالری</button>
+        </div>
+        <button type="button" data-voice-apply class="btn btn-primary" id="tp-guide-send" onclick="tpGuideSend()"${_tpGuideAi.guide ? '' : ' hidden'} title="ارسال پیام" aria-label="ارسال پیام">↑</button>
         <button type="button" class="btn btn-ghost" id="tp-guide-talk" onclick="tpGuideTalk()" hidden></button>
       </div>
       <p id="tp-guide-talk-note" class="tp-guide-note" role="status" hidden></p>
@@ -631,6 +640,8 @@ async function renderGuidePage() {
     </details>
   </div>`);
   _tpGuideResize();
+  _tpGuideBindPhoto();
+  _tpGuidePaintPhoto();
   _tpGuidePaintIntro();
   _tpGuidePaintChips();
   _tpGuidePaintChat();
@@ -823,10 +834,10 @@ async function _tpGuideLoadAi() {
     _tpGuidePaintChips();
     _tpGuidePaintTalk();
     _tpGuidePaintChat();
-    const send = document.getElementById('tp-guide-send');
-    if (send) send.hidden = !_tpGuideAi.guide;
+    _tpGuidePaintPhoto();
     document.querySelectorAll('[data-guide-ai]').forEach(el => { el.hidden = !_tpGuideAi[el.dataset.guideAi]; });
     document.querySelectorAll('[data-guide-ai-off]').forEach(el => { el.hidden = _tpGuideAi[el.dataset.guideAiOff]; });
+    if (_tpGuidePhotoOn()) _tpEnsureChunk('app-ai.js').catch(() => {});
   } catch (_) { /* بدون اینترنت، بخش‌های هوش مصنوعی خاموش می‌مانند */
   } finally {
     _tpGuideAiKnown = true;
@@ -883,8 +894,8 @@ function _tpGuideTopicHtml(topic, open) {
 }
 
 // ── چت: فقط متن کاربر و شناسه بخش‌های مجاز فرستاده می‌شود، نه داده حساب. گفتگو ذخیره نمی‌شود ──
-// info: پیام خود برنامه (نداشتن دسترسی یا انصراف) · action: کارت دستور · query: کارت گزارش
-let _tpGuideChat = { user: '', turns: [] }; // { q, a, topics, state: 'wait' | 'ok' | 'none' | 'error' | 'info' | 'action' | 'query', error, act, query, local }
+// info: پیام خود برنامه (نداشتن دسترسی یا انصراف) · action: کارت دستور · query: کارت گزارش · photo: کارت فاکتور خوانده‌شده از عکس
+let _tpGuideChat = { user: '', turns: [] }; // { q, a, topics, state: 'wait' | 'ok' | 'none' | 'error' | 'info' | 'action' | 'query' | 'photo', error, act, query, photo, local }
 
 function _tpGuideResize() {
   const input = document.getElementById('tp-guide-q');
@@ -895,7 +906,7 @@ function _tpGuideResize() {
 function tpGuideKey(event) {
   if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
   event.preventDefault();
-  if (_tpGuideAi.guide) tpGuideAsk();
+  if (_tpGuideAi.guide || _tpGuidePhoto()) tpGuideSend();
 }
 function _tpGuideTurns() {
   // با عوض شدن حساب، گفتگوی نفر قبلی دیده نمی‌شود.
@@ -1057,7 +1068,9 @@ function _tpGuidePaintChat(scroll) {
       const reports = _tpGuideTopics().find(topic => topic.id === 'ai-reports');
       if (reports) topics.unshift(reports);
     }
-    const text = turn.state === 'wait' ? '<span class="tp-guide-wait">در حال بررسی<span aria-hidden="true"><i></i><i></i><i></i></span></span>'
+    const text = turn.state === 'wait' && turn.photo ? _tpPhotoWaitHtml(turn, i)
+      : turn.state === 'photo' ? _tpPhotoCardHtml(turn, i)
+      : turn.state === 'wait' ? '<span class="tp-guide-wait">در حال بررسی<span aria-hidden="true"><i></i><i></i><i></i></span></span>'
       : turn.state === 'action' ? _tpActCardHtml(turn, i)
       : turn.state === 'query' ? _tpQueryCardHtml(turn, i)
       : turn.state === 'ok' || turn.state === 'info' ? _tpGuideHtml(turn.a).replace(/\n/g, '<br>')
@@ -1068,20 +1081,22 @@ function _tpGuidePaintChat(scroll) {
       ? `<button type="button" class="btn btn-ghost btn-sm" onclick="tpGuideShow('${topic.id}','chat')">👁 ${_tpGuideText(topic.title)}</button>`
       : `<button type="button" class="btn ${turn.state === 'none' && topic.id === 'ai-reports' ? 'btn-primary' : 'btn-ghost'} btn-sm" onclick="tpGuideOpen('${topic.id}')">📖 ${_tpGuideText(topic.title)}</button>`)).join('');
     const speak = turn.state === 'ok' && _tpGuideCanSpeak() ? `<button type="button" class="btn btn-ghost btn-sm" onclick="tpGuideSpeak(${i})">${_tpGuidePlaying?.turn !== turn ? '🔊 بخوان' : _tpGuidePlaying.state === 'load' ? '⏳ آماده کردن صدا…' : '⏹ قطع صدا'}</button>` : '';
-    const retry = turn.state === 'error' ? `<button type="button" class="btn btn-ghost btn-sm" onclick="tpGuideRetry()">دوباره بپرس</button>` : '';
+    const retry = turn.state === 'error' ? `<button type="button" class="btn btn-ghost btn-sm" onclick="tpGuideRetry()">${turn.photo ? 'دوباره بخوان' : 'دوباره بپرس'}</button>` : '';
     return `${turn.q ? `<div class="tp-guide-q">${escapeHtml(turn.q)}</div>` : ''}
-      <div class="tp-guide-a${turn.state === 'action' || turn.state === 'query' ? ' is-act' : ''}">${text}${buttons || speak || retry ? `<div class="tp-guide-acts">${buttons}${speak}${retry}</div>` : ''}</div>${_tpGuideFollowUps(turn)}${turn.group && turns[i + 1]?.group !== turn.group ? _tpActAllHtml(turns.findIndex(row => row.group === turn.group)) : ''}`;
+      <div class="tp-guide-a${['action', 'query', 'photo'].includes(turn.state) ? ' is-act' : ''}">${text}${buttons || speak || retry ? `<div class="tp-guide-acts">${buttons}${speak}${retry}</div>` : ''}</div>${_tpGuideFollowUps(turn)}${turn.group && turns[i + 1]?.group !== turn.group ? _tpActAllHtml(turns.findIndex(row => row.group === turn.group)) : ''}`;
   }).join('');
   if (scroll) box.scrollTop = box.scrollHeight;
 }
 function tpGuideRetry() {
   const last = _tpGuideTurns().at(-1);
-  if (last?.state === 'error') tpGuideAsk(last.q);
+  if (last?.state === 'error') return last.photo ? _tpGuideAskPhoto(last) : tpGuideAsk(last.q);
 }
 function tpGuideClear() {
   tpGuideStopTalk();
   tpGuideStopSpeak();
   _tpGuideChat.turns = [];
+  _tpGuideChat.photo = null;
+  _tpGuidePaintPhoto();
   const input = document.getElementById('tp-guide-q');
   if (input) {
     input.value = '';
@@ -1101,6 +1116,262 @@ function tpGuideOpen(id) {
   _tpGuidePaint();
   _tpGuideSyncBook();
   document.getElementById('tp-guide-' + id)?.scrollIntoView({ block: 'center' });
+}
+
+// ── عکس فاکتور در نوار چت ──
+// عکس با همان سرویس «ورود از عکس» فرم فاکتور خوانده می‌شود (app-ai.js) و فقط فرم پیش‌نویس را پر می‌کند.
+// خود عکس در گفتگو نوشته نمی‌شود؛ تا کارت باز است فقط در حافظه همین صفحه می‌ماند تا در فرم دیده شود.
+const _TP_PHOTO_LABEL = '📷 عکس فاکتور';
+const _tpGuidePhotoUrls = new WeakMap();
+
+function _tpGuidePhotoOn() { return _tpGuideAi.image && !_tpActBlock('create_invoice'); }
+function _tpGuidePhoto() { _tpGuideTurns(); return _tpGuideChat.photo || null; }
+
+function _tpGuidePaintPhoto() {
+  const photo = _tpGuidePhoto();
+  const button = document.getElementById('tp-guide-attach');
+  if (button) button.hidden = !_tpGuidePhotoOn();
+  const send = document.getElementById('tp-guide-send');
+  if (send) send.hidden = !_tpGuideAi.guide && !photo;
+  const box = document.getElementById('tp-guide-photo');
+  if (!box) return;
+  box.hidden = !photo;
+  box.innerHTML = !photo ? '' : `${photo.url ? `<img src="${photo.url}" alt="عکس فاکتور ضمیمه‌شده">` : '<span class="tp-guide-photo-wait" aria-hidden="true">⏳</span>'}
+    <p role="status">${photo.url ? '<b>عکس فاکتور آماده فرستادن است</b>عکس ذخیره نمی‌شود؛ اگر اطلاعات خصوصی دارد ببُر.' : 'در حال آماده کردن عکس…'}</p>
+    <button type="button" class="tp-guide-photo-x" onclick="tpGuidePhotoRemove()" title="حذف عکس" aria-label="حذف عکس">×</button>`;
+}
+function tpGuidePhotoRemove() {
+  _tpGuideTurns();
+  _tpGuideChat.photo = null;
+  _tpGuidePaintPhoto();
+  document.getElementById('tp-guide-q')?.focus();
+}
+
+function _tpGuideMenuAway(event) {
+  if (event.type === 'keydown' ? event.key !== 'Escape' : event.target.closest?.('#tp-guide-attach-menu, #tp-guide-attach')) return;
+  tpGuidePhotoMenu(false);
+  if (event.type === 'keydown') document.getElementById('tp-guide-attach')?.focus();
+}
+function tpGuidePhotoMenu(show) {
+  const menu = document.getElementById('tp-guide-attach-menu');
+  const open = !!menu && (show ?? menu.hidden);
+  for (const type of ['pointerdown', 'keydown']) document[open ? 'addEventListener' : 'removeEventListener'](type, _tpGuideMenuAway, true);
+  if (!menu) return;
+  menu.hidden = !open;
+  document.getElementById('tp-guide-attach')?.setAttribute('aria-expanded', String(open));
+  if (open) menu.querySelector('button').focus();
+}
+async function tpGuidePhotoPick(camera) {
+  tpGuidePhotoMenu(false);
+  try {
+    // گوشی دوربین و گالری را فقط بلافاصله بعد از لمس باز می‌کند؛ این فایل از قبل بار شده است.
+    if (typeof _choosePhotos !== 'function') await _tpEnsureChunk('app-ai.js');
+    const [file] = await _choosePhotos(false, camera);
+    if (file) await _tpGuideAttach(file);
+  } catch (error) { showToast(error.message, 'error'); }
+}
+async function _tpGuideAttach(file) {
+  if (!_tpGuidePhotoOn()) return;
+  if (file.type && !file.type.startsWith('image/')) { showToast('فقط عکس فاکتور را می‌توانی بفرستی.', 'warning'); return; }
+  _tpGuideTurns();
+  const chat = _tpGuideChat;
+  const photo = chat.photo = { url: '' };
+  _tpGuidePaintPhoto();
+  try {
+    await _tpEnsureChunk('app-ai.js');
+    photo.url = await _shrinkPhoto(file);
+  } catch (error) {
+    if (chat.photo !== photo) return;
+    chat.photo = null;
+    showToast(error.message, 'error');
+  }
+  _tpGuidePaintPhoto();
+}
+// چسباندن و کشیدن عکس روی صفحه گفتگو
+function _tpGuideBindPhoto() {
+  const page = document.getElementById('tp-guide-q')?.closest?.('.tp-guide');
+  if (!page) return;
+  const ask = page.querySelector('.tp-guide-ask');
+  const image = data => [...(data?.files || [])].find(file => !file.type || file.type.startsWith('image/'));
+  page.addEventListener('paste', event => {
+    const file = image(event.clipboardData);
+    if (!file || !_tpGuidePhotoOn()) return;
+    // کپی از اکسل و ورد، کنار متن یک عکس هم دارد؛ آن‌وقت خود متن چسبانده می‌شود.
+    const text = event.clipboardData.getData('text/plain').trim();
+    if (text && text !== file.name) return;
+    event.preventDefault();
+    void _tpGuideAttach(file);
+  });
+  page.addEventListener('dragover', event => {
+    if (![...(event.dataTransfer?.types || [])].includes('Files') || !_tpGuidePhotoOn()) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+    ask.classList.add('is-drop');
+  });
+  page.addEventListener('dragleave', event => { if (!page.contains(event.relatedTarget)) ask.classList.remove('is-drop'); });
+  page.addEventListener('drop', event => {
+    ask.classList.remove('is-drop');
+    if (!event.dataTransfer?.files.length || !_tpGuidePhotoOn()) return;
+    event.preventDefault();
+    void _tpGuideAttach(image(event.dataTransfer) || event.dataTransfer.files[0]);
+  });
+}
+
+function tpGuideSend() { return _tpGuidePhoto() ? _tpGuideAskPhoto() : tpGuideAsk(); }
+const _tpGuidePhotoTime = turn => fa(Math.round((Date.now() - turn.photo.started) / 1000)) + ' ثانیه';
+// again: پیام خطاخورده‌ای که با همان عکس دوباره خوانده می‌شود
+async function _tpGuideAskPhoto(again) {
+  const photo = again ? null : _tpGuidePhoto();
+  const chat = _tpGuideChat;
+  const url = again ? _tpGuidePhotoUrls.get(again) : photo?.url;
+  const waiting = () => _tpGuideTurns().some(turn => turn.state === 'wait');
+  if (!url) { showToast('عکس هنوز آماده نشده است.', 'warning'); return; }
+  if (waiting()) { showToast('صبر کن جواب قبلی تمام شود.', 'warning'); return; }
+  const block = _tpActBlock('create_invoice');
+  if (block) { showToast(block, 'error'); return; }
+  if (!(await _aiConsent())) return;
+  if (waiting() || _tpGuideChat !== chat || (again ? !chat.turns.includes(again) : chat.photo !== photo)) return;
+  const input = document.getElementById('tp-guide-q');
+  const text = again ? again.photo.text : String(input?.value || '').trim();
+  const turn = { q: _TP_PHOTO_LABEL + (text ? '\n' + text : ''), a: '', topics: [], state: 'wait', photo: { text, started: Date.now(), invoice: null, unit: '' } };
+  _tpGuidePhotoUrls.set(turn, url);
+  if (again) chat.turns.splice(chat.turns.indexOf(again), 1);
+  chat.turns.push(turn);
+  if (chat.turns.length > 20) chat.turns.shift();
+  tpGuideStopSpeak();
+  if (!again) {
+    chat.photo = null;
+    if (input) input.value = '';
+    tpGuideQuery('');
+    _tpGuidePaintPhoto();
+  }
+  _tpGuidePaintChat(true);
+  // با لغو، گفتگوی جدید یا عوض شدن حساب، جواب دیررس کنار می‌رود.
+  const live = () => turn.state === 'wait' && _tpGuideTurns().includes(turn);
+  const clock = setInterval(() => {
+    const time = document.getElementById('tp-guide-photo-time');
+    if (time && live()) time.textContent = _tpGuidePhotoTime(turn);
+  }, 1000);
+  try {
+    await _tpEnsureChunk('app-ai.js');
+    const { ok, status, body } = await _aiJob('/invoice-photo', { image: url }, live);
+    if (!live()) return;
+    if (ok && body?.invoice) {
+      turn.photo.invoice = body.invoice;
+      turn.photo.unit = body.invoice.currency === 'unknown' ? '' : body.invoice.currency;
+      turn.state = 'photo';
+    } else {
+      turn.error = _invoicePhotoErrorText(body, status);
+      turn.state = 'error';
+    }
+  } catch (error) {
+    if (!live()) return;
+    console.warn('guide photo', error);
+    turn.error = 'عکس خوانده نشد؛ اتصال اینترنت را بررسی کن.';
+    turn.state = 'error';
+  } finally { clearInterval(clock); }
+  _tpGuidePaintChat(true);
+  // کارت بلند از بالایش دیده شود: خریدار و واحد پول.
+  if (turn.state === 'photo') document.getElementById('tp-guide-chat')?.lastElementChild?.scrollIntoView({ block: 'start' });
+}
+
+function _tpPhotoWaitHtml(turn, i) {
+  return `<span class="tp-guide-wait">در حال خواندن عکس فاکتور… <span id="tp-guide-photo-time" aria-hidden="true">${_tpGuidePhotoTime(turn)}</span></span>
+    <p class="tp-guide-note">برای فاکتور بلند یکی دو دقیقه طول می‌کشد.</p>
+    <div class="tp-guide-acts"><button type="button" class="btn btn-ghost btn-sm" data-tp-onclick="tpGuidePhotoCancel(${i})">لغو</button></div>`;
+}
+function _tpPhotoCardHtml(turn, i) {
+  const { invoice, unit, opened, text } = turn.photo;
+  const word = unit === 'rial' ? 'ریال' : unit === 'toman' ? 'تومان' : '';
+  const money = value => fmt(Math.round(value)) + (word ? ' ' + word : '');
+  const main = _mainCurrency();
+  // کارت مبلغ را مثل خود کاغذ می‌نویسد؛ فرم به ارز حساب پر می‌شود.
+  const inForm = value => (unit === 'rial' && main === 'تومان' ? value / 10 : unit === 'toman' && main === 'ریال' ? value * 10 : null);
+  const converted = value => (inForm(value) === null ? '' : `<small>در فرم: ${fmt(Math.round(inForm(value)))} ${escapeHtml(main)}</small>`);
+  const gap = label => `<span class="tp-act-gap">${label}</span>`;
+  const { date, lines, issues } = invoice;
+  const row = (label, value) => `<div><dt>${label}</dt><dd>${value}</dd></div>`;
+  const name = line => line.name || 'بدون نام';
+  const sum = line => (line.quantity !== null && line.unit_price !== null ? line.quantity * line.unit_price - line.discount : line.total || null);
+  const shown = lines.slice(0, 5);
+
+  const checks = lines.map((line, n) => ({ line, n, own: line.issues.filter(issue => issue !== 'handwritten') })).filter(item => item.own.length);
+  const warns = [
+    invoice.handwritten && 'این فاکتور دست‌نویس است و احتمال اشتباه زیاد است؛ همه ردیف‌ها را با کاغذ مقایسه کن.',
+    issues.includes('words') && `جمع به عدد ${money(invoice.total)} خوانده شد، ولی مبلغ به حروف ${money(invoice.total_words)} است. شاید مبلغ‌ها یک صفر کم یا زیاد دارند.`,
+    issues.includes('total') && `جمع ردیف‌ها ${money(invoice.computed)} می‌شود، ولی پایین عکس ${money(invoice.total)} نوشته شده است.`,
+    issues.includes('no_total') && 'جمع کل در عکس خوانده نشد؛ مبلغ نهایی را با کاغذ مقایسه کن.',
+    issues.includes('tax') && `در عکس ${money(invoice.tax)} مالیات هست، ولی فرم فاکتور مالیات جدا ندارد.`,
+    issues.includes('too_many_lines') && 'فقط ۲۰۰ ردیف اول خوانده شد.',
+    ...checks.slice(0, 6).map(({ line, n, own }) => `ردیف ${fa(n + 1)} (${name(line)}): ${_invoicePhotoIssueTexts(line, own, 1).join('؛ ')}`),
+    checks.length > 6 && `${fa(checks.length - 6)} ردیف دیگر هم باید بررسی شود؛ در فرم علامت دارند.`,
+  ].filter(Boolean);
+
+  const units = invoice.currency === 'unknown'
+    ? `<div class="tp-photo-unit" role="group" aria-label="واحد پول عکس">${[['toman', 'تومان'], ['rial', 'ریال']].map(([key, label], n) =>
+      `<button type="button" class="btn ${unit === key ? 'btn-primary' : 'btn-ghost'} btn-sm"${n ? '' : ` id="tp-photo-unit-${i}"`} aria-pressed="${unit === key}" data-tp-onclick="tpGuidePhotoUnit(${i},'${key}')">${label}</button>`).join('')}</div>
+      ${unit ? '' : gap('واحد پول روی عکس معلوم نیست؛ انتخاب کن.')}` : word;
+
+  return `<section class="tp-act" aria-label="خلاصه فاکتور خوانده‌شده از عکس">
+    <h3>🧾 فاکتور از روی عکس</h3>
+    <dl>
+      ${row('خریدار', invoice.customer ? `<b>${escapeHtml(invoice.customer)}</b>` : gap('خوانده نشد'))}
+      ${row('تاریخ', date ? faDigits([date.year, date.month, date.day].filter(Boolean).join('/')) : gap('خوانده نشد؛ در فرم بررسی کن'))}
+      ${invoice.number ? row('شماره فاکتور', escapeHtml(faDigits(invoice.number))) : ''}
+      ${row('تعداد اقلام', fa(lines.length) + ' قلم')}
+      ${row('واحد پول', units)}
+      ${row('جمع کل', invoice.total === null ? `${gap('خوانده نشد')}<small>جمع ردیف‌ها: ${money(invoice.computed)}</small>` : `<b>${money(invoice.total)}</b>${converted(invoice.total)}`)}
+    </dl>
+    <ul class="tp-ask-rows" aria-label="اقلام فاکتور">${shown.map((line, n) => `<li><i>${fa(n + 1)}</i><span><b>${line.issues.length ? '⚠ ' : ''}${escapeHtml(name(line))}</b>
+      <small>${line.quantity === null ? 'تعداد؟' : faDigits(String(line.quantity))}${line.unit ? ' ' + escapeHtml(line.unit) : ''} × ${line.unit_price === null ? 'قیمت؟' : fmt(Math.round(line.unit_price))}</small></span><em>${sum(line) === null ? '؟' : fmt(Math.round(sum(line)))}</em></li>`).join('')}</ul>
+    ${lines.length > shown.length ? `<p class="tp-guide-note">و ${fa(lines.length - shown.length)} قلم دیگر که در فرم می‌بینی.</p>` : ''}
+    ${warns.length ? `<ul class="tp-act-warn" role="status">${warns.map(line => `<li>${escapeHtml(line)}</li>`).join('')}</ul>` : ''}
+    ${text ? '<p class="tp-guide-note">فقط عکس خوانده شد؛ متنی که کنارش نوشتی به فرم نمی‌رود.</p>' : ''}
+    <p class="tp-guide-note">${opened ? 'فرم باز شد. اگر ثبتش کرده‌ای، دوباره ثبت نکن.' : 'هنوز چیزی ثبت نشده است؛ ثبت نهایی در فرم با خود توست.'}</p>
+    <div class="tp-act-btns">
+      <button type="button" class="btn btn-primary" data-tp-onclick="tpGuidePhotoOpen(${i})">${opened ? 'باز کردن دوباره در فرم فاکتور' : 'باز کردن در فرم فاکتور'}</button>
+      <button type="button" class="btn btn-ghost" data-tp-onclick="tpGuidePhotoCancel(${i})">${opened ? 'بستن کارت' : 'انصراف'}</button>
+    </div>
+  </section>`;
+}
+function _tpPhotoTurn(index) { const turn = _tpGuideTurns()[index]; return turn?.state === 'photo' ? turn : null; }
+function tpGuidePhotoUnit(index, unit) {
+  const photo = _tpPhotoTurn(index)?.photo;
+  if (!photo || photo.invoice.currency !== 'unknown' || !['toman', 'rial'].includes(unit)) return;
+  photo.unit = unit;
+  _tpGuidePaintChat();
+}
+function tpGuidePhotoCancel(index) {
+  const turn = _tpGuideTurns()[index];
+  if (!turn?.photo || !['wait', 'photo'].includes(turn.state)) return;
+  turn.a = turn.photo.opened ? 'کارت بسته شد.' : 'لغو شد؛ چیزی ثبت نشد.';
+  turn.state = 'info';
+  turn.photo = null;
+  _tpGuidePhotoUrls.delete(turn);
+  _tpGuidePaintChat();
+}
+async function tpGuidePhotoOpen(index) {
+  const turn = _tpPhotoTurn(index);
+  const photo = turn?.photo;
+  if (!photo || photo.busy) return;
+  const block = _tpActBlock('create_invoice'); // شاید دسترسی بعد از خواندن عکس عوض شده باشد
+  if (block) { showToast(block, 'error'); return; }
+  if (!photo.unit) {
+    showToast('اول بگو مبلغ‌های عکس تومان است یا ریال.', 'warning');
+    document.getElementById('tp-photo-unit-' + index)?.focus();
+    return;
+  }
+  photo.busy = true;
+  tpGuideStopTalk();
+  tpGuideStopSpeak();
+  try {
+    await _tpEnsureChunk('app-ai.js');
+    if (!await openInvoiceFromPhoto({ url: _tpGuidePhotoUrls.get(turn), invoice: photo.invoice, unit: photo.unit })) throw new Error('invoice form');
+    photo.opened = true;
+  } catch (error) {
+    console.warn('guide photo', error);
+    showToast('فرم باز نشد؛ اتصال اینترنت را بررسی کن و دوباره بزن.', 'error');
+  } finally { photo.busy = false; _tpGuidePaintChat(); }
 }
 
 // ── دستورها: کارت پیش‌نمایش و باز کردن فرم پرشده ──
