@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp517355ad81';
+const TP_ASSET_V = 'tp110c653b01';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpfbe18a666f','app-allocations.js':'tp339563950f','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tp85eb2240d8','app-finance.js':'tp4c60dcfcef','app-guide.js':'tpdb317d6b7c','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp568e283e28','app-suppliers.js':'tp70d54f4a91','app-todos.js':'tp8b2fe30293','app.css':'tpfb190ce4a2','i18n-en.js':'tpd9a54f2f41','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpfbe18a666f','app-allocations.js':'tp339563950f','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tp7c5339f7be','app-finance.js':'tp4c60dcfcef','app-guide.js':'tp0d36a0ff6f','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp568e283e28','app-suppliers.js':'tp70d54f4a91','app-todos.js':'tp8b2fe30293','app.css':'tpfb190ce4a2','i18n-en.js':'tpd9a54f2f41','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -7384,7 +7384,7 @@ window.api = {
       const maxDelay=Math.max(1,...earnerCandidates.map(e=>e.delay).filter(d=>d!=null));
       const topEarners=earnerCandidates.map(e=>{const an=e.paid/maxPaid;const sn=e.paid<=0?0:(e.delay==null?0.5:1-(e.delay/maxDelay));return{...e,score:0.7*an+0.3*sn};}).sort((a,b)=>b.score-a.score);
       const pkgTypeCounts=new Map();
-      _db.packages.forEach(p=>pkgTypeCounts.set(p.type_id,(pkgTypeCounts.get(p.type_id)||0)+1));
+      _db.packages.forEach(p=>p.sale_return||pkgTypeCounts.set(p.type_id,(pkgTypeCounts.get(p.type_id)||0)+1));
       const pkgDistribution=_db.package_types.map(pt=>({label:pt.label,color:pt.color,count:pkgTypeCounts.get(pt.id)||0}));
       const upcomingReminders=_pendingPaymentReminderCount(_db.reminders);
       const monthMap={};

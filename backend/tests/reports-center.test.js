@@ -126,6 +126,26 @@ test('cash: agrees with profit and loss, skips uncleared cheques, and shows acco
   assert.match(cash.notes[1], /^2 /);
 });
 
+test('refunds leave net cash in both reports, the account movement and the accountant summary', () => {
+  const refund = { student_id: 1, amount: -120, account_id: 1, date_jalali: '1405/10/04', note: 'عودت وجه' };
+  const sb = load({ ...MONEY, payments: [...MONEY.payments, refund, { ...refund, amount: -10, date_jalali: '1405/09/21' }, { ...refund, amount: -7, currency: 'دلار' }] });
+  sb.get("_rp.period = 'this_month'");
+  const cash = plain(sb.get('_rpCash(_rpRange(_rp))'));
+  const pl = plain(sb.get("_computeProfitLossReport('this_month')"));
+  assert.deepEqual([pl.grossReceived, pl.refunds, pl.refundsCount, pl.receiptsCount, pl.cashReceived, pl.cashNetProfit], [800, 120, 1, 2, 680, 280]);
+  assert.equal(cash.value, 280);
+  assert.equal(cash.sections[0].total, 800);
+  assert.deepEqual(cash.sections[1].groups.map(g => [g.label, g.amount]), [['اجاره', 250], ['حقوق و دستمزد', 150], ['عودت وجه به مشتری', 120]]);
+  assert.match(cash.sections[1].groups[2].lines[0].text, /^الف.* · عودت وجه$/);
+  assert.equal(cash.sections[2].groups[0].meta, 'ورود 700 · خروج 400');
+  const summary = new Map(plain(sb.get('_rpAccountantSheets(_rpBuild())'))[0][1]);
+  assert.deepEqual(['دریافت‌شده (بدون چک وصول‌نشده)', 'عودت وجه به مشتری', 'هزینه و پرداخت', 'خالص دریافت و پرداخت'].map(key => summary.get(key)), [800, 120, 400, 280]);
+  // بدون عودت وجه، ردیف اضافه‌ای در بسته حسابدار نمی‌آید
+  const clean = load(MONEY);
+  clean.get("_rp.period = 'this_month'");
+  assert.equal(new Map(plain(clean.get('_rpAccountantSheets(_rpBuild())'))[0][1]).has('عودت وجه به مشتری'), false);
+});
+
 test('payables are bucketed by due date from the cash forecast', () => {
   const sb = load({ purchases: [{ supplier_id: 5, due_date_jalali: '' }] });
   sb._suppliersForFinance = () => [{ id: 5, balance: 400 }];
