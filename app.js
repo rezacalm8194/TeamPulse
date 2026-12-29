@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp9999acd82f';
+const TP_ASSET_V = 'tpaf599c9f6a';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp2016abc0f5','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tpdf09bf9fa4','app-finance.js':'tp3857201e12','app-guide.js':'tp418364060c','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tpa8f2b9f908','app-todos.js':'tp8b2fe30293','app.css':'tpc8456fdf0c','i18n-en.js':'tpd9a54f2f41','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpb4160bdb78','app-allocations.js':'tp339563950f','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tp7c5339f7be','app-finance.js':'tp4c60dcfcef','app-guide.js':'tp77c355d857','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp568e283e28','app-suppliers.js':'tp3767fc8542','app-todos.js':'tp8b2fe30293','app.css':'tp4ad46f9bab','i18n-en.js':'tpd9a54f2f41','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -173,6 +173,8 @@ function _pickDefaultFinancialAccountId(method = '', currency = null) {
   const m = String(method || '').trim().toLowerCase();
   let order;
   if (/نقد|cash/.test(m)) order = ['cash', 'wallet', 'bank', 'pos', 'other'];
+  // کارت‌به‌کارت به حساب بانکی می‌نشیند، نه به دستگاه؛ وگرنه موجودی کارت‌خوان از جمع خود دستگاه بیشتر می‌شد.
+  else if (/کارت[\u200c\s]*به[\u200c\s]*کارت|card[\s-]*to[\s-]*card/.test(m)) order = ['bank', 'pos', 'cash', 'wallet', 'other'];
   else if (/کارت[\u200c\s]?خوان|پوز|\bpos\b|کارت|card/.test(m)) order = ['pos', 'bank', 'cash', 'wallet', 'other'];
   else if (/انتقال|حواله|واریز|شبا|پایا|ساتنا|چک|بانک|cheque|transfer|bank/.test(m)) order = ['bank', 'pos', 'wallet', 'cash', 'other'];
   else if (/کیف|wallet/.test(m)) order = ['wallet', 'bank', 'cash', 'pos', 'other'];
@@ -1673,7 +1675,9 @@ function _moneyCurrency(v) {
 function _isTomanCurrency(v) {
   return _moneyCurrency(v) === _mainCurrency();
 }
+// ردیف «مرجوعی» فاکتور: تعداد و مبلغش منفی است تا جمع فروش، سود و مانده خودبه‌خود درست بماند.
 function _packageQuantity(p) {
+  if (p?.sale_return) return Number(p.quantity) || 0;
   const n = p?.invoice_id ? Number(p.quantity) : Math.round(Number(p?.quantity));
   return Number.isFinite(n) && n > 0 ? n : 1;
 }
@@ -2058,7 +2062,7 @@ function _stockLinesFromPurchase(row) {
 }
 
 function _stockLinesFromPackage(row) {
-  if (!row || row.invoice_id || row.type_id == null || row.type_id === '') return [];
+  if (!row || row.invoice_id || row.sale_return || row.type_id == null || row.type_id === '') return [];
   const qty = Number(row.quantity);
   return [{ type_id: row.type_id, qty: -(qty > 0 ? qty : 1) }];
 }
@@ -3756,7 +3760,8 @@ function _packageExactKey(p) {
     String(p?.start_date || ''), String(p?.payment_due_date || ''),
     p?.defer_until_due ? '1' : '0', String(p?.charge_date || ''),
     String(p?.note || '').trim(),
-    _packageQuantity(p), _moneyCurrency(p?.currency)
+    _packageQuantity(p), _moneyCurrency(p?.currency),
+    p?.invoice_id ? `invoice:${p.id}` : '' // ردیف فاکتور و مرجوعی را سرور می‌سازد؛ دو ردیف شبیه هم تکراری نیستند
   ].map(value => String(value ?? '')).join('\u001f');
 }
 
@@ -5730,6 +5735,7 @@ function _studentListSummary(s) {
       id: p.id,
       type_id: p.type_id,
       ...(p.invoice_id ? { invoice_id: p.invoice_id, invoice_number: p.invoice_number } : {}),
+      ...(p.sale_return ? { sale_return: true, unit: p.unit, unit_label: p.unit_label } : {}),
       type_label: p.invoice_id || (p.opening_balance && p.type_label) ? p.type_label : typeMeta.type_label,
       type_color: typeMeta.type_color,
       type_orphan: typeMeta.type_orphan,
@@ -6027,10 +6033,17 @@ function _saleBalances(customer, currency = _mainCurrency(), cleanDate = date =>
   const credit = new Map();
   const same = row => _moneyCurrency(row.currency) === currency;
   let pool = currency === _mainCurrency() ? Number(customer.wallet) || 0 : 0;
-  const packages = _rowsForStudent('packages', customer.id).filter(p => _isPackageChargeable(p) && same(p))
+  const sales = _rowsForStudent('packages', customer.id).filter(p => _isPackageChargeable(p) && same(p));
+  const packages = sales.filter(p => !p.sale_return)
     .map(p => ({ p, left: Number(p.total_amount || 0) + Number(p.initial_cost || 0) }));
   const byId = new Map(packages.map(row => [String(row.p.id), row.p]));
   const add = (key, amount) => credit.set(key, (credit.get(key) || 0) + amount);
+  // مرجوعی: سهمی که از مانده فاکتور کم شده به همان فاکتور می‌رود و بقیه اعتبار مشتری است.
+  for (const row of sales.filter(p => p.sale_return)) {
+    const own = row.invoice_id ? Number(row.invoice_credit) || 0 : 0;
+    if (own) add(`i${row.invoice_id}`, own);
+    pool += -(Number(row.total_amount) || 0) - own;
+  }
   for (const payment of _rowsForStudent('payments', customer.id)) {
     if (!same(payment)) continue;
     const amount = Number(payment.amount) || 0;
@@ -6504,7 +6517,7 @@ function _packagePaymentScheduleChanged(before, after) {
     || before.charge_date !== after.charge_date;
 }
 function _packagesSameServiceChain(a, b) {
-  if (!a || !b) return false;
+  if (!a || !b || a.sale_return || b.sale_return) return false;
   if (String(a.student_id) !== String(b.student_id)) return false;
   const ta = _resolvePackageType(a.type_id);
   const tb = _resolvePackageType(b.type_id);
@@ -7090,7 +7103,7 @@ window.api = {
       _enqueueDurableBusinessDelta('packages', newPackage, 'upsert');
       _stockSyncRef('package', pkgId, _stockLinesFromPackage(newPackage), { reason: 'sale', date_jalali: startDate, refCreatedAt: newPackage.created_at });
       if(p.current_payment>0){
-        const payRow={id:_nextId('payments'),package_id:pkgId,student_id:p.student_id,amount:p.current_payment,currency:qty.currency,date_jalali:p.date||'',method:'کارت',note:'پرداخت هنگام ثبت',created_at:new Date().toISOString(),updated_at:new Date().toISOString()};
+        const payRow={id:_nextId('payments'),package_id:pkgId,student_id:p.student_id,amount:p.current_payment,currency:qty.currency,date_jalali:p.date||'',method:p.payment_method||'کارت',...(p.payment_account_id?{account_id:p.payment_account_id}:{}),note:'پرداخت هنگام ثبت',created_at:new Date().toISOString(),updated_at:new Date().toISOString()};
         _db.payments.push(payRow);
         _enqueueDurableBusinessDelta('payments', payRow, 'upsert');
       }
@@ -7277,7 +7290,7 @@ window.api = {
     markPaid: (p)=>{
       const r=_db.reminders.find(x=>String(x.id)===String(p.id)); if(!r)return _P({ok:false,error:'یادآوری پیدا نشد'});
       if (r.invoice_id) {
-        const pkg = (_db.packages || []).find(row => String(row.invoice_id) === String(r.invoice_id));
+        const pkg = (_db.packages || []).find(row => String(row.invoice_id) === String(r.invoice_id) && !row.sale_return);
         if (p.record_payment && p.amount > 0) {
           if (!pkg || r.done) return _P({ ok: false });
           return window.api.payments.add({ package_id: pkg.id, student_id: r.student_id,
@@ -7371,7 +7384,7 @@ window.api = {
       const maxDelay=Math.max(1,...earnerCandidates.map(e=>e.delay).filter(d=>d!=null));
       const topEarners=earnerCandidates.map(e=>{const an=e.paid/maxPaid;const sn=e.paid<=0?0:(e.delay==null?0.5:1-(e.delay/maxDelay));return{...e,score:0.7*an+0.3*sn};}).sort((a,b)=>b.score-a.score);
       const pkgTypeCounts=new Map();
-      _db.packages.forEach(p=>pkgTypeCounts.set(p.type_id,(pkgTypeCounts.get(p.type_id)||0)+1));
+      _db.packages.forEach(p=>p.sale_return||pkgTypeCounts.set(p.type_id,(pkgTypeCounts.get(p.type_id)||0)+1));
       const pkgDistribution=_db.package_types.map(pt=>({label:pt.label,color:pt.color,count:pkgTypeCounts.get(pt.id)||0}));
       const upcomingReminders=_pendingPaymentReminderCount(_db.reminders);
       const monthMap={};
@@ -13951,6 +13964,7 @@ function _isPlaceholderPackageLabel(label) {
 function uniqueDisplayPackages(packages = []) {
   const seen = new Map();
   (packages || []).forEach(pkg => {
+    if (pkg?.sale_return) return;
     const label = String(pkg?.type_label || '').trim();
     if (_isPlaceholderPackageLabel(label)) return;
     const key = _serviceMergeKey(label) || String(pkg.type_id || pkg.id || label);
@@ -15585,6 +15599,7 @@ function setStuSort(val) {
 function _studentLastPurchaseKey(s) {
   let best = 0;
   _rowsForStudent('packages', s.id).forEach(p => {
+    if (p.sale_return) return;
     let k = _jalaliKey(p.start_date || p.date_jalali);
     if (!k && p.created_at) {
       const d = Date.parse(p.created_at);
@@ -17081,7 +17096,7 @@ function studentTimeline(studentId) {
   const add=(type,row,date,title,summary)=>events.push({type,id:row.id,date_jalali:date||studentIsoJalali(row.created_at||row.updated_at),title,summary:excerpt(summary),timestamp:row.created_at||row.updated_at||''});
   _rowsForStudent('sessions', studentId).forEach(r=>add('session',r,r.date_jalali,r.title||'جلسه',r.note));
   _rowsForStudent('payments', studentId).forEach(r=>add('payment',r,r.date_jalali,'پرداخت: '+fmt(r.amount)+' '+(r.currency||_mainCurrency()),r.note));
-  _rowsForStudent('packages', studentId).forEach(r=>add('purchase',r,r.start_date,'خرید: '+((_db.package_types||[]).find(t=>t.id===r.type_id)?.label||'خدمت')+' · '+fmt(r.total_amount)+' '+(r.currency||_mainCurrency()),r.note));
+  _rowsForStudent('packages', studentId).forEach(r=>add('purchase',r,r.start_date,r.sale_return?`${r.type_label} (${_invoiceNumber(r.invoice_number)}) · ${fmt(-r.total_amount)} ${r.currency||_mainCurrency()}`:'خرید: '+((_db.package_types||[]).find(t=>t.id===r.type_id)?.label||'خدمت')+' · '+fmt(r.total_amount)+' '+(r.currency||_mainCurrency()),r.note));
   ['note','pinned_note'].forEach(key=>{
     const changedAt=student[key+'_updated_at'];
     if(student[key]||changedAt)add('note',{id:student.id,updated_at:changedAt||student.updated_at||student.created_at},'',key==='note'?'یادداشت پرونده':'یادداشت پین‌شده',student[key]||(key==='note'?'یادداشت پاک شد':'پین برداشته شد'));
@@ -18789,6 +18804,21 @@ async function openInvoiceFromSale() {
   }
 }
 
+// فروش مشتری گذری بدون پرداخت معمولاً یعنی کارت کشیده شده ولی دریافتش ثبت نشده؛ پیش از ذخیره یک بار پرسیده می‌شود.
+// خروجی: روش پرداخت، «credit» (نسیه)، یا null وقتی پنجره بسته شد و باید به فرم برگشت.
+function _askWalkInSettlement(amountText) {
+  return _tpDialog({
+    title: `مانده این فروش: ${amountText}`,
+    message: 'برای مشتری گذری پرداختی وارد نشده — آیا الان تسویه شد؟',
+    buttons: [
+      { label: '✓ تسویه با کارت‌خوان', value: 'کارت‌خوان', primary: true },
+      { label: '✓ تسویه با کارت‌به‌کارت', value: 'کارت‌به‌کارت' },
+      { label: 'ثبت بدون دریافت (نسیه)', value: 'credit' },
+    ],
+    extraClass: 'tp-dialog-menu',
+  });
+}
+
 async function saveNewPurchase(studentId, reminderId = 0, openChequeAfter = false, printReceiptAfter = false) {
   if (window._savingNewPurchase) return;
   const resolvedStudentId = Number(studentId || document.getElementById('np-student-id')?.value || 0);
@@ -18827,7 +18857,7 @@ async function saveNewPurchase(studentId, reminderId = 0, openChequeAfter = fals
   }
   const payCurrency = _moneyCurrency(document.getElementById('np-pay-currency')?.value);
   const lineTotals = services.map(x => _moneyCurrency(x.currency) === payCurrency ? x.total_amount : 0);
-  const payments = _splitPurchasePayments(lineTotals, document.getElementById('np-current')?.value);
+  let payments = _splitPurchasePayments(lineTotals, document.getElementById('np-current')?.value);
   const initial = +(document.getElementById('np-initial')?.value || 0);
   const staffId = document.getElementById('np-staff')?.value || null;
   const note = document.getElementById('np-note')?.value || '';
@@ -18840,6 +18870,19 @@ async function saveNewPurchase(studentId, reminderId = 0, openChequeAfter = fals
   }
   const tomanIdx = services.findIndex(x => _isTomanCurrency(x.currency));
   const initialIdx = tomanIdx >= 0 ? tomanIdx : 0;
+  let payMethod = '';
+  const customer = [...(allStudents || []), ...(_db?.students || [])].find(row => Number(row?.id) === studentId);
+  const lineDues = services.map((svc, i) => (Number(svc.total_amount) || 0) + (i === initialIdx ? initial : 0));
+  if (!openChequeAfter && _isAnonymousStudent(customer) && !payments.some(sum => sum > 0) && lineDues.some(sum => sum > 0)) {
+    const dueByCurrency = new Map();
+    services.forEach((svc, i) => dueByCurrency.set(_moneyCurrency(svc.currency), (dueByCurrency.get(_moneyCurrency(svc.currency)) || 0) + lineDues[i]));
+    const answer = await _askWalkInSettlement([...dueByCurrency].filter(([, sum]) => sum > 0).map(([cur, sum]) => `${fmt(sum)} ${cur}`).join(' + '));
+    if (!answer) return; // پنجره بسته شد: فرم دست‌نخورده می‌ماند و چیزی ذخیره نمی‌شود
+    if (answer !== 'credit') {
+      payMethod = answer;
+      payments = lineDues; // هر قلم کامل و به ارز خودش تسویه می‌شود
+    }
+  }
   const saleNote = document.getElementById('np-sale-note')?.value || '';
   const wantReceipt = !!printReceiptAfter || !!document.getElementById('np-auto-print-receipt')?.checked;
   let reminderPkgId = 0, firstPkgId = null;
@@ -18858,6 +18901,7 @@ async function saveNewPurchase(studentId, reminderId = 0, openChequeAfter = fals
       total_amount: svc.total_amount,
       initial_cost: i === initialIdx ? initial : 0,
       current_payment: payments[i] || 0,
+      ...(payMethod ? { payment_method: payMethod, payment_account_id: _pickDefaultFinancialAccountId(payMethod, _moneyCurrency(svc.currency)) || null } : {}),
       repeat_months,
       note,
       public_note: publicNote,
@@ -19616,6 +19660,7 @@ function currencyOptions(selected=_mainCurrency()) {
 function uniquePaymentPackageOptions(packages = []) {
   const seen = new Set();
   return (packages || []).filter(p => {
+    if (p.sale_return) return false;
     const key = p.invoice_id ? "invoice:" + p.invoice_id + ":" + p.id : String(p.type_id || p.type_label || p.id);
     if (seen.has(key)) return false;
     seen.add(key);
@@ -19654,6 +19699,7 @@ function _receiptSaleRows(packages, customer, selectedId = '') {
   }
   const groups = { open: [], other: [], settled: [] };
   for (const p of packages) {
+    if (p.sale_return) continue;
     const state = states.get(String(p.id));
     const priced = (Number(p.total_amount) || 0) + (Number(p.initial_cost) || 0) > 0;
     const kind = !state || !priced ? 'other' : state.left > 0 ? 'open' : 'settled';
@@ -20054,7 +20100,7 @@ async function savePayment(studentId) {
   if (!allocations && !packageId && targetReminder && String(targetReminder.sid) === String(studentId) &&
       Date.now() - Number(targetReminder.at || 0) <= 30 * 60 * 1000) {
     const reminder = (_db.reminders || []).find(row => String(row.id) === String(targetReminder.reminderId));
-    const invoicePackage = reminder?.invoice_id && (_db.packages || []).find(row => row.invoice_id === reminder.invoice_id);
+    const invoicePackage = reminder?.invoice_id && (_db.packages || []).find(row => row.invoice_id === reminder.invoice_id && !row.sale_return);
     if (invoicePackage) packageId = invoicePackage.id;
   }
   const savedPayment = await window.api.payments.add({
@@ -46470,7 +46516,8 @@ function _invoiceReminderBalance(reminder, packages = _db.packages || []) {
   const settled = (_db.payments || []).reduce((sum, row) =>
     (row.currency || _mainCurrency()) === (reminder.currency || _mainCurrency()) &&
     (!row.cheque || Number(row.cheque.status) === 1) ? sum + _settledInvoiceShare(row, invoice) : sum, 0);
-  return Math.max(0, Number(reminder.amount || 0) - settled);
+  const returned = packages.reduce((sum, row) => row.sale_return && row.invoice_id === reminder.invoice_id ? sum + (Number(row.invoice_credit) || 0) : sum, 0);
+  return Math.max(0, Number(reminder.amount || 0) - settled - returned);
 }
 
 function _invoicePackageGroupsHtml(packages) {
@@ -46479,14 +46526,15 @@ function _invoicePackageGroupsHtml(packages) {
     if (!groups.has(row.invoice_id)) groups.set(row.invoice_id, []);
     groups.get(row.invoice_id).push(row);
   });
-  return [...groups].map(([id, rows]) => {
+  return [...groups].map(([id, all]) => {
+    const rows = [...all.filter(item => !item.sale_return), ...all.filter(item => item.sale_return)];
     const row = rows[0];
     const label = _invoiceNumber(row.invoice_number);
     const heading = _moduleEnabled('invoices') && /^[\w-]+$/.test(id)
       ? `<button class="btn btn-ghost btn-sm" onclick="openInvoiceDetail('${id}')">${label}</button>` : label;
     return `<section class="detail-section"><strong>${heading}</strong> · ${escapeHtml([row.name, row.lname].filter(Boolean).join(' '))}
       <span>${DateService.disp(row.start_date) || ''}</span>
-      ${rows.map(item => `<div class="detail-row"><span>${escapeHtml(item.type_label || '')} × ${_invoiceQuantityLabel(item)}</span>
+      ${rows.map(item => `<div class="detail-row${item.sale_return ? ' is-return' : ''}"><span>${item.sale_return ? '↩ ' : ''}${escapeHtml(item.type_label || '')} × ${_invoiceQuantityLabel(item)}${item.sale_return ? ` · ${DateService.disp(item.start_date) || ''}` : ''}</span>
         <span>${_moneyLabel(item.total_amount, item.currency)}</span></div>`).join('')}</section>`;
   }).join('');
 }
@@ -47183,7 +47231,7 @@ function _customerGlanceData(studentId) {
   const buys = new Map();
   (_studentListSummary(student).packages || []).forEach(line => {
     const row = _rowsForStudent('packages', student.id).find(item => item.id === line.id) || line;
-    if (row.opening_balance) return;
+    if (row.opening_balance || row.sale_return) return;
     const key = row.invoice_id || 'p' + row.id;
     if (!buys.has(key)) buys.set(key, { date: row.start_date || studentIsoJalali(row.created_at), at: row.created_at || '', items: [] });
     buys.get(key).items.push({
@@ -48326,6 +48374,15 @@ function _invoiceError(error) {
   const t = _invoiceText;
   return ({
     offline: t('اتصال لازم است. می‌توانید پیش‌نویس را ذخیره کنید.', 'Connect to continue. You can save a draft.'),
+    invoice_return_too_many: t('تعداد مرجوعی از تعداد باقی‌مانده این قلم بیشتر است. شاید روی دستگاه دیگری مرجوعی ثبت شده؛ فاکتور را دوباره باز کنید.', 'More than what is left to return on this line. Reopen the invoice.'),
+    invalid_invoice_return_line: t('دست‌کم تعداد مرجوعی یک قلم را وارد کنید.', 'Enter a return quantity for at least one item.'),
+    invalid_invoice_quantity: t('تعداد مرجوعی معتبر نیست.', 'Check the return quantity.'),
+    invoice_return_no_balance: t('این فاکتور دیگر مانده‌ای ندارد؛ بستانکاری یا عودت وجه را انتخاب کنید.', 'This invoice has no balance left. Choose credit or refund.'),
+    invoice_refund_exceeds_receipts: t('از این مشتری به این اندازه پول دریافت نشده؛ عودت وجه ممکن نیست.', 'This is more than what was received from the customer.'),
+    invoice_refund_owner_only: t('پس دادن پول به مشتری و لغو آن فقط با مدیر است.', 'Only the owner can refund money or cancel a refund.'),
+    invoice_return_not_found: t('این مرجوعی پیدا نشد؛ فاکتور را دوباره باز کنید.', 'Return not found. Reopen the invoice.'),
+    invoice_not_final: t('این فاکتور دیگر قطعی نیست.', 'This invoice is no longer final.'),
+    invoice_due_already_set: t('این فاکتور از قبل سررسید دارد.', 'This invoice already has a due date.'),
     forbidden: t('دسترسی ندارید.', 'Access denied.'),
     invalid_invoice_date: t('تاریخ فروش یا سررسید نامعتبر است.', 'Check the sale and due dates.'),
     invalid_invoice_account: t('حساب دریافت باید هم‌ارز فاکتور باشد.', 'Select a receipt account in the invoice currency.'),
@@ -48344,6 +48401,25 @@ function _invoiceError(error) {
   })[error.message] || t('ثبت انجام نشد. اطلاعات را بررسی و دوباره تلاش کنید.', 'The invoice could not be saved. Check the fields and retry.');
 }
 
+// با ابطال یا حذف فاکتور همه تعداد فروش به انبار برمی‌گردد؛ مرجوعی‌هایی که قبلاً برگشته بودند نباید دوباره حساب شوند.
+function _undoInvoiceReturnStock(invoice, note) {
+  return (invoice.returns || []).flatMap(row => _stockSyncRef('invoice_return', row.id, [], { reason: 'adjust', note: `${note} · برگشت مرجوعی قبلی`, warn: false }));
+}
+
+// ردیف‌های مرجوعیِ لغوشده از این دستگاه هم برداشته می‌شوند تا همگام‌سازی بعدی آن‌ها را برنگرداند.
+function _dropCancelledReturnRows(invoice) {
+  const cancelled = new Map((invoice.returns || []).filter(row => row.cancelled_at).map(row => [row.id, row.cancelled_at]));
+  if (!cancelled.size) return;
+  _db._deletedItems ||= {};
+  for (const key of ['packages', 'payments']) {
+    const gone = (_db[key] || []).filter(row => row.invoice_id === invoice.id && cancelled.has(row.invoice_return_id));
+    if (!gone.length) continue;
+    _db._deletedItems[key] ||= {};
+    for (const row of gone) _db._deletedItems[key][String(row.id)] = cancelled.get(row.invoice_return_id);
+    _db[key] = _db[key].filter(row => !gone.includes(row));
+  }
+}
+
 async function _acceptInvoiceAction(result) {
   const invoice = result.invoice;
   if (!invoice) return;
@@ -48354,13 +48430,14 @@ async function _acceptInvoiceAction(result) {
     _db._nextId[key] = Math.max(Number(_db._nextId[key]) || 1, nextId);
   }
   if (invoice.status === 'void') {
-    const ids = new Set(invoice.package_ids.map(String));
+    const ids = new Set([...invoice.package_ids, ...(_db.packages || []).filter(row => row.invoice_id === invoice.id).map(row => row.id)].map(String));
     _db._deletedItems ||= {};
     _db._deletedItems.packages ||= {};
     for (const id of ids) _db._deletedItems.packages[id] = invoice.voided_at;
     _db.packages = (_db.packages || []).filter(row => !ids.has(String(row.id)));
     for (const row of _db.payments || []) detachPaymentInvoice(row, invoice);
   }
+  _dropCancelledReturnRows(invoice);
   // اگر همکار این فاکتور را قطعی کرده، حرکت‌هایش را سرور ثبت کرده و شاید هنوز به این دستگاه نرسیده باشد.
   if (_stockWritable() && result.stock_moves?.length) {
     _db.stock_moves = _mergeIdList(_db.stock_moves, result.stock_moves);
@@ -48370,6 +48447,7 @@ async function _acceptInvoiceAction(result) {
   const stockMoves = invoice.status === 'quote' ? [] : _stockSyncRef('invoice', invoice.id, _stockLinesFromInvoice(invoice), {
     reason: 'sale', date_jalali: invoice.date_jalali, refCreatedAt: invoice.finalized_at || invoice.created_at,
     note: invoice.status === 'void' ? 'ابطال فاکتور' : '' });
+  if (invoice.status === 'void') stockMoves.push(..._undoInvoiceReturnStock(invoice, 'ابطال فاکتور'));
   await _reloadBusinessFirstPagesFromServer(invoice.status === 'quote' ? ['invoices'] : ['invoices', 'packages', 'payments', 'reminders']);
   _save(false, { scheduleServerSync: false });
   if (stockMoves.length) _save(true, { urgent: true });
@@ -48515,8 +48593,9 @@ function _invoiceCoverage(invoice, payments = _db.payments || []) {
     if (!payment.cheque || Number(payment.cheque.status) === 1) settled += _settledInvoiceShare(payment, invoice);
     else if (payment.cheque.status === 0 || payment.cheque.status === '0') pending += paymentInvoiceShare(payment, invoice);
   }
-  const remaining = Number(invoice.total_amount || 0) - settled - pending;
-  return { settled, pending, uncovered: Math.max(0, remaining), excess: Math.max(0, -remaining) };
+  const returned = invoiceReturnedCredit(invoice);
+  const remaining = Number(invoice.total_amount || 0) - settled - pending - returned;
+  return { settled, pending, returned, uncovered: Math.max(0, remaining), excess: Math.max(0, -remaining) };
 }
 
 function openInvoiceReceipt(id) {
@@ -48616,6 +48695,10 @@ async function openInvoiceDetail(id) {
   if (_teamPerm('payments') && hasBalance) {
     actions.push({ label: t('ثبت دریافت', 'Record receipt'), cls: 'btn-primary', action: `openInvoiceReceipt('${id}')` });
   }
+  const returnState = invoice.status === 'final' ? invoiceReturnState(invoice) : [];
+  if (_teamPerm('payments') && returnState.some(line => line.remaining > 0)) {
+    actions.push({ label: `↩ ${t('مرجوعی کالا', 'Return items')}`, cls: 'btn-ghost', action: `openInvoiceReturnModal('${id}')` });
+  }
   if (invoice.status !== 'draft' && _teamPerm('payments')) {
     actions.push({
       label: `🖨 ${t('چاپ و اشتراک', 'Print and share')}`,
@@ -48640,7 +48723,8 @@ async function openInvoiceDetail(id) {
   openModal(_invoiceDocumentLabel(invoice), `
     <p>${escapeHtml(invoice.customer_name || '')} · ${_invoiceStatus(invoice.status)}${invoice.profile_label ? ` · <span class="invoice-profile-tag">${escapeHtml(invoice.profile_label)}</span>` : ''}</p>
     <p>${_invoiceDisplayDate(invoice.date_jalali) || '—'}${invoice.due_date_jalali ? ` · ${t('سررسید', 'Due date')} ${_invoiceDisplayDate(invoice.due_date_jalali)}` : ''}</p>
-    ${(invoice.lines || []).map(row => `<div class="detail-row"><span>${escapeHtml(row.name || '')} × ${_invoiceQuantityLabel(row)}
+    ${(invoice.lines || []).map((row, i) => `<div class="detail-row"><span>${escapeHtml(row.name || '')} × ${_invoiceQuantityLabel(row)}
+      ${returnState[i]?.returned ? `<small class="inv-return-mark">↩ ${t('مرجوع‌شده', 'Returned')} ${_invoiceQuantityLabel({ ...row, quantity: returnState[i].returned })}</small>` : ''}
       ${row.discount ? `<small style="display:block">${t('تخفیف ردیف', 'Line discount')} ${_moneyLabel(row.discount, invoice.currency)}</small>` : ''}</span>
       <span>${_moneyLabel(row.gross ?? invoiceLineGross(row.quantity, row.unit_price, row.unit), invoice.currency)}</span></div>`).join('')}
     ${hasDiscount ? amountRow(t('جمع اقلام پیش از تخفیف', 'Subtotal before discounts'), invoice.subtotal) : ''}
@@ -48650,10 +48734,12 @@ async function openInvoiceDetail(id) {
     ${invoice.status === 'final' ? (
       (Number(coverage.settled || 0) > 0 || hasBalance ? amountRow(t('وصول قطعی', 'Settled receipts'), coverage.settled) : '') +
       (Number(coverage.pending || 0) > 0 ? amountRow(t('چک در جریان', 'Pending cheques'), coverage.pending) : '') +
+      (coverage.returned > 0 ? amountRow(t('مرجوعیِ کم‌شده از مانده', 'Returns taken off the balance'), coverage.returned) : '') +
       (hasBalance ? amountRow(t('مانده بدون پوشش', 'Uncovered balance'), coverage.uncovered)
         : (Number(invoice.total_amount || 0) > 0 ? `<div class="detail-row is-settled"><span>${t('وضعیت پرداخت', 'Payment status')}</span><span>✓ ${t('تسویه کامل', 'Paid in full')}</span></div>` : '')) +
       (coverage.excess ? amountRow(t('پوشش مازاد', 'Excess coverage'), coverage.excess) : '')
     ) : ''}
+    ${_invoiceReturnsHtml(invoice)}
     ${_invoiceSaleNoteHtml(invoice)}
     ${[invoice.source_quote_id, invoice.converted_invoice_id].filter(ref => /^[\w-]{16,100}$/.test(ref || '')).map(ref =>
       `<button class="btn btn-ghost btn-sm" onclick="openInvoiceDetail('${ref}')">${t('مشاهده سند مرتبط', 'View linked document')}</button>`).join('')}
@@ -48662,6 +48748,191 @@ async function openInvoiceDetail(id) {
     ${invoice.void_reason ? `<p>${t('دلیل ابطال', 'Void reason')} · ${escapeHtml(invoice.void_reason)}</p>` : ''}
     ${moreMenuHtml}
     <div id="invoice-void-controls" data-invoice="${id}"></div>`, actions, { fullPage: true });
+}
+
+// ── مرجوعی چند قلم از فاکتور قطعی ──
+// فاکتور اصلی عوض نمی‌شود؛ سرور سند مرجوعی، مانده، عودت وجه و موجودی انبار را با هم ثبت می‌کند.
+function _invoiceReturnsHtml(invoice) {
+  if (!invoice.returns?.length) return '';
+  const t = _invoiceText;
+  const money = amount => _moneyLabel(amount, invoice.currency);
+  const parts = row => [
+    row.deducted > 0 && `${money(row.deducted)} ${t('از مانده فاکتور کم شد', 'taken off the balance')}`,
+    row.credited > 0 && `${money(row.credited)} ${t('بستانکاری مشتری', 'customer credit')}`,
+    row.refunded > 0 && `${money(row.refunded)} ${t('به مشتری عودت شد', 'refunded')}`,
+  ].filter(Boolean).join(' · ');
+  const canCancel = row => invoice.status === 'final' && !row.cancelled_at && _teamPerm('payments') && (!row.refunded || _canRefundMoney()) && /^[\w-]+$/.test(row.id);
+  return `<div class="detail-section inv-returns"><h3>↩ ${t('مرجوعی‌های این فاکتور', 'Returns on this invoice')}</h3>${invoice.returns.map(row => `
+    <div class="inv-return-entry${row.cancelled_at ? ' is-cancelled' : ''}">
+      <div class="detail-row"><span>${t('مرجوعی', 'Return')} ${fmt(row.number)} · ${_invoiceDisplayDate(row.date_jalali) || ''}${row.cancelled_at ? ` · <b>${t('لغو شد', 'Cancelled')} ${_invoiceDisplayDate(studentIsoJalali(row.cancelled_at)) || ''}</b>` : ''}</span><span>−${money(row.amount)}</span></div>
+      <small>${(row.lines || []).map(line => `${escapeHtml(line.name || '')} × ${_invoiceQuantityLabel(line)}`).join('، ')}</small>
+      <small>${parts(row)}${row.reason ? ` · ${escapeHtml(row.reason)}` : ''}</small>
+      ${canCancel(row) ? `<button type="button" class="btn btn-ghost btn-sm" onclick="cancelInvoiceReturn('${invoice.id}','${row.id}')">✕ ${t('لغو این مرجوعی', 'Cancel this return')}</button>` : ''}
+    </div>`).join('')}</div>`;
+}
+
+let _invoiceReturnId = ''; // با تکرار همان درخواست (قطع اینترنت، دو بار زدن) مرجوعی دوم ساخته نمی‌شود
+
+function openInvoiceReturnModal(id) {
+  const t = _invoiceText;
+  if (!_teamPerm('payments')) return showToast(t('دسترسی ثبت مرجوعی ندارید', 'You cannot record returns'), 'error');
+  const invoice = (_db.invoices || []).find(row => row.id === id && row.status === 'final');
+  if (!invoice) return;
+  const state = invoiceReturnState(invoice);
+  if (!state.some(line => line.remaining > 0)) return showToast(t('همه اقلام این فاکتور قبلاً مرجوع شده', 'Everything on this invoice is already returned'), 'info');
+  _invoiceReturnId = crypto.randomUUID();
+  const { uncovered } = _invoiceCoverage(invoice);
+  const tracked = new Set((_db.package_types || []).filter(row => row.track_stock === true).map(row => String(row.id)));
+  const account = _pickDefaultFinancialAccountId('نقدی', invoice.currency);
+  const accounts = (_db.financial_accounts || []).filter(row => (row.currency || _mainCurrency()) === invoice.currency);
+  const mode = (value, title, text, on) => `<label class="sale-ret-mode${on ? ' is-active' : ''}">
+      <input type="radio" name="inv-ret-mode" value="${value}"${on ? ' checked' : ''} onchange="_syncInvoiceReturn('${id}')">
+      <span><strong>${title}</strong><small>${text}</small></span></label>`;
+  openModal(`↩ ${t('مرجوعی کالا', 'Return items')} — ${_invoiceDocumentLabel(invoice)}`, `
+    <p class="tp-field-hint">${escapeHtml(invoice.customer_name || '')} · ${_invoiceDisplayDate(invoice.date_jalali) || ''} · ${t('تعداد برگشتی هر قلم را بنویس؛ بقیه را خالی بگذار.', 'Enter how many of each item came back; leave the rest empty.')}</p>
+    <div class="inv-ret-lines">${invoice.lines.map((line, i) => state[i].remaining > 0 ? `<div class="inv-ret-line">
+        <div class="inv-ret-name"><strong>${escapeHtml(line.name || '')}</strong>
+          <small>${t('قابل مرجوعی', 'Returnable')}: ${_invoiceQuantityLabel({ ...line, quantity: state[i].remaining })}${state[i].returned ? ` ${t('از', 'of')} ${_invoiceQuantityLabel(line)}` : ''}${tracked.has(String(line.type_id)) ? ` · 📦 ${t('به انبار برمی‌گردد', 'goes back to stock')}` : ''}</small></div>
+        <input class="form-input" type="text" inputmode="decimal" data-num data-return-line="${i}" placeholder="۰" aria-label="${t('تعداد مرجوعی', 'Return quantity')} ${escapeHtml(line.name || '')}" oninput="_syncInvoiceReturn('${id}')">
+        <button type="button" class="btn btn-ghost btn-sm" onclick="_fillInvoiceReturnLine('${id}',${i})">${t('همه', 'All')}</button>
+        <small class="inv-ret-amount" data-return-amount="${i}"></small>
+      </div>` : `<div class="inv-ret-line is-done"><div class="inv-ret-name"><strong>${escapeHtml(line.name || '')}</strong><small>✓ ${t('کامل مرجوع شده', 'Fully returned')}</small></div></div>`).join('')}</div>
+    <div class="form-group"><label class="form-label" for="inv-ret-reason">${t('دلیل مرجوعی (اختیاری)', 'Reason (optional)')}</label>
+      <input class="form-input" id="inv-ret-reason" maxlength="500" placeholder="${t('مثلاً: سایز نامناسب، خرابی...', 'e.g. wrong size, damaged')}"></div>
+    <div class="sale-ret-modes" role="radiogroup" aria-label="${t('تکلیف مبلغ مرجوعی', 'What to do with the amount')}">
+      ${uncovered > 0 ? mode('deduct', `🧾 ${t('کسر از مانده همین فاکتور', 'Take off this invoice’s balance')}`, `${t('مانده فعلی', 'Balance now')}: ${_moneyLabel(uncovered, invoice.currency)}`, true) : ''}
+      ${mode('credit', `💳 ${t('بستانکاری مشتری', 'Customer credit')}`, t('برای خرید بعدی یا تعویض در حسابش می‌ماند', 'Stays on the account for the next purchase or an exchange'), !(uncovered > 0))}
+      ${_canRefundMoney() ? mode('refund', `💵 ${t('عودت وجه به مشتری', 'Refund the customer')}`, t('از حساب مالی انتخابی کم می‌شود و در بستن صندوق امروز می‌آید', 'Leaves the chosen account and shows in today’s register'), false)
+        : `<span class="tp-field-hint">${t('پس دادن پول به مشتری فقط با مدیر است.', 'Only the owner can refund money.')}</span>`}
+    </div>
+    <div class="form-grid" id="inv-ret-refund" hidden>
+      <div class="form-group"><label class="form-label" for="inv-ret-method">${t('روش عودت', 'Refund method')}</label>
+        <select class="form-select" id="inv-ret-method" onchange="_syncInvoiceReturnAccount('${id}')">${['نقدی', 'کارت‌به‌کارت', 'کارت‌خوان'].map(value => `<option value="${value}">${value}</option>`).join('')}</select></div>
+      <div class="form-group"><label class="form-label" for="inv-ret-account">${t('برداشت از حساب مالی', 'From account')}</label>
+        <select class="form-select" id="inv-ret-account"><option value="">${t('بدون اتصال به حساب', 'No account')}</option>${_invoiceOptions(accounts, account, row => row.name)}</select></div>
+    </div>
+    <div class="sale-ret-preview" id="inv-ret-preview" role="status"></div>`, [
+    { label: `↩ ${t('ثبت مرجوعی', 'Record return')}`, cls: 'btn-primary', action: `saveInvoiceReturn('${id}')` },
+    { label: t('بازگشت به فاکتور', 'Back to invoice'), cls: 'btn-ghost', action: `openInvoiceDetail('${id}')` },
+  ], { keepBackStack: true });
+  _syncInvoiceReturn(id);
+}
+
+// اقلام و مبلغ مرجوعی از روی فرم؛ error وقتی تعدادی نامعتبر یا بیشتر از باقی‌مانده است.
+function _invoiceReturnPlan(invoice) {
+  const state = invoiceReturnState(invoice);
+  const plan = { lines: [], amount: 0, error: '', errorLine: -1 };
+  for (const input of document.querySelectorAll('[data-return-line]')) {
+    const i = Number(input.dataset.returnLine);
+    const raw = String(input.value || '').trim();
+    if (!raw || Number(enDigits(raw)) === 0) continue;
+    const line = invoice.lines[i];
+    const thousandths = invoiceQuantityThousandths(raw, line.unit);
+    const quantity = Number(thousandths || 0n) / 1000;
+    if (thousandths === null || quantity > state[i].remaining) {
+      Object.assign(plan, { errorLine: i, error: thousandths === null ? _invoiceText(`تعداد «${line.name}» معتبر نیست`, `Check the quantity of ${line.name}`)
+        : _invoiceText(`از «${line.name}» حداکثر ${_invoiceQuantityLabel({ ...line, quantity: state[i].remaining }, false)} قابل مرجوعی است`, `At most ${state[i].remaining} of ${line.name} can be returned`) });
+      continue;
+    }
+    const amount = invoiceReturnAmount(line, state[i], quantity);
+    plan.lines.push({ line: i, quantity, amount });
+    plan.amount += amount;
+  }
+  return plan;
+}
+
+function _fillInvoiceReturnLine(id, index) {
+  const invoice = (_db.invoices || []).find(row => row.id === id);
+  const input = document.querySelector(`[data-return-line="${index}"]`);
+  if (!invoice || !input) return;
+  input.value = String(invoiceReturnState(invoice)[index].remaining);
+  _syncInvoiceReturn(id);
+}
+
+function _syncInvoiceReturnAccount(id) {
+  const invoice = (_db.invoices || []).find(row => row.id === id);
+  const select = document.getElementById('inv-ret-account');
+  if (invoice && select) select.value = _pickDefaultFinancialAccountId(document.getElementById('inv-ret-method')?.value, invoice.currency);
+}
+
+function _syncInvoiceReturn(id) {
+  const invoice = (_db.invoices || []).find(row => row.id === id);
+  const box = document.getElementById('inv-ret-preview');
+  if (!invoice || !box) return;
+  const t = _invoiceText;
+  const plan = _invoiceReturnPlan(invoice);
+  const mode = document.querySelector('input[name="inv-ret-mode"]:checked')?.value;
+  const money = amount => _moneyLabel(amount, invoice.currency);
+  document.querySelectorAll('.sale-ret-mode').forEach(el => el.classList.toggle('is-active', !!el.querySelector('input')?.checked));
+  document.querySelectorAll('[data-return-amount]').forEach(el => {
+    const row = plan.lines.find(line => line.line === Number(el.dataset.returnAmount));
+    el.innerHTML = row ? money(row.amount) : '';
+  });
+  document.querySelectorAll('[data-return-line]').forEach(el => el.classList.toggle('is-invalid', Number(el.dataset.returnLine) === plan.errorLine));
+  document.getElementById('inv-ret-refund').hidden = mode !== 'refund';
+  if (plan.error) { box.textContent = '⚠️ ' + plan.error; return; }
+  if (!plan.lines.length) { box.textContent = t('هنوز قلمی انتخاب نشده', 'Nothing selected yet'); return; }
+  const coverage = _invoiceCoverage(invoice);
+  const cut = mode === 'deduct' ? Math.min(plan.amount, Math.floor(coverage.uncovered)) : 0;
+  const result = mode === 'deduct' ? `${t('مانده فاکتور', 'Invoice balance')}: ${money(coverage.uncovered)} ← ${money(coverage.uncovered - cut)}${plan.amount > cut ? ` · ${money(plan.amount - cut)} ${t('بستانکاری مشتری می‌شود', 'becomes customer credit')}` : ''}`
+    : mode === 'refund' ? `${t('به مشتری برگردانده می‌شود', 'Goes back to the customer')}${coverage.settled < plan.amount ? ` · ⚠️ ${t('روی این فاکتور فقط', 'only')} ${money(coverage.settled)} ${t('دریافت ثبت شده', 'was received on this invoice')}` : ''}`
+      : t('در حساب مشتری بستانکار می‌ماند', 'Stays as customer credit');
+  box.innerHTML = `${t('مبلغ مرجوعی', 'Return amount')}: <strong>${money(plan.amount)}</strong><br>${result}`;
+}
+
+async function saveInvoiceReturn(id) {
+  if (_invoiceSubmitting || !_teamPerm('payments')) return;
+  const t = _invoiceText;
+  const invoice = (_db.invoices || []).find(row => row.id === id && row.status === 'final');
+  if (!invoice) return;
+  const plan = _invoiceReturnPlan(invoice);
+  if (plan.error || !plan.lines.length) return showToast(plan.error || t('تعداد مرجوعی دست‌کم یک قلم را بنویس', 'Enter a return quantity for at least one item'), 'error');
+  const settlement = document.querySelector('input[name="inv-ret-mode"]:checked')?.value;
+  const request = { id, return_id: _invoiceReturnId, settlement, date_jalali: formatJalali(...todayJalali()),
+    reason: document.getElementById('inv-ret-reason')?.value.trim() || '', lines: plan.lines.map(({ line, quantity }) => ({ line, quantity })),
+    ...(settlement === 'refund' ? { method: document.getElementById('inv-ret-method')?.value, account_id: document.getElementById('inv-ret-account')?.value || null } : {}) };
+  _invoiceSubmitting = true;
+  const button = document.querySelector('#modals .modal-actions .btn-primary');
+  if (button) button.disabled = true;
+  try {
+    if (settlement === 'refund' && _invoiceCoverage(invoice).settled < plan.amount &&
+        !await tpConfirm(t('روی این فاکتور کمتر از این مبلغ دریافت ثبت شده. با عودت وجه، مشتری به همان اندازه بدهکارتر می‌شود. ادامه می‌دهید؟', 'Less than this was received on the invoice. Refund anyway?'), { danger: false, okText: t('بله، عودت شود', 'Refund') })) return;
+    await _syncToServer();
+    const result = await _requestInvoiceAction('return', request);
+    await _acceptInvoiceAction(result);
+    if (_reconcileStudentPaymentReminders(invoice.student_id)) _save(true, { urgent: true });
+    showToast(t(`مرجوعی ${fmt(result.return.amount)} ${invoice.currency} ثبت شد ✓`, 'Return recorded ✓'), 'success');
+    await openInvoiceDetail(id);
+  } catch (error) {
+    showToast(error.message === 'offline' ? t('برای ثبت مرجوعی فاکتور، اتصال اینترنت لازم است', 'Connect to record a return') : _invoiceError(error), 'error');
+  } finally {
+    _invoiceSubmitting = false;
+    if (button?.isConnected) button.disabled = false;
+  }
+}
+
+async function cancelInvoiceReturn(id, returnId) {
+  if (_invoiceSubmitting || !_teamPerm('payments')) return;
+  const t = _invoiceText;
+  const invoice = (_db.invoices || []).find(row => row.id === id && row.status === 'final');
+  const entry = invoice?.returns?.find(row => row.id === returnId && !row.cancelled_at);
+  if (!entry) return;
+  if (entry.refunded && !_canRefundMoney()) return showToast(_invoiceError(new Error('invoice_refund_owner_only')), 'error');
+  _invoiceSubmitting = true;
+  try {
+    const money = `${fmt(entry.refunded || entry.amount)} ${invoice.currency}`;
+    const effect = entry.refunded
+      ? t(`ثبت عودت وجه ${money} هم حذف می‌شود؛ اگر این پول واقعاً به مشتری داده شده، لغو نکنید.`, `The ${money} refund is removed too. Do not cancel if the money was really paid out.`)
+      : t(`${money} دوباره به حساب مشتری برمی‌گردد.`, `${money} goes back on the customer’s account.`);
+    if (!await tpConfirm(t(`مرجوعی ${fmt(entry.number)} لغو شود؟ کالاها دوباره فروخته‌شده حساب و از انبار کم می‌شوند. ${effect}`, `Cancel return ${entry.number}? The items count as sold again and leave the stock. ${effect}`),
+      { danger: true, okText: t('بله، لغو شود', 'Cancel return'), cancelText: t('بازگشت', 'Back') })) return;
+    await _syncToServer();
+    await _acceptInvoiceAction(await _requestInvoiceAction('cancel-return', { id, return_id: returnId }));
+    showToast(t('مرجوعی لغو شد ✓', 'Return cancelled ✓'), 'success');
+    await openInvoiceDetail(id);
+  } catch (error) {
+    showToast(error.message === 'offline' ? t('برای لغو مرجوعی، اتصال اینترنت لازم است', 'Connect to cancel a return') : _invoiceError(error), 'error');
+  } finally { _invoiceSubmitting = false; }
 }
 
 async function openInvoiceVoid(id) {
@@ -48753,6 +49024,7 @@ async function deleteInvoice(id) {
         stockMoves = _stockSyncRef('invoice', invoice.id, [], {
           reason: 'sale', date_jalali: invoice.date_jalali, refCreatedAt: invoice.finalized_at || invoice.created_at, note: 'حذف فاکتور',
         });
+        stockMoves.push(..._undoInvoiceReturnStock(invoice, 'حذف فاکتور'));
       }
       await _reloadBusinessFirstPagesFromServer(['invoices', 'packages', 'payments', 'reminders']);
     } else if (!isDraft) {
@@ -48778,7 +49050,7 @@ function _invoiceQuantityLabel(row, escaped = true) {
   const unit = row.unit === 'count' ? _invoiceText('عدد', 'pcs')
     : row.unit === 'kg' ? _invoiceText('کیلو', 'kg') : (row.unit_label || '');
   const display = new Intl.NumberFormat(_getAppLanguage() === 'en' ? 'en' : 'fa', { maximumFractionDigits: 3 });
-  const label = [display.format(Number(invoiceQuantityThousandths(row.quantity) || 0n) / 1000), unit].filter(Boolean).join(' ');
+  const label = [display.format(Number(invoiceQuantityThousandths(row.sale_return ? -row.quantity : row.quantity) || 0n) / 1000), unit].filter(Boolean).join(' ');
   return escaped ? escapeHtml(label) : label;
 }
 
@@ -49466,7 +49738,8 @@ function _invoicePublicView(invoice, coverage, logo = '') {
       ...(Number(invoice.discount) > 0 ? [[t('تخفیف کل', 'Invoice discount'), money(invoice.discount)]] : []),
       [t('مبلغ نهایی', 'Final total'), money(invoice.total_amount)],
       ...(invoice.status === 'final' ? [[t('دریافت‌شده', 'Received'), money(coverage.settled)],
-        [t('مانده', 'Balance'), money(Number(invoice.total_amount || 0) - coverage.settled)]] : [])],
+        ...(coverage.returned > 0 ? [[t('مرجوعی', 'Returned'), money(coverage.returned)]] : []),
+        [t('مانده', 'Balance'), money(Number(invoice.total_amount || 0) - coverage.settled - (coverage.returned || 0))]] : [])],
     description: invoice.description || '', footer: brand.footer || '',
   };
 }
@@ -50115,7 +50388,7 @@ function _findSameOrderPackages(pkg, allPackages = null) {
   if (!pkg) return [];
   const list = Array.isArray(allPackages) ? allPackages : (_db?.packages || []);
   if (pkg.invoice_id) {
-    const matched = list.filter(x => x && String(x.invoice_id) === String(pkg.invoice_id));
+    const matched = list.filter(x => x && !x.sale_return && String(x.invoice_id) === String(pkg.invoice_id));
     return (matched.length ? matched : [pkg]).slice().sort((a, b) => Number(a.id) - Number(b.id));
   }
   if (pkg.sale_group_id) {
@@ -50207,6 +50480,11 @@ function _buildSaleOrderReceiptData(pkg) {
   };
 }
 
+// بیرون دادن پول از صندوق یا حساب فقط با صاحب حساب است؛ همکار مبلغ را بستانکاری یا کسر از مانده ثبت می‌کند.
+function _canRefundMoney() {
+  return !_teamAccessSession();
+}
+
 function _computeSaleReturnPlan(pkg, rawReturnQty, mode = 'exchange') {
   if (!pkg) return null;
   const oldQty = _packageQuantity(pkg);
@@ -50266,7 +50544,7 @@ function openSaleReturnModal(pkgId) {
   const pkg = (_db.packages || []).find(x => Number(x.id) === Number(pkgId));
   if (!pkg) { showToast('فروش پیدا نشد', 'error'); return; }
   if (pkg.invoice_id) {
-    showToast('این فروش داخل فاکتور قطعی است؛ از جزئیات فاکتور (ابطال) اقدام کنید', 'info');
+    showToast('این فروش داخل فاکتور قطعی است؛ در صفحه فاکتور «↩ مرجوعی کالا» را بزنید', 'info');
     if (typeof openInvoiceDetail === 'function') void openInvoiceDetail(pkg.invoice_id);
     return;
   }
@@ -50303,14 +50581,15 @@ function openSaleReturnModal(pkgId) {
           <input type="radio" name="ret-mode" value="exchange" checked onchange="_onSaleReturnFormChange(${Number(pkgId)})">
           <span><strong>🔄 تعویض با کالای دیگر</strong><small>مبلغ به عنوان اعتبار می‌ماند و بلافاصله فرم فروش جدید برای انتخاب کالای جایگزین باز می‌شود</small></span>
         </label>
-        <label class="sale-ret-mode">
+        ${_canRefundMoney() ? `<label class="sale-ret-mode">
           <input type="radio" name="ret-mode" value="refund" onchange="_onSaleReturnFormChange(${Number(pkgId)})">
           <span><strong>💵 استرداد وجه نقد / کارت به مشتری</strong><small>مبلغ مرجوعی از حساب مالی انتخابی کسر و به مشتری برگردانده می‌شود</small></span>
-        </label>
+        </label>` : ''}
         <label class="sale-ret-mode">
           <input type="radio" name="ret-mode" value="credit" onchange="_onSaleReturnFormChange(${Number(pkgId)})">
           <span><strong>💳 ماندن به عنوان اعتبار در حساب مشتری</strong><small>مبلغ به عنوان بستانکاری برای خریدهای بعدی مشتری می‌ماند</small></span>
         </label>
+        ${_canRefundMoney() ? '' : '<span class="tp-field-hint">پس دادن پول به مشتری فقط با مدیر است.</span>'}
       </div>
       <div class="form-group full" id="ret-refund-account-box" hidden>
         <div class="form-grid">
@@ -50341,6 +50620,7 @@ async function saveSaleReturn(pkgId) {
   const pkg = (_db.packages || []).find(x => Number(x.id) === Number(pkgId));
   if (!pkg || pkg.invoice_id) return;
   const mode = document.querySelector('input[name="ret-mode"]:checked')?.value || 'exchange';
+  if (mode === 'refund' && !_canRefundMoney()) { showToast('پس دادن پول به مشتری فقط با مدیر است', 'error'); return; }
   const plan = _computeSaleReturnPlan(pkg, document.getElementById('ret-qty')?.value, mode);
   if (!plan) { showToast('تعداد مرجوعی معتبر نیست', 'error'); return; }
   const reason = (document.getElementById('ret-reason')?.value || '').trim();
@@ -50449,6 +50729,7 @@ function _invoiceQuickShareMessage(invoice, coverage) {
   lines.push(`${t('مبلغ کل', 'Total')}: ${_moneyLabel(invoice.total_amount || 0, invoice.currency)}`);
   if (invoice.status === 'final' && coverage) {
     if (Number(coverage.settled || 0) > 0) lines.push(`${t('پرداخت‌شده', 'Paid')}: ${_moneyLabel(coverage.settled, invoice.currency)}`);
+    if (Number(coverage.returned || 0) > 0) lines.push(`${t('مرجوعی', 'Returned')}: ${_moneyLabel(coverage.returned, invoice.currency)}`);
     if (Number(coverage.uncovered || 0) > 0) lines.push(`${t('مانده قابل پرداخت', 'Balance due')}: ${_moneyLabel(coverage.uncovered, invoice.currency)}`);
     else if (Number(invoice.total_amount || 0) > 0) lines.push(t('وضعیت: تسویه کامل ✓', 'Status: Paid in full ✓'));
   }
@@ -50514,9 +50795,9 @@ function printInvoiceThermalReceipt(invoiceId) {
       total_amount: Number(l.net ?? ((Number(l.quantity || 1) * Number(l.unit_price || 0)) - Number(l.discount || 0))),
     })),
     discount: Number(inv.discount || 0) + Number(inv.line_discount || 0),
-    total: Number(inv.total_amount || 0),
+    total: Number(inv.total_amount || 0) - (cov.returned || 0),
     paid: Number(cov.settled || 0),
-    publicNote: inv.description || '',
+    publicNote: [inv.description, cov.returned > 0 ? `مرجوعی: ${fmt(cov.returned)} ${inv.currency} از جمع کم شده` : ''].filter(Boolean).join(' · '),
   });
 }
 

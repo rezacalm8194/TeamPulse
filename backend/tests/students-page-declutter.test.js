@@ -100,7 +100,7 @@ test('tools group discover, Excel, columns and bulk follow-up with their actual 
   const handlers = {};
   const sheet = {
     classList: { add() {} },
-    addEventListener() {}, remove() {},
+    addEventListener() {}, remove() {}, querySelector: () => null,
     querySelectorAll() {
       return [...this.innerHTML.matchAll(/data-stu-tool="(\d+)"/g)].map(([, index]) => ({
         dataset: { stuTool: index },

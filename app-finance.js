@@ -3848,7 +3848,7 @@ function salesSummaryFigures(has = null) {
   };
   for (const row of _db.packages || []) {
     const total = (Number(row.total_amount) || 0) + (Number(row.initial_cost) || 0);
-    if (total && inMonth(row.start_date)) { add(figures.sales, row.currency, total); figures.rows.sales++; }
+    if (total && inMonth(row.start_date)) { add(figures.sales, row.currency, total); if (!row.sale_return) figures.rows.sales++; }
   }
   for (const row of _db.payments || []) {
     if (Number(row.amount) && _receiptState(row) === 'settled' && inMonth(row.date_jalali)) { add(figures.receipts, row.currency, Number(row.amount)); figures.rows.receipts++; }
@@ -3919,7 +3919,7 @@ function _dailyRegisterDatePredicate(range, refJalali = null) {
   }
   if (range === 'month') {
     const prefix = `${ty}/${String(tm).padStart(2, '0')}`;
-    return { label: 'این ماه', sub: prefix, match: d => String(d || '').startsWith(prefix) };
+    return { label: 'این ماه', sub: prefix, match: d => Math.floor(_jalaliKey(d) / 100) === Math.floor(todayKey / 100) }; // تاریخ ذخیره‌شده رقم فارسی دارد
   }
   return { label: 'امروز', sub: todayStr, match: d => _jalaliKey(d) === todayKey };
 }
@@ -3993,6 +3993,18 @@ function _computeDailyRegisterReport(range = 'today', refJalali = null) {
     addItemStat(label, _packageQuantity(p), Number(p.total_amount || 0), p.type_id);
   }
 
+  // مرجوعی فاکتورها به تاریخ مرجوعی از فروش و سود همین بازه کم می‌شود؛ فاکتور روز فروش عوض نمی‌شود.
+  let returnsTotal = 0;
+  let returnsCount = 0;
+  const seenReturns = new Set();
+  for (const p of _db.packages || []) {
+    if (!p?.sale_return || !isMain(p.currency) || !scope.match(p.start_date)) continue;
+    returnsTotal -= Math.round(Number(p.total_amount || 0));
+    if (!seenReturns.has(p.invoice_return_id)) { seenReturns.add(p.invoice_return_id); returnsCount += 1; }
+    addItemStat(ptById.get(String(p.type_id))?.label || p.type_label, _packageQuantity(p), Number(p.total_amount || 0), p.type_id);
+  }
+  salesTotal -= returnsTotal;
+
   // 2) دریافتی‌ها و تفکیک روش پرداخت
   const payments = (_db.payments || []).filter(p => p && isMain(p.currency) && scope.match(p.date_jalali || p.date));
   let receivedTotal = 0;
@@ -4047,7 +4059,7 @@ function _computeDailyRegisterReport(range = 'today', refJalali = null) {
     .map(([label, amount]) => ({ label, amount, pct: receivedTotal > 0 ? Math.round((amount / receivedTotal) * 100) : 0 }))
     .sort((a, b) => b.amount - a.amount || methodOrder.indexOf(a.label) - methodOrder.indexOf(b.label));
   const accounts = [...accountTotals.entries()].map(([name, amount]) => ({ name, amount })).sort((a, b) => b.amount - a.amount);
-  const topItems = [...itemStats.values()].sort((a, b) => b.total - a.total || b.qty - a.qty).slice(0, 5);
+  const topItems = [...itemStats.values()].filter(it => it.qty > 0).sort((a, b) => b.total - a.total || b.qty - a.qty).slice(0, 5);
 
   const netRegister = receivedTotal - refundTotal - expenseTotal;
   const creditOrUnpaid = Math.max(0, salesTotal - receivedTotal);
@@ -4062,6 +4074,8 @@ function _computeDailyRegisterReport(range = 'today', refJalali = null) {
     cur: mainCur,
     salesTotal,
     salesCount,
+    returnsTotal,
+    returnsCount,
     receivedTotal,
     refundTotal,
     pendingChequeTotal,
@@ -4089,6 +4103,7 @@ function _dailyRegisterPlainText(r) {
     `بازه: ${r.label} (${r.dateSub})`,
     '──────────',
     `فروش کل (${fa(r.salesCount)} سفارش): ${fmt(r.salesTotal)} ${r.cur}`,
+    r.returnsTotal > 0 ? `مرجوعی فاکتور (${fa(r.returnsCount)} مورد، از فروش کم شده): ${fmt(r.returnsTotal)} ${r.cur}` : '',
     `وصولی نقد و کارت: ${fmt(r.receivedTotal)} ${r.cur}`,
     r.pendingChequeTotal > 0 ? `چک دریافتی در جریان (${fa(r.pendingChequeCount)} فقره): ${fmt(r.pendingChequeTotal)} ${r.cur}` : '',
     r.refundTotal > 0 ? `استرداد مرجوعی: ${fmt(r.refundTotal)} ${r.cur}` : '',
@@ -4117,6 +4132,7 @@ h1{font-size:14px;text-align:center;margin:0 0 2px}.sub{text-align:center;font-s
 <div class="sub">${e(r.label)} · ${e(r.dateSub)}</div>
 <div class="sec">
   <div class="row"><span>فروش کل (${fa(r.salesCount)} سفارش):</span><strong>${fmt(r.salesTotal)} ${e(r.cur)}</strong></div>
+  ${r.returnsTotal > 0 ? `<div class="row"><span>مرجوعی فاکتور (${fa(r.returnsCount)}، کم شده):</span><span>${fmt(r.returnsTotal)} ${e(r.cur)}</span></div>` : ''}
   <div class="row"><span>وصولی نقد و کارت:</span><strong>${fmt(r.receivedTotal)} ${e(r.cur)}</strong></div>
   ${r.pendingChequeTotal > 0 ? `<div class="row"><span>چک در جریان (${fa(r.pendingChequeCount)}):</span><span>${fmt(r.pendingChequeTotal)} ${e(r.cur)}</span></div>` : ''}
   ${r.refundTotal > 0 ? `<div class="row"><span>استرداد مرجوعی:</span><span>−${fmt(r.refundTotal)} ${e(r.cur)}</span></div>` : ''}
@@ -4128,14 +4144,291 @@ ${r.topItems.length ? `<div class="sec"><h2>پرفروش‌ترین‌ها</h2>$
 </body></html>`;
 }
 
+// ── «فروش‌های باز» در بستن صندوق و تسویه سریع از فهرست فروش‌ها ──
+// کلید هر ردیف: s + شناسه فروش (اقلام یک سبد با هم) یا i + شناسه فاکتور.
+const _OPEN_SALE_METHODS = ['کارت‌خوان', 'کارت‌به‌کارت', 'نقدی'];
+const _OPEN_SALE_PARTS = ['students', 'packages', 'payments', 'invoices', 'reminders'];
+let _openSaleBusy = false;
+let _openSaleToast = null;
+
+function _openSaleKey(sale) {
+  if (!sale?.invoice_id) return `s${Number(sale?.id)}`;
+  return /^[\w-]+$/.test(sale.invoice_id) ? `i${sale.invoice_id}` : '';
+}
+
+function _openSaleMembers(key) {
+  const id = String(key).slice(1);
+  const rows = _db.packages || [];
+  if (String(key)[0] === 'i') return rows.filter(row => String(row.invoice_id || '') === id && !row.sale_return);
+  const lead = rows.find(row => String(row.id) === id && !row.invoice_id);
+  if (!lead?.sale_group_id) return lead ? [lead] : [];
+  return rows.filter(row => !row.invoice_id && row.sale_group_id === lead.sale_group_id && String(row.student_id) === String(lead.student_id) &&
+    _moneyCurrency(row.currency) === _moneyCurrency(lead.currency));
+}
+
+// مانده یک فروش یا فاکتور پس از کسر چک در جریان، و سهم هر قلم از دریافت. اگر چیزی نمانده باشد null.
+function _openSaleState(key) {
+  const members = _openSaleMembers(key);
+  const states = members.map(_saleLeft);
+  const known = states.filter(Boolean);
+  if (!known.length) return null;
+  const round = amount => Math.round(amount * 100) / 100;
+  const lead = members[0];
+  const invoice = lead.invoice_id ? (_db.invoices || []).find(row => String(row.id) === String(lead.invoice_id)) : null;
+  const left = known.reduce((sum, state) => sum + state.left, 0);
+  // چک یک فاکتور چندقلمی به خود فاکتور وصل است، نه به یک قلم.
+  const pending = invoice ? _invoiceCoverage(invoice).pending : known.reduce((sum, state) => sum + state.pending, 0);
+  const need = round(left - pending);
+  if (!(need > 0)) return null;
+  const parts = [];
+  if (lead.invoice_id) parts.push({ package_id: lead.id, amount: need });
+  else {
+    let rest = need;
+    members.forEach((sale, i) => {
+      const amount = states[i] ? round(Math.min(rest, Math.max(0, states[i].left - states[i].pending))) : 0;
+      if (amount > 0) { parts.push({ package_id: sale.id, amount }); rest = round(rest - amount); }
+    });
+  }
+  const due = String(invoice?.due_date_jalali || members.map(_packagePaymentDueDate).find(Boolean) || '');
+  return { key: String(key), members, states, invoice, invoiceId: lead.invoice_id || '', student_id: lead.student_id, currency: _moneyCurrency(lead.currency),
+    need, pending: round(pending), due, date: String(lead.start_date || lead.date_jalali || lead.date || ''), parts };
+}
+
+// همه فروش‌ها و فاکتورهای باز یک بازه؛ اول آن‌هایی که سررسید هم ندارند. «مانده اول دوره» فروش آن روز نیست.
+function _dailyRegisterOpenSales(scope) {
+  const seen = new Set();
+  const rows = [];
+  for (const sale of _db.packages || []) {
+    if (!sale || sale.opening_balance || sale.sale_return || !scope.match(sale.start_date || sale.date_jalali || sale.date)) continue;
+    const key = _openSaleKey(sale);
+    if (!key || seen.has(key)) continue;
+    const state = _openSaleState(key);
+    (state?.members || [sale]).forEach(row => seen.add(_openSaleKey(row)));
+    if (state) rows.push(state);
+  }
+  rows.sort((a, b) => !!a.due - !!b.due || b.need - a.need);
+  const totals = new Map();
+  rows.forEach(row => totals.set(row.currency, (totals.get(row.currency) || 0) + row.need));
+  return { rows, undecided: rows.filter(row => !row.due).length,
+    total: [...totals].sort(([a], [b]) => (b === _mainCurrency()) - (a === _mainCurrency())).map(([currency, sum]) => _moneyLabel(sum, currency)).join(' + ') };
+}
+
+function _openSaleCustomer(state) {
+  const customer = (_db.students || []).find(row => String(row.id) === String(state.student_id));
+  return [customer?.name, customer?.lname].filter(Boolean).join(' ') || 'مشتری';
+}
+
+function _openSaleItemName(sale) {
+  return sale.type_name || sale.type_label || (_db.package_types || []).find(row => String(row.id) === String(sale.type_id))?.label || 'کالا/خدمت';
+}
+
+function _openSaleTitle(state) {
+  const names = state.members.map(_openSaleItemName);
+  const items = names.slice(0, 2).join('، ') + (names.length > 2 ? ` و ${fa(names.length - 2)} قلم دیگر` : '');
+  return state.invoiceId ? `${_invoiceNumber(state.invoice?.number ?? state.members[0].invoice_number)} · ${items}` : items;
+}
+
+function _openSaleRowHtml(state) {
+  const invoicesOn = !state.invoiceId || _moduleEnabled('invoices');
+  const settle = _OPEN_SALE_METHODS.map(method =>
+    `<button type="button" class="btn btn-ghost btn-sm dreg-open-pay" onclick="settleOpenSale('${state.key}','${method}','register')">✓ ${method}</button>`).join('');
+  return `<div class="dreg-open-row${state.due ? ' has-due' : ''}">
+    <div class="dreg-open-head">
+      <div class="dreg-open-who"><strong>${escapeHtml(_openSaleCustomer(state))}</strong><small>${escapeHtml(_openSaleTitle(state))} · ${escapeHtml(DateService.disp(state.date) || '')}</small></div>
+      <div class="dreg-open-left"><strong>${_moneyLabel(state.need, state.currency)}</strong>${
+        state.due ? `<small>نسیه · سررسید ${escapeHtml(DateService.disp(state.due))}</small>` : '<span class="sale-undecided">بلاتکلیف</span>'}${
+        state.pending > 0 ? `<small>+ چک در جریان ${_moneyLabel(state.pending, state.currency)}</small>` : ''}</div>
+    </div>
+    <div class="dreg-open-actions">
+      <span class="dreg-open-group" role="group" aria-label="تسویه کامل مانده">${settle}</span>
+      ${!state.due && invoicesOn ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openOpenSaleDue('${state.key}')">نسیه است</button>` : ''}
+      ${invoicesOn ? `<button type="button" class="btn btn-ghost btn-sm" onclick="returnOpenSale('${state.key}')">↩ مرجوع / ابطال</button>` : ''}
+    </div>
+  </div>`;
+}
+
+function _dailyRegisterOpenHtml(open) {
+  if (!open.rows.length) return '';
+  const first = open.rows.slice(0, 30);
+  const more = open.rows.slice(30);
+  return `<div class="detail-section dreg-open" id="dreg-open">
+    <h3>⚠️ فروش‌ها و فاکتورهای باز این روز (نیازمند تعیین تکلیف)</h3>
+    <div class="dreg-open-sum"><span>${fa(open.rows.length)} مورد${open.undecided < open.rows.length ? ` · ${fa(open.undecided)} بلاتکلیف` : ''}</span><span>جمع مانده <strong>${open.total}</strong></span></div>
+    <p class="tp-field-hint">اگر مشتری کارت کشیده یا نقد داده، روش را بزن؛ دریافت کامل به تاریخ همان فروش ثبت می‌شود.</p>
+    ${first.map(_openSaleRowHtml).join('')}
+    ${more.length ? `<details class="dreg-open-more"><summary>نمایش ${fa(more.length)} مورد دیگر</summary>${more.map(_openSaleRowHtml).join('')}</details>` : ''}
+  </div>`;
+}
+
+function _canSettleOpenSales() {
+  if (_teamPerm('payments')) return true;
+  showToast('دسترسی ثبت دریافت ندارید', 'error');
+  return false;
+}
+
+// مانده باید از همه فروش‌ها و دریافت‌ها حساب شود تا پولی دو بار ثبت نشود؛ نسخه کامل روی دستگاه بدون اینترنت هم کافی است.
+async function _openSaleDataReady() {
+  try { await _ensureCompleteBusinessParts(_OPEN_SALE_PARTS); } catch (e) {}
+  if (_OPEN_SALE_PARTS.every(key => _businessPartCompleteAndFresh(key)) || _tpLocalPartsWhole(_OPEN_SALE_PARTS)) return true;
+  await tpAlert('فروش‌ها و دریافت‌ها هنوز کامل بارگذاری نشده؛ اتصال را بررسی کن و دوباره امتحان کن.');
+  return false;
+}
+
+// صفحه پشت پنجره و خود گزارش با عددهای تازه. اگر کاربر گزارش را بسته باشد دوباره باز نمی‌شود.
+async function _refreshAfterOpenSale(from, force = false) {
+  if (currentPage === 'payments') await renderPayments(currentStudentAccountSearch());
+  else if (from === 'register') await renderPage();
+  if (from !== 'register' || !(force || document.getElementById('dreg-report'))) return;
+  const top = document.querySelector('#modals .modal-body')?.scrollTop || 0;
+  await openDailyRegisterModal(_dailyRegisterRange);
+  const body = document.querySelector('#modals .modal-body');
+  if (body && !force) body.scrollTop = top;
+}
+
+async function settleOpenSale(key, method, from = 'list') {
+  if (_openSaleBusy || !_OPEN_SALE_METHODS.includes(method) || !_canSettleOpenSales()) return;
+  _openSaleBusy = true;
+  try {
+    if (!await _openSaleDataReady()) return;
+    const state = _openSaleState(key);
+    if (!state) {
+      showToast('این فروش دیگر مانده‌ای ندارد', 'info');
+      return await _refreshAfterOpenSale(from);
+    }
+    const today = formatJalali(...todayJalali());
+    const date = _jalaliKey(state.date) && _jalaliKey(state.date) <= _jalaliKey(today) ? state.date : today;
+    const amount = `${fmt(state.need)} ${state.currency}`;
+    // در فهرست، فروش می‌تواند قدیمی باشد؛ تاریخ دریافت پیش از ثبت گفته می‌شود.
+    if (from === 'list' && !await tpConfirm(`دریافت کامل ${amount} از «${_openSaleCustomer(state)}» با ${method}، به تاریخ همان فروش (${DateService.disp(date)}) ثبت شود؟ اگر پول امروز رسیده، «دریافت» را بزن.`,
+      { danger: false, okText: 'ثبت دریافت' })) return;
+    const accountId = _pickDefaultFinancialAccountId(method, state.currency) || null;
+    const reminders = (_db.reminders || []).filter(row => String(row.student_id) === String(state.student_id)).map(row => ({ row, before: { ...row } }));
+    const dues = state.members.map(row => ({ row, before: row.payment_due_date }));
+    const ids = [];
+    for (const part of state.parts) {
+      const saved = await window.api.payments.add({ student_id: state.student_id, package_id: part.package_id, amount: part.amount,
+        currency: state.currency, date, method, account_id: accountId, note: from === 'register' ? 'تسویه سریع در بستن صندوق' : 'تسویه سریع از فهرست فروش' });
+      if (saved?.id != null) ids.push(saved.id);
+    }
+    await _refreshAfterOpenSale(from);
+    const unlinked = !accountId && (_db.financial_accounts || []).length ? ' (بدون حساب مالی)' : '';
+    _openSaleToast?.remove(); // چند تسویه پشت هم نباید دکمه‌های پایین صفحه را بپوشاند
+    _openSaleToast = _tpShowActionToast(`${amount} با ${method} ثبت شد ✓${unlinked}`, 'بازگردانی', () => _undoOpenSaleReceipts({ ids, reminders, dues, from }));
+  } finally {
+    _openSaleBusy = false;
+  }
+}
+
+// دریافت‌ها حذف می‌شوند و یادآوری‌ای که با همین دریافت بسته یا جلو رفته بود به حال قبل برمی‌گردد.
+async function _undoOpenSaleReceipts({ ids, reminders, dues, from }) {
+  for (const id of ids) await window.api.payments.delete(id);
+  const now = new Date().toISOString();
+  for (const { row, before } of dues) {
+    if (row.payment_due_date === before) continue;
+    Object.assign(row, { payment_due_date: before, updated_at: now });
+    if (!row.invoice_id) _enqueueDurableBusinessDelta('packages', row, 'upsert');
+  }
+  for (const { row, before } of reminders) {
+    if (row.done === before.done && row.due_date_jalali === before.due_date_jalali) continue;
+    Object.assign(row, { done: before.done, due_date_jalali: before.due_date_jalali, notified_levels: before.notified_levels || [], updated_at: now });
+    _enqueueDurableBusinessDelta('reminders', row, 'upsert');
+  }
+  _save(true, { urgent: true });
+  showToast('دریافت برگردانده شد', 'success');
+  await _refreshAfterOpenSale(from);
+}
+
+async function openOpenSaleDue(key) {
+  if (!_canSettleOpenSales()) return;
+  const state = _openSaleState(key);
+  if (!state) return _refreshAfterOpenSale('register');
+  const today = formatJalali(...todayJalali());
+  const [week, month] = [7, 30].map(days => _invoiceDueFromDate(today, days));
+  const choice = await _tpDialog({
+    title: 'نسیه است — سررسید پرداخت',
+    message: `${_openSaleCustomer(state)} · مانده ${fmt(state.need)} ${state.currency}`,
+    buttons: [
+      { label: `۷ روز دیگر (${DateService.disp(week)})`, value: week, primary: true },
+      { label: `۳۰ روز دیگر (${DateService.disp(month)})`, value: month },
+      { label: 'انتخاب تاریخ…', value: 'pick' },
+      { label: 'انصراف', value: 'cancel' },
+    ],
+    extraClass: 'tp-dialog-menu',
+  });
+  if (!choice || choice === 'cancel') return;
+  if (choice !== 'pick') return saveOpenSaleDue(key, choice);
+  openModal('سررسید پرداخت', `<p class="tp-field-hint">${escapeHtml(_openSaleCustomer(state))} · ${escapeHtml(_openSaleTitle(state))}</p>
+    <div class="form-group">${calendarDateFieldHtml('open-sale-due', week, 'سررسید پرداخت', false)}</div>`, [
+    { label: 'ثبت سررسید', cls: 'btn-primary', action: `saveOpenSaleDue('${state.key}')` },
+    { label: 'بازگشت', cls: 'btn-ghost', action: `openDailyRegisterModal('${_dailyRegisterRange}')` },
+  ]);
+  initDatePickers();
+}
+
+async function saveOpenSaleDue(key, date = '') {
+  if (_openSaleBusy || !_canSettleOpenSales()) return;
+  const due = String(date || readCalendarDateField('open-sale-due') || '').trim();
+  _openSaleBusy = true;
+  try {
+    if (!await _openSaleDataReady()) return;
+    const state = _openSaleState(key);
+    if (!state || state.due) {
+      showToast(state ? 'این فروش از قبل سررسید دارد' : 'این فروش دیگر مانده‌ای ندارد', 'info');
+      return await _refreshAfterOpenSale('register', true);
+    }
+    if (!_jalaliKey(due) || _jalaliKey(due) < _jalaliKey(state.date)) return showToast('سررسید باید یک تاریخ معتبر و بعد از تاریخ فروش باشد', 'error');
+    if (state.invoiceId) {
+      // فاکتور قطعی روی سرور قفل است؛ فقط خود سرور می‌تواند سررسیدِ خالی را پر کند.
+      try {
+        await _syncToServer();
+        const result = await _requestInvoiceAction('set-due', { id: state.invoiceId, due_date_jalali: due });
+        await _acceptInvoiceAction(result);
+        for (const row of _openSaleMembers(key)) row.payment_due_date = result.invoice.due_date_jalali;
+        _save(false, { scheduleServerSync: false });
+      } catch (error) {
+        return showToast(error.message === 'offline' ? 'برای ثبت سررسید فاکتور قطعی، اتصال اینترنت لازم است' : _invoiceError(error), 'error');
+      }
+    } else {
+      for (const [i, sale] of state.members.entries()) {
+        if (!(state.states[i]?.left > 0)) continue;
+        await window.api.packages.update({ id: sale.id, total_amount: sale.total_amount, ...(sale.unit_price != null ? { unit_price: sale.unit_price } : {}), payment_due_date: due });
+      }
+    }
+    showToast(`نسیه با سررسید ${DateService.disp(due)} ثبت شد ✓`, 'success');
+    await _refreshAfterOpenSale('register', true);
+  } finally {
+    _openSaleBusy = false;
+  }
+}
+
+async function returnOpenSale(key) {
+  if (!_canSettleOpenSales()) return;
+  const state = _openSaleState(key);
+  if (!state) return _refreshAfterOpenSale('register');
+  let saleId = state.members[0].id;
+  if (!state.invoiceId && state.members.length > 1) {
+    const choice = await _tpDialog({ title: 'کدام قلم مرجوع شده؟', extraClass: 'tp-dialog-menu', buttons: [
+      ...state.members.map(row => ({ label: `${_openSaleItemName(row)} × ${fa(_packageQuantity(row))}`, value: String(row.id) })),
+      { label: 'انصراف', value: 'cancel' }] });
+    if (!choice || choice === 'cancel') return;
+    saleId = Number(choice);
+  }
+  const range = _dailyRegisterRange;
+  window._tpPendingModalBack = { label: 'بازگشت به بستن صندوق', fn: () => openDailyRegisterModal(range) };
+  if (state.invoiceId) await openInvoiceDetail(state.invoiceId);
+  else openSaleReturnModal(saleId);
+}
+
 async function openDailyRegisterModal(range = 'today') {
   if (typeof _teamPerm === 'function' && !_teamPerm('payments') && !_teamPerm('dashboard')) {
     showToast('دسترسی گزارش صندوق ندارید', 'error');
     return;
   }
   _dailyRegisterRange = ['today', 'yesterday', 'week', 'month'].includes(range) ? range : 'today';
-  await _ensureCompleteBusinessParts(['packages', 'payments', 'expenses', 'invoices', 'purchases']);
+  const canSettle = typeof _teamPerm !== 'function' || _teamPerm('payments');
+  await _ensureCompleteBusinessParts(['packages', 'payments', 'expenses', 'invoices', 'purchases', ...(canSettle ? ['students'] : [])]);
   const r = _computeDailyRegisterReport(_dailyRegisterRange);
+  const openSalesHtml = canSettle ? _dailyRegisterOpenHtml(_dailyRegisterOpenSales(_dailyRegisterDatePredicate(_dailyRegisterRange))) : '';
   _dailyRegisterLastReport = r;
   const canSeeProfit = typeof _canViewFinanceMargin === 'function' ? _canViewFinanceMargin() : (typeof _teamCanSeeFinanceAmounts !== 'function' || _teamCanSeeFinanceAmounts());
   const profitCardHtml = canSeeProfit && r.hasProfitData
@@ -4166,17 +4459,18 @@ async function openDailyRegisterModal(range = 'today') {
     : '<div class="tp-field-hint">هنوز فروشی در این بازه ثبت نشده است.</div>';
 
   openModal('🧾 بستن صندوق و گزارش روزانه', `
-    <div class="dreg-top-bar">
+    <div class="dreg-top-bar" id="dreg-report">
       <div class="chip-bar" role="group" aria-label="بازه گزارش صندوق">${chips}</div>
       <span class="dreg-date-badge">${escapeHtml(r.dateSub)}</span>
     </div>
     <div class="dreg-kpi-grid">
-      <div class="dreg-kpi"><span>فروش کل</span><strong>${fmt(r.salesTotal)} <small>${escapeHtml(r.cur)}</small></strong><em>${fa(r.salesCount)} سفارش</em></div>
+      <div class="dreg-kpi"><span>فروش کل</span><strong>${fmt(r.salesTotal)} <small>${escapeHtml(r.cur)}</small></strong><em>${fa(r.salesCount)} سفارش${r.returnsTotal > 0 ? ` · پس از کسر ${fmt(r.returnsTotal)} مرجوعی` : ''}</em></div>
       <div class="dreg-kpi is-green"><span>وصولی نقد و کارت</span><strong>${fmt(r.receivedTotal)} <small>${escapeHtml(r.cur)}</small></strong><em>دریافتی قطعی</em></div>
       <div class="dreg-kpi is-amber"><span>چک در جریان / نسیه</span><strong>${fmt(r.pendingChequeTotal || r.creditOrUnpaid)} <small>${escapeHtml(r.cur)}</small></strong><em>${r.pendingChequeCount ? `${fa(r.pendingChequeCount)} چک در جریان` : 'مانده فروش این بازه'}</em></div>
       <div class="dreg-kpi ${r.netRegister >= 0 ? 'is-net' : 'is-red'}"><span>خالص دخل صندوق</span><strong>${fmt(r.netRegister)} <small>${escapeHtml(r.cur)}</small></strong><em>${r.expenseTotal || r.refundTotal ? `پس از کسر ${fmt(r.expenseTotal + r.refundTotal)}` : 'بدون هزینه/استرداد'}</em></div>
       ${profitCardHtml}
     </div>
+    ${openSalesHtml}
     <div class="detail-section">
       <h3>💳 تفکیک روش دریافت</h3>
       <div class="dreg-mix-list">${methodsHtml}</div>
@@ -4246,16 +4540,18 @@ async function _fillSalesSummary() {
 }
 
 // «تسویه» or what is left, on each single sale. Filled with the summary, once the receipts are here.
-function saleStateHtml(sale, { left, pending, late }) {
+function saleStateHtml(sale, { left, pending, late, undecided }) {
   const t = _invoiceText;
   if (left <= 0) return `<span class="invoice-state invoice-state-settled">${t('تسویه', 'Paid')}</span>`;
   if (pending >= left) return `<span class="invoice-state invoice-state-cheque">${t('چک در جریان', 'Pending cheque')}</span>`;
-  return `<button type="button" class="sale-receive${late ? ' is-late' : ''}" onclick="openSaleReceipt(${Number(sale.id)})">
-    <span>${t('مانده', 'Left')} ${_moneyLabel(left - pending, sale.currency)}</span><b>${t('دریافت', 'Receive')}</b></button>${pending > 0
+  const key = _teamPerm('payments') ? _openSaleKey(sale) : '';
+  return `${undecided ? `<span class="sale-undecided" title="${t('نه دریافتی دارد، نه چک، نه سررسید', 'No receipt, cheque or due date')}">${t('بلاتکلیف', 'Undecided')}</span> ` : ''}<button type="button" class="sale-receive${late ? ' is-late' : ''}" onclick="openSaleReceipt(${Number(sale.id)})">
+    <span>${t('مانده', 'Left')} ${_moneyLabel(left - pending, sale.currency)}</span><b>${t('دریافت', 'Receive')}</b></button>${key
+      ? ` <button type="button" class="sale-quick-settle" onclick="settleOpenSale('${key}','کارت‌خوان')">${t('✓ تسویه کارت‌خوان', '✓ Paid by POS')}</button>` : ''}${pending > 0
       ? ` <small class="receipt-pending">+ ${t('چک در جریان', 'pending cheque')} ${_moneyLabel(pending, sale.currency)}</small>` : ''}`;
 }
 
-// What is left on a sale: { left, pending cheques, late }. Null when it owes nothing by nature: no
+// What is left on a sale: { left, pending cheques, late, undecided }. Undecided: nothing received, no cheque and no due date. Null when it owes nothing by nature: no
 // price, charged from a later date, or no customer. Each customer is worked out once per currency
 // and kept until the sales or receipts change (_studentRelMaps is rebuilt then), a minute at most.
 function _saleLeft(sale) {
@@ -4275,11 +4571,14 @@ function _saleLeft(sale) {
     const customer = cache.customers.get(String(sale.student_id));
     for (const { p, left } of customer ? _saleBalances(customer, currency) : []) {
       const due = _jalaliKey(_packagePaymentDueDate(p));
-      states.set(String(p.id), { left, pending: 0, late: left > 0 && due > 0 && due < cache.today });
+      states.set(String(p.id), { left, pending: 0, late: left > 0 && due > 0 && due < cache.today,
+        undecided: left > 0 && !due && !p.invoice_id && !p.opening_balance && left >= (Number(p.total_amount) || 0) + (Number(p.initial_cost) || 0) });
     }
     for (const payment of _rowsForStudent('payments', sale.student_id)) {
       const state = states.get(String(payment.package_id ?? ''));
-      if (state && _receiptState(payment) === 'pending' && _moneyCurrency(payment.currency) === currency) state.pending += Number(payment.cheque.amount) || 0;
+      if (!state || _moneyCurrency(payment.currency) !== currency) continue;
+      if (_receiptState(payment) === 'pending') state.pending += Number(payment.cheque.amount) || 0;
+      if (_receiptState(payment) === 'pending' || Number(payment.amount) > 0) state.undecided = false;
     }
     cache.done.set(key, states);
   }
@@ -4290,12 +4589,14 @@ function _saleLeft(sale) {
 const _saleFilters = {
   open: state => state.left > 0,
   overdue: state => state.late && state.left > state.pending,
+  undecided: state => state.undecided,
   settled: state => state.left <= 0,
 };
 function _saleRowMatches(row, filter) {
   const states = (row.invoiceRows || row.saleGroupRows || [row]).map(_saleLeft).filter(Boolean);
   if (!states.length) return false;
-  return filter === 'settled' ? states.every(_saleFilters.settled) : states.some(_saleFilters[filter]);
+  // A basket with a receipt or cheque on any of its lines is not undecided.
+  return filter === 'settled' || filter === 'undecided' ? states.every(_saleFilters[filter]) : states.some(_saleFilters[filter]);
 }
 
 function _setSaleFilter(filter) {
@@ -4309,7 +4610,7 @@ function saleFilterChipsHtml(rows) {
   const active = _saleFilters[window._saleFilter] ? window._saleFilter : 'all';
   const counts = { all: rows.length };
   for (const key of Object.keys(_saleFilters)) counts[key] = rows.filter(row => _saleRowMatches(row, key)).length;
-  const labels = { all: t('همه', 'All'), open: t('تسویه‌نشده', 'Open'), overdue: t('سررسید گذشته', 'Overdue'), settled: t('تسویه', 'Paid') };
+  const labels = { all: t('همه', 'All'), open: t('تسویه‌نشده', 'Open'), undecided: t('بلاتکلیف', 'Undecided'), overdue: t('سررسید گذشته', 'Overdue'), settled: t('تسویه', 'Paid') };
   return Object.keys(labels).filter(key => key === 'all' || key === active || counts[key]).map(key =>
     `<button type="button" class="chip ${key === active ? 'active' : ''}" aria-pressed="${key === active}" onclick="_setSaleFilter('${key}')">${labels[key]} ${fmt(counts[key])}</button>`).join('');
 }
@@ -4352,8 +4653,8 @@ function _fillSaleStates() {
       const combined = {
         left: states.reduce((a, s) => a + (Number(s.left) || 0), 0),
         pending: states.reduce((a, s) => a + (Number(s.pending) || 0), 0),
-        overdue: states.some(s => s.overdue),
-        due: states.find(s => s.overdue)?.due || states.find(s => s.due)?.due || '',
+        late: states.some(s => s.late),
+        undecided: states.every(s => s.undecided),
       };
       const lead = members.find((_, idx) => states[idx]?.left > 0) || members[0];
       put(slot, saleStateHtml(lead, combined));
@@ -4635,7 +4936,7 @@ function _invoiceListRows(invoices, payments, todayKey) {
       ...(byInvoice.get(String(invoice.id)) || []),
     ]);
     const coverage = _invoiceCoverage(invoice, receipts);
-    const remaining = Math.max(0, Number(invoice.total_amount || 0) - coverage.settled);
+    const remaining = Math.max(0, Number(invoice.total_amount || 0) - coverage.settled - (coverage.returned || 0));
     const due = jalaliKey(invoice.due_date_jalali);
     const state = !remaining ? 'settled'
       : !coverage.uncovered ? 'cheque'
@@ -4911,6 +5212,10 @@ function _paymentsHistoryShowAccountColumn(payments) {
 
 function _paymentHistoryPackageCell(p) {
   const pkgId = p?.package_id;
+  if (p?.invoice_return_id && _moduleEnabled('invoices') && /^[\w-]+$/.test(p.invoice_id)) {
+    const invoice = (_db.invoices || []).find(row => row.id === p.invoice_id);
+    return `<button type="button" class="invoice-open" onclick="openInvoiceDetail('${p.invoice_id}')">↩ ${_invoiceText('عودت وجه', 'Refund')} · ${invoice ? _invoiceNumber(invoice.number) : _invoiceText('فاکتور', 'Invoice')}</button>`;
+  }
   if (!pkgId && p?.allocations?.length && _moduleEnabled('invoices')) {
     const { shares, unallocated } = paymentAllocationParts(p);
     const invoices = new Map((_db.invoices || []).map(row => [String(row.id), row]));
@@ -5013,7 +5318,7 @@ function _groupPurchasesHistory(rows, allRows = rows) {
       if (seenInv.has(row.invoice_id)) return [];
       seenInv.add(row.invoice_id);
       const invoiceRows = invMembers.get(row.invoice_id);
-      return [{ ...row, invoiceRows, initial_cost: 0,
+      return [{ ...(invoiceRows.find(item => !item.sale_return) || row), invoiceRows, initial_cost: 0,
         total_amount: invoiceRows.reduce((total, item) => total + Number(item.total_amount || 0), 0) }];
     }
     if (row.sale_group_id) {
@@ -6046,6 +6351,12 @@ function reminderBalances(reminders, packages, payments) {
     if (!payment.cheque || Number(payment.cheque.status) === 1) sum.settled += Number(payment.amount) || 0;
     else if (Number(payment.cheque.status) === 0) sum.pending += Number(payment.cheque.amount) || 0;
   }
+  for (const row of packages) {
+    if (!row.sale_return || !(Number(row.invoice_credit) > 0)) continue;
+    const key = 'i' + row.invoice_id;
+    if (!received.has(key)) received.set(key, { settled: 0, pending: 0 });
+    received.get(key).settled += Number(row.invoice_credit);
+  }
   const result = new Map();
   const left = new Map();
   for (const reminder of [...reminders].sort((a, b) => jalaliKey(a.due_date_jalali) - jalaliKey(b.due_date_jalali))) {
@@ -6974,6 +7285,8 @@ function _partyTxPayWord(view) {
 }
 
 function _partyTxKindLabel(view, it) {
+  if (it.isReturn) return 'مرجوعی';
+  if (it.isRefund) return 'عودت وجه';
   if (it.kind === 'purchase') return view?.mode === 'supplier' ? 'خرید' : 'خرید';
   return _partyTxPayWord(view);
 }
@@ -6986,6 +7299,7 @@ function _partyTxCellText(view, it, key, cols) {
     case 'member': return it.memberName || '—';
     case 'kind': return _partyTxKindLabel(view, it);
     case 'item': {
+      if (it.isReturn && cols.includes('kind')) return _partyTxPublicDesc(it).replace(/^مرجوعی: /, ''); // ستون «نوع» خودش مرجوعی می‌گوید
       if (it.kind === 'purchase') return _partyTxPublicDesc(it) || '—';
       const base = it.payLabel || (view?.mode === 'supplier' ? 'پرداخت' : `${_partyTxPayWord(view)} وجه`);
       const extra = cols.includes('method') ? '' : it.methodText;
@@ -6998,8 +7312,9 @@ function _partyTxCellText(view, it, key, cols) {
       const v = it.kind === 'purchase' ? money(it.debit, it.currency) : money(it.credit, it.currency);
       return it.kind === 'payment' && !cols.includes('kind') ? `${v} (${_partyTxKindLabel(view, it)})` : v;
     }
-    case 'debit': return it.debit ? money(it.debit, it.currency) : '—';
-    case 'credit': return it.credit ? money(it.credit, it.currency) : '—';
+    // مرجوعی کالا در ستون بستانکار و عودت وجه در ستون بدهکار، نه عدد منفی در ستون مقابل
+    case 'debit': return it.isRefund ? money(-it.credit, it.currency) : it.debit && !it.isReturn ? money(it.debit, it.currency) : '—';
+    case 'credit': return it.isReturn ? money(-it.debit, it.currency) : it.credit && !it.isRefund ? money(it.credit, it.currency) : '—';
     case 'method': return it.kind === 'payment' ? (it.methodText || '—') : '—';
     case 'due': return it.kind === 'purchase' ? (DateService.disp(it.due) || it.due || '—') : '—';
     case 'running': return it.affectsBalance ? _partyTxBalanceText(view, it.running) : '—';
@@ -7012,7 +7327,7 @@ function _partyTxCellClass(it, key) {
   if (key === 'amount') return it.kind === 'purchase' ? 'tx-debit' : 'tx-credit';
   if (key === 'debit') return 'tx-debit';
   if (key === 'credit') return 'tx-credit';
-  if (key === 'kind') return `tx-kind ${it.kind === 'purchase' ? 'buy' : 'pay'}`;
+  if (key === 'kind') return `tx-kind ${(it.kind === 'purchase') !== !!(it.isReturn || it.isRefund) ? 'buy' : 'pay'}`;
   if (key === 'internal') return 'tx-internal-note-cell';
   if (key === 'running' || key === 'qty' || key === 'date' || key === 'due') return 'tx-nowrap';
   return '';
@@ -7274,7 +7589,7 @@ function _buildPartyTxItems(payload) {
     } else {
       const q = Number(p.quantity || 0);
       const up = Number(p.unit_price || 0);
-      if (q && up) qtyText = `${fa(q)} × ${money(up, currency)}`;
+      if (q && up) qtyText = `${fa(p.sale_return ? -q : q)} × ${money(up, currency)}`;
     }
     items.push({
       kind: 'purchase',
@@ -7282,7 +7597,8 @@ function _buildPartyTxItems(payload) {
       created_at: p.created_at || '',
       id: p.id,
       memberName: `${p.member?.name || p.name || ''} ${p.member?.lname || p.lname || ''}`.trim(),
-      title: p.type_label || (supplierMode ? 'خرید از تامین‌کننده' : 'خرید'),
+      ...(p.sale_return ? { isReturn: true } : {}),
+      title: p.sale_return ? `${p.type_label} (${_invoiceNumber(p.invoice_number)})` : p.type_label || (supplierMode ? 'خرید از تامین‌کننده' : 'خرید'),
       publicNote: supplierMode ? '' : String(p.public_note || '').trim(),
       note: p.note || '',
       invoiceNo: supplierMode ? String(p.invoice_no || '').trim() : '',
@@ -7307,7 +7623,8 @@ function _buildPartyTxItems(payload) {
       memberName: `${p.member?.name || p.name || ''} ${p.member?.lname || p.lname || ''}`.trim(),
       title: [payLabel, methodText].filter(Boolean).join(' · ')
         || (supplierMode ? 'پرداخت به تامین‌کننده' : 'دریافت'),
-      payLabel,
+      ...(p.invoice_return_id ? { isRefund: true } : {}),
+      payLabel: p.invoice_return_id ? 'عودت وجه مرجوعی' : payLabel,
       methodText,
       publicNote: '',
       note: p.note || '',
@@ -9389,6 +9706,12 @@ function _managerDeckSales(ref, previousStart, currentStart, currency) {
     row.sales += net;
     add(row, pkg, net, _packageQuantity(pkg));
   }
+  for (const back of _db.packages || []) {
+    const row = back?.sale_return && back.invoice_id && main(back) ? period(back.start_date) : null;
+    if (!row) continue;
+    row.sales += Number(back.total_amount || 0);
+    add(row, back, Number(back.total_amount || 0), _packageQuantity(back));
+  }
   for (const row of [current, previous]) {
     const base = row.missing ? row.pricedSales : row.sales;
     row.margin = base > 0 && row.priced ? 100 * (base - row.cost) / base : null;
@@ -9428,6 +9751,13 @@ function _managerDeckAging(ref, currency) {
     const key = pkg.invoice_id ? 'i' + pkg.invoice_id : 'p' + pkg.id;
     if (links.has(String(pkg.id))) continue;
     links.set(String(pkg.id), key);
+    if (pkg.sale_return) {
+      if (!main(pkg) || age(pkg.start_date) < 0) continue;
+      const sale = sales.get(key), own = sale ? Number(pkg.invoice_credit) || 0 : 0;
+      if (sale) sale.left -= own;
+      group(pkg.student_id).credit += -(Number(pkg.total_amount) || 0) - own;
+      continue;
+    }
     if (!pkg.invoice_id) addSale(key, pkg, Number(pkg.total_amount || 0) + Number(pkg.initial_cost || 0),
       _packagePaymentDueDate(pkg) || pkg.start_date || pkg.date_jalali || pkg.date);
   }

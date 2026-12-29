@@ -1,10 +1,11 @@
 'use strict';
 
-const { paymentAllocationParts, paymentInvoiceShare, detachPaymentInvoice } = require('../../app-allocations');
+const { paymentAllocationParts, paymentInvoiceShare, detachPaymentInvoice, invoiceReturnState, invoiceReturnAmount,
+  invoiceReturnedCredit } = require('../../app-allocations');
 const { randomUUID, createHash } = require('node:crypto');
 const { loadWorkspaceDocument, writeWorkspaceDocument } = require('./documentStore');
 const { upsertRows, deleteRows } = require('./businessStore');
-const { recordTeamInvoice } = require('./stockLedger');
+const { recordTeamInvoice, recordInvoiceReturn, undoInvoiceReturn } = require('./stockLedger');
 
 function invalid(code, status = 400) {
   throw Object.assign(new Error(code), { status });
@@ -290,6 +291,132 @@ function invoiceReceipts(data, invoice) {
     (!row.package_id && Array.isArray(row.allocations) && row.allocations.some(share => share?.invoice_id === String(invoice.id))));
 }
 
+const settledReceipt = row => !row.cheque || Number(row.cheque.status) === 1;
+
+// همان قاعده _invoiceCoverage در app.js: دریافت قطعی، چک در جریان و مرجوعیِ کم‌شده، مانده را می‌پوشانند.
+function invoiceBalance(data, invoice, main) {
+  let settled = 0, pending = 0;
+  for (const row of invoiceReceipts(data, invoice)) {
+    if ((row.currency || main) !== invoice.currency) continue;
+    if (settledReceipt(row)) settled += row.package_id ? Number(row.amount) || 0 : paymentInvoiceShare(row, invoice);
+    else if (Number(row.cheque.status) === 0) pending += paymentInvoiceShare(row, invoice);
+  }
+  const owed = Number(invoice.total_amount || 0) - settled - invoiceReturnedCredit(invoice);
+  return { owed: Math.max(0, owed), uncovered: Math.max(0, owed - pending) };
+}
+
+const RETURN_REFUND_METHODS = ['کارت‌به‌کارت', 'کارت‌خوان', 'نقدی'];
+
+// مرجوعی بخشی از یک فاکتور قطعی. فاکتور، شماره و ردیف‌های فروشش دست نمی‌خورند؛ برای هر قلم یک ردیف فروش منفی به تاریخ مرجوعی ساخته می‌شود.
+function returnInvoiceLines(db, storageKey, data, invoice, input, actorId, now) {
+  if (!/^[\w-]{16,100}$/.test(input.return_id || '')) invalid('invalid_invoice_request');
+  invoice.returns ||= [];
+  const done = invoice.returns.find(row => row.id === input.return_id);
+  if (done) return { invoice, return: done };
+  const main = data.meta?.mainCurrency || 'تومان';
+  const state = invoiceReturnState(invoice);
+  const seen = new Set();
+  const lines = (Array.isArray(input.lines) ? input.lines : []).map(row => {
+    const line = invoice.lines[row?.line];
+    if (!Number.isInteger(row?.line) || !line || seen.has(row.line)) invalid('invalid_invoice_return_line');
+    seen.add(row.line);
+    const thousandths = invoiceQuantityThousandths(row.quantity, line.unit);
+    if (thousandths === null) invalid('invalid_invoice_quantity');
+    const quantity = Number(thousandths) / 1000;
+    if (quantity > state[row.line].remaining) invalid('invoice_return_too_many', 409);
+    return { line: row.line, type_id: line.type_id, name: line.name || '', unit: line.unit, unit_label: line.unit_label || '',
+      quantity, amount: integer(invoiceReturnAmount(line, state[row.line], quantity)) };
+  });
+  if (!lines.length) invalid('invalid_invoice_return_line');
+  const amount = integer(lines.reduce((sum, row) => sum + row.amount, 0));
+  const reason = typeof input.reason === 'string' ? input.reason.trim().slice(0, 500) : '';
+  const today = invoiceDate(input.date_jalali, true);
+  const date_jalali = today < invoice.date_jalali ? invoice.date_jalali : today;
+  const settlement = input.settlement;
+  if (!['deduct', 'credit', 'refund'].includes(settlement)) invalid('invalid_invoice_return_settlement');
+  const { uncovered } = invoiceBalance(data, invoice, main);
+  if (settlement === 'deduct' && amount && !uncovered) invalid('invoice_return_no_balance', 409);
+  const deducted = settlement === 'deduct' ? Math.min(amount, Math.floor(uncovered)) : 0;
+  const entry = { id: input.return_id, number: invoice.returns.length + 1, date_jalali, reason, settlement, amount, deducted,
+    credited: settlement === 'refund' ? 0 : amount - deducted, refunded: settlement === 'refund' ? amount : 0,
+    lines, created_by: actorId, created_at: now };
+
+  data.payments ||= [];
+  let refund = null;
+  if (entry.refunded) {
+    if (!RETURN_REFUND_METHODS.includes(input.method)) invalid('invalid_invoice_payment_method');
+    const account = (data.financial_accounts || []).find(row => sameId(row.id, input.account_id));
+    if (input.account_id != null && input.account_id !== '' && (!account || (account.currency || main) !== invoice.currency)) invalid('invalid_invoice_account');
+    // پولی که اصلاً دریافت نشده قابل عودت نیست.
+    const received = data.payments.reduce((sum, row) => sameId(row.student_id, invoice.student_id) &&
+      (row.currency || main) === invoice.currency && settledReceipt(row) ? sum + (Number(row.amount) || 0) : sum, 0);
+    if (entry.refunded > received) invalid('invoice_refund_exceeds_receipts', 409);
+    refund = { id: nextRowId(data, 'payments'), invoice_id: invoice.id, invoice_return_id: entry.id, student_id: invoice.student_id,
+      package_id: null, amount: -entry.refunded, account_id: account?.id ?? null, currency: invoice.currency, date_jalali, method: input.method,
+      note: `عودت وجه مرجوعی فاکتور ${invoice.number}${reason ? ` — ${reason}` : ''}`, created_at: now, updated_at: now };
+    data.payments.push(refund);
+    entry.payment_id = refund.id;
+  }
+
+  let left = deducted;
+  data.packages ||= [];
+  const packages = lines.map(row => {
+    const invoice_credit = Math.min(left, row.amount);
+    left -= invoice_credit;
+    return { id: nextRowId(data, 'packages'), sale_return: true, invoice_id: invoice.id, invoice_number: invoice.number, invoice_return_id: entry.id,
+      invoice_credit, student_id: invoice.student_id, type_id: row.type_id, type_label: 'مرجوعی: ' + row.name, unit: row.unit, unit_label: row.unit_label,
+      quantity: -row.quantity, unit_price: Math.round(row.amount / row.quantity), total_amount: -row.amount, currency: invoice.currency, defer_until_due: false,
+      start_date: date_jalali, payment_due_date: '', note: reason, updated_at: now, created_at: now };
+  });
+  data.packages.push(...packages);
+  invoice.returns.push(entry);
+  invoice.updated_at = now;
+  recordInvoiceReturn(data, invoice, entry);
+
+  const options = { authoritative: true };
+  const reminder = (data.reminders || []).find(row => sameId(row.invoice_id, invoice.id) && !row.done);
+  if (reminder && !invoiceBalance(data, invoice, main).owed) {
+    Object.assign(reminder, { done: true, updated_at: now });
+    entry.closed_reminder = true;
+    upsertRows(db, storageKey, 'reminders', [reminder], options);
+  }
+  upsertRows(db, storageKey, 'packages', packages, options);
+  if (refund) upsertRows(db, storageKey, 'payments', [refund], options);
+  upsertRows(db, storageKey, 'invoices', [invoice], options);
+  const { etag } = writeWorkspaceDocument(db, storageKey, data);
+  return { invoice, return: entry, etag, nextIds: data._nextId };
+}
+
+// لغو مرجوعیِ اشتباه: ردیف‌های مرجوعی، عودت وجه و حرکت انبارش با هم برمی‌گردند؛ خود سند با تاریخ لغو در تاریخچه فاکتور می‌ماند.
+function cancelInvoiceReturn(db, storageKey, data, invoice, input, actorId, now, canRefund) {
+  const entry = (invoice.returns || []).find(row => row.id === input.return_id);
+  if (!entry) invalid('invoice_return_not_found', 404);
+  if (entry.cancelled_at) return { invoice, return: entry };
+  if (entry.refunded && !canRefund) invalid('invoice_refund_owner_only', 403);
+  const mine = row => sameId(row.invoice_id, invoice.id) && row.invoice_return_id === entry.id;
+  data._deletedItems ||= {};
+  for (const key of ['packages', 'payments']) {
+    const ids = (data[key] || []).filter(mine).map(row => row.id);
+    if (!ids.length) continue;
+    data._deletedItems[key] ||= {};
+    for (const id of ids) data._deletedItems[key][id] = now;
+    data[key] = data[key].filter(row => !mine(row));
+    deleteRows(db, storageKey, key, ids);
+  }
+  Object.assign(entry, { cancelled_at: now, cancelled_by: actorId });
+  invoice.updated_at = now;
+  undoInvoiceReturn(data, invoice, entry);
+  const options = { authoritative: true };
+  const reminder = entry.closed_reminder && (data.reminders || []).find(row => sameId(row.invoice_id, invoice.id) && row.done);
+  if (reminder && invoiceBalance(data, invoice, data.meta?.mainCurrency || 'تومان').owed) {
+    Object.assign(reminder, { done: false, notified_levels: [], updated_at: now });
+    upsertRows(db, storageKey, 'reminders', [reminder], options);
+  }
+  upsertRows(db, storageKey, 'invoices', [invoice], options);
+  const { etag } = writeWorkspaceDocument(db, storageKey, data);
+  return { invoice, return: entry, etag, nextIds: data._nextId };
+}
+
 function receiptRevision(receipts) {
   return JSON.stringify(receipts.map(row => ({
     id: row.id, package_id: row.package_id, amount: row.amount, cheque: row.cheque, allocations: row.allocations,
@@ -508,7 +635,7 @@ function resolveInvoiceProfileBranding(db, storageKey, profileId) {
   return { branding: snap, profile_id: 'default', profile_label: String(root.profile_label || '') };
 }
 
-function transactInvoice(db, storageKey, actorId, action, input, { recordStock = false } = {}) {
+function transactInvoice(db, storageKey, actorId, action, input, { recordStock = false, canRefund = true } = {}) {
   ensureInvoiceSchema(db);
   return db.transaction(() => {
     const data = loadWorkspaceDocument(db, storageKey)?.data;
@@ -578,7 +705,10 @@ function transactInvoice(db, storageKey, actorId, action, input, { recordStock =
       }
       data._deletedItems ||= {};
       data._deletedItems.packages ||= {};
-      for (const id of existing.package_ids) data._deletedItems.packages[id] = now;
+      // ردیف‌های مرجوعی هم با فاکتور می‌روند؛ وجه عودت‌شده در دریافت‌ها می‌ماند تا اعتبار مشتری درست بماند.
+      const packageIds = [...new Set([...existing.package_ids,
+        ...(data.packages || []).filter(row => sameId(row.invoice_id, existing.id)).map(row => row.id)])];
+      for (const id of packageIds) data._deletedItems.packages[id] = now;
       data.packages = (data.packages || []).filter(row => !sameId(row.invoice_id, existing.id));
       for (const row of data.reminders || []) {
         if (sameId(row.invoice_id, existing.id)) Object.assign(row, { done: true, updated_at: now });
@@ -588,9 +718,40 @@ function transactInvoice(db, storageKey, actorId, action, input, { recordStock =
       upsertRows(db, storageKey, 'payments', receipts, options);
       upsertRows(db, storageKey, 'reminders', (data.reminders || []).filter(row => sameId(row.invoice_id, existing.id)), options);
       upsertRows(db, storageKey, 'invoices', [existing], options);
-      deleteRows(db, storageKey, 'packages', existing.package_ids);
+      deleteRows(db, storageKey, 'packages', packageIds);
       const { etag } = writeWorkspaceDocument(db, storageKey, data);
       return { invoice: existing, etag };
+    }
+    if (action === 'return') {
+      if (existing?.status !== 'final') invalid('invoice_not_final', 409);
+      if (input.settlement === 'refund' && !canRefund) invalid('invoice_refund_owner_only', 403);
+      return returnInvoiceLines(db, storageKey, data, existing, input, actorId, now);
+    }
+    if (action === 'cancel-return') {
+      if (existing?.status !== 'final') invalid('invoice_not_final', 409);
+      return cancelInvoiceReturn(db, storageKey, data, existing, input, actorId, now, canRefund);
+    }
+    // سررسید فاکتور قطعی فقط وقتی خالی است پر می‌شود («نسیه است» در بستن صندوق)؛ باقی فاکتور عوض نمی‌شود.
+    if (action === 'set-due') {
+      if (existing?.status !== 'final') invalid('invoice_not_final', 409);
+      const due = invoiceDate(input.due_date_jalali, true);
+      if (existing.due_date_jalali === due) return { invoice: existing };
+      if (existing.due_date_jalali) invalid('invoice_due_already_set', 409);
+      if (due < existing.date_jalali) invalid('invalid_invoice_date');
+      const packages = (data.packages || []).filter(row => sameId(row.invoice_id, existing.id));
+      for (const row of packages) Object.assign(row, { payment_due_date: due, updated_at: now });
+      data.reminders ||= [];
+      const reminder = { id: nextRowId(data, 'reminders'), invoice_id: existing.id, student_id: existing.student_id,
+        title: 'فاکتور ' + existing.number, kind: 'payment', amount: existing.total_amount, currency: existing.currency,
+        due_date: due, due_date_jalali: due, done: !invoiceBalance(data, existing, data.meta?.mainCurrency || 'تومان').owed, updated_at: now };
+      data.reminders.push(reminder);
+      Object.assign(existing, { due_date_jalali: due, reminder_id: reminder.id, updated_at: now });
+      const options = { authoritative: true };
+      upsertRows(db, storageKey, 'packages', packages, options);
+      upsertRows(db, storageKey, 'reminders', [reminder], options);
+      upsertRows(db, storageKey, 'invoices', [existing], options);
+      const { etag } = writeWorkspaceDocument(db, storageKey, data);
+      return { invoice: existing, etag, nextIds: data._nextId };
     }
     if (action === 'delete') {
       if (!existing) return { deleted: true, id: input.id };

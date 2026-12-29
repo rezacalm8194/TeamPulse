@@ -1073,19 +1073,21 @@ router.post('/:accountId/invoice-actions', auth, async (req, res) => {
   const isOwner = req.user.id === targetId;
   if (!isOwner) {
     const grant = getTeamGrant(req, targetId, workspace.workspaceId);
-    if (!['quote', 'final', 'logo', 'profiles'].includes(action) || !grant || !teamWritableCollections(grant.permissions).includes('invoices')) {
+    if (!['quote', 'final', 'set-due', 'return', 'cancel-return', 'logo', 'profiles'].includes(action) || !grant || !teamWritableCollections(grant.permissions).includes('invoices')) {
       return res.status(403).json({ error: 'forbidden' });
     }
   }
   try {
     const result = await withPersistLock(workspace.storageKey, () =>
-      transactInvoice(db, workspace.storageKey, req.user.id, action, req.body, { recordStock: !isOwner }));
+      transactInvoice(db, workspace.storageKey, req.user.id, action, req.body, { recordStock: !isOwner, canRefund: isOwner })); // پول پس دادن فقط با مدیر
     // A teammate may have finalized this invoice: the owner's app needs those stock moves
     // before it records or reverses anything for it.
     const stockRefInvoice = result.invoice || result.deleted_invoice;
     if (isOwner && ['final', 'void'].includes(stockRefInvoice?.status)) {
       const { stock_moves: moves } = loadDocumentParts(db, workspace.storageKey, ['stock_moves']).data;
-      result.stock_moves = (moves || []).filter(row => row?.ref_type === 'invoice' && String(row.ref_id) === String(stockRefInvoice.id));
+      const returnIds = new Set((stockRefInvoice.returns || []).map(row => String(row.id)));
+      result.stock_moves = (moves || []).filter(row => (row?.ref_type === 'invoice' && String(row.ref_id) === String(stockRefInvoice.id)) ||
+        (row?.ref_type === 'invoice_return' && returnIds.has(String(row.ref_id))));
     }
     return res.json(result);
   } catch (error) {

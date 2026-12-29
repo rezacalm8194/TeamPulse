@@ -71,6 +71,14 @@ test('_pickDefaultFinancialAccountId matches method type and currency safely', (
   assert.equal(vm.runInContext("_pickDefaultFinancialAccountId('نقدی', 'دلار')", sb), '5');
   assert.equal(vm.runInContext("_pickDefaultFinancialAccountId('نقدی', 'یورو')", sb), '');
 
+  // کارت‌به‌کارت: اول بانک هم‌ارز، و فقط اگر بانکی نبود کارت‌خوان
+  const pick = method => { sb.method = method; return vm.runInContext("_pickDefaultFinancialAccountId(method, 'تومان')", sb); };
+  const spellings = ['کارت‌به‌کارت', 'کارت به کارت', 'کارت‌ به ‌کارت', 'card to card'];
+  assert.deepEqual(spellings.map(pick), ['2', '2', '2', '2']);
+  sb._db.financial_accounts = sb._db.financial_accounts.filter(row => row.id !== 2); // فقط بانک دلاری مانده
+  assert.deepEqual(spellings.map(pick), ['3', '3', '3', '3']);
+  assert.equal(pick('کارت‌خوان'), '3');
+
   sb._db.financial_accounts = [];
   assert.equal(vm.runInContext("_pickDefaultFinancialAccountId('نقدی', 'تومان')", sb), '');
 });

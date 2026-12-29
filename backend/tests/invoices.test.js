@@ -220,6 +220,10 @@ test('HTTP invoice actions enforce team access, serialize concurrent requests an
   assert.notEqual(results[0].data.invoice.number, results[2].data.invoice.number);
   const invoice = results[0].data.invoice;
   assert.equal((await request('can-sell', '/invoice-actions', 'POST', { action: 'void', id: invoice.id })).status, 403);
+  // «نسیه است» با دسترسی دریافت مجاز است، ولی سررسیدی که هست عوض نمی‌شود.
+  const setDue = id => request(id, '/invoice-actions', 'POST', { action: 'set-due', id: invoice.id, due_date_jalali: '1405/12/01' });
+  assert.equal((await setDue('cannot-sell')).status, 403);
+  assert.equal((await setDue('can-sell')).status, 409);
 
   const loaded = loadWorkspaceDocument(db, workspace);
   const changedId = invoice.package_ids[0];
