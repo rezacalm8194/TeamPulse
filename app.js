@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp5c679f1c4e';
+const TP_ASSET_V = 'tp76fdd50b5c';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpfbe18a666f','app-allocations.js':'tp339563950f','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tp7c5339f7be','app-finance.js':'tp8f2e8b9dc9','app-guide.js':'tpf6bc863a5b','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp568e283e28','app-suppliers.js':'tp70d54f4a91','app-todos.js':'tp8b2fe30293','app.css':'tpe4b2796ab7','i18n-en.js':'tpd9a54f2f41','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpfbe18a666f','app-allocations.js':'tp339563950f','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tp7c5339f7be','app-finance.js':'tp8f2e8b9dc9','app-guide.js':'tpf6bc863a5b','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp568e283e28','app-suppliers.js':'tp70d54f4a91','app-todos.js':'tp8b2fe30293','app.css':'tp62838f54d7','i18n-en.js':'tpd9a54f2f41','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -17673,9 +17673,72 @@ function _npKindOf(pt) {
   return '';
 }
 
+let _npPriceTierOverride = '';
+
+function _hasAnyPartnerPrice() {
+  return _packageTypesList().some(pt => _pkgTypePrice(pt?.partner_price) > 0);
+}
+
+function _npActivePriceTier(fallbackStudentId = '') {
+  if (_npPriceTierOverride === 'partner' || _npPriceTierOverride === 'retail') return _npPriceTierOverride;
+  const sid = document.getElementById('np-student-id')?.value || fallbackStudentId || '';
+  return typeof _saleCustomerPriceTier === 'function' ? _saleCustomerPriceTier(sid) : 'retail';
+}
+
+function _syncNpPriceTierToggle(tier) {
+  const active = tier === 'partner' ? 'partner' : 'retail';
+  document.querySelectorAll('#np-price-tier-toggle .tp-tier-btn').forEach(btn => {
+    btn.classList.toggle('is-active', btn.dataset.tier === active);
+  });
+}
+
+function _npApplyPriceTierToUi(tier) {
+  const active = tier === 'partner' ? 'partner' : 'retail';
+  _syncNpPriceTierToggle(active);
+  const products = new Map(_packageTypesList().map(pt => [String(pt.id), pt]));
+  let changed = false;
+  document.querySelectorAll('#np-svc-list .np-svc-row').forEach(row => {
+    const typeId = row.dataset.typeId;
+    const pt = products.get(String(typeId));
+    if (!pt) return;
+    const next = _pkgTypeEffectivePrice(pt, active);
+    const isPartnerApplied = active === 'partner' && _pkgTypePrice(pt.partner_price) > 0;
+    const tag = row.querySelector('.np-svc-price-tag');
+    if (tag) {
+      tag.textContent = next ? `${fmt(next)} ${_curLabel()}` : '';
+      tag.classList.toggle('is-partner', isPartnerApplied);
+    } else if (next) {
+      const addIc = row.querySelector('.np-svc-add-ic');
+      if (addIc) {
+        addIc.insertAdjacentHTML('beforebegin', `<span class="np-svc-price-tag${isPartnerApplied ? ' is-partner' : ''}">${fmt(next)} ${escapeHtml(_curLabel())}</span>`);
+      }
+    }
+    const amt = row.querySelector('.np-svc-amount');
+    if (!amt) return;
+    const prevAuto = Number(amt.dataset.autoPrice || 0);
+    const current = Number(enDigits(amt.value || '').replace(/[^\d.]/g, '') || 0);
+    const isChecked = !!row.querySelector('.np-svc-cb')?.checked;
+    if (!isChecked || !current || current === prevAuto) {
+      if (next !== current) {
+        amt.value = next ? fmt(next) : '';
+        changed = true;
+      }
+      amt.dataset.autoPrice = String(next || 0);
+    }
+  });
+  if (changed && typeof updateNewPurchaseSummary === 'function') updateNewPurchaseSummary();
+}
+
+function setNewPurchasePriceTier(tier) {
+  _npPriceTierOverride = tier === 'partner' ? 'partner' : 'retail';
+  _npApplyPriceTierToUi(_npPriceTierOverride);
+}
+
 function _npServiceRowHtml(pt, preset = {}, selectedId = '') {
   const on = selectedId && String(pt.id) === selectedId;
-  const catalogPrice = packageTypeDefaultPrice(pt.id);
+  const tier = typeof _npActivePriceTier === 'function' ? _npActivePriceTier(preset.student_id || '') : 'retail';
+  const catalogPrice = typeof _pkgTypeEffectivePrice === 'function' ? _pkgTypeEffectivePrice(pt, tier) : packageTypeDefaultPrice(pt.id);
+  const isPartnerApplied = tier === 'partner' && typeof _pkgTypePrice === 'function' && _pkgTypePrice(pt.partner_price) > 0;
   const price = on && Number(preset.amount) > 0 ? Number(preset.amount) : catalogPrice;
   const unitLabel = _pkgTypeUnitLabel(pt);
   const hint = _pkgTypeUnitHint(pt);
@@ -17683,7 +17746,7 @@ function _npServiceRowHtml(pt, preset = {}, selectedId = '') {
   const kindIcon = kind === 'product' ? '<span class="np-kind-ic" title="کالا">📦</span>'
     : (kind === 'service' ? '<span class="np-kind-ic" title="خدمت">✨</span>' : '');
   const skuTag = pt.sku ? `<span class="np-svc-sku" dir="ltr">${escapeHtml(pt.sku)}</span>` : '';
-  const priceTag = catalogPrice ? `<span class="np-svc-price-tag">${fmt(catalogPrice)} ${escapeHtml(_curLabel())}</span>` : '';
+  const priceTag = catalogPrice ? `<span class="np-svc-price-tag${isPartnerApplied ? ' is-partner' : ''}">${fmt(catalogPrice)} ${escapeHtml(_curLabel())}</span>` : '';
   return `
     <div class="np-svc-row${on ? ' is-on' : ''}${_packQty(pt) ? ' has-pack' : ''}" data-type-id="${pt.id}" data-label="${escapeHtml(pt.label || '')}" data-sku="${escapeHtml(pt.sku || '')}" data-barcode="${escapeHtml(pt.barcode || '')}" data-kind="${kind}">
       <label class="pkg-check${on ? ' checked' : ''}">
@@ -17792,9 +17855,17 @@ function _npSortedPackageTypes() {
 
 function newPurchaseServicePickerHtml(preset = {}) {
   _npKindFilter = '';
+  if (typeof _npPriceTierOverride !== 'undefined') _npPriceTierOverride = '';
   if (typeof _npLetterFilter !== 'undefined') _npLetterFilter = '';
   const selectedId = preset.type_id != null && preset.type_id !== '' ? String(preset.type_id) : '';
+  const initTier = typeof _npActivePriceTier === 'function' ? _npActivePriceTier(preset.student_id || '') : 'retail';
   const types = typeof _npSortedPackageTypes === 'function' ? _npSortedPackageTypes() : _packageTypesList();
+  const hasPartnerPrices = typeof _hasAnyPartnerPrice === 'function' && _hasAnyPartnerPrice();
+  const tierToggleHtml = hasPartnerPrices ? `
+    <div class="tp-tier-toggle" id="np-price-tier-toggle" role="group" aria-label="نرخ قیمت">
+      <button type="button" class="tp-tier-btn${initTier !== 'partner' ? ' is-active' : ''}" data-tier="retail" onclick="setNewPurchasePriceTier('retail')">عادی</button>
+      <button type="button" class="tp-tier-btn${initTier === 'partner' ? ' is-active' : ''}" data-tier="partner" onclick="setNewPurchasePriceTier('partner')">🤝 همکاری</button>
+    </div>` : '';
   const productCount = types.filter(pt => _npKindOf(pt) === 'product').length;
   const serviceCount = types.filter(pt => _npKindOf(pt) === 'service').length;
   const showKindFilter = productCount > 0 && types.length > productCount;
@@ -17832,6 +17903,7 @@ function newPurchaseServicePickerHtml(preset = {}) {
       <div class="np-step-head">
         <span class="np-step-badge">۲</span>
         <label class="form-label np-step-title">کالاها و خدمات این فروش *</label>
+        ${tierToggleHtml}
       </div>
       ${fastActionsHtml}
       ${kindFilterHtml}
@@ -17897,8 +17969,7 @@ function setNewPurchaseServiceChecked(typeId, checked, amount) {
   label?.classList.toggle('checked', !!checked);
   if (amt) {
     if (checked) {
-      const sid = document.getElementById('np-student-id')?.value || '';
-      const tier = typeof _saleCustomerPriceTier === 'function' ? _saleCustomerPriceTier(sid) : 'retail';
+      const tier = typeof _npActivePriceTier === 'function' ? _npActivePriceTier() : 'retail';
       const catalogPrice = packageTypeDefaultPrice(typeId, tier);
       const next = Number(amount) > 0 ? Number(amount) : catalogPrice;
       const prevAuto = Number(amt.dataset.autoPrice || 0);
@@ -18020,7 +18091,7 @@ async function _npScanPick(code, opts = {}) {
   let step = 1;
   if (_packQty(found)) {
     const row = document.querySelector(`#np-svc-list .np-svc-row[data-type-id="${found.id}"]`);
-    const tier = _saleCustomerPriceTier(document.getElementById('np-student-id')?.value || '');
+    const tier = typeof _npActivePriceTier === 'function' ? _npActivePriceTier() : _saleCustomerPriceTier(document.getElementById('np-student-id')?.value || '');
     step = await _askPackStep(found, row?.querySelector('.np-svc-cb')?.checked ? row : null, _pkgTypeEffectivePrice(found, tier));
     if (!step) return { cancelled: true };
   }
@@ -47047,8 +47118,18 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
   }
   _invoiceEditingId = savedDraft?.id || (row && !copy ? row.id : crypto.randomUUID());
   _invoiceSourceQuote = convert ? row.id : (!copy ? row?.source_quote_id || null : null);
+  _invoicePriceTierOverride = '';
   const t = _invoiceText;
   const fill = row || prefill;
+  const initInvoiceTier = typeof _saleCustomerPriceTier === 'function' ? _saleCustomerPriceTier(row?.student_id ?? customerId ?? '') : 'retail';
+  const invoiceTierBarHtml = (typeof _hasAnyPartnerPrice === 'function' && _hasAnyPartnerPrice()) ? `
+    <div class="invoice-lines-bar">
+      <span class="form-label">${t('اقلام فاکتور', 'Items')}</span>
+      <div class="tp-tier-toggle" id="invoice-price-tier-toggle" role="group" aria-label="${t('نرخ قیمت', 'Price tier')}">
+        <button type="button" class="tp-tier-btn${initInvoiceTier !== 'partner' ? ' is-active' : ''}" data-tier="retail" onclick="setInvoicePriceTier('retail')">${t('عادی', 'Retail')}</button>
+        <button type="button" class="tp-tier-btn${initInvoiceTier === 'partner' ? ' is-active' : ''}" data-tier="partner" onclick="setInvoicePriceTier('partner')">🤝 ${t('همکاری', 'Partner')}</button>
+      </div>
+    </div>` : '';
   const initialMethod = (!copy && row?.payment_method)
     ? ({ 'انتقال': 'کارت‌به‌کارت', 'کارت': 'کارت‌خوان' }[row.payment_method] || row.payment_method)
     : 'کارت‌به‌کارت';
@@ -47097,6 +47178,7 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
         </div>
       </div>
     </div>
+    ${invoiceTierBarHtml}
     <div id="invoice-lines" oninput="refreshInvoiceTotals()"></div>
     <button class="btn btn-ghost btn-sm" onclick="addInvoiceLine()">+ ${t('افزودن قلم', 'Add item')}</button>
     <button type="button" class="btn btn-ghost btn-sm tp-scan-btn" onclick="scanInvoiceBarcode()" title="${t('اسکن بارکد', 'Scan barcode')}" aria-label="${t('اسکن بارکد', 'Scan barcode')}">📷 ${t('بارکد', 'Barcode')}</button>
@@ -49355,7 +49437,12 @@ function _saleCustomerPriceTier(studentId) {
 }
 
 function _npRefreshAutoPricesForCustomer(studentId) {
+  if (_npPriceTierOverride) return;
   const tier = _saleCustomerPriceTier(studentId);
+  if (typeof _npApplyPriceTierToUi === 'function') {
+    _npApplyPriceTierToUi(tier);
+    return;
+  }
   let changed = false;
   document.querySelectorAll('#np-svc-list .np-svc-row.is-on').forEach(row => {
     const typeId = row.dataset.typeId;
@@ -49375,7 +49462,44 @@ function _npRefreshAutoPricesForCustomer(studentId) {
   if (changed && typeof updateNewPurchaseSummary === 'function') updateNewPurchaseSummary();
 }
 
+let _invoicePriceTierOverride = '';
+
+function _syncInvoicePriceTierToggle() {
+  const active = _invoiceActivePriceTier();
+  document.querySelectorAll('#invoice-price-tier-toggle .tp-tier-btn').forEach(btn => {
+    btn.classList.toggle('is-active', btn.dataset.tier === active);
+  });
+}
+
+function setInvoicePriceTier(tier) {
+  _invoicePriceTierOverride = tier === 'partner' ? 'partner' : 'retail';
+  _syncInvoicePriceTierToggle();
+  const products = new Map((_db.package_types || []).map(r => [String(r.id), r]));
+  let updated = false;
+  for (const fs of document.querySelectorAll('#invoice-lines fieldset')) {
+    if (fs.dataset.photoPrice) continue;
+    const typeId = fs.querySelector('[data-invoice-line="type_id"]')?.dataset.selected;
+    const pt = typeId ? products.get(String(typeId)) : null;
+    if (!pt || !_pkgTypePrice(pt.partner_price)) continue;
+    const priceInput = fs.querySelector('[data-invoice-line="unit_price"]');
+    if (!priceInput) continue;
+    const current = _invoiceInteger(priceInput.value);
+    const retailP = _pkgTypePrice(pt.price);
+    const partnerP = _pkgTypePrice(pt.partner_price);
+    const next = _pkgTypeEffectivePrice(pt, _invoicePriceTierOverride);
+    if (!current || current === retailP || current === partnerP) {
+      if (current !== next) {
+        priceInput.value = fmt(next);
+        updated = true;
+      }
+    }
+  }
+  if (updated) refreshInvoiceTotals();
+  _maybeShowInvoiceTierRefresh();
+}
+
 function _invoiceActivePriceTier() {
+  if (_invoicePriceTierOverride === 'partner' || _invoicePriceTierOverride === 'retail') return _invoicePriceTierOverride;
   const select = document.getElementById('invoice-profile');
   const group = document.getElementById('invoice-profile-group');
   const profiles = _invoiceProfilesCache.profiles || [];
@@ -49429,15 +49553,19 @@ function applyInvoicePriceTierToLines() {
 }
 
 function _syncInvoiceProfileToCustomer(studentId) {
+  _syncInvoicePriceTierToggle();
   if (_invoiceProfileManual) return;
   const select = document.getElementById('invoice-profile');
   const group = document.getElementById('invoice-profile-group');
-  if (!select || !group || group.hidden) return;
   const profiles = _invoiceProfilesCache.profiles || [];
-  if (profiles.length <= 1) return;
+  if (!select || !group || group.hidden || profiles.length <= 1) {
+    if (!_invoicePriceTierOverride) _maybeShowInvoiceTierRefresh();
+    return;
+  }
   const next = _matchInvoiceProfileForCustomer(studentId, profiles);
   if (select.value !== next) {
     select.value = next;
+    _syncInvoicePriceTierToggle();
     _maybeShowInvoiceTierRefresh();
     _applyInvoiceProfileDefaults(_invoiceActiveProfile(), { forceDue: true });
   }
@@ -49445,6 +49573,8 @@ function _syncInvoiceProfileToCustomer(studentId) {
 
 function onInvoiceProfileChange() {
   _invoiceProfileManual = true;
+  _invoicePriceTierOverride = '';
+  _syncInvoicePriceTierToggle();
   _maybeShowInvoiceTierRefresh();
   _applyInvoiceProfileDefaults(_invoiceActiveProfile(), { forceDue: true });
 }

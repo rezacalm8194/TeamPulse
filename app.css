@@ -2286,6 +2286,7 @@ body.modal-keyboard-open .settings-pane .modal-actions { position: static !impor
   margin-inline-start: auto; font-size: 11px; color: var(--text3);
   white-space: nowrap; font-variant-numeric: tabular-nums;
 }
+.np-svc-price-tag.is-partner { color: var(--green); font-weight: 700; }
 .np-svc-add-ic {
   display: inline-flex; align-items: center; justify-content: center;
   inline-size: 18px; block-size: 18px; border-radius: 5px; flex-shrink: 0;
@@ -2405,7 +2406,27 @@ input[type="date"]::-webkit-datetime-edit {
   padding: 12px; border-radius: 12px;
   background: var(--bg2); border: 1px solid var(--border2);
 }
-.np-step-head { display: flex; align-items: center; gap: 8px; }
+.np-step-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tp-tier-toggle {
+  margin-inline-start: auto;
+  display: inline-flex; align-items: center; gap: 2px;
+  padding: 2px; border-radius: 999px;
+  background: var(--bg2); border: 1px solid var(--border);
+}
+.tp-tier-btn {
+  border: none; background: transparent; color: var(--text2);
+  font-family: inherit; font-size: 11px; font-weight: 700;
+  padding-block: 4px; padding-inline: 10px; border-radius: 999px;
+  cursor: pointer; white-space: nowrap; transition: background .15s, color .15s;
+}
+.tp-tier-btn:hover { color: var(--text); }
+.tp-tier-btn.is-active { background: var(--accent); color: #fff; }
+.tp-tier-btn[data-tier="partner"].is-active { background: var(--green); color: #0b1410; }
+.invoice-lines-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin-block-start: 4px; margin-block-end: 6px;
+}
+.invoice-lines-bar .form-label { margin: 0; }
 .np-step-badge {
   display: inline-flex; align-items: center; justify-content: center;
   width: 22px; height: 22px; border-radius: 999px; flex-shrink: 0;
