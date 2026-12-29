@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpbdfe14e95a';
+const TP_ASSET_V = 'tpefa5f93b77';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp01d0f96f88','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tpdf09bf9fa4','app-finance.js':'tpe3b711df4a','app-guide.js':'tpdf0bf82f33','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp7f47a017e1','app-todos.js':'tp8b2fe30293','app.css':'tp28d8e00c48','i18n-en.js':'tpd9a54f2f41','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpfe77bcb4a7','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tpdf09bf9fa4','app-finance.js':'tpe3b711df4a','app-guide.js':'tp1cf3accc8b','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp7f47a017e1','app-todos.js':'tp8b2fe30293','app.css':'tp8372107098','i18n-en.js':'tpd9a54f2f41','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -17508,6 +17508,7 @@ function _npServiceRowHtml(pt, preset = {}, selectedId = '') {
   const kindIcon = kind === 'product' ? '<span class="np-kind-ic" title="کالا">📦</span>'
     : (kind === 'service' ? '<span class="np-kind-ic" title="خدمت">✨</span>' : '');
   const skuTag = pt.sku ? `<span class="np-svc-sku" dir="ltr">${escapeHtml(pt.sku)}</span>` : '';
+  const priceTag = catalogPrice ? `<span class="np-svc-price-tag">${fmt(catalogPrice)} ${escapeHtml(_curLabel())}</span>` : '';
   return `
     <div class="np-svc-row${on ? ' is-on' : ''}${_packQty(pt) ? ' has-pack' : ''}" data-type-id="${pt.id}" data-label="${escapeHtml(pt.label || '')}" data-sku="${escapeHtml(pt.sku || '')}" data-barcode="${escapeHtml(pt.barcode || '')}" data-kind="${kind}">
       <label class="pkg-check${on ? ' checked' : ''}">
@@ -17518,6 +17519,8 @@ function _npServiceRowHtml(pt, preset = {}, selectedId = '') {
         ${skuTag}
         ${unitLabel ? `<span class="np-svc-unit">/ ${escapeHtml(unitLabel)}</span>` : ''}
         ${pt.track_stock === true ? `<span class="np-svc-stock">${_stockHintHtml(pt, on ? preset.quantity : null)}</span>` : ''}
+        ${priceTag}
+        <span class="np-svc-add-ic" aria-hidden="true">+</span>
       </label>
       <div class="np-qty-stepper">
         <button type="button" class="np-qty-btn" aria-label="کم کردن تعداد" onclick="_stepNewPurchaseQty(this,-1)">−</button>
@@ -17596,8 +17599,11 @@ function newPurchaseServicePickerHtml(preset = {}) {
       <div id="np-quick-preview" class="np-quick-preview"><div style="font-size:11px;color:var(--text3)">نام کالا یا خدمت را بنویس یا بگو؛ قیمت از کاتالوگ می‌آید مگر مبلغ را بنویسی.</div></div>
     </div>`;
   return `
-    <div class="form-group full">
-      <label class="form-label">کالاها و خدمات این فروش *</label>
+    <div class="np-card np-card-items">
+      <div class="np-step-head">
+        <span class="np-step-badge">۲</span>
+        <label class="form-label np-step-title">کالاها و خدمات این فروش *</label>
+      </div>
       ${fastActionsHtml}
       ${kindFilterHtml}
       <div class="np-filter-bar">
@@ -17605,29 +17611,28 @@ function newPurchaseServicePickerHtml(preset = {}) {
       </div>
       <div class="np-svc-list" id="np-svc-list">${rows || '<div class="np-svc-empty">هنوز کالا یا خدمتی در کاتالوگ نیست</div>'}</div>
       ${large ? `<small class="np-svc-more" id="np-svc-more">${_npMoreText(types.length - shown.length)}</small>` : ''}
-    </div>
-    <div class="form-group full np-new-service-wrap">
-      <label class="pkg-check" id="np-new-toggle-label">
-        <input type="checkbox" id="np-new-toggle" onchange="toggleNewPurchaseNewService()">
-        <span>+ ساخت کالا یا خدمت جدید</span>
-      </label>
-      <div id="np-new-service-fields" class="np-new-service-fields" style="display:none">
-        <div class="np-new-service-row">
-          <input class="form-input" id="np-new-service-label" placeholder="نام کالا یا خدمت جدید">
-          <select class="form-select" id="np-new-service-kind" aria-label="نوع">
-            <option value="">نوع (اختیاری)</option>
-            <option value="product">📦 کالا</option>
-            <option value="service">✨ خدمت</option>
-          </select>
-          ${_pkgUnitSelectHtml({}, { id: 'np-new-service-unit', customId: 'np-new-service-unit-label', onchange: 'onPkgUnitKindChange(this)' })}
-          <input type="color" class="color-input" id="np-new-service-color" value="#7c6af7">
-          <input class="form-input np-svc-qty" id="np-new-service-qty" type="text" inputmode="decimal" data-num min="1" step="1" value="1" title="تعداد" aria-label="تعداد" oninput="updateNewPurchaseSummary()">
-          <input class="form-input amount-input" id="np-new-service-amount" type="text" data-num min="0" inputmode="numeric" placeholder="قیمت واحد" oninput="updateNewPurchaseSummary()">
-          <select class="form-select np-svc-currency" id="np-new-service-currency" title="واحد پول" onchange="updateNewPurchaseSummary()">${currencyOptions()}</select>
+      <div class="form-group full np-new-service-wrap">
+        <label class="pkg-check" id="np-new-toggle-label">
+          <input type="checkbox" id="np-new-toggle" onchange="toggleNewPurchaseNewService()">
+          <span>+ ساخت کالا یا خدمت جدید</span>
+        </label>
+        <div id="np-new-service-fields" class="np-new-service-fields" style="display:none">
+          <div class="np-new-service-row">
+            <input class="form-input" id="np-new-service-label" placeholder="نام کالا یا خدمت جدید">
+            <select class="form-select" id="np-new-service-kind" aria-label="نوع">
+              <option value="">نوع (اختیاری)</option>
+              <option value="product">📦 کالا</option>
+              <option value="service">✨ خدمت</option>
+            </select>
+            ${_pkgUnitSelectHtml({}, { id: 'np-new-service-unit', customId: 'np-new-service-unit-label', onchange: 'onPkgUnitKindChange(this)' })}
+            <input type="color" class="color-input" id="np-new-service-color" value="#7c6af7">
+            <input class="form-input np-svc-qty" id="np-new-service-qty" type="text" inputmode="decimal" data-num min="1" step="1" value="1" title="تعداد" aria-label="تعداد" oninput="updateNewPurchaseSummary()">
+            <input class="form-input amount-input" id="np-new-service-amount" type="text" data-num min="0" inputmode="numeric" placeholder="قیمت واحد" oninput="updateNewPurchaseSummary()">
+            <select class="form-select np-svc-currency" id="np-new-service-currency" title="واحد پول" onchange="updateNewPurchaseSummary()">${currencyOptions()}</select>
+          </div>
         </div>
       </div>
-    </div>
-    <div class="np-cart-summary" id="np-cart-summary"></div>`;
+    </div>`;
 }
 
 function collectNewPurchaseServices() {
@@ -17679,6 +17684,13 @@ function onNewPurchaseServiceToggle(checkbox) {
   const row = checkbox?.closest('.np-svc-row');
   if (!row) return;
   setNewPurchaseServiceChecked(row.dataset.typeId, checkbox.checked);
+  if (checkbox.checked) {
+    const list = document.getElementById('np-svc-list');
+    if (list && row.parentElement === list) {
+      const firstUnchecked = [...list.children].find(el => el !== row && !el.classList.contains('is-on'));
+      if (firstUnchecked) list.insertBefore(row, firstUnchecked);
+    }
+  }
   updateNewPurchaseSummary();
 }
 
@@ -17914,8 +17926,10 @@ function updateNewPurchaseSummary() {
   const allServices = state.count > 0 && state.lines.every(l => l.kind === 'service');
   const mainTotal = state.byCur.get(state.payCurrency) || 0;
   if (!state.count) {
-    el.innerHTML = '<span style="color:var(--text3)">هنوز کالا یا خدمتی انتخاب نشده</span>';
+    el.classList.add('is-empty');
+    el.innerHTML = '<span style="color:var(--text3)">هنوز کالا یا خدمتی انتخاب نشده — روی هر مورد بزنید تا به سبد اضافه شود</span>';
   } else {
+    el.classList.remove('is-empty');
     const unitWord = allProducts ? 'کالا' : (allServices ? 'خدمت' : 'قلم');
     const totals = [...state.byCur].map(([cur, amount]) => `${fmt(amount)} ${escapeHtml(cur)}`).join(' + ');
     const chipsHtml = `<div class="np-cart-chips">${state.lines.map(line => {
@@ -17925,7 +17939,8 @@ function updateNewPurchaseSummary() {
     }).join('')}</div>`;
     const wordsText = mainTotal > 0 && typeof _numToPersianWords === 'function' && (typeof _getAppLanguage !== 'function' || _getAppLanguage() !== 'en')
       ? `<span class="np-cart-words">${escapeHtml(_numToPersianWords(Math.round(mainTotal)))} ${escapeHtml(state.payCurrency)}</span>` : '';
-    el.innerHTML = `${chipsHtml}<span>${fa(state.count)} ${unitWord} · ${fa(state.units)} عدد</span><span>جمع ${totals}</span><span>پرداخت ${fmt(state.paid)} ${escapeHtml(state.payCurrency)}</span><span>مانده ${fmt(state.remain)} ${escapeHtml(state.payCurrency)}</span>${wordsText}`;
+    const remainCls = state.remain > 0 ? ' is-debt' : ' is-paid';
+    el.innerHTML = `${chipsHtml}<div class="np-sum-bar"><span class="np-sum-stat"><small>${fa(state.count)} ${unitWord} (${fa(state.units)} عدد)</small><b>جمع: ${totals}</b></span><span class="np-sum-stat"><small>پرداخت الان</small><b>${fmt(state.paid)} ${escapeHtml(state.payCurrency)}</b></span><span class="np-sum-stat np-sum-remain${remainCls}"><small>مانده</small><b>${fmt(state.remain)} ${escapeHtml(state.payCurrency)}</b></span></div>${wordsText}`;
   }
   _syncNewPurchaseProductMode(allProducts, state);
   if (typeof _refreshNewPurchaseStockHints === 'function') _refreshNewPurchaseStockHints();
@@ -18264,10 +18279,13 @@ async function openNewPurchase(studentId, preset = {}) {
   window._npAutoPayFull = false;
 
   const studentPickerHtml = hasFixedStudent
-    ? `<input type="hidden" id="np-student-id" value="${Number(studentId)}">`
-    : `<div class="form-group full np-student-picker">
+    ? `<div class="np-card np-card-customer"><input type="hidden" id="np-student-id" value="${Number(studentId)}"><div id="np-customer-glance"></div></div>`
+    : `<div class="np-card np-card-customer form-group full np-student-picker">
         <div class="np-stu-label-row">
-          <label class="form-label" for="np-student-search">${_entityWord()} *</label>
+          <div class="np-step-head">
+            <span class="np-step-badge">۱</span>
+            <label class="form-label np-step-title" for="np-student-search">${_entityWord()} *</label>
+          </div>
           <div class="np-stu-quick-btns">
             <button type="button" class="btn btn-ghost btn-sm np-walkin-btn" onclick="_npSelectWalkInStudent()">🚶 مشتری گذری</button>
             <button type="button" class="btn btn-ghost btn-sm np-add-stu-btn" onclick="_npToggleQuickNewStudent()">+ ${_entityWord()} جدید</button>
@@ -18275,7 +18293,7 @@ async function openNewPurchase(studentId, preset = {}) {
         </div>
         <input type="hidden" id="np-student-id" value="">
         <div class="np-stu-input-wrap">
-          <input class="form-input" id="np-student-search" autocomplete="off" placeholder="جستجو با نام یا شماره موبایل..." onfocus="_npRenderStudentPickerResults(this.value)" oninput="_npOnStudentSearchInput(this.value)">
+          <input class="form-input" id="np-student-search" autocomplete="off" placeholder="جستجو با نام یا شماره موبایل..." onclick="_npRenderStudentPickerResults(this.value)" oninput="_npOnStudentSearchInput(this.value)">
           <button type="button" class="np-stu-clear" id="np-student-clear" hidden aria-label="پاک کردن انتخاب" onclick="_npClearStudent()">×</button>
         </div>
         <div class="np-stu-results" id="np-student-results" hidden></div>
@@ -18287,6 +18305,7 @@ async function openNewPurchase(studentId, preset = {}) {
             <button type="button" class="btn btn-ghost btn-sm" onclick="_npToggleQuickNewStudent(false)">انصراف</button>
           </div>
         </div>
+        <div id="np-customer-glance"></div>
       </div>`;
 
   const canCheque = _teamPerm('payments');
@@ -18297,7 +18316,7 @@ async function openNewPurchase(studentId, preset = {}) {
 
   openModal(modalTitle, `
     <div id="np-ai-voice" class="np-ai-voice" hidden>
-      <button type="button" class="btn btn-ghost btn-sm" onclick="openSaleVoice(this)">🎤 بگو تا پر شود</button>
+      <button type="button" class="btn btn-ghost btn-sm np-ai-voice-btn" onclick="openSaleVoice(this)">🎤 بگو تا فرم کامل پر شود</button>
       <div class="invoice-voice-panel" hidden>
         ${typeof _voiceGuideBannerHtml === 'function' ? _voiceGuideBannerHtml('invoice') : ''}
         <div class="voice-form-field invoice-voice-box">
@@ -18307,67 +18326,74 @@ async function openNewPurchase(studentId, preset = {}) {
         <span role="status" class="np-ai-voice-status"></span>
       </div>
     </div>
-    <div id="np-customer-glance"></div>
     <div class="form-grid purchase-compact">
       ${studentPickerHtml}
       <input type="hidden" id="np-reminder-type" value="${escapeHtml(String(preset.type_id || ''))}">
       ${newPurchaseServicePickerHtml(preset)}
-      <div class="form-group full np-pay-now">
-        <label class="form-label" title="بین اقلام همان واحد پول تقسیم می‌شود.">پرداخت الآن (نقد/کارت)</label>
-        <div class="np-pay-now-row">
-          <input class="form-input amount-input" id="np-current" type="text" inputmode="decimal" data-num placeholder="0" value="${current || ''}" oninput="_onNewPurchasePaidInput()">
-          <select class="form-select" id="np-pay-currency" onchange="updateNewPurchaseSummary()">${currencyOptions(preset.currency || _mainCurrency())}</select>
-          <button type="button" class="btn btn-ghost btn-sm np-pay-full-btn" onclick="_npFillFullPayment()">تسویه کامل</button>
+      <div class="np-card np-card-pay">
+        <div class="np-step-head">
+          <span class="np-step-badge">۳</span>
+          <label class="form-label np-step-title" title="بین اقلام همان واحد پول تقسیم می‌شود.">پرداخت الآن (نقد/کارت) و زمان‌بندی</label>
         </div>
-        ${canCheque ? '<span class="tp-field-hint">برای فروش چکی، دکمه «ثبت فروش + چک» را بزنید تا چک دریافتی بلافاصله به همین فروش وصل شود.</span>' : ''}
-      </div>
-      <div class="form-group" id="np-date-wrap">
-        ${calendarDateFieldHtml('np-date', date, 'تاریخ فروش')}
-      </div>
-      <div class="form-group" id="np-due-wrap">
-        ${calendarDateFieldHtml('np-payment-due', paymentDueDate, 'سررسید پرداخت', false)}
-      </div>
-      <details class="form-group full np-adv-fields" id="np-adv-fields" ${preset.staff_id || repeat > 0 || initial > 0 || note || preset.defer_until_due ? 'open' : ''}>
-        <summary class="np-adv-summary" onclick="_markNewPurchaseAdvToggled(this)">گزینه‌های بیشتر و یادداشت‌ها (فروشنده، تکرار، بدهی قبلی، یادداشت)</summary>
-        <div class="form-grid np-adv-grid">
-          <div class="form-group">
-            <label class="form-label">مجری / فروشنده</label>
-            <select class="form-select" id="np-staff">${purchaseStaffOptionsHtml(defaultPkgId, preset.staff_id || '')}</select>
+        <div class="form-group full np-pay-now">
+          <div class="np-pay-now-row">
+            <input class="form-input amount-input" id="np-current" type="text" inputmode="decimal" data-num placeholder="مبلغ پرداختی الان (۰)" value="${current || ''}" oninput="_onNewPurchasePaidInput()">
+            <select class="form-select" id="np-pay-currency" onchange="updateNewPurchaseSummary()">${currencyOptions(preset.currency || _mainCurrency())}</select>
+            <button type="button" class="btn btn-ghost btn-sm np-pay-full-btn" onclick="_npFillFullPayment()">تسویه کامل</button>
           </div>
-          <div class="form-group">
-            <label class="form-label">تکرار</label>
-            <select class="form-select" id="np-repeat" onchange="updateNewPurchaseSummary()">
-              <option value="0" ${repeat===0?'selected':''}>بدون تکرار</option>
-              <option value="1" ${repeat===1?'selected':''}>ماهانه</option>
-              <option value="3" ${repeat===3?'selected':''}>هر ۳ ماه</option>
-              <option value="6" ${repeat===6?'selected':''}>هر ۶ ماه</option>
-              <option value="12" ${repeat===12?'selected':''}>هر ۱۲ ماه</option>
-            </select>
-          </div>
-          <div class="form-group">
-            <label class="form-label" title="فقط روی اولین قلم تومانی می‌نشیند.">بدهی قبلی (${_curLabel()})</label>
-            <input class="form-input amount-input" id="np-initial" type="text" inputmode="decimal" data-num placeholder="0" value="${initial || ''}" oninput="updateNewPurchaseSummary()">
-          </div>
-          <div class="form-group full">
-            ${purchaseDeferUntilDueCheckboxHtml('np-date','np-payment-due','np-repeat', !!preset.defer_until_due)}
-          </div>
-          <div class="form-group full">
-            <label class="form-label">شرح برای مشتری</label>
-            <input class="form-input" id="np-public-note" placeholder="مثلاً: گارانتی ۶ ماهه یا توضیح روی فاکتور">
-            <span class="tp-field-hint">در صورتحساب و فیش مشتری نمایش داده می‌شود</span>
-          </div>
-          <div class="form-group full">
-            <label class="form-label">🔒 یادداشت داخلی</label>
-            <input class="form-input" id="np-note" placeholder="یادداشت این فروش..." value="${escapeHtml(note)}">
-            <span class="tp-field-hint">فقط برای خودتان؛ در صورتحساب، چاپ و لینک به مشتری نمی‌رود</span>
-          </div>
-          ${_purchaseSaleNoteFieldHtml()}
+          ${canCheque ? '<span class="tp-field-hint">برای فروش چکی، دکمه «ثبت فروش + چک» را بزنید تا چک دریافتی بلافاصله به همین فروش وصل شود.</span>' : ''}
         </div>
-      </details>
-      ${canCheque ? `<div class="form-group full np-auto-print-wrap"><label class="np-auto-print-row">
-        <input type="checkbox" id="np-auto-print-receipt" ${typeof _getAutoPrintReceipt === 'function' && _getAutoPrintReceipt() ? 'checked' : ''} onchange="_setAutoPrintReceipt(this.checked)">
-        <span>🖨 چاپ فیش حرارتی بلافاصله بعد از ثبت فروش</span>
-      </label></div>` : ''}
+        <div class="np-dates-row">
+          <div class="form-group" id="np-date-wrap">
+            ${calendarDateFieldHtml('np-date', date, 'تاریخ فروش')}
+          </div>
+          <div class="form-group" id="np-due-wrap">
+            ${calendarDateFieldHtml('np-payment-due', paymentDueDate, 'سررسید پرداخت', false)}
+          </div>
+        </div>
+        <details class="form-group full np-adv-fields" id="np-adv-fields" ${preset.staff_id || repeat > 0 || initial > 0 || note || preset.defer_until_due ? 'open' : ''}>
+          <summary class="np-adv-summary" onclick="_markNewPurchaseAdvToggled(this)">گزینه‌های بیشتر و یادداشت‌ها (فروشنده، تکرار، بدهی قبلی، یادداشت)</summary>
+          <div class="form-grid np-adv-grid">
+            <div class="form-group">
+              <label class="form-label">مجری / فروشنده</label>
+              <select class="form-select" id="np-staff">${purchaseStaffOptionsHtml(defaultPkgId, preset.staff_id || '')}</select>
+            </div>
+            <div class="form-group">
+              <label class="form-label">تکرار</label>
+              <select class="form-select" id="np-repeat" onchange="updateNewPurchaseSummary()">
+                <option value="0" ${repeat===0?'selected':''}>بدون تکرار</option>
+                <option value="1" ${repeat===1?'selected':''}>ماهانه</option>
+                <option value="3" ${repeat===3?'selected':''}>هر ۳ ماه</option>
+                <option value="6" ${repeat===6?'selected':''}>هر ۶ ماه</option>
+                <option value="12" ${repeat===12?'selected':''}>هر ۱۲ ماه</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" title="فقط روی اولین قلم تومانی می‌نشیند.">بدهی قبلی (${_curLabel()})</label>
+              <input class="form-input amount-input" id="np-initial" type="text" inputmode="decimal" data-num placeholder="0" value="${initial || ''}" oninput="updateNewPurchaseSummary()">
+            </div>
+            <div class="form-group full">
+              ${purchaseDeferUntilDueCheckboxHtml('np-date','np-payment-due','np-repeat', !!preset.defer_until_due)}
+            </div>
+            <div class="form-group full">
+              <label class="form-label">شرح برای مشتری</label>
+              <input class="form-input" id="np-public-note" placeholder="مثلاً: گارانتی ۶ ماهه یا توضیح روی فاکتور">
+              <span class="tp-field-hint">در صورتحساب و فیش مشتری نمایش داده می‌شود</span>
+            </div>
+            <div class="form-group full">
+              <label class="form-label">🔒 یادداشت داخلی</label>
+              <input class="form-input" id="np-note" placeholder="یادداشت این فروش..." value="${escapeHtml(note)}">
+              <span class="tp-field-hint">فقط برای خودتان؛ در صورتحساب، چاپ و لینک به مشتری نمی‌رود</span>
+            </div>
+            ${_purchaseSaleNoteFieldHtml()}
+          </div>
+        </details>
+        ${canCheque ? `<div class="form-group full np-auto-print-wrap"><label class="np-auto-print-row">
+          <input type="checkbox" id="np-auto-print-receipt" ${typeof _getAutoPrintReceipt === 'function' && _getAutoPrintReceipt() ? 'checked' : ''} onchange="_setAutoPrintReceipt(this.checked)">
+          <span>🖨 چاپ فیش حرارتی بلافاصله بعد از ثبت فروش</span>
+        </label></div>` : ''}
+      </div>
+      <div class="np-cart-summary is-empty" id="np-cart-summary"></div>
     </div>
   `, [
     { label: 'ثبت فروش', cls: 'btn-primary np-submit-btn', action: `saveNewPurchase(${saveArgs})` },
@@ -18380,10 +18406,15 @@ async function openNewPurchase(studentId, preset = {}) {
   initDatePickers();
   updateNewPurchaseSummary();
   if (typeof _showSaleVoiceButton === 'function') void _showSaleVoiceButton();
+  const modalOverlay = document.getElementById('modal-overlay');
+  if (modalOverlay) {
+    modalOverlay.addEventListener('click', ev => {
+      const resultsEl = document.getElementById('np-student-results');
+      if (resultsEl && !resultsEl.hidden && !ev.target.closest('.np-student-picker')) resultsEl.hidden = true;
+    });
+  }
   if (hasFixedStudent) {
     void _fillCustomerGlance(document.getElementById('np-customer-glance'), studentId, 'purchase');
-  } else {
-    setTimeout(() => document.getElementById('np-student-search')?.focus(), 50);
   }
 }
 
