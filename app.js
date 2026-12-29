@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp67eb16b9d4';
+const TP_ASSET_V = 'tpdcd0b2d119';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpef89a7cb47','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tpdf09bf9fa4','app-finance.js':'tp39a146e4a0','app-guide.js':'tp9c333ae005','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp7f47a017e1','app-todos.js':'tp8b2fe30293','app.css':'tpcd0e219726','i18n-en.js':'tpd9a54f2f41','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpef89a7cb47','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tpdf09bf9fa4','app-finance.js':'tp39a146e4a0','app-guide.js':'tp9c333ae005','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp7f47a017e1','app-todos.js':'tp8b2fe30293','app.css':'tp8c4b4d7b9b','i18n-en.js':'tpd9a54f2f41','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -17691,8 +17691,29 @@ function _npRow(typeId) {
 
 function _npMoreText(hidden) { return hidden > 0 ? `${fa(hidden)} مورد دیگر؛ نام یا کد را در کادر جستجو بنویس یا بارکد را بزن.` : ''; }
 
+function _npFirstLetter(label) {
+  const ch = String(label || '').trim().charAt(0);
+  if (!ch) return '';
+  if (/[آأإا]/.test(ch)) return 'ا';
+  if (/[يى]/.test(ch)) return 'ی';
+  if (ch === 'ك') return 'ک';
+  if (/^[\u0600-\u06FF]$/.test(ch)) return ch;
+  if (/^[A-Za-z]$/.test(ch)) return ch.toUpperCase();
+  return '';
+}
+let _npLetterFilter = '';
+
+function setNewPurchaseLetterFilter(letter) {
+  _npLetterFilter = _npLetterFilter === letter ? '' : String(letter || '');
+  document.querySelectorAll('#np-letter-filter .np-letter-chip').forEach(btn => {
+    btn.classList.toggle('active', (btn.dataset.letter || '') === _npLetterFilter);
+  });
+  filterNewPurchaseServices();
+}
+
 function _npMatches(pt, q, qSku) {
   if (_npKindFilter && _npKindOf(pt) !== _npKindFilter) return false;
+  if (typeof _npLetterFilter === 'string' && _npLetterFilter && typeof _npFirstLetter === 'function' && _npFirstLetter(pt.label) !== _npLetterFilter) return false;
   const code = v => enDigits(v || '').replace(/\s+/g, '').toLowerCase();
   return !q || _serviceLabelKey(pt.label || '').includes(q) || (!!qSku && (code(pt.sku).includes(qSku) || code(pt.barcode).includes(qSku)));
 }
@@ -17734,6 +17755,7 @@ function _npSortedPackageTypes() {
 
 function newPurchaseServicePickerHtml(preset = {}) {
   _npKindFilter = '';
+  if (typeof _npLetterFilter !== 'undefined') _npLetterFilter = '';
   const selectedId = preset.type_id != null && preset.type_id !== '' ? String(preset.type_id) : '';
   const types = typeof _npSortedPackageTypes === 'function' ? _npSortedPackageTypes() : _packageTypesList();
   const productCount = types.filter(pt => _npKindOf(pt) === 'product').length;
@@ -17760,6 +17782,14 @@ function newPurchaseServicePickerHtml(preset = {}) {
       <textarea class="form-textarea" id="np-quick" rows="2" oninput="onNewPurchaseQuickInput()" placeholder="هر خط یک کالا یا خدمت — مثلاً:&#10;طراحی سایت&#10;۲ عدد هدفون ۹۹۰ هزار ${_curLabel()}"></textarea>
       <div id="np-quick-preview" class="np-quick-preview"><div style="font-size:11px;color:var(--text3)">نام کالا یا خدمت را بنویس یا بگو؛ قیمت از کاتالوگ می‌آید مگر مبلغ را بنویسی.</div></div>
     </div>`;
+  const letters = types.length > 15 && typeof _npFirstLetter === 'function'
+    ? [...new Set(types.map(pt => _npFirstLetter(pt.label)).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fa'))
+    : [];
+  const letterFilterHtml = letters.length > 1 ? `
+    <div class="np-letter-filter" id="np-letter-filter" role="group" aria-label="فیلتر با حرف اول">
+      <button type="button" class="np-letter-chip active" data-letter="" onclick="setNewPurchaseLetterFilter('')">همه</button>
+      ${letters.map(ch => `<button type="button" class="np-letter-chip" data-letter="${escapeHtml(ch)}" onclick="setNewPurchaseLetterFilter('${escapeHtml(ch)}')">${escapeHtml(ch)}</button>`).join('')}
+    </div>` : '';
   return `
     <div class="np-card np-card-items">
       <div class="np-step-head">
@@ -17772,6 +17802,7 @@ function newPurchaseServicePickerHtml(preset = {}) {
         <input class="form-input" id="np-svc-filter" placeholder="جستجو با نام، کد کالا یا بارکد..." oninput="filterNewPurchaseServices()" onkeydown="onNewPurchaseFilterKeydown(event)">
         ${barcodeBtnHtml}
       </div>
+      ${letterFilterHtml}
       <div class="np-svc-list" id="np-svc-list">${rows || '<div class="np-svc-empty">هنوز کالا یا خدمتی در کاتالوگ نیست</div>'}</div>
       ${large ? `<small class="np-svc-more" id="np-svc-more">${_npMoreText(types.length - shown.length)}</small>` : ''}
       <div class="form-group full np-new-service-wrap">
@@ -17912,7 +17943,8 @@ function filterNewPurchaseServices() {
     const kind = row.dataset.kind || '';
     const matchText = !q || label.includes(q) || (qSku && (sku.includes(qSku) || String(row.dataset.barcode || '').toLowerCase().includes(qSku)));
     const matchKind = !_npKindFilter || kind === _npKindFilter;
-    row.style.display = on || (matchText && matchKind) ? '' : 'none';
+    const matchLetter = !(typeof _npLetterFilter === 'string' && _npLetterFilter) || (typeof _npFirstLetter === 'function' && _npFirstLetter(row.dataset.label || '') === _npLetterFilter);
+    row.style.display = on || (matchText && matchKind && matchLetter) ? '' : 'none';
   });
 }
 

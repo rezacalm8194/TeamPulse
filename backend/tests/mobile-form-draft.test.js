@@ -90,3 +90,13 @@ test('new sale service sorting: best sellers first, then Persian alphabetical', 
   const ordered = Array.from(sortCtx._npSortedPackageTypes(), x => x.label);
   assert.deepEqual(ordered, ['متفرقه', 'سایت', 'ادیتور', 'کوچینگ']);
 });
+
+test('new sale letter filter: normalizes Persian/Arabic first letters cleanly', () => {
+  const letterCtx = vm.createContext({});
+  vm.runInContext(fn('_npFirstLetter'), letterCtx);
+  assert.equal(letterCtx._npFirstLetter('آرایش'), 'ا');
+  assert.equal(letterCtx._npFirstLetter('ادیتور'), 'ا');
+  assert.equal(letterCtx._npFirstLetter('پشتیبانی سایت'), 'پ');
+  assert.equal(letterCtx._npFirstLetter('كوچينگ'), 'ک');
+  assert.equal(letterCtx._npFirstLetter('seo'), 'S');
+});
