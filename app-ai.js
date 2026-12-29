@@ -2321,30 +2321,33 @@ async function pickInvoiceTemplatePhoto(button) {
   } finally { button.disabled = false; }
 }
 
-async function pickInvoicePhoto() {
+// همین مسیر عکس برای دو فرم است: فاکتور فروش (sale) و خرید از تأمین‌کننده (purchase)
+function _invoicePhotoBox(kind) { return document.getElementById(kind === 'purchase' ? 'sp-photo' : 'invoice-photo'); }
+
+async function pickInvoicePhoto(kind = 'sale') {
   const [file] = await _choosePhotos(false);
-  const box = document.getElementById('invoice-photo');
+  const box = _invoicePhotoBox(kind);
   if (!file || !box) return;
   box.innerHTML = '<p role="status">در حال آماده کردن عکس…</p>';
   try {
-    _invoicePhoto = { url: await _shrinkPhoto(file), invoice: null, unit: '', box };
+    _invoicePhoto = { url: await _shrinkPhoto(file), invoice: null, unit: '', box, kind };
   } catch (error) {
-    return _invoicePhotoStart(error.message);
+    return _invoicePhotoStart(error.message, kind);
   }
   if (!box.isConnected) return;
   box.innerHTML = `<img src="${_invoicePhoto.url}" alt="عکس فاکتور">
     <p>عکس برای خواندن به سرویس هوش مصنوعی فرستاده می‌شود و در تیم‌پالس ذخیره نمی‌شود. اگر شماره کارت یا اطلاعات خصوصی دارد، اول عکس را ببُر.</p>
     <div class="invoice-photo-actions"><button type="button" class="btn btn-primary btn-sm" onclick="readInvoicePhoto()">خواندن عکس</button>
-      <button type="button" class="btn btn-ghost btn-sm" onclick="pickInvoicePhoto()">عکس دیگر</button>
-      <button type="button" class="btn btn-ghost btn-sm" onclick="_invoicePhotoStart()">انصراف</button></div>`;
+      <button type="button" class="btn btn-ghost btn-sm" onclick="pickInvoicePhoto('${kind}')">عکس دیگر</button>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="_invoicePhotoStart('','${kind}')">انصراف</button></div>`;
 }
 
-function _invoicePhotoStart(message = '') {
-  const box = document.getElementById('invoice-photo');
+function _invoicePhotoStart(message = '', kind = 'sale') {
+  const box = _invoicePhotoBox(kind);
   if (!box) return;
   _invoicePhoto = null;
   box.innerHTML = `${message ? `<p role="alert" style="color:var(--red)">${escapeHtml(message)}</p>` : ''}
-    <button type="button" class="btn btn-ghost btn-sm" onclick="pickInvoicePhoto()">📷 ورود از عکس</button>`;
+    <button type="button" class="btn btn-ghost btn-sm" onclick="pickInvoicePhoto('${kind}')">📷 ${kind === 'purchase' ? 'ورود از عکس فاکتور' : 'ورود از عکس'}</button>`;
 }
 
 // فرم فاکتور و دستیار هوشمند هر دو همین متن را نشان می‌دهند.
@@ -2357,8 +2360,8 @@ function _invoicePhotoErrorText(body, status) {
 }
 
 async function readInvoicePhoto() {
-  const box = document.getElementById('invoice-photo');
   const photo = _invoicePhoto;
+  const box = _invoicePhotoBox(photo?.kind);
   if (!box || !photo) return;
   if (!(await _aiConsent()) || !box.isConnected || _invoicePhoto !== photo) return;
   box.innerHTML = `<img src="${photo.url}" alt="عکس فاکتور"><p role="status">در حال خواندن عکس… برای فاکتور بلند یکی دو دقیقه طول می‌کشد. <span id="invoice-photo-time"></span></p>`;
@@ -2367,13 +2370,14 @@ async function readInvoicePhoto() {
     const time = document.getElementById('invoice-photo-time');
     if (time) time.textContent = fa(Math.round((Date.now() - started) / 1000)) + ' ثانیه';
   }, 1000);
-  const { ok, status, body } = await _aiJob('/invoice-photo', { image: photo.url }, () => box.isConnected && _invoicePhoto === photo);
+  const { ok, status, body } = await _aiJob('/invoice-photo', { image: photo.url, ...(photo.kind === 'purchase' ? { mode: 'purchase' } : {}) }, () => box.isConnected && _invoicePhoto === photo);
   clearInterval(clock);
   if (!box.isConnected || _invoicePhoto !== photo) return;
-  if (!ok || !body?.invoice) return _invoicePhotoStart(_invoicePhotoErrorText(body, status));
+  if (!ok || !body?.invoice) return _invoicePhotoStart(_invoicePhotoErrorText(body, status), photo.kind);
   photo.invoice = body.invoice;
-  if (photo.invoice.currency !== 'unknown') return _fillInvoiceFromPhoto(photo.invoice.currency);
-  _renderInvoicePhotoPanel();
+  const purchase = photo.kind === 'purchase';
+  if (photo.invoice.currency !== 'unknown') return (purchase ? _fillPurchaseFromPhoto : _fillInvoiceFromPhoto)(photo.invoice.currency);
+  (purchase ? _renderPurchasePhotoPanel : _renderInvoicePhotoPanel)();
 }
 
 function _invoicePhotoCurrency() {
@@ -2529,37 +2533,16 @@ async function openInvoiceFromPhoto({ url, invoice, unit }) {
   return true;
 }
 
-// عکس فاکتور خرید که در دستیار هوشمند خوانده شده: اگر فرم خرید ورود از عکس داشته باشد از همان استفاده می‌کند، وگرنه اقلام و تاریخ را مستقیم در فرم خرید پر می‌کند.
+// عکس فاکتور خرید که در دستیار هوشمند خوانده شده: فرم خرید باز و با همان منطق _fillPurchaseFromPhoto پر می‌شود.
 async function openPurchaseFromPhoto({ url, invoice, unit }) {
-  if (!invoice?.lines?.length) return false;
   await _tpEnsureChunk('app-suppliers.js');
-  if (typeof _fillPurchaseFromPhoto === 'function') {
-    await openSupplierPurchaseModal(null, null, { items: [{ name: '', qty: 1, unit_price: 0 }] });
-    const box = document.getElementById('sp-photo');
-    if (!box) return false;
-    box.hidden = false;
-    _invoicePhoto = { url, invoice, unit: '', box, kind: 'purchase' };
-    await _fillPurchaseFromPhoto(unit);
-    if (typeof _persistOpenPurDraft === 'function') _persistOpenPurDraft();
-    return true;
-  }
-  const mainCur = typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان';
-  const divisor = unit === 'rial' && mainCur === 'تومان' ? 10 : unit === 'toman' && mainCur === 'ریال' ? 0.1 : 1;
-  const products = typeof _invoicePhotoProducts === 'function' ? _invoicePhotoProducts() : () => null;
-  const items = invoice.lines.map(line => {
-    const type = products(line.name);
-    const netUnit = line.unit_price === null ? 0 : (line.unit_price - (line.quantity ? (line.discount || 0) / line.quantity : 0)) / divisor;
-    return {
-      ...(type ? { type_id: type.id, name: type.label } : { name: line.name || '', unit: line.unit || '' }),
-      qty: line.quantity ?? 1,
-      unit_price: Math.max(0, Math.round(netUnit)),
-    };
-  });
-  await openSupplierPurchaseModal(null, null, { items });
-  const date = typeof _invoicePhotoDate === 'function' ? _invoicePhotoDate(invoice.date) : '';
-  if (date && typeof writeCalendarDateField === 'function') writeCalendarDateField('sp-date', date);
-  const number = document.getElementById('sp-invoice');
-  if (number && !number.value.trim() && invoice.number) number.value = invoice.number;
+  await openSupplierPurchaseModal(null, null, { items: [{ name: '', qty: 1, unit_price: 0 }] });
+  const box = document.getElementById('sp-photo');
+  if (!box) return false;
+  box.hidden = false;
+  _invoicePhoto = { url, invoice, unit: '', box, kind: 'purchase' };
+  await _fillPurchaseFromPhoto(unit);
+  _persistOpenPurDraft();
   return true;
 }
 
@@ -2616,6 +2599,17 @@ function _invoicePhotoProducts(strict = false) {
   return name => exact.get(_serviceMergeKey(name)) || loose.get(_invoiceSearchKey(name)) || null;
 }
 
+// تاریخ بی‌سال، نزدیک‌ترین گذشته است؛ تاریخ نادرست خالی می‌ماند.
+function _invoicePhotoDate(date) {
+  if (!date) return '';
+  const today = todayJalali();
+  const { month, day } = date;
+  let year = date.year || today[0];
+  const key = (y, m, d) => y * 10000 + m * 100 + d;
+  if (!date.year && key(year, month, day) > key(...today)) year -= 1;
+  return month >= 1 && month <= 12 && day >= 1 && day <= jMonthLength(year, month) ? formatJalali(year, month, day) : '';
+}
+
 function _fillInvoicePhotoHead(invoice) {
   const customer = document.getElementById('invoice-customer');
   if (customer && !customer.dataset.selected && invoice.customer) {
@@ -2624,14 +2618,8 @@ function _fillInvoicePhotoHead(invoice) {
     customer.value = invoice.customer;
     if (exact.length === 1) void selectInvoiceLookup(customer, exact[0].id);
   }
-  if (invoice.date) {
-    const today = todayJalali();
-    const { month, day } = invoice.date;
-    let year = invoice.date.year || today[0];
-    const key = (y, m, d) => y * 10000 + m * 100 + d;
-    if (!invoice.date.year && key(year, month, day) > key(...today)) year -= 1;
-    if (month >= 1 && month <= 12 && day >= 1 && day <= jMonthLength(year, month)) writeCalendarDateField('invoice-date', formatJalali(year, month, day));
-  }
+  const date = _invoicePhotoDate(invoice.date);
+  if (date) writeCalendarDateField('invoice-date', date);
   const note = document.getElementById('invoice-internal');
   if (note && !note.value.trim()) note.value = 'از عکس' + (invoice.number ? '، شماره ' + invoice.number : '');
 }
@@ -2830,6 +2818,207 @@ function _renderInvoicePhotoPanel() {
 
 async function switchInvoicePhotoUnit(unit) {
   if (await tpConfirm('ردیف‌ها با واحد تازه از نو پر می‌شوند و تغییرهایی که داده‌ای از بین می‌رود. ادامه بدهیم؟', { danger: false })) _fillInvoiceFromPhoto(unit);
+}
+
+// ── عکس فاکتور در فرم خرید از تأمین‌کننده ──
+// فرم خرید ستون تخفیف و مالیات ندارد: تخفیف هر ردیف از قیمت واحدش کم می‌شود و تخفیف کل یا مالیات فقط با دکمه کاربر پخش می‌شود.
+// ردیف علامت‌دار تا «درست است» نخورد، خرید ذخیره نمی‌شود (saveSupplierPurchase)؛ چون بدهی و موجودی را عوض می‌کند.
+function _purchasePhotoUnitIssue(line, type) {
+  const plain = value => ({ دانه: 'عدد', کیلوگرم: 'کیلو', kg: 'کیلو' })[_invoiceSearchKey(value)] || _invoiceSearchKey(value);
+  const own = type ? _pkgTypeUnitLabel(type) : '';
+  return own && line.unit && plain(own) !== plain(line.unit) ? `واحد روی عکس «${line.unit}» است، ولی واحد این کالا «${own}» است؛ تعداد و قیمت را به «${own}» بنویس` : '';
+}
+
+async function _fillPurchaseFromPhoto(unit) {
+  const photo = _invoicePhoto;
+  const box = document.getElementById('sp-items');
+  if (!photo?.invoice || !box) return;
+  if (!photo.unit && _readSupplierPurchaseItems().some(item => item.name || item.unit_price)
+    && !await tpConfirm('ردیف‌های فعلی خرید با ردیف‌های عکس جایگزین شوند؟', { danger: false })) return _invoicePhotoStart('', 'purchase');
+  if (!box.isConnected) return;
+  const { invoice } = photo;
+  photo.unit = unit;
+  photo.spread = false;
+  const divisor = _invoicePhotoDivisor(unit);
+  const products = _invoicePhotoProducts();
+  const lines = invoice.lines.map(line => {
+    const type = products(line.name);
+    const price = line.unit_price === null ? null : (line.unit_price - (line.quantity ? line.discount / line.quantity : 0)) / divisor;
+    const issues = [...line.issues];
+    if (line.unit_price !== null && !Number.isInteger(line.unit_price / divisor)) issues.push('rounded');
+    return { line, type, price, texts: [..._invoicePhotoIssueTexts(line, issues, divisor), _purchasePhotoUnitIssue(line, type)].filter(Boolean) };
+  });
+  box.innerHTML = lines.map(({ line, type, price }, i) => _supplierPurchaseItemRowHtml({
+    ...(type ? { type_id: type.id, name: type.label } : { name: line.name, unit: line.unit }), qty: line.quantity ?? 0, unit_price: Math.round(price ?? 0) }, i)).join('');
+  [...box.querySelectorAll('.sp-item-row')].forEach((row, i) => {
+    const { line, type, price, texts } = lines[i];
+    row.dataset.photo = '1'; // قیمت عکس با آخرین قیمت خرید عوض نمی‌شود
+    if (line.quantity === null) row.querySelector('.sp-item-qty').value = '';
+    if (price === null) row.querySelector('.sp-item-price').value = '';
+    if (texts.length) _markPurchasePhotoRow(row, texts);
+    if (!type && line.name) _suggestPurchasePhotoProduct(row, line.name);
+  });
+  if (!box.dataset.photoBound) {
+    box.dataset.photoBound = '1';
+    for (const type of ['input', 'change']) box.addEventListener(type, () => _renderPurchasePhotoPanel());
+  }
+  _fillPurchasePhotoHead(photo);
+  _refreshSupplierPurchaseItems();
+  _recalcSupplierPurchaseTotal();
+  _renderPurchasePhotoPanel();
+  _persistOpenPurDraft();
+}
+
+function _fillPurchasePhotoHead(photo) {
+  const { invoice } = photo;
+  const select = document.getElementById('sp-supplier');
+  const due = document.getElementById('sp-due');
+  const terms = () => (_db.students || []).find(row => String(row.id) === select.value)?.payment_terms;
+  // سررسیدی که خود کاربر نوشته عوض نمی‌شود.
+  const autoDue = due.value === _dueDateFromPaymentTerms(terms(), readCalendarDateField('sp-date'));
+  const date = _invoicePhotoDate(invoice.date);
+  if (date) writeCalendarDateField('sp-date', date);
+  const key = _invoiceSearchKey(invoice.seller);
+  const found = key ? _suppliersForFinance().filter(row => [_supplierDisplayName(row), row.organization_name].some(name => name && _invoiceSearchKey(name) === key)) : [];
+  photo.sellerId = found.length === 1 ? String(found[0].id) : '';
+  // تأمین‌کننده‌ای که کاربر انتخاب کرده خودکار عوض نمی‌شود؛ فقط هشدار می‌آید.
+  if (photo.sellerId && !select.dataset.chosen) select.value = photo.sellerId;
+  if (autoDue) due.value = _dueDateFromPaymentTerms(terms(), readCalendarDateField('sp-date'));
+  const number = document.getElementById('sp-invoice');
+  if (number && !number.value.trim() && invoice.number) number.value = invoice.number;
+}
+
+function usePurchasePhotoSeller() {
+  const select = document.getElementById('sp-supplier');
+  if (!select || !_invoicePhoto?.sellerId) return;
+  select.value = _invoicePhoto.sellerId;
+  select.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+function _suggestPurchasePhotoProduct(row, name) {
+  const types = _suggestInvoiceProduct(name);
+  if (!types.length) return;
+  const note = document.createElement('div');
+  note.className = 'invoice-photo-product';
+  note.innerHTML = `<span>این کالا در فهرستت نیست.</span>${types.map(type =>
+    `<button type="button" class="btn btn-ghost btn-sm" onclick="usePurchasePhotoProduct(this,'${_tpOnclickStr(String(type.id))}')">همان «${escapeHtml(type.label)}» است</button>`).join('')}`;
+  row.querySelector('.sp-item-info').before(note);
+}
+
+async function usePurchasePhotoProduct(button, id) {
+  const row = button.closest('.sp-item-row');
+  await selectInvoiceLookup(row.querySelector('[data-invoice-lookup]'), id);
+  _renderPurchasePhotoPanel();
+}
+
+const _newPurchasePhotoRows = () => [...document.querySelectorAll('#sp-items .sp-item-row[data-photo]')].filter(row => {
+  const input = row.querySelector('[data-invoice-lookup]');
+  return !input.dataset.selected && input.value.trim();
+});
+
+// قیمت خرید، قیمت فروش نیست؛ کالا بدون قیمت فروش اضافه می‌شود.
+async function addPurchasePhotoProducts(button) {
+  if (_teamAccessSession()) return;
+  const rows = _newPurchasePhotoRows().map(row => ({ row, input: row.querySelector('[data-invoice-lookup]') })).map(item => ({ ...item, name: item.input.value.trim() }));
+  if (!rows.length) return;
+  const names = [...new Set(rows.map(item => item.name))];
+  const listed = names.slice(0, 8).join('، ') + (names.length > 8 ? ` و ${fa(names.length - 8)} کالای دیگر` : '');
+  if (!await tpConfirm(`${fa(names.length)} کالا به فهرست کالاهایت اضافه شود؟ قیمت فروش را بعداً خودت بنویس.\n${listed}`, { danger: false, okText: 'اضافه کن' }) || !button.isConnected) return;
+  await window.api.packageTypes.addMany({ items: rows.map(({ row, name }) => {
+    const unit = String(row.dataset.unit || '').trim();
+    const whole = Number.isInteger(Number(row.querySelector('.sp-item-qty').value));
+    const kg = /^(?:کیلو|کیلوگرم|kg)$/i.test(unit);
+    return { label: name, price: 0, ...(kg ? { unit: 'kg' } : whole && (!unit || /^(?:عدد|دانه)$/.test(unit)) ? { unit: 'count' } : { unit: 'custom', unit_label: unit || 'واحد' }) };
+  }) });
+  const products = _invoicePhotoProducts();
+  for (const { input, name } of rows) {
+    const type = products(name.replace(/\s+/g, ' ').slice(0, 120));
+    if (type && input.isConnected) await selectInvoiceLookup(input, type.id);
+  }
+  _renderPurchasePhotoPanel();
+}
+
+// تخفیف کل و مالیات به نسبت مبلغ، روی قیمت همه کالاها پخش می‌شود تا بدهی با کاغذ یکی شود.
+function spreadPurchasePhotoExtras() {
+  const photo = _invoicePhoto;
+  const rows = [...document.querySelectorAll('#sp-items .sp-item-row')];
+  const now = _computePurchaseTotal(_readSupplierPurchaseItems());
+  if (!photo?.invoice?.total || photo.spread || !(now > 0)) return;
+  const share = photo.invoice.total / _invoicePhotoDivisor(photo.unit) / now;
+  rows.forEach(row => { const price = row.querySelector('.sp-item-price'); if (Number(price.value)) price.value = String(Math.round(Number(price.value) * share)); });
+  photo.spread = true;
+  _refreshSupplierPurchaseItems();
+  _recalcSupplierPurchaseTotal();
+  _renderPurchasePhotoPanel();
+}
+
+function _renderPurchasePhotoPanel() {
+  const box = document.getElementById('sp-photo');
+  const photo = _invoicePhoto;
+  if (!box || !photo?.invoice || photo.box !== box) return;
+  const { invoice, unit } = photo;
+  const picture = `<details${box.querySelector('details')?.open ? ' open' : ''}><summary>دیدن عکس</summary><img class="full" src="${photo.url}" alt="عکس فاکتور خرید"></details>`;
+  if (!unit) {
+    box.innerHTML = `<p><b>${fa(invoice.lines.length)} قلم خوانده شد.</b> واحد پول روی عکس معلوم نیست. مبلغ‌های این عکس به چیست؟</p>
+      <div class="invoice-photo-actions"><button type="button" class="btn btn-primary btn-sm" onclick="_fillPurchaseFromPhoto('toman')">تومان</button>
+        <button type="button" class="btn btn-primary btn-sm" onclick="_fillPurchaseFromPhoto('rial')">ریال</button></div>${picture}`;
+    return;
+  }
+  const divisor = _invoicePhotoDivisor(unit);
+  const currency = _mainCurrency();
+  const amount = value => `${fmt(Math.round(value))} ${escapeHtml(currency)}`;
+  const items = _readSupplierPurchaseItems();
+  const rows = document.querySelectorAll('#sp-items .sp-item-row');
+  const checks = document.querySelectorAll('#sp-items .sp-photo-check').length;
+  const fresh = _newPurchasePhotoRows().length;
+  // کالایی که وصل شد، پیشنهادش دیگر لازم نیست.
+  rows.forEach(row => { if (row.querySelector('[data-invoice-lookup]').dataset.selected) row.querySelector('.invoice-photo-product')?.remove(); });
+  const now = _computePurchaseTotal(items);
+  const written = invoice.total === null ? null : invoice.total / divisor;
+  const gap = Math.abs(now - written);
+  const rounding = items.reduce((sum, item) => sum + item.qty / 2, 1);
+  const extras = [invoice.discount && `${amount(invoice.discount / divisor)} تخفیف کل`, invoice.tax && `${amount(invoice.tax / divisor)} مالیات`].filter(Boolean).join(' و ');
+  const sound = !invoice.issues.includes('total') && !invoice.issues.includes('words');
+  let spread = false;
+  let sum;
+  if (invoice.issues.includes('words')) sum = ['bad', `جمع به عدد ${amount(written)} خوانده شد، ولی مبلغ به حروف ${amount(invoice.total_words / divisor)} است. شاید همه مبلغ‌ها یک صفر کم یا زیاد دارند؛ با کاغذ مقایسه کن.`];
+  else if (written === null) sum = ['', 'جمع کل در عکس خوانده نشد؛ مبلغ نهایی را خودت با کاغذ مقایسه کن.'];
+  else if (items.some(item => !(item.qty > 0) || !(item.unit_price > 0))) sum = ['bad', `پایین عکس ${amount(written)} نوشته شده. اول ردیف‌های ناقص را کامل کن.`];
+  else if (gap <= rounding) sum = ['good', `✓ جمع خرید با مبلغ پایین عکس می‌خواند: ${amount(written)}${gap >= 1 ? ` (${amount(gap)} اختلاف از گرد شدن قیمت‌هاست)` : ''}`];
+  else {
+    spread = sound && !!extras && !photo.spread;
+    sum = ['bad', spread ? `در عکس ${extras} هست، ولی فرم خرید برای آن جا ندارد. جمع ردیف‌ها ${amount(now)} و قابل پرداخت ${amount(written)} است.`
+      : `جمع خرید ${amount(now)} است، ولی پایین عکس ${amount(written)} نوشته شده (اختلاف ${amount(gap)}). ${checks ? 'ردیف‌های علامت‌دار را ببین.' : 'شاید ردیفی جا افتاده، عددی اشتباه خوانده شده یا جمع خود کاغذ غلط است.'}`];
+  }
+  const select = document.getElementById('sp-supplier');
+  const chosen = escapeHtml(select.selectedOptions[0]?.textContent || '');
+  const seller = escapeHtml(invoice.seller || '');
+  const supplier = photo.sellerId === select.value && photo.sellerId ? `<p class="good">✓ فروشنده روی عکس: ${seller}</p>`
+    : photo.sellerId ? `<p class="bad">فروشنده روی عکس «${seller}» است، ولی تأمین‌کننده فرم «${chosen}» است.</p>`
+      : `<p class="bad">${seller ? `فروشنده روی عکس «${seller}» با این نام در فهرستت نیست` : 'نام فروشنده روی عکس خوانده نشد'}؛ بررسی کن که «${chosen}» تأمین‌کننده درست باشد.</p>`;
+  const number = _invoiceSearchKey(document.getElementById('sp-invoice')?.value);
+  const twin = number && (_db.purchases || []).find(row => String(row.supplier_id) === select.value && _invoiceSearchKey(row.invoice_no) === number);
+  const discounted = invoice.lines.filter(line => line.discount).length;
+  box.innerHTML = `<p><b>${fa(invoice.lines.length)} قلم از عکس وارد شد.</b> قبل از ذخیره، با کاغذ مرور کن.</p>
+    ${twin ? `<p class="bad" role="alert">خریدی با همین شماره فاکتور از «${chosen}» در تاریخ ${escapeHtml(DateService.disp(twin.date_jalali) || '—')} ثبت شده است؛ شاید تکراری باشد.</p>` : ''}
+    ${invoice.handwritten ? '<p class="bad">این فاکتور دست‌نویس است و احتمال اشتباه زیاد است؛ هر ردیف را با کاغذ مقایسه و تأیید کن.</p>' : ''}
+    ${supplier}
+    <p class="${sum[0]}">${sum[1]}</p>
+    ${checks ? `<p class="bad">${fa(checks)} ردیف علامت‌دار باید بررسی شود؛ تا تأیید نشود خرید ذخیره نمی‌شود.</p>` : ''}
+    ${discounted ? `<p>${fa(discounted)} ردیف تخفیف دارد؛ قیمت واحدش بعد از تخفیف نوشته شده.</p>` : ''}
+    ${invoice.issues.includes('too_many_lines') ? '<p class="bad">فقط ۲۰۰ ردیف اول وارد شد.</p>' : ''}
+    ${fresh ? `<p>${fa(fresh)} ردیف به فهرست کالا وصل نیست و موجودی انبار را زیاد نمی‌کند.</p>` : ''}
+    <div class="invoice-photo-actions">
+      ${photo.sellerId && photo.sellerId !== select.value ? `<button type="button" class="btn btn-primary btn-sm" onclick="usePurchasePhotoSeller()">انتخاب «${seller}»</button>` : ''}
+      ${spread ? '<button type="button" class="btn btn-primary btn-sm" onclick="spreadPurchasePhotoExtras()">پخش روی قیمت کالاها</button>' : ''}
+      ${fresh && !_teamAccessSession() ? '<button type="button" class="btn btn-ghost btn-sm" onclick="addPurchasePhotoProducts(this)">افزودن همه به فهرست کالا</button>' : ''}
+      ${currency === 'تومان' ? `<button type="button" class="btn btn-ghost btn-sm" onclick="switchPurchasePhotoUnit('${unit === 'rial' ? 'toman' : 'rial'}')">مبلغ‌های عکس ${unit === 'rial' ? 'تومان است، نه ریال' : 'ریال است، نه تومان'}</button>` : ''}
+      <button type="button" class="btn btn-ghost btn-sm" onclick="pickInvoicePhoto('purchase')">عکس دیگر</button></div>
+    ${rows.length ? picture : ''}`;
+}
+
+async function switchPurchasePhotoUnit(unit) {
+  if (await tpConfirm('ردیف‌ها با واحد تازه از نو پر می‌شوند و تغییرهایی که داده‌ای از بین می‌رود. ادامه بدهیم؟', { danger: false })) _fillPurchaseFromPhoto(unit);
 }
 
 // ── سنجش مدل‌ها روی چند عکس (پنل مدیر) ──

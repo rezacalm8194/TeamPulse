@@ -8862,12 +8862,12 @@ th.stu-col-extra small { display:block; font-size:9.5px; font-weight:400; opacit
 }
 #invoice-template { min-inline-size: 0; }
 #invoice-template-preview iframe { display: block; border: 0; }
-#invoice-photo p { margin:6px 0; font-size:12.5px; line-height:1.9; color:var(--text2); }
-#invoice-photo p.good { color:var(--green); }
-#invoice-photo p.bad { color:var(--amber); }
-#invoice-photo img { display:block; max-width:100%; max-height:260px; border-radius:8px; border:1px solid var(--border); }
-#invoice-photo img.full { max-height:none; }
-#invoice-photo summary { cursor:pointer; padding:8px 0; font-size:12.5px; }
+#invoice-photo p, #sp-photo p { margin:6px 0; font-size:12.5px; line-height:1.9; color:var(--text2); }
+#invoice-photo p.good, #sp-photo p.good { color:var(--green); }
+#invoice-photo p.bad, #sp-photo p.bad { color:var(--amber); }
+#invoice-photo img, #sp-photo img { display:block; max-width:100%; max-height:260px; border-radius:8px; border:1px solid var(--border); }
+#invoice-photo img.full, #sp-photo img.full { max-height:none; }
+#invoice-photo summary, #sp-photo summary { cursor:pointer; padding:8px 0; font-size:12.5px; }
 .invoice-photo-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
 #invoice-lines fieldset.invoice-photo-check { border-color:var(--amber); }
 .invoice-photo-product { padding-block:8px; padding-inline:10px; border:1px solid var(--amber, #b45309); border-radius:8px; background:rgba(245,158,11,.12); }
@@ -8875,6 +8875,10 @@ th.stu-col-extra small { display:block; font-size:9.5px; font-weight:400; opacit
 .invoice-photo-product .btn { max-inline-size:100%; white-space:normal; overflow-wrap:anywhere; }
 .invoice-photo-note, .invoice-photo-product { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:10px; font-size:12px; line-height:1.8; color:var(--text2); }
 .invoice-photo-note { justify-content:space-between; color:var(--amber); }
+#sp-photo[hidden] { display:none; }
+.sp-item-row > .invoice-photo-note { grid-column:1 / -1; margin-bottom:0; }
+.sp-item-row .invoice-photo-product { margin-block:8px; }
+#sp-items .sp-photo-check { border-color:var(--amber) !important; }
 
 /* یادداشت بعد از تماس با هوش مصنوعی */
 .tp-ai-split { margin-block:8px 4px; font-size:12px; line-height:1.8; color:var(--text3); }
