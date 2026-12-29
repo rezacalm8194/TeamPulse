@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpd6e4647d08';
+const TP_ASSET_V = 'tp5c679f1c4e';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
 const TP_FILE_V = {'app-ai.js':'tpfbe18a666f','app-allocations.js':'tp339563950f','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tp7c5339f7be','app-finance.js':'tp8f2e8b9dc9','app-guide.js':'tpf6bc863a5b','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp568e283e28','app-suppliers.js':'tp70d54f4a91','app-todos.js':'tp8b2fe30293','app.css':'tpe4b2796ab7','i18n-en.js':'tpd9a54f2f41','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
@@ -15155,9 +15155,10 @@ async function renderHome() {
     <span class="home-row-title">${escapeHtml(t.title || 'کار بدون عنوان')}</span>
     ${overdue ? `<span class="home-row-meta" style="color:var(--red)">معوق</span>` : (t.time ? `<span class="home-row-meta">${escapeHtml(t.time)}</span>` : '')}
   </div>`; };
-  // کارهای امروز اول؛ معوق‌ها در یک خط جمع‌شده‌ی «⏳ N کار معوق» زیرشان (۱۴۰۵/۰۹/۲۰) تا کار امروز
-  // زیر کارهای عقب‌افتاده گم نشود. باز/بسته بودنش در همین نشست یادش می‌ماند.
-  const _homeTodayOnly = todosSorted.filter(t => { const k = _jalaliKey(_todoScheduledDate(t)); return !(k > 0 && k < todayKey); });
+  // کارهای امروز به ترتیب ساعت (از صبح به شب؛ کارهای بی‌ساعت در ادامه با اولویت کارهای ۱-۳-۵).
+  const _homeTodayOnly = todosSorted
+    .filter(t => { const k = _jalaliKey(_todoScheduledDate(t)); return !(k > 0 && k < todayKey); })
+    .sort((a, b) => _habitTimeKey(a.time) - _habitTimeKey(b.time) || (+a.main_today_rank || 99) - (+b.main_today_rank || 99));
   const _homeOverdueOnly = todosSorted.filter(t => { const k = _jalaliKey(_todoScheduledDate(t)); return k > 0 && k < todayKey; });
   const _homeTodayRows = _homeTodayOnly.slice(0, 6).map(_homeTodoRowHtml).join('');
   const _homeOverdueFold = _homeOverdueOnly.length ? `<details class="home-overdue-fold"${window._homeOverdueOpen ? ' open' : ''} ontoggle="_homeOverdueToggle(this.open)">
@@ -15197,14 +15198,15 @@ async function renderHome() {
       ? (todo135Rows || empty('کاری در قانون ۱-۳-۵ امروز نیست.'))
       : (todoRows || empty('کار بازی برای امروز نیست.'));
   // کارهای امروز/عقب‌افتاده‌ی وصل به مشتری‌ها زیر جلسات امروز (۳ مورد اول برای تعادل ارتفاع کارت‌ها).
+  const _homeEntityLabel = escapeHtml(`امور ${_entityWordPlain(true)}`);
   const { meetings: custTodos, autoCount: custAutoCount } = _homeTodayMeetings();
   const custTodoRows = custTodos.slice(0, 3).map(({ t, sid, overdue }) => {
     const who = escapeHtml(_homeStudentName(sid));
     return `<div class="home-row ${overdue ? 'is-overdue' : ''}">
     <button type="button" class="home-check" aria-label="تکمیل کار ${escapeHtml(t.title || '')}" aria-pressed="false" onclick="_homeToggleTodo(${JSON.stringify(String(t.id)).replace(/"/g, '&quot;')})"></button>
-    <span class="home-row-title"><button type="button" class="home-cust-link" onclick="_homeGotoCustomer(event,${Number(sid)})" title="رفتن به ستون ${who} در امور مشتریان">👥 ${who}</button> ${(() => { const tt = _tpTaskTitleWithoutCustomer(t.title, sid); return tt ? `<span style="color:var(--text3)">· ${escapeHtml(tt)}</span>` : ''; })()}</span>
+    <span class="home-row-title"><button type="button" class="home-cust-link" onclick="_homeGotoCustomer(event,${Number(sid)})" title="رفتن به ستون ${who} در ${_homeEntityLabel}">👥 ${who}</button> ${(() => { const tt = _tpTaskTitleWithoutCustomer(t.title, sid); return tt ? `<span style="color:var(--text3)">· ${escapeHtml(tt)}</span>` : ''; })()}</span>
     ${overdue ? `<span class="home-row-meta" style="color:var(--red)">معوق</span>` : (t.time ? `<span class="home-row-meta">${escapeHtml(t.time)}</span>` : '')}
-  </div>`; }).join('') + (custTodos.length > 3 ? `<button type="button" class="home-more-link" onclick="_homeGotoSessions()">+${_homeFa(custTodos.length - 3)} کار دیگر در امور مشتریان ←</button>` : '');
+  </div>`; }).join('') + (custTodos.length > 3 ? `<button type="button" class="home-more-link" onclick="_homeGotoSessions()">+${_homeFa(custTodos.length - 3)} کار دیگر در ${_homeEntityLabel} ←</button>` : '');
   const sessionRows = sessions.slice(0, 6).map(s => {
     const who = escapeHtml(_homeStudentName(s.student_id));
     const title = s.title ? ` <span style="color:var(--text3)">· ${escapeHtml(s.title)}</span>` : '';
