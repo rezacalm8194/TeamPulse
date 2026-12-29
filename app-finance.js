@@ -3433,8 +3433,12 @@ async function openGeneralPaymentModal(chequeOnly = false, prefill = null) {
   const prefillNote = fromSale
     ? 'فروش ثبت شد و این چک به همان فروش وصل می‌شود. شناسه صیادی و سررسید را وارد کن (یا با عکس چک / ویس پر کن).'
     : prefill && !prefill.student_id ? 'فرم از روی چک پر شد و هنوز ثبت نشده است. طرف حساب، مبلغ و سررسید را بررسی کن.' : '';
+  const photoShortcut = !chequeOnly
+    ? `<button type="button" class="btn btn-ghost btn-sm tp-receipt-photo-btn" id="gp-receipt-photo-btn" hidden onclick="pickReceiptPhotoForModal('gp')">📷 از عکس فیش</button>` : '';
   const smsShortcut = !chequeOnly && (typeof _teamCan !== 'function' || _teamCan('payments') || _teamCan('dashboard'))
     ? `<button type="button" class="btn btn-ghost btn-sm tp-receipt-sms-btn" onclick="openBankSms()">📩 از پیامک بانک</button>` : '';
+  const quickShortcuts = (photoShortcut || smsShortcut)
+    ? `<span class="tp-receipt-quick-btns">${photoShortcut}${smsShortcut}</span>` : '';
   const methodChipsHtml = typeof _receiptMethodChipsHtml === 'function'
     ? _receiptMethodChipsHtml('gp', { chequeOnly, includeCheque: true })
     : `<select class="form-select" id="gp-cheque-mode" onchange="toggleChequeFields('gp')" ${chequeOnly ? 'disabled' : ''}><option value="other">سایر روش‌ها</option><option value="cheque" ${chequeOnly ? 'selected' : ''}>چک صیادی</option></select><input class="form-input" aria-label="شرح روش دریافت" id="gp-method">`;
@@ -3443,10 +3447,10 @@ async function openGeneralPaymentModal(chequeOnly = false, prefill = null) {
       ${saleBreakdownHtml}
       ${prefillNote ? `<p class="form-group full tp-field-hint cheque-prefill-note">${prefillNote}</p>` : ''}
       <div class="form-group full np-student-picker" id="gp-student-picker">
-        <div class="tp-label-row"><label class="form-label" for="gp-student-search">${_entityWord()} *</label>${smsShortcut}</div>
+        <div class="tp-label-row"><label class="form-label" for="gp-student-search">${_entityWord()} *</label>${quickShortcuts}</div>
         <input type="hidden" id="gp-student" value="">
         <div class="np-stu-input-wrap">
-          <input class="form-input" id="gp-student-search" autocomplete="off" placeholder="جست‌وجوی نام، تلفن یا نام مجموعه..." onfocus="_gpRenderStudentResults(this.value)" oninput="_gpOnStudentSearchInput(this.value)">
+          <input class="form-input" id="gp-student-search" autocomplete="off" placeholder="جست‌وجوی نام، تلفن یا نام مجموعه..." onclick="_gpRenderStudentResults(this.value)" oninput="_gpOnStudentSearchInput(this.value)">
           <button type="button" class="np-stu-clear" id="gp-student-clear" hidden aria-label="پاک کردن انتخاب" onclick="_gpClearStudent()">×</button>
         </div>
         <div class="np-stu-results" id="gp-student-results" hidden></div>
@@ -3464,6 +3468,7 @@ async function openGeneralPaymentModal(chequeOnly = false, prefill = null) {
         <div class="tp-amount-currency">
           <input class="form-input amount-input" id="gp-amount" inputmode="decimal" placeholder="۰" value="${prefill?.amount ? fmt(prefill.amount) : ''}" oninput="_updateReceiptAmountPreview('gp')">
           <select class="form-select tp-currency-compact" id="gp-currency" aria-label="واحد پول" onchange="_onReceiptCurrencyChange('gp')">${currencyOptions(prefill?.currency || undefined)}</select>
+          <button type="button" class="btn btn-ghost btn-sm gp-full-pay-btn" id="gp-full-pay-btn" hidden onclick="fillReceiptFullBalance('gp')">تسویه کامل</button>
         </div>
         <span class="tp-money-words" id="gp-amount-words" hidden></span>
         <span class="tp-after-balance" id="gp-after-balance" hidden></span>
@@ -3515,8 +3520,8 @@ async function openGeneralPaymentModal(chequeOnly = false, prefill = null) {
       ${_receiptMessageToggleHtml('gp')}
     </div>
   `, [
-    { label: chequeOnly ? 'ثبت چک' : 'ثبت دریافت', cls: 'btn-primary', action: 'saveGeneralPayment()' },
-    { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
+    { label: chequeOnly ? 'ثبت چک' : 'ثبت دریافت', cls: 'btn-primary gp-submit-btn', action: 'saveGeneralPayment()' },
+    { label: 'انصراف', cls: 'btn-ghost gp-cancel-btn', action: 'closeModal()' },
   ]);
   document.getElementById('gp-cheque-status')?.addEventListener('change', updateGeneralPaymentHandoffFields);
   toggleChequeFields('gp');
@@ -3528,7 +3533,17 @@ async function openGeneralPaymentModal(chequeOnly = false, prefill = null) {
   if (typeof _updateReceiptAmountPreview === 'function') _updateReceiptAmountPreview('gp');
   else if (typeof _syncReceiptAccountWarn === 'function') _syncReceiptAccountWarn('gp');
   initDatePickers();
-  if (!prefill) setTimeout(() => document.getElementById('gp-student-search')?.focus(), 50);
+  const gpOverlay = document.getElementById('modal-overlay');
+  if (gpOverlay) {
+    gpOverlay.addEventListener('click', ev => {
+      const resEl = document.getElementById('gp-student-results');
+      if (resEl && !resEl.hidden && !ev.target.closest('#gp-student-picker')) resEl.hidden = true;
+    });
+  }
+  if (!chequeOnly) {
+    if (typeof _showReceiptPhotoButton === 'function') void _showReceiptPhotoButton('gp');
+    else if (typeof _tpEnsureChunk === 'function') _tpEnsureChunk('app-ai.js').then(() => { if (typeof _showReceiptPhotoButton === 'function') void _showReceiptPhotoButton('gp'); }).catch(() => {});
+  }
 }
 
 function updateGeneralPaymentHandoffFields() {
@@ -3550,16 +3565,31 @@ function financeCustomerSearchMatch(customer, query) {
     _tpSearchNormalize(value).includes(normalized));
 }
 
-// انتخاب مشتری در «دریافت جدید»؛ همان الگوی فرم فروش (np-student-picker).
+// انتخاب مشتری در «دریافت جدید»؛ بدهکارترین‌ها اول لیست می‌آیند و مبلغ مانده کنار نامشان دیده می‌شود.
 function _gpRenderStudentResults(query) {
   const box = document.getElementById('gp-student-results');
   if (!box) return;
-  const matches = _studentsForFinance().filter(customer => financeCustomerSearchMatch(customer, query));
-  box.innerHTML = matches.slice(0, 15).map(customer => {
+  const curShort = (typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان') === 'تومان' ? 'ت' : _curLabel();
+  const matches = _studentsForFinance()
+    .filter(customer => financeCustomerSearchMatch(customer, query))
+    .map(customer => {
+      const summary = typeof _resolveStudentFinanceSummary === 'function' ? _resolveStudentFinanceSummary(customer.id) : null;
+      return { customer, bal: Number(summary?.balance || 0) };
+    })
+    .sort((a, b) => {
+      const aDebt = a.bal > 0 ? a.bal : 0;
+      const bDebt = b.bal > 0 ? b.bal : 0;
+      if (bDebt !== aDebt) return bDebt - aDebt;
+      const aName = [a.customer.name, a.customer.lname].filter(Boolean).join(' ');
+      const bName = [b.customer.name, b.customer.lname].filter(Boolean).join(' ');
+      return aName.localeCompare(bName, 'fa');
+    });
+  box.innerHTML = matches.slice(0, 15).map(({ customer, bal }) => {
     const name = [customer.name, customer.lname].filter(Boolean).join(' ');
     const phone = customer.phone ? `<span class="np-stu-phone" dir="ltr">${escapeHtml(customer.phone)}</span>` : '';
+    const debt = bal > 0 ? `<span class="np-stu-debt">مانده: ${fmt(bal)} ${escapeHtml(curShort)}</span>` : '';
     const archived = customer.archived ? ' <small class="np-stu-phone">بایگانی‌شده (دارای مانده)</small>' : '';
-    return `<button type="button" class="np-stu-opt" onclick="_gpSelectStudent(${Number(customer.id)})"><span>${escapeHtml(name)}${archived}</span>${phone}</button>`;
+    return `<button type="button" class="np-stu-opt" onclick="_gpSelectStudent(${Number(customer.id)})"><span>${escapeHtml(name)}${archived}</span><span class="np-stu-meta">${debt}${phone}</span></button>`;
   }).join('') + (matches.length ? '' : `<div class="np-stu-empty">${_entityWord()} پیدا نشد</div>`) +
     (matches.length > 15 ? '<div class="np-stu-empty">برای دیدن بقیه، نام یا شماره را کامل‌تر بنویس</div>' : '');
   box.hidden = false;
@@ -3614,6 +3644,11 @@ function updateGeneralPaymentPkgs(packageId = null) {
   }
   const pkgLabels = [..._pkgLabelCounts.entries()].map(([lbl, cnt]) => cnt > 1 ? `${lbl} (${fa(cnt)})` : lbl).join('، ') || '—';
   const bal = Number(s?.balance || 0);
+  const fullBtn = document.getElementById('gp-full-pay-btn');
+  if (fullBtn) {
+    fullBtn.hidden = !(bal > 0);
+    if (bal > 0) fullBtn.textContent = `تسویه کامل (${fmt(bal)})`;
+  }
   const fillBtn = bal > 0
     ? `<button type="button" class="btn btn-ghost btn-sm tp-receipt-fill-btn" onclick="fillReceiptFullBalance('gp')">تسویه کامل (${fmt(bal)})</button>`
     : '';

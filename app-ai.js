@@ -2386,6 +2386,91 @@ function _invoicePhotoDivisor(unit) {
   return unit === 'rial' && cur === 'تومان' ? 10 : unit === 'toman' && cur === 'ریال' ? 0.1 : 1;
 }
 
+// ── خواندن عکس فیش واریزی در فرم «دریافت جدید» ──
+async function _showReceiptPhotoButton(prefix = 'gp') {
+  const btn = document.getElementById(prefix + '-receipt-photo-btn');
+  if (!btn) return;
+  try {
+    const response = await _apiFetch('/api/ai/status');
+    if (!response.ok || !btn.isConnected) return;
+    const status = await response.json();
+    if (btn.isConnected && status.image === true) btn.hidden = false;
+  } catch (_) {}
+}
+
+async function pickReceiptPhotoForModal(prefix = 'gp') {
+  const btn = document.getElementById(prefix + '-receipt-photo-btn');
+  if (!btn || btn.disabled) return;
+  try {
+    const [file] = await _choosePhotos(false);
+    if (!file || !btn.isConnected) return;
+    if (!(await _aiConsent()) || !btn.isConnected) return;
+    const prevText = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '⏳ در حال خواندن فیش…';
+    let image;
+    try {
+      image = await _shrinkPhoto(file);
+    } catch (err) {
+      showToast(err?.message || AI_ERRORS.invalid_image, 'error');
+      return;
+    } finally {
+      if (!image && btn.isConnected) { btn.disabled = false; btn.textContent = prevText; }
+    }
+    const { ok, status, body } = await _aiJob('/receipt-photo', { image, currency: _mainCurrency() }, () => btn.isConnected);
+    if (!btn.isConnected) return;
+    btn.disabled = false;
+    btn.textContent = prevText;
+    const receipt = body?.receipt;
+    if (!ok || !receipt) {
+      showToast(_invoicePhotoErrorText(body, status), 'error');
+      return;
+    }
+    const amountEl = document.getElementById(prefix + '-amount');
+    if (amountEl && receipt.amount > 0) {
+      amountEl.value = fmt(receipt.amount);
+      amountEl.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    if (receipt.date) {
+      const dateEl = document.getElementById(prefix + '-date');
+      if (dateEl) {
+        dateEl.value = faDigits(receipt.date);
+        dateEl.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    }
+    if (receipt.method && typeof selectReceiptMethodChip === 'function') {
+      const methodKey = receipt.method === 'انتقال بانکی' ? 'کارت‌به‌کارت' : receipt.method;
+      if (['کارت‌به‌کارت', 'کارت‌خوان', 'نقدی', 'سایر'].includes(methodKey)) selectReceiptMethodChip(prefix, methodKey);
+    }
+    const trackEl = document.getElementById(prefix + '-track');
+    if (trackEl && receipt.tracking_code) {
+      trackEl.value = faDigits(receipt.tracking_code);
+      trackEl.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    const noteEl = document.getElementById(prefix + '-note');
+    const noteParts = [receipt.note, receipt.bank ? `بانک ${receipt.bank}` : ''].filter(Boolean);
+    if (noteEl && noteParts.length && !noteEl.value.trim()) noteEl.value = noteParts.join(' · ');
+    if (prefix === 'gp' && receipt.payer_name && !document.getElementById('gp-student')?.value && typeof _studentsForFinance === 'function') {
+      const hits = _studentsForFinance().filter(c => typeof financeCustomerSearchMatch === 'function' && financeCustomerSearchMatch(c, receipt.payer_name));
+      if (hits.length === 1 && typeof _gpSelectStudent === 'function') {
+        _gpSelectStudent(hits[0].id);
+      } else {
+        const searchEl = document.getElementById('gp-student-search');
+        if (searchEl) {
+          searchEl.value = receipt.payer_name;
+          if (typeof _gpRenderStudentResults === 'function') _gpRenderStudentResults(receipt.payer_name);
+        }
+      }
+    }
+    if (typeof _updateReceiptAmountPreview === 'function') _updateReceiptAmountPreview(prefix);
+    const warn = receipt.amount_unit === 'unknown' ? ' (واحد ریال/تومان را بررسی کن)' : '';
+    showToast(`اطلاعات فیش در فرم پر شد${warn} — بررسی کن و ثبت بزن.`, 'info');
+  } catch (err) {
+    if (btn?.isConnected) { btn.disabled = false; btn.textContent = '📷 از عکس فیش'; }
+    showToast(err?.message || 'عکس فیش خوانده نشد.', 'error');
+  }
+}
+
 // عکسی که در دستیار هوشمند خوانده شده: فرم نو باز و با همان منطق ورود از عکس پر می‌شود. ثبت با کاربر است.
 async function openInvoiceFromPhoto({ url, invoice, unit }) {
   // prefill خالی: فاکتور نیمه‌تمام قبلی روی دستگاه می‌ماند و با ردیف‌های این عکس قاطی نمی‌شود.
