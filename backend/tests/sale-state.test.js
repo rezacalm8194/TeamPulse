@@ -63,12 +63,13 @@ test('the receipt form selects the exact sale even when the customer bought the 
   assert.match(context.paymentPackageOptionsHtml(sales), /value="__general__" selected[\s\S]*value="1"/);
 });
 
-test('owing only in a foreign currency counts as a debtor, and the total owed clears customer filters', () => {
+test('owing only in a foreign currency counts as a debtor, and clicking total owed filters open sales in-place', () => {
   const { _customerOwes } = load({ packages: [], payments: [] });
   assert.equal(_customerOwes({ balance: 0, fxBooks: [{ balance: 20 }] }), true);
   assert.equal(_customerOwes({ balance: -5, fxBooks: [{ balance: -1 }] }), false);
   const open = fn(finance, 'openSalesSummary');
-  for (const reset of ["stuCatFilter = ''", "stuLevelFilter = ''", 'stuQuietDays = 0']) assert.ok(open.includes(reset));
+  assert.ok(open.includes("window._saleFilter = 'open'"));
+  assert.ok(open.includes("_paymentsTab = 'purchases'"));
 });
 
 test('the filters split sales into open, overdue and paid; a cheque in hand is open but not overdue', () => {

@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpf620925279';
+const TP_ASSET_V = 'tp9999acd82f';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp2016abc0f5','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tpdf09bf9fa4','app-finance.js':'tp0a3c58763b','app-guide.js':'tp418364060c','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tpa8f2b9f908','app-todos.js':'tp8b2fe30293','app.css':'tpbd3d37e860','i18n-en.js':'tpd9a54f2f41','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp2016abc0f5','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tpdf09bf9fa4','app-finance.js':'tp3857201e12','app-guide.js':'tp418364060c','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tpa8f2b9f908','app-todos.js':'tp8b2fe30293','app.css':'tpc8456fdf0c','i18n-en.js':'tpd9a54f2f41','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -16950,7 +16950,8 @@ function openStudentsToolsSheet() {
         return `<button type="button" class="finance-tool" data-stu-tool="${index}"><span class="finance-tool-ic">${icon}</span><span class="finance-tool-text"><b>${escapeHtml(label)}</b><small>${escapeHtml(description)}</small></span></button>`;
       }).join('')}</div>
     </section>`).join('');
-  overlay.innerHTML = `<div class="bottom-sheet" role="dialog" aria-modal="true" aria-label="ابزارهای پرونده‌ها"><div class="bottom-sheet-handle"></div><div class="bs-title">ابزارهای ${_entityWord(true)}</div>${grid}</div>`;
+  overlay.innerHTML = `<div class="bottom-sheet" role="dialog" aria-modal="true" aria-label="ابزارهای پرونده‌ها"><div class="bottom-sheet-handle"></div><div class="bs-head"><div class="bs-title">ابزارهای ${_entityWord(true)}</div><button type="button" class="bs-close" aria-label="بستن" title="بستن">×</button></div>${grid}</div>`;
+  overlay.querySelector('.bs-close')?.addEventListener('click', () => overlay.remove());
   overlay.addEventListener('click', e => { if (e.target === overlay) overlay.remove(); });
   document.body.appendChild(overlay);
   overlay.querySelectorAll('[data-stu-tool]').forEach(btn => {
@@ -30778,7 +30779,8 @@ function openFinanceTools() {
       ).join('')}</div>
     </div>`;
   }).join('');
-  overlay.innerHTML=`<div class="bottom-sheet" role="dialog" aria-modal="true" aria-label="ابزارهای مالی"><div class="bottom-sheet-handle"></div><div class="bs-title">ابزارهای مالی</div>${groups}</div>`;
+  overlay.innerHTML=`<div class="bottom-sheet" role="dialog" aria-modal="true" aria-label="ابزارهای مالی"><div class="bottom-sheet-handle"></div><div class="bs-head"><div class="bs-title">ابزارهای مالی</div><button type="button" class="bs-close" aria-label="بستن" title="بستن">×</button></div>${groups}</div>`;
+  overlay.querySelector('.bs-close')?.addEventListener('click', () => overlay.remove());
   overlay.addEventListener('click',e=>{if(e.target===overlay)overlay.remove();});
   document.body.appendChild(overlay);
   overlay.querySelectorAll('.finance-tool').forEach(btn=>{

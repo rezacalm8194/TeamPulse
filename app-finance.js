@@ -3861,12 +3861,23 @@ function salesSummaryFigures(has = null) {
   return figures;
 }
 
+function _salesSummaryActiveTarget() {
+  const tab = typeof _paymentsTab !== 'undefined' ? _paymentsTab : '';
+  const range = window._paymentsHistoryView?.range || 'all';
+  if (tab === 'purchases' && window._saleFilter === 'open') return 'debt';
+  if (tab === 'purchases' && range === 'this_month') return 'sales';
+  if (tab === 'payments' && range === 'this_month') return 'receipts';
+  return '';
+}
+
 function salesSummaryInnerHtml(figures) {
   const t = _invoiceText;
   const main = _mainCurrency();
+  const active = typeof _salesSummaryActiveTarget === 'function' ? _salesSummaryActiveTarget() : '';
   const cell = (target, label, sums, cls) => {
     const other = sums ? [...sums].filter(([currency]) => currency !== main).map(([currency, sum]) => _moneyLabel(sum, currency)).join(' + ') : '';
-    return `<button type="button" class="sales-summary-item ${cls}" onclick="openSalesSummary('${target}')">
+    const on = active === target ? ' is-active' : '';
+    return `<button type="button" class="sales-summary-item ${cls}${on}" aria-pressed="${active === target}" onclick="openSalesSummary('${target}')">
       <span>${label}</span><strong>${sums ? `${fmt(sums.get(main) || 0)} <small>${_curShort()}</small>` : '…'}</strong>${other ? `<small>+ ${other}</small>` : ''}</button>`;
   };
   return cell('sales', t('فروش این ماه', 'Sales this month'), figures?.sales, '') +
@@ -4207,8 +4218,9 @@ function printDailyRegisterReport() {
 function salesSummaryHtml(tab) {
   if (tab === 'families' || !_teamPerm('payments')) return '';
   const last = window._salesSummary;
+  const active = typeof _salesSummaryActiveTarget === 'function' ? _salesSummaryActiveTarget() : '';
   return `<div class="sales-summary" id="sales-summary" role="group" aria-label="${_invoiceText('خلاصه فروش و دریافت', 'Sales summary')}">${
-    last && last.workspace === window._activeDBKey ? last.html : salesSummaryInnerHtml(null)}</div>`;
+    last && last.workspace === window._activeDBKey && last.active === active ? last.html : salesSummaryInnerHtml(last && last.workspace === window._activeDBKey ? last.figures : null)}</div>`;
 }
 
 // Runs after the list is on screen. No figure is shown until all of its rows are on this device.
@@ -4220,8 +4232,10 @@ async function _fillSalesSummary() {
     const box = document.getElementById('sales-summary');
     if (!box || workspace !== window._activeDBKey) return;
     _fillSaleStates();
-    const html = salesSummaryInnerHtml(salesSummaryFigures());
-    window._salesSummary = { workspace, html };
+    const figures = salesSummaryFigures();
+    const active = typeof _salesSummaryActiveTarget === 'function' ? _salesSummaryActiveTarget() : '';
+    const html = salesSummaryInnerHtml(figures);
+    window._salesSummary = { workspace, active, figures, html };
     if (box.innerHTML !== html) box.innerHTML = html;
   };
   const fresh = () => keys.every(key => _businessPartCompleteAndFresh(key));
@@ -4361,13 +4375,11 @@ function openSaleReceipt(id) {
 function openSalesSummary(target) {
   document.querySelectorAll('#tp-page-search input, #content .income-inline-search input').forEach(input => { input.value = ''; });
   if (target === 'debt') {
-    // Other customer filters would leave part of the total out of the list.
-    stuCatFilter = '';
-    stuLevelFilter = '';
-    stuQuietDays = 0;
-    stuChip = 'debt';
-    stuSort = 'debt';
-    _paymentsTab = 'families';
+    // به جای انتقال به مدیریت مالی، همین‌جا فروش‌های تسویه‌نشده نمایش داده می‌شوند.
+    _paymentsTab = 'purchases';
+    _incomeQuickFilters.purchases = null;
+    window._saleFilter = 'open';
+    window._paymentsHistoryView = { ...(window._paymentsHistoryView || {}), studentId: '', range: 'all' };
   } else {
     _paymentsTab = target === 'sales' ? 'purchases' : 'payments';
     _incomeQuickFilters[_paymentsTab] = null;
