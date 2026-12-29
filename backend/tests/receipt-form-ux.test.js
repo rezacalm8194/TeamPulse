@@ -136,7 +136,7 @@ test('cheque section has no primary button, so the form keeps a single main acti
 // فرم واقعی باز می‌شود؛ هر id در HTML یک عنصر ساده می‌شود و رویداد change واقعاً اجرا می‌شود.
 function openForm() {
   const els = {};
-  const ctx = vm.createContext({
+  const ctx = vm.createContext({ _canRefundMoney: () => true,
     document: { getElementById: id => els[id] || null, querySelectorAll: () => [] },
     openModal: (_, html) => {
       for (const [, tag, attrs] of html.matchAll(/<(\w+)([^>]*\sid="[^"]+"[^>]*)>/g)) {
@@ -174,7 +174,7 @@ function openForm() {
   load(ctx, app, ['enDigits', 'fa', '_sayadCounter', 'chequeReminderOptionsHtml', 'chequeFieldsHtml', '_receiptMethodChipsHtml', 'selectReceiptMethodChip',
     'financialAccountOptionsHtml', '_syncAccountUnlinkedWarn', '_isUnclearedReceiptCheque', '_onReceiptAccountManualChange', '_syncReceiptAccountWarn',
     '_syncReceiptAccountSelection', '_receiptChequeHintHtml', 'onChequeStatusChange', '_syncReceiptChequeLabels', 'toggleChequeFields', 'openAddPayment']);
-  load(ctx, finance, ['openEditPayment', 'openGeneralPaymentModal', '_gpSetStudent', 'updateGeneralPaymentHandoffFields']);
+  load(ctx, finance, ['_isLockedRefund', 'openEditPayment', 'openGeneralPaymentModal', '_gpSetStudent', 'updateGeneralPaymentHandoffFields']);
   load(ctx, read('app-suppliers.js'), ['openSupplierPaymentModal']);
   Object.assign(ctx, {
     _ensureBusinessPartLoaded: async () => {}, _studentsForFinance: () => people, _entityWord: () => 'مشتری', _teamCan: () => true,
