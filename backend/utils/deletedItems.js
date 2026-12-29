@@ -116,11 +116,11 @@ function filterCollectionByTombstones(items, tombstones) {
   ));
 }
 
-function resurrectPresentIds(tombstones, nextData) {
+function resurrectPresentIds(tombstones, nextData, removedByRestore) {
   TOMBSTONE_COLLECTIONS.concat(PAGINATED_COLLECTIONS).forEach(key => {
     if (!Array.isArray(nextData?.[key]) || !tombstones[key]) return;
     collectionIds(nextData, key).forEach(id => {
-      delete tombstones[key][id];
+      if (!removedByRestore || !Object.hasOwn(removedByRestore, `${key}|${id}`)) delete tombstones[key][id];
     });
   });
 }
@@ -147,6 +147,8 @@ function retainUnsentPaginatedRows(previousData, nextData) {
 function mergeAndApplyDeletedItems(previousData, nextData, {
   inferRemovals = true,
   resurrectPresent = false,
+  // خود این سند یک بازگردانی است، نه ارسال معمولی یک دستگاه.
+  isRestore = false,
 } = {}) {
   if (!nextData || typeof nextData !== 'object') return nextData;
   if (Array.isArray(previousData?.loans)) {
@@ -158,8 +160,17 @@ function mergeAndApplyDeletedItems(previousData, nextData, {
     }
     nextData.loans = [...loans.values()];
   }
+  // پیش از ادغام پاک می‌شود، چون در ادغام زمان قدیمی‌تر می‌ماند و حذف تازه کاربر گم می‌شد.
+  if (previousData?._restoredItems) {
+    const revived = { ...previousData._restoredItems };
+    for (const [name, at] of Object.entries(nextData._restoredItems || {})) if (!revived[name] || at > revived[name]) revived[name] = at;
+    nextData._restoredItems = revived;
+    dropRevivedTombstones(nextData._deletedItems, nextData._restoredItems);
+  }
+  if (!isRestore) keepRevivedRows(previousData, nextData);
   const tombstones = mergeDeletedItemMaps(previousData?._deletedItems, nextData._deletedItems);
-  if (resurrectPresent) resurrectPresentIds(tombstones, nextData);
+  // ارسال اجباری دستگاهی که داده پیش از بازگردانی را دارد، ردیف‌های کنار رفته را برنمی‌گرداند.
+  if (resurrectPresent) resurrectPresentIds(tombstones, nextData, isRestore ? null : previousData?._deletedItems?.selective_replace);
   if (inferRemovals) {
     const now = new Date().toISOString();
     TOMBSTONE_COLLECTIONS.forEach(key => {
@@ -186,6 +197,7 @@ function mergeAndApplyDeletedItems(previousData, nextData, {
     }
     if (blocked && Object.keys(blocked).length) tombstones[key] = capTombstones(blocked);
   });
+  if (tombstones.selective_replace) tombstones.selective_replace = capNamedRows(tombstones.selective_replace);
   nextData._deletedItems = tombstones;
   return retainUnsentPaginatedRows(previousData, nextData);
 }
@@ -234,10 +246,108 @@ function hasExplicitCatalogImportDeletion(data, key, row) {
   return imported && map && !Array.isArray(map) && Object.hasOwn(map, String(row.id));
 }
 
+// «انتقال انتخابی از فایل پشتیبان» در حالت جایگزینی: مدیر دو بار تأیید کرده و کلاینت تک‌تک ردیف‌های حذف‌شده را نام برده است.
+const SELECTIVE_REPLACE_COLLECTIONS = ['families', 'expenses', 'expense_reminders', 'package_types', 'staff', 'staff_roles', 'todos', 'goals', 'habits', 'habit_logs', 'financial_accounts', 'invoices'];
+
+function hasExplicitSelectiveReplace(data, key, id) {
+  const map = data?._deletedItems?.selective_replace;
+  return SELECTIVE_REPLACE_COLLECTIONS.includes(key) && map && typeof map === 'object' && !Array.isArray(map)
+    && Object.hasOwn(map, `${key}|${id}`);
+}
+
+// بازگشت به نسخه قبلی باید روی همه دستگاه‌ها همان نتیجه را بدهد. دستگاهی که داده قبل از برگرداندن را دارد:
+// ۱) حذف‌های قدیمی را دوباره می‌فرستاد و ردیف‌های برگشته را پاک می‌کرد؛ این ردیف‌ها در _restoredItems نام برده می‌شوند.
+// ۲) ردیف‌هایی را که در نسخه برگشته نیستند دوباره می‌آورد؛ برای آن‌ها نشانه حذف گذاشته می‌شود.
+function settleRestoredVersion(current, restored, now = new Date().toISOString()) {
+  const deleted = { ...(restored._deletedItems || {}) };
+  const named = { ...deleted.selective_replace };
+  const nextIds = { ...restored._nextId };
+  for (const [key, rows] of Object.entries(current || {})) {
+    if (!Array.isArray(rows) || !Array.isArray(restored[key] ?? [])) continue;
+    const kept = new Set((restored[key] || []).map(row => String(row?.id)));
+    const gone = { ...deleted[key] };
+    let found = false;
+    for (const row of rows) {
+      // شناسه تیک عادت از عادت و روز ساخته می‌شود؛ با نشانه حذف، تیک دوباره همان روز هم ناپدید می‌شد.
+      if (row?.id == null || kept.has(String(row.id)) || (key === 'habit_logs' && !row.backup_ref)) continue;
+      gone[row.id] = named[`${key}|${row.id}`] = now;
+      found = true;
+    }
+    if (found) Object.assign(deleted, { [key]: gone, selective_replace: named });
+  }
+  // شماره ردیف حذف‌شده دوباره به ردیف تازه داده نشود، وگرنه ردیف تازه هم حذف‌شده حساب می‌شود.
+  for (const [key, next] of Object.entries(current?._nextId || {})) nextIds[key] = Math.max(Number(next) || 0, Number(nextIds[key]) || 0);
+  if (Object.keys(nextIds).length) restored._nextId = nextIds;
+  restored._deletedItems = deleted;
+  return reviveRestoredRows(current, restored, now);
+}
+
+// فقط بخش ۱. فایل پشتیبانی که کاربر وارد می‌کند شاید کامل نباشد، پس نبودن یک ردیف در آن به معنی حذف نیست.
+function reviveRestoredRows(current, restored, now = new Date().toISOString()) {
+  const revived = { ...(current?._restoredItems || {}) };
+  const marks = current?._deletedItems || {};
+  for (const [key, tombstones] of Object.entries(marks)) {
+    if (!Array.isArray(restored[key]) || !tombstones || typeof tombstones !== 'object') continue;
+    for (const row of restored[key]) {
+      const name = `${key}|${row?.id}`;
+      if (row?.id == null || !Object.hasOwn(tombstones, String(row.id))) continue;
+      // ساعت دستگاهی که حذف کرده شاید جلو بوده باشد.
+      revived[name] = [now, String(tombstones[row.id] || ''), String(marks.selective_replace?.[name] || '')].sort().at(-1);
+    }
+  }
+  if (Object.keys(revived).length) restored._restoredItems = capNamedRows(revived);
+  dropRevivedTombstones(restored._deletedItems, restored._restoredItems);
+  return restored;
+}
+
+// نام‌ها «بخش|شناسه» هستند؛ سقف برای هر بخش جداست تا بخش بزرگ جای بقیه را نگیرد.
+function capNamedRows(map) {
+  const groups = {};
+  for (const [name, at] of Object.entries(map || {})) (groups[name.slice(0, name.indexOf('|'))] ||= {})[name] = at;
+  return Object.assign({}, ...Object.values(groups).map(capTombstones));
+}
+
+function dropRevivedTombstones(deletedItems, revived) {
+  for (const [name, at] of Object.entries(revived || {})) {
+    const cut = name.indexOf('|'), key = name.slice(0, cut), id = name.slice(cut + 1);
+    if (deletedItems?.[key]?.[id] && deletedItems[key][id] <= at) delete deletedItems[key][id];
+    if (deletedItems?.selective_replace?.[name] && deletedItems.selective_replace[name] <= at) delete deletedItems.selective_replace[name];
+  }
+  return deletedItems;
+}
+
+// دستگاهی که خبر برگرداندن نسخه را هنوز ندارد، حذف قدیمی را دوباره می‌فرستد؛ آن حذف نادیده گرفته می‌شود.
+function withoutStaleDeletes(patch, revived) {
+  if (!revived || !Object.keys(revived).length) return patch;
+  const collections = Object.fromEntries(Object.entries(patch.collections || {}).map(([key, change]) => [key, !Array.isArray(change?.delete) ? change
+    : { ...change, delete: change.delete.filter(id => {
+      const at = revived[`${key}|${id}`];
+      return !at || String(patch.scalars?._deletedItems?.[key]?.[id] || '') > at;
+    }) }]));
+  return { ...patch, collections };
+}
+
+// سند کامل از دستگاهی که خبر برگرداندن را ندارد: نبودن ردیف برگشته، بدون زمان حذف تازه، حذف حساب نمی‌شود.
+// کارها قاعده ادغام خودشان را دارند.
+function keepRevivedRows(previousData, nextData) {
+  const names = new Map();
+  for (const name of Object.keys(previousData?._restoredItems || {})) {
+    const cut = name.indexOf('|'), key = name.slice(0, cut), id = name.slice(cut + 1);
+    if (key === 'todos' || !Array.isArray(nextData[key]) || !Array.isArray(previousData[key]) || nextData._deletedItems?.[key]?.[id]) continue;
+    names.set(key, (names.get(key) || new Set()).add(id));
+  }
+  for (const [key, ids] of names) {
+    const have = new Set(collectionIds(nextData, key));
+    const back = previousData[key].filter(row => row?.id != null && ids.has(String(row.id)) && !have.has(String(row.id)));
+    if (back.length) nextData[key] = nextData[key].concat(back);
+  }
+}
+
 function countWithoutExplicitStudentDeletes(previousData, nextData, key) {
   return (Array.isArray(previousData?.[key]) ? previousData[key] : [])
     .filter(row => !hasExplicitStudentDeletion(nextData, key, row?.id) && !hasExplicitKnowledgeDeletion(nextData, key, row?.id)
-      && !hasExplicitFinanceImportDeletion(nextData, key, row) && !hasExplicitCatalogImportDeletion(nextData, key, row)).length;
+      && !hasExplicitFinanceImportDeletion(nextData, key, row) && !hasExplicitCatalogImportDeletion(nextData, key, row)
+      && !hasExplicitSelectiveReplace(nextData, key, row?.id)).length;
 }
 
 function looksLikeDestructiveCollectionOverwrite(previousData, nextData) {
@@ -298,7 +408,8 @@ function patchLooksDestructive(previousData, patch) {
     const deletes = Array.isArray(change?.delete)
       ? change.delete.filter(id => !hasExplicitStudentDeletion(patch?.scalars, key, id) && !hasExplicitKnowledgeDeletion(patch?.scalars, key, id)
         && !hasExplicitFinanceImportDeletion(patch?.scalars, key, rows?.get(String(id)))
-        && !hasExplicitCatalogImportDeletion(patch?.scalars, key, rows?.get(String(id)))).length : 0;
+        && !hasExplicitCatalogImportDeletion(patch?.scalars, key, rows?.get(String(id)))
+        && !hasExplicitSelectiveReplace(patch?.scalars, key, id)).length : 0;
     const prev = collectionLength(previousData, key);
     if (KNOWLEDGE_DELETE_COLLECTIONS.includes(key) || SMALL_WIPE_GUARD_COLLECTIONS.includes(key)) {
       if (prev >= 3 && deletes >= prev && !(Array.isArray(change?.upsert) && change.upsert.length)) return true;
@@ -320,4 +431,9 @@ module.exports = {
   looksLikeDestructiveOverwrite,
   looksLikeDestructiveCollectionOverwrite,
   patchLooksDestructive,
+  hasExplicitSelectiveReplace,
+  settleRestoredVersion,
+  reviveRestoredRows,
+  withoutStaleDeletes,
+  dropRevivedTombstones,
 };

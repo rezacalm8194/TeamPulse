@@ -299,6 +299,7 @@ const TEAM_DOCUMENT_KEY_PERMISSIONS = Object.freeze({
   _workspaceId: '*',
   _todosPartial: '*',
   _deletedItems: '*',
+  _restoredItems: '*',
   // Customer screens need these lookups to render.
   package_types: CUSTOMER_VIEW_PERMISSIONS,
   // نام، تلفن، کارت و متن پایین فیش فروش: همان چیزی که روی فیش به دست مشتری می‌رسد. فقط صاحب حساب عوضش می‌کند.

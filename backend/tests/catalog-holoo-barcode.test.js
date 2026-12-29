@@ -160,6 +160,33 @@ test('the preview has a clear box and tag for filling, on by default', () => {
 const RIVET = () => ({ id: 1, label: 'میخ پرچ', sku: '00501111', price: 3680, track_stock: true, stock_qty: 6672 });
 const PACK_HEAD = ['نام کالا', 'کد کالا', 'بارکد', 'واحد', 'تعداد در بسته'];
 
+const HESAB = ['ردیف ', 'کد انبار', 'نام انبار', 'کد گروه', ' گروه کالا', 'کد کالا', 'کد فرعی', 'نام کالا', 'موجودی ', 'بهای تمام شده', 'جمع بهای تمام شده', 'وضعیت'];
+test('Hesabpardaz file: the item name is read, not the warehouse name, and codes and stock land in place', () => {
+  const c = importer();
+  const rows = c.load([HESAB, [1, 1000, 'مرکزي', 3, 'ابزار', 15, '', 'آچار F - 14', 0, 0, 0, true], [2, 1000, 'مرکزي', 90022, 'مصالح ساختماني ', 11, '', 'آب پاش مشکي', 16, 0, 0, true], [3, 1000, 'مرکزي', 3, 'ابزار', 7, '', 'آب پاش 8 کاره ابتکار', -5, 0, 0, true]]);
+  assert.deepEqual(rows.map(r => [r.label, r.sku, r.category, r.stock, r.buy_price, r.price]), [['آچار F - 14', '15', 'ابزار', 0, 0, 0], ['آب پاش مشکی', '11', 'مصالح ساختمانی', 16, 0, 0], ['آب پاش 8 کاره ابتکار', '7', 'ابزار', -5, 0, 0]]);
+});
+
+test('name and price columns: warehouse, group, brand and row totals are never taken for them', () => {
+  const c = importer();
+  const map = head => c._svcImportHeaderMap(head);
+  assert.equal(map(['نام لاتین', 'نام کالا', 'نام انبار']).name, 1);
+  assert.equal(map(['نام برند', 'شرح کالا']).name, 1);
+  assert.equal(map(['نام انبار', 'کد کالا']), null);
+  for (const head of ['نام', 'نام کالا', 'نام کالا و خدمات', 'شرح', 'عنوان', 'محصول', 'Name', 'Product name']) assert.equal(map(['کد', head])?.name, 1, head);
+  const m = map(['نام کالا', 'جمع بهای تمام شده', 'بهای تمام شده', 'مبلغ کل', 'فی فروش']);
+  assert.deepEqual([m.buy_price, m.price], [2, 4]);
+});
+
+test('a file where most rows carry one name shows a warning; a normal list does not', () => {
+  const c = importer();
+  vm.runInContext(extract(finance, '_svcImportSameNameHtml'), c);
+  const list = name => Array.from({ length: 40 }, (_, i) => ({ nameKey: name(i), label: name(i) }));
+  assert.match(c._svcImportSameNameHtml(list(() => 'مرکزی')), /مرکزی/);
+  assert.equal(c._svcImportSameNameHtml(list(i => 'کالا ' + i)), '');
+  assert.equal(c._svcImportSameNameHtml(list(() => 'مرکزی').slice(0, 5)), '');
+});
+
 test('pack column: only «how many in a box» is read, not the number of boxes or a stock column', () => {
   const c = importer();
   const at = head => c._svcImportHeaderMap(['نام کالا', head]).pack_qty;

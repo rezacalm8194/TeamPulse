@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp0a3da3bfe2';
+const TP_ASSET_V = 'tp2e327c12c2';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpe78a4bf9ce','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tpdf09bf9fa4','app-finance.js':'tpe3b711df4a','app-guide.js':'tpb51d304e00','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp7f47a017e1','app-todos.js':'tp8b2fe30293','app.css':'tp987bf03d47','i18n-en.js':'tpd9a54f2f41','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpe78a4bf9ce','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tpdf09bf9fa4','app-finance.js':'tpb6b07f515c','app-guide.js':'tp9c333ae005','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp7f47a017e1','app-todos.js':'tp8b2fe30293','app.css':'tp9f9ef98e23','i18n-en.js':'tpd9a54f2f41','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -73,7 +73,8 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'openManagerCommandDeckModal', 'copyManagerCommandDeck', 'printManagerCommandDeck',
   'openDailyRegisterModal', 'copyDailyRegisterReport', 'printDailyRegisterReport',
   '_partyTxDocumentHtml', '_partyTxFilename', 'setPartyTxPeriod', 'applyPartyTxCustomPeriod',
-  'openMigrationWizardModal', 'openPartyImportModal', 'undoLastMigrationImport', 'dismissMigrationUndo'
+  'openMigrationWizardModal', 'openPartyImportModal', 'undoLastMigrationImport', 'dismissMigrationUndo',
+  'openSelectiveBackupImport'
 ].forEach(name => _tpLazyFor('app-finance.js', name));
 [
   'renderSuppliers', '_tpSuppliersTab', 'openSupplierPurchaseModal', 'saveSupplierPurchase',
@@ -3778,7 +3779,9 @@ function _recordDeletedItems(collection, ids) {
     ? _db._deletedItems[collection]
     : {};
   const deletedAt = new Date().toISOString();
-  deletedIds.forEach(id => { tombstones[id] = deletedAt; });
+  // ردیفی که با برگرداندن نسخه زنده شده، با حذف تازه واقعاً حذف می‌شود، حتی اگر ساعت دستگاه عقب باشد.
+  const revived = _db._restoredItems || {};
+  deletedIds.forEach(id => { const at = revived[collection + '|' + id]; tombstones[id] = at >= deletedAt ? new Date(Date.parse(at) + 1).toISOString() : deletedAt; });
   _db._deletedItems[collection] = tombstones;
 }
 
@@ -3912,6 +3915,95 @@ function _serverPageTotalForKey(key) {
   if (typeof _businessPagingState === 'function') return Number(_businessPagingState(key)?.serverTotal || 0);
   return 0;
 }
+// «انتقال انتخابی» در حالت جایگزینی ردیف‌های حذف‌شده را تک‌تک نام می‌برد؛ دستگاه دیگر هم باید همان‌ها را کنار بگذارد،
+// حتی وقتی بیشتر فهرست حذف شده و محافظ «فهرست ناقص» جلویش را می‌گرفت.
+// ردیف‌هایی که بازگردانی یا جایگزینی کنار گذاشته، همراه خبر ردیف‌های برگشته اعمال می‌شود؛ وگرنه فهرست قبلی و برگشته با هم دیده می‌شود.
+function _learnReplacedRows(data, named) {
+  if (!data || !named || typeof named !== 'object') return;
+  const deleted = data._deletedItems = data._deletedItems && typeof data._deletedItems === 'object' ? data._deletedItems : {};
+  Object.entries(named).forEach(([name, at]) => {
+    if (String(data._restoredItems?.[name] || '') >= String(at)) return;
+    const cut = name.indexOf('|'), key = name.slice(0, cut), id = name.slice(cut + 1);
+    (deleted.selective_replace ||= {})[name] ||= at;
+    (deleted[key] ||= {})[id] ||= at;
+  });
+}
+function _withoutReplacedRows(key, list, deletedItems) {
+  const named = deletedItems?.selective_replace;
+  if (!Array.isArray(list) || !named || typeof named !== 'object') return list;
+  return list.filter(item => item?.id == null || !Object.hasOwn(named, key + '|' + item.id));
+}
+// نسخه قبلی برگردانده شده و سرور ردیف‌های برگشته را نام می‌برد: نشانه حذف قدیمی همین دستگاه کنار می‌رود،
+// وگرنه همان ردیف‌ها دوباره از سرور حذف می‌شدند. حذفی که کاربر بعد از برگرداندن انجام داده می‌ماند.
+function _dropRevivedTombstones(data, revived) {
+  if (!data || !revived || typeof revived !== 'object') return;
+  const deleted = data._deletedItems || {}, todos = new Set(), found = new Map(), news = new Map(), known = { ...data._restoredItems };
+  Object.entries(revived).forEach(([name, at]) => {
+    const cut = name.indexOf('|'), key = name.slice(0, cut), id = name.slice(cut + 1);
+    if (!(known[name] >= at)) { known[name] = at; news.set(key, [...(news.get(key) || []), id]); }
+    if (String(deleted[key]?.[id] || '') > at) return;
+    if (deleted[key] && Object.hasOwn(deleted[key], id)) { found.set(key, [...(found.get(key) || []), id]); delete deleted[key][id]; }
+    if (deleted.selective_replace) delete deleted.selective_replace[name];
+    if (key === 'todos') todos.add(id);
+  });
+  if (todos.size && Array.isArray(data._deletedTodoIds)) data._deletedTodoIds = data._deletedTodoIds.filter(id => !todos.has(String(id)));
+  if (news.size) { data._restoredItems = known; _forgetRevivedBaseline(news); }
+  if (found.size) _refetchRevivedRows(found.keys());
+}
+// ردیف برگشته‌ای که این دستگاه هنوز ندارد نباید «روی سرور هست و اینجا حذف شده» حساب شود؛ وگرنه دوباره حذفش را می‌فرستاد.
+function _forgetRevivedBaseline(found) {
+  const forget = hashes => found.forEach((ids, key) => {
+    const have = new Set((_db?.[key] || []).map(row => String(row?.id)));
+    ids.forEach(id => { if (!have.has(id) && !_db?._deletedItems?.[key]?.[id] && hashes?.collections?.[key]) delete hashes.collections[key][id]; });
+  });
+  forget(_readServerSyncHashes());
+  try {
+    const name = _serverSyncBaselineKey(), record = JSON.parse(localStorage.getItem(name) || 'null');
+    if (record?.hashes) { forget(record.hashes); localStorage.setItem(name, JSON.stringify(record)); }
+  } catch (e) {}
+}
+// سرور حذف ردیف برگشته را فقط با زمان حذف قبول می‌کند، ولی بعضی بخش‌ها (مثل جلسه و پرداخت) زمان حذف ثبت نمی‌کنند.
+function _stampRevivedDeletes(data, hashes) {
+  const queued = new Set(_readDurableBusinessDeltaQueue().filter(row => row?.operation === 'delete').map(row => row.collection + '|' + row.id));
+  const ids = new Map(), blocked = new Map();
+  Object.keys(_db?._restoredItems || {}).forEach(name => {
+    const cut = name.indexOf('|'), key = name.slice(0, cut), id = name.slice(cut + 1);
+    if (key === 'todos' || !hashes?.collections?.[key]?.[id] || _db._deletedItems?.[key]?.[id] || !Array.isArray(data?.[key])) return;
+    if (!ids.has(key)) {
+      ids.set(key, new Set(data[key].map(row => String(row?.id))));
+      blocked.set(key, !_tpPartLoaded(key) || _collectionSyncDeleteBlocked(key, data[key], hashes.collections[key]));
+    }
+    if (ids.get(key).has(id) || (blocked.get(key) && !queued.has(name))) return;
+    _recordDeletedItems(key, id);
+    data._deletedItems = _db._deletedItems;
+  });
+}
+// ردیف‌های برگشته شاید پیش از این خبر رسیده و با نشانه قدیمی کنار گذاشته شده باشند؛ همان بخش‌ها یک بار کامل دوباره گرفته می‌شوند.
+function _refetchRevivedRows(keys) {
+  const waiting = window._tpRevivedKeys || (window._tpRevivedKeys = new Set());
+  [...keys].forEach(key => { if (_tpPartLoaded(key)) waiting.add(key); });
+  if (!waiting.size || window._tpRevivedTimer) return;
+  window._tpRevivedTimer = setTimeout(async () => {
+    window._tpRevivedTimer = 0;
+    if (window._initialServerLoadPending) return _refetchRevivedRows([]);
+    const now = [...waiting], db = _db;
+    waiting.clear();
+    try {
+      const rows = now.filter(key => BUSINESS_PAGINATED_KEYS.includes(key));
+      const parts = now.filter(key => key !== 'todos' && !rows.includes(key));
+      // دریافت کاملی که از قبل در جریان است باید تمام شود، وگرنه شروع دوباره وسط آن نیمه‌کاره می‌ماند.
+      await Promise.all(rows.map(key => window._tpCompleteWalkInflight?.[key]));
+      await Promise.all(rows.map(key => _businessPagingState(key).loading));
+      rows.forEach(key => { delete window._tpCompleteWalkEtag[key]; Object.assign(_businessPagingState(key), { done: false, cursor: null, fetchedPartHash: null, seenIds: new Set() }); });
+      await _ensureCompleteBusinessParts(rows);
+      const partsDone = !parts.length || await _ensureDocumentParts(parts, { force: true });
+      const done = partsDone && rows.every(_businessPartCompleteAndFresh) && (!now.includes('todos') || await _reloadCompleteTodosFromServer());
+      // اینترنت وسط کار قطع شد یا حساب عوض شد.
+      if (!done && db === _db && _sbUser) { now.forEach(key => waiting.add(key)); setTimeout(() => _refetchRevivedRows([]), 15000); }
+      if (typeof _canAutoRefresh === 'function' && _canAutoRefresh()) renderPage();
+    } catch (e) { console.warn('[TeamPulse] restored rows refetch failed:', e.message); }
+  }, 1000);
+}
 function _tombstoneStripWouldTruncate(list, tombstones) {
   if (!Array.isArray(list) || list.length < 20) return false;
   if (!tombstones || typeof tombstones !== 'object' || Array.isArray(tombstones)) return false;
@@ -3927,6 +4019,7 @@ function _applyDeletedItemTombstones(d) {
       ? deleted[key]
       : {};
     if (!Array.isArray(d[key]) || !Object.keys(tombstones).length) return;
+    d[key] = _withoutReplacedRows(key, d[key], deleted);
     // Explicit archive deletions remain authoritative, including on partial pages.
     if (key === 'students' || _STUDENT_TOMBSTONE_RELATIONS.includes(key)) {
       d[key] = d[key].filter(item => !item || item.id == null || !Object.prototype.hasOwnProperty.call(tombstones, String(item.id)));
@@ -4712,6 +4805,8 @@ function _writeServerSyncBaseline(data, etag = null) {
     Object.keys(prevHashes.collections).forEach(key => {
       if (typeof _paginatedCollectionFullyLoaded === 'function' && _paginatedCollectionFullyLoaded(key)) return;
       hashes.collections[key] = { ...prevHashes.collections[key], ...(hashes.collections[key] || {}) };
+      // حذف صریحی که سرور پذیرفته دیگر «روی سرور» حساب نمی‌شود؛ وگرنه بعد از حذف گروهی همان حذف‌ها بی‌پایان دوباره فرستاده می‌شد.
+      Object.keys(data?._deletedItems?.[key] || {}).forEach(id => { delete hashes.collections[key][id]; });
     });
   }
   const record = {
@@ -4790,6 +4885,7 @@ function _buildServerSyncPatch(data) {
     if (!Object.keys(collections).length) return null;
     return { collections, scalars, changedItems: 1, baselineItems: 0 };
   }
+  if (_db?._restoredItems) _stampRevivedDeletes(data, hashes);
   const seenKeys = new Set();
   Object.keys(data || {}).forEach(key => {
     if (_SYNC_SKIP_KEYS.has(key)) return;
@@ -4882,6 +4978,15 @@ function _capDocumentPatch(patch, maxChars = 350000) {
         capped.scalars._deletedItems ||= {};
         capped.scalars._deletedItems[key] = tombs;
         size += JSON.stringify(tombs).length;
+      }
+    }
+    const replaced = patch.scalars?._deletedItems?.selective_replace;
+    if (deletes.length && replaced && !capped.scalars._deletedItems?.selective_replace?.[key + '|' + deletes[0]]) {
+      const marks = Object.fromEntries(deletes.map(id => key + '|' + id).filter(id => Object.hasOwn(replaced, id)).map(id => [id, replaced[id]]));
+      if (Object.keys(marks).length) {
+        capped.scalars._deletedItems ||= {};
+        capped.scalars._deletedItems.selective_replace = { ...capped.scalars._deletedItems.selective_replace, ...marks };
+        size += JSON.stringify(marks).length;
       }
     }
     for (const row of upserts) {
@@ -7443,6 +7548,8 @@ window.api = {
           window._serverDataEtag = payload.etag || null;
           _writeServerSyncBaseline(_db, window._serverDataEtag);
           _clearServerSyncPending(_db._lastSaved || Date.now());
+          // صفحه بلافاصله دوباره باز می‌شود؛ اگر نسخه برگشته هنوز روی دستگاه نوشته نشده باشد، داده قبلی بالا می‌آید و دوباره فرستاده می‌شود.
+          await _writePendingIndexedDBSnapshot(String(key));
           return {ok:true};
         } catch(e) { return {ok:false,error:'ارتباط با سرور برقرار نشد'}; }
       }
@@ -11075,6 +11182,7 @@ function _mergeDeletedItemMaps(previous, incoming) {
 function _overlayPartialServerData(target, payload) {
   const src = payload?.data;
   if (!src || typeof src !== 'object') return target;
+  [target, _db].forEach(doc => _dropRevivedTombstones(doc, src._restoredItems));
   Object.keys(src).forEach(key => {
     if (_SYNC_SKIP_KEYS.has(key)) return;
     if (Array.isArray(src[key]) || _SYNC_ID_COLLECTION_KEYS.has(key)) return;
@@ -11279,7 +11387,7 @@ function _markServerDocumentHydrated(etag) {
   if (etag) window._serverDataEtag = etag;
   window._serverHydratedEtag = window._serverDataEtag || etag || null;
 }
-async function _ensureDocumentParts(keys) {
+async function _ensureDocumentParts(keys, { force = false } = {}) {
   if (window._initialServerLoadPending) return true;
   const requested = [...new Set(keys || [])];
   const todoPaging = _todoPagingState(false);
@@ -11298,7 +11406,7 @@ async function _ensureDocumentParts(keys) {
   window._tpSessionFetchedParts = window._tpSessionFetchedParts || new Set();
   const needed = requested.filter(key => {
     if (key === 'todos' || BUSINESS_PAGINATED_KEYS.includes(key)) return false;
-    if (!_tpPartLoaded(key)) return true;
+    if (force || !_tpPartLoaded(key)) return true;
     // Knowledge items created on another device must be pulled even when this
     // device still thinks the cached instructions part is already loaded.
     if (_KNOWLEDGE_SESSION_REFRESH_KEYS.has(key) && !window._tpSessionFetchedParts.has(key)) return true;
@@ -11313,6 +11421,8 @@ async function _ensureDocumentParts(keys) {
     if (!res.ok) return false;
     const payload = await res.json();
     if (!payload?.data) return false;
+    _dropRevivedTombstones(_db, payload.data._restoredItems);
+    _learnReplacedRows(_db, payload.data._deletedItems?.selective_replace);
     const partsWereFullyLoaded = !window._tpLoadedParts;
     needed.forEach(key => {
       if (!Object.prototype.hasOwnProperty.call(payload.data, key)) return;
@@ -22814,9 +22924,11 @@ async function renderSettings() {
       <div class="modal-actions" style="justify-content:flex-start;margin-top:12px">
         <button class="btn btn-ghost" onclick="manualBackup()">💾 گرفتن پشتیبان دستی (ذخیره فایل)</button>
         <button class="btn btn-ghost" onclick="importBackup()">📂 وارد کردن فایل پشتیبان</button>
+        ${!_teamAccessSession() ? '<button class="btn btn-ghost" onclick="openSelectiveBackupImport()">📦 انتقال انتخابی از فایل پشتیبان</button>' : ''}
       </div>
       <p class="tp-desc" style="font-size:11px;color:var(--text3);margin-top:8px">
         با "وارد کردن فایل پشتیبان" فایل JSON انتخاب‌شده منبع اصلی داده می‌شود؛ داده‌های فعلی با آن جایگزین و همان نسخه روی سرور ثبت می‌شود.
+        با "انتقال انتخابی" فقط بخش‌هایی را که تیک می‌زنی از فایل یک حساب دیگر می‌آوری و داده فعلی می‌ماند.
       </p>
     </div>
 
@@ -32995,6 +33107,7 @@ function _mergeLocalPendingChangesIntoOwnerData(localBeforeLoad, ownerData, opti
     'goals','goal_achievements','habits','habit_logs','stock_moves'
   ];
   const merged = ownerData;
+  _dropRevivedTombstones(localBeforeLoad, ownerData._restoredItems);
   merged._nextId = merged._nextId || {};
   merged._deletedItems = merged._deletedItems && typeof merged._deletedItems === 'object' ? merged._deletedItems : {};
   const localDeleted = localBeforeLoad._deletedItems && typeof localBeforeLoad._deletedItems === 'object'
@@ -33037,7 +33150,7 @@ function _mergeLocalPendingChangesIntoOwnerData(localBeforeLoad, ownerData, opti
     (typeof _isManualRestoreProtected === 'function' && _isManualRestoreProtected()));
   let injectedLocal = false;
   collections.forEach(key => {
-    const localArr = Array.isArray(localBeforeLoad[key]) ? localBeforeLoad[key] : [];
+    const localArr = _withoutReplacedRows(key, Array.isArray(localBeforeLoad[key]) ? localBeforeLoad[key] : [], merged._deletedItems);
     const tombstones = merged._deletedItems[key] && typeof merged._deletedItems[key] === 'object'
       ? merged._deletedItems[key]
       : {};
@@ -35770,6 +35883,7 @@ async function _tpCatchUpServerChanges(status) {
         });
         if (data._deletedItems && typeof data._deletedItems === 'object') {
           const before = JSON.stringify(_db._deletedItems || {});
+          _dropRevivedTombstones(_db, data._restoredItems);
           _db._deletedItems = _mergeDeletedItemMaps(_db._deletedItems, data._deletedItems);
           if (JSON.stringify(_db._deletedItems) !== before) changed = true;
         }
