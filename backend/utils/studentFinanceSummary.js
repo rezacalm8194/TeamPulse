@@ -185,4 +185,4 @@ module.exports = {
   todayJalaliKey,
   fxBooksFrom,
   APP_TIME_ZONE,
-};
+};

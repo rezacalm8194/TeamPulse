@@ -5,14 +5,22 @@
 
 const { readJson } = require('./aiExpenseVoice');
 const { normalize, spokenNumbers } = require('./spokenNumbers');
+const { _tpLocalReportQuery } = require('../../app-guide');
 
 const QUERIES = {
   sales_summary: { ranges: ['today', 'yesterday', 'this_week', 'this_month', 'last_month', 'this_year'], fallback: 'this_month', metric: ['all', 'sales', 'payments', 'expenses'] },
   customer_balance: { name: true },
   top_debtors: {},
+  top_customers: { ranges: ['all', 'today', 'yesterday', 'this_week', 'this_month', 'last_month', 'this_year'], fallback: 'all' },
+  top_products: { ranges: ['all', 'today', 'yesterday', 'this_week', 'this_month', 'last_month', 'this_year'], fallback: 'all', metric: ['sales', 'profit'] },
+  account_balances: {},
+  monthly_profit: { ranges: ['this_month', 'last_month'], fallback: 'this_month' },
+  low_stock: {},
   schedule_agenda: { ranges: ['today', 'tomorrow', 'this_week', 'overdue'], fallback: 'today', scope: ['all', 'todos', 'sessions'] },
   upcoming_cheques: { ranges: ['today', 'this_week', 'this_month', 'overdue', 'bounced'], fallback: 'this_week', direction: ['all', 'incoming', 'outgoing'] },
   payment_reminders: { ranges: ['today', 'this_week', 'this_month', 'overdue'], fallback: 'today' },
+  session_notes: { name: true, ranges: ['all', 'today', 'yesterday', 'this_week', 'this_month'], fallback: 'all' },
+  knowledge_search: { topic: true },
   trace_cheque: { cheque: true },
 };
 
@@ -21,14 +29,22 @@ const PROMPT = [
   '- فروش، دریافت یا هزینه یک دوره: {"query":"sales_summary","params":{"range":null,"metric":"all"}}',
   '- مانده، بدهی یا وضعیت حساب یک مشتری: {"query":"customer_balance","params":{"customer_name":null}}',
   '- چه کسانی بدهکارند یا بدهکارترین‌ها: {"query":"top_debtors","params":{}}',
+  '- مشتریان یا شاگردان برتر، پرخریدترین‌ها، چه کسی بیشترین پول یا درآمد را ساخته: {"query":"top_customers","params":{"range":null}}',
+  '- پرفروش‌ترین یا پرسودترین کالاها و خدمات: {"query":"top_products","params":{"range":null,"metric":"sales"}}؛ برای پرسودترین metric برابر profit است.',
+  '- موجودی فعلی حساب‌های مالی، کارت‌ها و صندوق: {"query":"account_balances","params":{}}',
+  '- سود و زیان کل کسب‌وکار در این ماه یا ماه قبل: {"query":"monthly_profit","params":{"range":null}}',
+  '- کالاهای ناموجود یا رو به اتمام: {"query":"low_stock","params":{}}',
   '- کارها، قرارها یا جلسه‌های پیش رو یا عقب‌افتاده: {"query":"schedule_agenda","params":{"range":null,"scope":"all"}}',
   '- چک‌های نزدیک سررسید، عقب‌افتاده یا برگشتی: {"query":"upcoming_cheques","params":{"range":null,"direction":"all"}}',
   '- یادآوری‌های پرداخت یا سررسید تمدید مشتری‌ها (امروز، این هفته، این ماه یا عقب‌افتاده): {"query":"payment_reminders","params":{"range":null}}',
+  '- یادداشت، نکات یا موضوع آخرین جلسه یا صحبت‌های یک مشتری یا شاگرد (مثل «تو جلسه آخر با رضا چی گفتیم؟» یا «مهدیه امروز در مورد سیستمش چی بهم گفت؟»): {"query":"session_notes","params":{"customer_name":null,"range":null}}',
+  '- خواندن یا جستجوی یک یادداشت، دستورالعمل یا مطلب از «مرکز دانش» کاربر (مثل «دستورالعمل سحرخیزی که توی مرکز دانش نوشتم چیه؟»): {"query":"knowledge_search","params":{"topic":null}}',
   '- استعلام یا ردیابی یک چک خاص (با شناسه صیاد، سریال، مبلغ یا نام طرف حساب، مثل «چک با صیادی ۵۸۲۳... مال کیه؟» یا «چک سریال ۱۲۳۴ از کی گرفتیم و به کی دادیم؟»): {"query":"trace_cheque","params":{"sayad_id":null,"serial":null,"amount":null,"party_name":null}}',
   'metric: فروش sales، پول دریافت‌شده payments، خرج expenses، و اگر چند تا یا کلی all. scope: فقط کارها todos، فقط جلسه و قرار sessions، وگرنه all.',
   'direction: چکی که از مشتری گرفته incoming، چکی که خودش داده outgoing، وگرنه all.',
   `range یکی از: ${[...new Set(Object.values(QUERIES).flatMap(spec => spec.ranges || []))].join('، ')}؛ اگر نگفته null.`,
   'customer_name عین کلمه‌های خود کاربر و فقط نام.',
+  'اگر می‌خواهد فاکتور را از روی عکس وارد کند یا می‌پرسد عکس فاکتور را چطور بفرستد، این نه گزارش است نه دستور؛ جواب راهنما را از مطلب «فاکتور از روی عکس» بده.',
   'اگر پرسیده کجا یا چطور ببیند، سؤال راهنماست؛ جواب راهنما را بده.',
 ].join('\n');
 
@@ -58,6 +74,8 @@ function readRange(text, spec, given) {
 
 // null یعنی گزارش نیست.
 function parseQueryReply(reply, text) {
+  const local = _tpLocalReportQuery(text);
+  if (local) return local;
   const data = readJson(reply);
   const spec = typeof data?.query === 'string' && Object.hasOwn(QUERIES, data.query) ? QUERIES[data.query] : null;
   if (!spec) return null;
@@ -69,10 +87,14 @@ function parseQueryReply(reply, text) {
     params.range = range;
     if (!clear) issues.push('range_unsupported');
   }
-  for (const key of ['metric', 'scope', 'direction']) if (spec[key]) params[key] = spec[key].includes(given[key]) ? given[key] : 'all';
+  for (const key of ['metric', 'scope', 'direction']) if (spec[key]) params[key] = spec[key].includes(given[key]) ? given[key] : spec[key][0];
   if (spec.name) {
     const name = typeof given.customer_name === 'string' ? given.customer_name.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 80) : '';
     params.customer_name = name && squeeze(text).includes(squeeze(name)) ? name : null;
+  }
+  if (spec.topic) {
+    const topic = typeof given.topic === 'string' ? given.topic.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 80) : '';
+    params.topic = topic && squeeze(text).includes(squeeze(topic)) ? topic : null;
   }
   if (spec.cheque) {
     const cleanStr = v => (typeof v === 'string' || typeof v === 'number' ? String(v).replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 80) : '');

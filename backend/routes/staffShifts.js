@@ -41,7 +41,7 @@ module.exports = (router, { db, auth, resolveWorkspace, canAccessWorkspace, getT
       const deny = () => res.sendStatus(403);
       const invalid = () => res.sendStatus(400);
       if (!canAccessWorkspace(req,target,ws.workspaceId)) return deny();
-      const owner = req.user.id === target;
+      const owner = req.user.id === target || req.user.role === 'admin';
       const grant = !owner && getTeamGrant(req,target,ws.workspaceId);
       const { action, staff, id, photo, report, evidence, decision, before } = req.body;
       const space = ws.storageKey;

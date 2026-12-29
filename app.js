@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp8042051b35';
+const TP_ASSET_V = 'tp47ae0087f8';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp5ce6c3b1c6','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tp1f727bd8be','app-finance.js':'tp1525c2c77c','app-guide.js':'tp65c0f44039','app-ltr.css':'tpa56c0381fb','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp74a8bdf2cc','app-todos.js':'tp1e7c3d8762','app.css':'tp2d0b4c5d16','i18n-en.js':'tp5614ff6b3c','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpfe77bcb4a7','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tpdf09bf9fa4','app-finance.js':'tpe3b711df4a','app-guide.js':'tp1cf3accc8b','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp7f47a017e1','app-todos.js':'tp8b2fe30293','app.css':'tpb7e9b664ce','i18n-en.js':'tpd9a54f2f41','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -47,6 +47,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'renderStaff', 'renderMyPage', 'setStaffHubTab', 'openStaffDetail', 'openStaffModal', 'openAddStaffChoice', 'openAddStaffReminder',
   'openStaffPayment', 'openStaffAdjustment', 'openStaffMonthly', 'openAddPersonnelFromTodo',
   'renderInstructions', 'openNoteDetail', 'openAddInstruction', 'openEditInstruction',
+  'openLoanForm', 'saveLoan', 'openLoanPayment', 'saveLoanPayment', 'loanHistory', 'deleteLoan', 'filterLoans',
   'renderTutorial',
   'renderGoals', 'renderHabits', 'openHabitDetail', 'toggleHabitToday',
   'toggleHabitDate', 'openHabitHistory', '_habitHistShift',
@@ -69,6 +70,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'undoLastCatalogBulkUpdate', 'dismissCatalogBulkUndo', 'openServicePriceHistory', 'openPriceListShareModal',
   'openAddReminder', 'savePurchaseFromReminder', 'savePurchaseFromSale', 'openRenewalPriceIncrease', 'openNewFamily', 'openStudentTransactions',
   'openFamilySummaryStatement', 'copyFamilySummaryStatement', 'sendFamilySummaryStatement', 'printFamilySummaryStatement', 'openQuickNewFamilyProject', 'saveQuickNewFamilyProject',
+  'openManagerCommandDeckModal', 'copyManagerCommandDeck', 'printManagerCommandDeck',
   'openDailyRegisterModal', 'copyDailyRegisterReport', 'printDailyRegisterReport',
   '_partyTxDocumentHtml', '_partyTxFilename', 'setPartyTxPeriod', 'applyPartyTxCustomPeriod',
   'openMigrationWizardModal', 'openPartyImportModal', 'undoLastMigrationImport', 'dismissMigrationUndo'
@@ -3521,7 +3523,7 @@ function _freshData() {
     stock_moves:[],
     sales_history:[],
     lost_demand:[],
-    families:[], students:[], packages:[], payments:[], purchases:[], invoices:[], sessions:[], expenses:[], expense_reminders:[], financial_accounts:[], account_transfers:[], fiscal_year_closings:[], financial_budgets:[],
+    families:[], students:[], packages:[], payments:[], purchases:[], invoices:[], sessions:[], expenses:[], expense_reminders:[], financial_accounts:[], loans:[],account_transfers:[], fiscal_year_closings:[], financial_budgets:[],
     wallet_tx:[], reminders:[], key_events:[], topics:[],
     staff_roles:[{id:1,label:'طراحی کاور'}],
     staff:[], staff_payments:[], staff_reminders:[], staff_adjustments:[], staff_monthly:[],
@@ -3537,7 +3539,7 @@ function _freshData() {
     archive_categories:['شخصی','فروشگاهی','تولیدی','خدماتی','تعمیراتی'],
     archive_relationship_statuses:['تماس نگرفته','تماس گرفته شد','جلسه','نیازمند پیگیری','مشتری شد','ناموفق'],
     _nextId:{students:1,packages:1,payments:1,purchases:1,sessions:1,families:1,package_types:7,guide_categories:1,guide_items:1,
-             wallet_tx:1,reminders:1,key_events:1,topics:1,expenses:1,expense_reminders:1,financial_accounts:1,account_transfers:1,fiscal_year_closings:1,financial_budgets:1,staff_roles:2,todo_calendar_events:1,
+             wallet_tx:1,reminders:1,key_events:1,topics:1,expenses:1,expense_reminders:1,financial_accounts:1,loans:1,account_transfers:1,fiscal_year_closings:1,financial_budgets:1,staff_roles:2,todo_calendar_events:1,
              staff:1,staff_payments:1,staff_reminders:1,staff_adjustments:1,staff_monthly:1,instructions:1,instr_items:1},
   };
 }
@@ -3592,7 +3594,7 @@ function _migrate(d) {
   if (!d.meta.modules || typeof d.meta.modules !== 'object') d.meta.modules = {};
   d.package_types = d.package_types || [];
   d._deletedItems = d._deletedItems && typeof d._deletedItems === 'object' ? d._deletedItems : {};
-  ['families','students','packages','payments','purchases','invoices','sessions','expenses','expense_reminders','financial_accounts','account_transfers','fiscal_year_closings','financial_budgets','wallet_tx','reminders','key_events','topics',
+  ['families','students','packages','payments','purchases','invoices','sessions','expenses','expense_reminders','financial_accounts','loans','account_transfers','fiscal_year_closings','financial_budgets','wallet_tx','reminders','key_events','topics',
    'staff','staff_payments','staff_reminders','staff_adjustments','staff_monthly',
    'instructions','guide_categories','guide_items','case_forms','todos','staff_role_entries','team_members','team_invites','lost_demand','sales_history','stock_moves'].forEach(k=>{if(!d[k])d[k]=[];});
   d.staff_roles = d.staff_roles?.length ? d.staff_roles : [{id:1,label:'طراحی کاور'}];
@@ -3705,7 +3707,7 @@ function _migrate(d) {
   _mergeDuplicatePackageTypes(d);
   _mergeDuplicateStaffRoles(d);
   d._nextId = d._nextId||{};
-  ['students','packages','payments','purchases','invoices','sessions','expenses','expense_reminders','financial_accounts','account_transfers','fiscal_year_closings','financial_budgets','families','package_types','wallet_tx','reminders',
+  ['students','packages','payments','purchases','invoices','sessions','expenses','expense_reminders','financial_accounts','loans','account_transfers','fiscal_year_closings','financial_budgets','families','package_types','wallet_tx','reminders',
    'key_events','topics','staff_roles','staff','staff_payments','staff_reminders','staff_adjustments','staff_monthly',
    'instructions','guide_categories','guide_items','todos'].forEach(k=>{
     const maxId=(d[k]||[]).reduce((m,x)=>Math.max(m, Number(x?.id)||0), 0);
@@ -4609,7 +4611,7 @@ const _SYNC_SKIP_KEYS = new Set([
 ]);
 const _SYNC_ID_COLLECTION_KEYS = new Set([
   'families','students','packages','purchases','payments','sessions','expenses','expense_reminders','invoices',
-  'financial_accounts','account_transfers','fiscal_year_closings','financial_budgets','wallet_tx','reminders',
+  'financial_accounts','loans','account_transfers','fiscal_year_closings','financial_budgets','wallet_tx','reminders',
   'key_events','topics','staff','staff_payments','staff_reminders','staff_adjustments',
   'staff_monthly','instructions','guide_categories','guide_items','case_forms','todos',
   'staff_role_entries','team_members','team_invites','package_types','staff_roles','lost_demand','sales_history',
@@ -5121,13 +5123,13 @@ function _sortPaymentsNewestFirst(rows) {
     return (Number(b.id) || 0) - (Number(a.id) || 0);
   });
 }
-function _daysUntil(str) {
+function _daysUntil(str, refJalali) {
   const [jy,jm,jd]=_jalaliParse(str);
   if(!jy)return 9999;
   const [gy,gm,gd]=jalaliToGregorian(jy,jm,jd);
   const t=new Date(gy,gm-1,gd);
-  const appToday = _appTodayGregorianParts();
-  const today=new Date(appToday.year, appToday.month-1, appToday.day);
+  const appToday = refJalali ? null : _appTodayGregorianParts();
+  const today = refJalali ? new Date(jalaliStrToISO(refJalali) + 'T00:00:00') : new Date(appToday.year, appToday.month-1, appToday.day);
   return Math.round((t-today)/86400000);
 }
 function _jalaliDaysInMonth(jy,jm) {
@@ -6202,15 +6204,15 @@ function _reconcileStaffRemindersForPaidMonths() {
   return changed;
 }
 
-function _staffReminderSettlement(reminder) {
+function _staffReminderSettlement(reminder, refJalali) {
   if (!reminder || reminder.done) {
     return { settled: true, remaining: 0, paidForDueMonth: false, paidThisMonth: false, settledByPayments: false };
   }
   const staff = (_db.staff || []).find(s => String(s.id) === String(reminder.staff_id));
   const expectedAmount = Number(staff ? _staffSummary(staff).expectedMonthly : reminder.amount || 0);
-  const paidAmount = _staffReminderPaidAmount(reminder);
+  const paidAmount = _staffReminderPaidAmount(reminder, refJalali);
   const [jy, jm, jd] = _jalaliParse(reminder.due_date_jalali || '');
-  const [tjy, tjm, tjd] = _todayJalali();
+  const [tjy, tjm, tjd] = refJalali ? _jalaliParse(refJalali) : _todayJalali();
   const paidForDueMonth = _staffMonthPaid(reminder.staff_id, jy, jm, jd);
   const paidThisMonth = _staffMonthPaid(reminder.staff_id, tjy, tjm, tjd);
   const settledByPayments = expectedAmount > 0 && paidAmount >= expectedAmount;
@@ -6224,10 +6226,10 @@ function _staffReminderSettlement(reminder) {
   };
 }
 
-function _staffReminderPaidAmount(reminder) {
+function _staffReminderPaidAmount(reminder, refJalali) {
   const reminderDueDate=String(reminder.due_date_jalali||'');
   const reminderDueKey=_jalaliKey(reminderDueDate);
-  const todayKey=_jalaliKey(_formatJalali(..._todayJalali()));
+  const todayKey=_jalaliKey(refJalali || _formatJalali(..._todayJalali()));
   let previousDueKey=0;
   if((reminder.repeat_months||0)>0&&reminderDueKey){
     const[jy,jm,jd]=_jalaliParse(reminder.due_date_jalali);
@@ -10894,7 +10896,7 @@ const _PAGE_DOCUMENT_PARTS = {
   // Finance and case forms are hydrated on demand after the list is visible.
   students: ['students'],
   sessions: ['students', 'sessions'],
-  payments: ['students', 'packages', 'payments', 'sessions', 'families', 'expenses', 'expense_reminders', 'financial_accounts', 'account_transfers', 'fiscal_year_closings', 'financial_budgets', 'wallet_tx', 'reminders'],
+  payments: ['students', 'packages', 'payments', 'sessions', 'families', 'expenses', 'expense_reminders', 'financial_accounts', 'loans','account_transfers', 'fiscal_year_closings', 'financial_budgets', 'wallet_tx', 'reminders'],
   suppliers: ['students', 'purchases', 'expenses', 'financial_accounts'],
   families: ['students', 'packages', 'payments', 'sessions', 'families'],
   reminders: ['reminders', 'students', 'packages'],
@@ -10906,10 +10908,10 @@ const _PAGE_DOCUMENT_PARTS = {
   calendar: ['todos', 'todo_calendar_events', 'sessions', 'habits', 'habit_logs', 'reminders', 'staff_reminders', 'key_events', 'students'],
   goals: ['goals', 'goal_achievements', 'todos', 'habits', 'habit_logs'],
   habits: ['habits', 'habit_logs', 'goals'],
-  dashboard: ['payments', 'packages', 'students', 'sessions', 'reminders', 'expenses', 'expense_reminders', 'purchases', 'financial_accounts', 'account_transfers', 'financial_budgets', 'fiscal_year_closings', 'wallet_tx', 'staff', 'staff_payments', 'staff_reminders', 'staff_adjustments', 'staff_monthly'],
-  reports: ['payments', 'packages', 'students', 'sessions', 'reminders', 'expenses', 'purchases', 'financial_accounts', 'account_transfers', 'financial_budgets', 'fiscal_year_closings', 'wallet_tx', 'staff', 'staff_payments', 'staff_reminders', 'staff_adjustments', 'staff_monthly'],
-  transactions: ['payments', 'expenses', 'wallet_tx', 'financial_accounts', 'account_transfers', 'students', 'packages'],
-  expenses: ['expenses', 'expense_reminders', 'financial_accounts', 'staff', 'staff_payments'],
+  dashboard: ['payments', 'packages', 'students', 'sessions', 'reminders', 'expenses', 'expense_reminders', 'purchases', 'financial_accounts', 'loans','account_transfers', 'financial_budgets', 'fiscal_year_closings', 'wallet_tx', 'staff', 'staff_payments', 'staff_reminders', 'staff_adjustments', 'staff_monthly'],
+  reports: ['payments', 'packages', 'students', 'sessions', 'reminders', 'expenses', 'purchases', 'financial_accounts', 'loans','account_transfers', 'financial_budgets', 'fiscal_year_closings', 'wallet_tx', 'staff', 'staff_payments', 'staff_reminders', 'staff_adjustments', 'staff_monthly'],
+  transactions: ['payments', 'expenses', 'wallet_tx', 'financial_accounts', 'loans','account_transfers', 'students', 'packages'],
+  expenses: ['expenses', 'expense_reminders', 'loans', 'financial_accounts', 'staff', 'staff_payments'],
   settings: ['team_members', 'team_invites', 'staff'],
   tutorial: [],
   admin_panel: [],
@@ -11102,7 +11104,8 @@ function _overlayPartialServerData(target, payload) {
     if (!Object.prototype.hasOwnProperty.call(src, key)) return;
     const serverVal = src[key];
     if (_SYNC_ID_COLLECTION_KEYS.has(key) || _isSyncIdCollection(key, serverVal)) {
-      target[key] = _mergeIdList(target[key], serverVal);
+      if (key === 'loans') target[key] = _mergeIdList(target[key], serverVal, 'id', mergeLoanRows);
+      else target[key] = _mergeIdList(target[key], serverVal);
     } else {
       target[key] = serverVal;
     }
@@ -11315,7 +11318,7 @@ async function _ensureDocumentParts(keys) {
       if (!Object.prototype.hasOwnProperty.call(payload.data, key)) return;
       const serverVal = payload.data[key];
       if (_SYNC_ID_COLLECTION_KEYS.has(key) || _isSyncIdCollection(key, serverVal)) {
-        _db[key] = _mergeIdList(_db[key], serverVal);
+        _db[key] = _mergeIdList(_db[key], serverVal, 'id', key === 'loans' ? mergeLoanRows : null);
       } else {
         _db[key] = serverVal;
       }
@@ -11587,6 +11590,23 @@ function _stampStudentEdit(s, before) {
   });
   if (changed) s.field_times = times;
 }
+function mergeLoanRows(previous, incoming) {
+  const latest = Date.parse(incoming.updated_at) >= Date.parse(previous.updated_at) ? incoming : previous;
+  const payments = new Map();
+  for (const payment of [...(previous.payments || []), ...(incoming.payments || [])]) {
+    const number = Number(payment.installment_no);
+    const old = payments.get(number);
+    if (!old || String(payment.created_at) + payment.id < String(old.created_at) + old.id) {
+      payments.set(number, payment);
+    }
+  }
+  const history = [...payments.values()].sort((a, b) => a.installment_no - b.installment_no);
+  const settled = Number(latest.paid_before_count || 0) + history.length >= Number(latest.total_installments);
+  const furthest = (previous.payments || []).length > (incoming.payments || []).length ? previous : incoming;
+  return { ...latest, payments: history, status: settled ? 'settled' : 'active',
+    next_due_date: history.length > (latest.payments || []).length ? furthest.next_due_date : latest.next_due_date };
+}
+
 function _mergeIdList(localList, remoteList, idKey = 'id', mergeRows = null) {
   const byId = new Map();
   (Array.isArray(remoteList) ? remoteList : []).forEach(item => {
@@ -11659,6 +11679,7 @@ function _dropStaleDurableBusinessDeltas(collection, incoming) {
 function _mergeBusinessRow(collection, local, remote) {
   if (!local) return remote;
   if (!remote) return local;
+  if (collection === 'loans') return mergeLoanRows(remote, local);
   if (collection === 'students') return _mergeStudentRows(remote, local);
   const localTs = _businessRowTimestamp(local);
   const remoteTs = _businessRowTimestamp(remote);
@@ -16800,8 +16821,6 @@ async function _paintStudentsUi(search = '') {
       <span class="search-toggle-icon" style="color:var(--text3)">🔍</span>
       <input placeholder="جستجو با نام، شماره یا …" aria-label="جستجوی ${_entityWordPlain(true)} با نام، شماره، دسته‌بندی یا ستون‌های اختصاصی" title="نام، شماره، نام مجموعه، دسته‌بندی و ستون‌های اختصاصی (و فرم‌های پرونده)" oninput="queueRenderStudents(this.value)" value="${escapeHtml(search)}">
     </div>
-    <button type="button" class="btn btn-primary" onclick="openStudentModal()" style="flex-shrink:0"><span class="btn-icon">+</span><span> ${_entityWord()} جدید</span></button>
-    <button type="button" class="btn btn-ghost stu-tools-btn" onclick="openStudentsToolsSheet()" aria-label="ابزارهای پرونده‌ها" style="flex-shrink:0">⋯ ابزارها</button>
   `);
 
   allStudents = await window.api.students.getAll();
@@ -16818,7 +16837,13 @@ async function _paintStudentsUi(search = '') {
     ? _tpRevealCaseForms(search)
     : '<div data-tp-lazy="case-forms" style="margin-top:12px;padding:6px;color:var(--text3);font-size:11px;text-align:center;opacity:.7">…</div>';
   const html = `
-  ${studentSectionNav('students')}
+  <div class="tp-page-head-bar">
+    ${studentSectionNav('students')}
+    <div class="tp-page-actions">
+      <button type="button" class="btn btn-ghost stu-tools-btn" onclick="openStudentsToolsSheet()" aria-label="ابزارهای پرونده‌ها">⋯ ابزارها</button>
+      ${_teamCanWriteOwnerStudents() ? `<button type="button" class="btn btn-primary tp-mobile-fab" onclick="openStudentModal()">+ ${_entityWord()} جدید</button>` : ''}
+    </div>
+  </div>
   ${archiveLastImportBannerHtml('customer')}
   ${financeReady ? '' : '<div class="todo-show-more" style="cursor:default;opacity:.85">در حال تکمیل مانده‌حساب‌ها…</div>'}
   ${studentAccountOverviewHtml(allStudents, filtered, { showSessions: sessionsReady, financeReady, menuPrefix: 'stu', statsStudents: _studentsForFinance(), showWalletColumn: _tpAnyWalletInUse(allStudents), extraColumns: _customerExtraColumns(allStudents).shown, roleSelect: _stuBulkRoleMode })}
@@ -18009,10 +18034,11 @@ async function resolveNewPurchaseExtraService() {
   return { type_id: typeId, quantity, unit_price, currency, total_amount: quantity * unit_price, label };
 }
 
-function _npFilterStudents(query) {
+function _npFilterStudents(query, voice = false) {
   const q = String(query || '').trim().toLowerCase();
   const source = (allStudents && allStudents.length ? allStudents : (_db.students || []));
   const active = source.filter(x => x && !x.archived && (typeof _partyRoles !== 'function' || _partyRoles(x).is_client !== false));
+  if (voice) return active;
   if (!q) return active.slice(0, 12);
   return active.filter(x => {
     const full = `${x.name || ''} ${x.lname || ''} ${x.phone || ''} ${x.organization_name || ''}`.toLowerCase();
@@ -18020,10 +18046,10 @@ function _npFilterStudents(query) {
   }).slice(0, 15);
 }
 
-function _npRenderStudentPickerResults(query) {
+function _npRenderStudentPickerResults(query, suggestions) {
   const box = document.getElementById('np-student-results');
   if (!box) return;
-  const list = _npFilterStudents(query);
+  const list = suggestions?.length ? suggestions.slice(0, 15) : _npFilterStudents(query);
   if (!list.length) {
     box.innerHTML = `<div class="np-stu-empty">موردی پیدا نشد — می‌توانید با «+ ${_entityWord()} جدید» همین‌جا ثبت کنید.</div>`;
     box.hidden = false;
@@ -18119,12 +18145,12 @@ function _npClearStudent() {
   _npRenderStudentPickerResults('');
 }
 
-function _npOnStudentSearchInput(query) {
+function _npOnStudentSearchInput(query, suggestions) {
   const hiddenEl = document.getElementById('np-student-id');
   const clearBtn = document.getElementById('np-student-clear');
   if (hiddenEl) hiddenEl.value = '';
   if (clearBtn) clearBtn.hidden = true;
-  _npRenderStudentPickerResults(query);
+  _npRenderStudentPickerResults(query, suggestions);
 }
 
 function _npToggleQuickNewStudent(force) {
@@ -18274,8 +18300,10 @@ async function openNewPurchase(studentId, preset = {}) {
       <button type="button" class="btn btn-ghost btn-sm" onclick="openSaleVoice(this)">🎤 بگو تا پر شود</button>
       <div class="invoice-voice-panel" hidden>
         ${typeof _voiceGuideBannerHtml === 'function' ? _voiceGuideBannerHtml('invoice') : ''}
-        <div class="invoice-voice-box"><textarea class="form-textarea" data-voice data-voice-hint="invoice" maxlength="2000" rows="3" aria-label="شرح فروش با صدا" placeholder="مثلاً: برای آقای رضایی، ۲ تا سایت ۱۰ میلیونی، نصفشو الان داد، بقیه‌اش چکیه — یا: مشتری گذری، ۳ تا تعمیرات ۲ تومنی، تسویه کامل، فاکتور هم صادر کن"></textarea></div>
-        <button type="button" class="btn btn-primary btn-sm" onclick="applySaleVoice(this)">پر کردن فرم فروش</button>
+        <div class="voice-form-field invoice-voice-box">
+          <textarea class="form-textarea" data-voice data-voice-hint="invoice" maxlength="2000" rows="3" aria-label="شرح فروش با صدا" placeholder="مثلاً: برای آقای رضایی، ۲ تا سایت ۱۰ میلیونی، نصفشو الان داد، بقیه‌اش چکیه — یا: مشتری گذری، ۳ تا تعمیرات ۲ تومنی، تسویه کامل، فاکتور هم صادر کن"></textarea>
+          <button data-voice-apply type="button" class="btn btn-primary btn-sm" onclick="applySaleVoice(this)">پر کردن فرم فروش</button>
+        </div>
         <span role="status" class="np-ai-voice-status"></span>
       </div>
     </div>
@@ -30273,6 +30301,7 @@ function closeModal() {
   if (typeof _clearOpenSesDraft === 'function') _clearOpenSesDraft();
   if (typeof _clearOpenInvDraft === 'function') _clearOpenInvDraft();
   if (typeof _clearOpenPurDraft === 'function') _clearOpenPurDraft();
+  if (typeof _clearOpenMobileFormDraft === 'function') _clearOpenMobileFormDraft();
   if (typeof _visitAiDraftClosed === 'function') _visitAiDraftClosed();
   _resetSessionTimer();
   closeDatePicker();
@@ -30281,6 +30310,14 @@ function closeModal() {
   _unlockModalPageScroll(true);
   _scheduleTodoUiRefreshAfterEditing();
   if (typeof _instrEdReturn === 'function') _instrEdReturn();
+  if (window._tpDeferredAssetReload) {
+    const want = window._tpDeferredAssetReload;
+    setTimeout(() => {
+      if (window._tpDeferredAssetReload === want && !_tpHasActiveUserInput() && !_todoPageHasUnfinishedInput()) {
+        _tpReloadForFreshClient(want);
+      }
+    }, 500);
+  }
 }
 
 function handleOverlayClick(e) {
@@ -30420,6 +30457,7 @@ function _financeToolLiveMeta() {
   // کوتاه نوشته شده تا در کارت‌های دوستونه گوشی ۳۶۰ پیکسلی کامل خوانده شود
   return {
     'ثبت از پیامک بانک': 'ثبت سریع از پیامک',
+    'اتاق فرمان ۵ عددی مدیر': 'گزارش شنبه صبح',
     'حساب‌های مالی': accounts.length ? `${fa(accounts.length)} حساب · ${fmt(totalBal)} ${_curShort()}` : 'بانک، کارت‌خوان و صندوق',
     'چک‌ها': pendingCheques ? `${fa(pendingCheques)} چک در جریان` : 'دریافتی و پرداختی',
     'تراکنش‌ها': txCount ? `${fa(txCount)} تراکنش` : 'دریافت‌ها و پرداخت‌ها',
@@ -30434,6 +30472,7 @@ function _financeToolLiveMeta() {
 }
 // آیکون‌های خطی «ابزارهای مالی»، هم‌سبک نوار بالای مالی
 const _FINANCE_TOOL_ICONS = {
+  deck: '<path d="M5 3v5m0 4v9M12 3v10m0 4v4M19 3v2m0 4v12"/><circle cx="5" cy="10" r="2"/><circle cx="12" cy="15" r="2"/><circle cx="19" cy="7" r="2"/>',
   bank: '<path d="M3.5 10 12 4.5l8.5 5.5zM5.5 10v7.5m4.3-7.5v7.5m4.4-7.5v7.5m4.3-7.5v7.5M3.5 20h17"/>',
   excel: '<path d="M12 4v11m-4-4 4 4 4-4M4 16.5V20h16v-3.5"/>',
   drawer: '<path d="M6.5 11V5h11v6M10 8h4M10.5 15.5h3"/><rect x="3" y="11" width="18" height="9" rx="2"/>',
@@ -30461,9 +30500,13 @@ function openFinanceTools() {
   document.getElementById('finance-tools-sheet')?.remove();
   const overlay=document.createElement('div');overlay.id='finance-tools-sheet';overlay.className='bottom-sheet-overlay';
   const tools=[['bank','حساب‌های مالی',()=>openFinancialAccounts()],...(_teamCan('payments') ? [['drawer','صندوق امروز (گزارش روزانه)',()=>openDailyRegisterModal('today')],['cheque','چک‌ها',()=>openFinanceDestination('cheques')],['folder','پروژه‌ها و گروه‌های حساب',()=>openFinanceDestination('families')]] : []),...(_teamCan('payments')||_teamCan('dashboard') ? [['sms','ثبت از پیامک بانک',()=>openBankSms()]] : []),['ledger','تراکنش‌ها',()=>{currentPage='transactions';location.hash='transactions';renderPage();}],...(_teamCan('staff') ? [['people','حقوق و پرسنل',()=>{window._staffHubTab='members';currentPage='staff';location.hash='staff';renderPage();}]] : []),...(_teamCan('reports') ? [['report','مرکز گزارش‌ها',()=>{currentPage='reports';location.hash='reports';renderPage();}]] : []),['profit','گزارش سود و زیان',()=>openProfitLossReport('this_month')],['target','بودجه‌بندی',()=>openBudgetManager()],...(_teamCan('suppliers') || _teamCan('dashboard') ? [['box','تحلیل فروش و کالاهای راکد',()=>openCatalogInsightsModal()]] : []),...(_teamCan('dashboard') ? [['forecast','پیش‌بینی نقدینگی',()=>openCashForecast()]] : []),...(_canViewFinanceMargin() ? [['sparkle','۵ تصمیم مهم این هفته',()=>openWeeklyFinanceBrief()]] : []),['flag','بستن سال مالی',()=>openFiscalYearClosing()]];
+  if (_canViewFinanceMargin() && _teamCanSeeFinanceAmounts()) {
+    tools.unshift(['deck','اتاق فرمان ۵ عددی مدیر',()=>openManagerCommandDeckModal()]);
+  }
   if (_canImportFinance()) tools.splice(1, 0, ['excel', 'ورود داده‌های مالی از اکسل', () => openFinanceImportModal()]);
   const meta = _financeToolLiveMeta();
   const tierOf = label => {
+    if (label === 'اتاق فرمان ۵ عددی مدیر') return 'daily';
     if (['ثبت از پیامک بانک', 'حساب‌های مالی', 'چک‌ها', 'ورود داده‌های مالی از اکسل', 'تراکنش‌ها', 'حقوق و پرسنل'].includes(label)) return 'daily';
     if (label === 'بستن سال مالی') return 'period';
     return 'plan';
@@ -30479,7 +30522,7 @@ function openFinanceTools() {
     return `<div class="finance-tools-group">
       <div class="finance-tools-group-title">${title}</div>
       <div class="finance-tools-grid${key === 'period' ? ' is-single' : ''}">${items.map(item =>
-        `<button type="button" class="finance-tool${key === 'period' ? ' is-caution' : ''}" data-tool-idx="${item.idx}"><span class="finance-tool-ic">${_financeToolIcon(item.icon)}</span><span class="finance-tool-text"><b>${item.label}</b>${item.sub ? `<small>${escapeHtml(item.sub)}</small>` : ''}</span></button>`
+        `<button type="button" class="finance-tool${item.icon === 'deck' ? ' manager-deck-tool' : ''}${key === 'period' ? ' is-caution' : ''}" data-tool-idx="${item.idx}"><span class="finance-tool-ic">${_financeToolIcon(item.icon)}</span><span class="finance-tool-text"><b>${item.label}</b>${item.sub ? `<small>${escapeHtml(item.sub)}</small>` : ''}</span></button>`
       ).join('')}</div>
     </div>`;
   }).join('');
@@ -30544,10 +30587,6 @@ function updateTopbarActions(html) {
   const prevPos = prev ? prev.selectionStart : null;
   
   document.getElementById('topbar-actions').innerHTML = html;
-  // «+» فهرست کارها که کنار عنوان منتقل شده، با عوض شدن صفحه برداشته می‌شود (۱۴۰۵/۰۹/۲۴).
-  document.querySelectorAll('.topbar > .todo-topbar-add').forEach(n => n.remove());
-  // همان لحظه کنار عنوان و با حالت دسته‌ی فعلی قرار می‌گیرد (نه با تأخیر) تا جابه‌جایی دیده نشود.
-  if (typeof _tpSyncTopbarAdd === 'function') { try { _tpSyncTopbarAdd(); } catch (e) {} }
   _tpPlacePageSearch();
   
   // Restore search focus after rebuild — فقط اگه قبلاً واقعاً متن جستجو وارد شده بود
@@ -32903,7 +32942,7 @@ function _mergeGoalList(localList, remoteList) {
 function _mergeLocalPendingChangesIntoOwnerData(localBeforeLoad, ownerData, options = {}) {
   if (!localBeforeLoad || !ownerData) return ownerData;
   const collections = [
-    'students','packages','payments','sessions','expenses','expense_reminders','financial_accounts','account_transfers','fiscal_year_closings','financial_budgets','families','wallet_tx','reminders','key_events','topics',
+    'students','packages','payments','sessions','expenses','expense_reminders','financial_accounts','loans','account_transfers','fiscal_year_closings','financial_budgets','families','wallet_tx','reminders','key_events','topics',
     'staff_roles','staff','staff_payments','staff_reminders','staff_adjustments','staff_monthly',
     'instructions','guide_categories','guide_items','case_forms','todos','lost_demand','sales_history',
     'goals','goal_achievements','habits','habit_logs','stock_moves'
@@ -33027,7 +33066,13 @@ function _mergeLocalPendingChangesIntoOwnerData(localBeforeLoad, ownerData, opti
       const localRawTime = Date.parse(localItem.updated_at || localItem.created_at || '') || 0;
       const localTime = serverLooksPartial ? localRawTime : _tpLocalEditTime(localRawTime);
       const serverTime = Date.parse(serverItem.updated_at || serverItem.created_at || '') || 0;
-      if (key === 'students') {
+      if (key === 'loans' && keepUnsynced) {
+        const mergedRow = mergeLoanRows(serverItem, localItem);
+        if (JSON.stringify(mergedRow) !== JSON.stringify(serverItem)) {
+          Object.assign(serverItem, _cloneData(mergedRow));
+          injectedLocal = true;
+        }
+      } else if (key === 'students') {
         const mergedRow = keepUnsynced ? _mergeStudentRows(serverItem, localItem) : serverItem;
         if (mergedRow !== serverItem) { Object.assign(serverItem, _cloneData(mergedRow)); injectedLocal = true; }
       } else if (key === 'todos') {
@@ -34778,7 +34823,7 @@ function _mergeServerLoadedCollectionsIntoLocal(serverData) {
     };
     const remote = remoteList.filter(keep);
     const localKept = (Array.isArray(_db[key]) ? _db[key] : []).filter(keep);
-    const merged = key === 'goals' ? _mergeGoalList(localKept, remote) : _mergeIdList(localKept, remote, 'id', key === 'students' ? _mergeStudentRows : null);
+    const merged = key === 'goals' ? _mergeGoalList(localKept, remote) : _mergeIdList(localKept, remote, 'id', key === 'loans' ? mergeLoanRows : key === 'students' ? _mergeStudentRows : null);
     const localList = Array.isArray(_db[key]) ? _db[key] : [];
     if (merged.length !== localList.length) {
       _db[key] = merged;
@@ -34927,7 +34972,7 @@ function _deviceNeverHeldAccount(local) {
 }
 
 function _hasLocalRows(local) {
-  return ['students', 'todos', 'instructions', 'staff', 'packages', 'payments', 'purchases', 'expenses', 'sessions', 'invoices', 'case_forms', 'key_events']
+  return ['students', 'todos', 'instructions', 'staff', 'packages', 'payments', 'purchases', 'loans', 'expenses', 'sessions', 'invoices', 'case_forms', 'key_events']
     .some(key => local?.[key]?.length);
 }
 
@@ -35668,7 +35713,7 @@ async function _tpCatchUpServerChanges(status) {
             // (dirty کنار گذاشته شده)، پس موجودی و قیمت سرور ملاک است.
             _db[key] = _mergeIdList(serverVal, _db[key]);
           } else if (_SYNC_ID_COLLECTION_KEYS.has(key) || _isSyncIdCollection(key, serverVal)) {
-            _db[key] = _mergeIdList(_db[key], serverVal);
+            _db[key] = _mergeIdList(_db[key], serverVal, 'id', key === 'loans' ? mergeLoanRows : null);
           } else {
             _db[key] = serverVal;
           }
@@ -35875,6 +35920,28 @@ function _scheduleTodoUiRefreshAfterEditing() {
   }, 0);
 }
 
+function _tpHasActiveUserInput() {
+  if (document.querySelector('.modal-overlay.open')) return true;
+  if (window._mobileKeyboardOpen || window._fullpageModalDirty) return true;
+  const el = document.activeElement;
+  if (!el) return false;
+  const tag = el.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || el.isContentEditable) return true;
+  return false;
+}
+
+function _tpRenderPagePreservingScroll() {
+  const content = document.getElementById('content');
+  const scrollTop = content?.scrollTop || 0;
+  const winScroll = window.scrollY || document.documentElement.scrollTop || 0;
+  renderPage();
+  requestAnimationFrame(() => {
+    const nextContent = document.getElementById('content');
+    if (nextContent && scrollTop > 0) nextContent.scrollTop = scrollTop;
+    if (winScroll > 0) window.scrollTo(0, winScroll);
+  });
+}
+
 function _refreshUiAfterServerLoad(updated, opts = {}) {
   const force = opts.force === true;
   // Fresh data arrived but the UI gate (modal/focus/scroll) is closed: remember
@@ -35885,9 +35952,9 @@ function _refreshUiAfterServerLoad(updated, opts = {}) {
     if (typeof _checkOpenTodoDraftConflict === 'function') _checkOpenTodoDraftConflict();
   }
   if (updated && (['payments', 'transactions', 'dashboard', 'home', 'reports'].includes(currentPage) || currentPage === 'expenses')) {
-    if (!document.querySelector('.modal-overlay.open')) {
+    if (!_tpHasActiveUserInput()) {
       window._pendingServerUiRefresh = false;
-      renderPage();
+      _tpRenderPagePreservingScroll();
     }
     return;
   }
@@ -35915,7 +35982,7 @@ function _refreshUiAfterServerLoad(updated, opts = {}) {
   }
   if (window._pendingServerUiRefresh && _canAutoRefresh()) {
     window._pendingServerUiRefresh = false;
-    renderPage();
+    _tpRenderPagePreservingScroll();
   }
 }
 
@@ -36154,6 +36221,7 @@ function _bindServerSyncLifecycleHandlers() {
   document.addEventListener('change', _scheduleTodoUiRefreshAfterEditing);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
+      if (typeof _persistOpenMobileFormDraft === 'function') _persistOpenMobileFormDraft();
       clearTimeout(window._serverSyncTimer);
       _flushPendingServerSyncKeepalive();
     } else {
@@ -36164,6 +36232,7 @@ function _bindServerSyncLifecycleHandlers() {
     }
   });
   window.addEventListener('pagehide', () => {
+    if (typeof _persistOpenMobileFormDraft === 'function') _persistOpenMobileFormDraft();
     _flushInteractiveSessionNoteSave();
     clearTimeout(window._serverSyncTimer);
     try { _persistDatabaseSnapshot(window._activeDBKey || DB_KEY, _db); } catch(e) {}
@@ -36187,11 +36256,182 @@ function _bindServerSyncLifecycleHandlers() {
     _scheduleServerResumeSync(0);
   }
   window.addEventListener('beforeunload', () => {
+    if (typeof _persistOpenMobileFormDraft === 'function') _persistOpenMobileFormDraft();
     _flushInteractiveSessionNoteSave();
     clearTimeout(window._serverSyncTimer);
     _adoptManualRestoreFromLocalStorage('beforeunload');
     _flushPendingServerSyncKeepalive();
   });
+}
+
+// ── ذخیره و بازیابی خودکار فرم‌های اصلی هنگام خروج موقت در موبایل ──
+const _TP_MOBILE_FORM_DRAFT_MAX_AGE = 2 * 60 * 60 * 1000;
+function _tpMobileFormDraftKey() {
+  const uid = String(_sbUser?.id || 'local');
+  const acc = typeof _currentAccountId === 'function' ? String(_currentAccountId() || 'default') : 'default';
+  return `tp_mobile_form_draft:${uid}:${acc}`;
+}
+function _tpDetectOpenMobileForm() {
+  const overlay = document.querySelector('.modal-overlay.open');
+  if (!overlay) return null;
+  if (overlay.querySelector('#np-ai-voice') && overlay.querySelector('#np-student-id')) {
+    return { form: 'sale', title: 'ثبت فروش جدید', overlay };
+  }
+  if (overlay.querySelector('#gp-student-picker') && overlay.querySelector('#gp-amount')) {
+    const chequeOnly = !!overlay.querySelector('#gp-cheque-mode:disabled');
+    return { form: 'payment', title: chequeOnly ? 'چک دریافتی' : 'دریافت جدید', chequeOnly, overlay };
+  }
+  if (overlay.querySelector('#expense-amount') && overlay.querySelector('#expense-category') && window._editingExpenseId == null) {
+    return { form: 'expense', title: 'ثبت هزینه جدید', overlay };
+  }
+  return null;
+}
+function _persistOpenMobileFormDraft() {
+  try {
+    const info = _tpDetectOpenMobileForm();
+    if (!info) return;
+    const fields = {};
+    let hasContent = false;
+    const ignoreIds = new Set(['np-date', 'gp-date', 'expense-date', 'gp-currency', 'expense-currency']);
+    info.overlay.querySelectorAll('input[id], textarea[id], select[id]').forEach(el => {
+      if (!el.id || el.type === 'file' || el.type === 'password') return;
+      if (el.type === 'checkbox' || el.type === 'radio') {
+        fields[el.id] = { checked: !!el.checked };
+        return;
+      }
+      const val = String(el.value ?? '');
+      fields[el.id] = { value: val };
+      if (!ignoreIds.has(el.id) && val.trim() && val.trim() !== '0') hasContent = true;
+    });
+    const saleItems = [];
+    if (info.form === 'sale') {
+      info.overlay.querySelectorAll('.np-type-row.selected, .np-type-row.is-selected, .np-type-item.selected').forEach(row => {
+        const id = row.dataset.id || row.dataset.typeId || '';
+        const qtyEl = row.querySelector('input[data-qty], .np-qty-input, input[type="number"]');
+        const priceEl = row.querySelector('input[data-price], .np-price-input, .amount-input');
+        if (id) {
+          saleItems.push({ id: String(id), qty: qtyEl ? String(qtyEl.value || '1') : '1', price: priceEl ? String(priceEl.value || '') : '' });
+          hasContent = true;
+        }
+      });
+    }
+    if (!hasContent) return;
+    const active = document.activeElement;
+    const focus = active && info.overlay.contains(active) && active.id
+      ? [active.id, typeof active.selectionStart === 'number' ? active.selectionStart : null, typeof active.selectionEnd === 'number' ? active.selectionEnd : null]
+      : null;
+    const scroll = info.overlay.querySelector('.modal-body')?.scrollTop || 0;
+    const payload = {
+      form: info.form,
+      title: info.title,
+      chequeOnly: !!info.chequeOnly,
+      fields,
+      saleItems,
+      focus,
+      scroll,
+      at: Date.now(),
+    };
+    localStorage.setItem(_tpMobileFormDraftKey(), JSON.stringify(payload));
+  } catch (_) {}
+}
+function _clearOpenMobileFormDraft() {
+  try {
+    localStorage.removeItem(_tpMobileFormDraftKey());
+    document.getElementById('tp-mobile-draft-banner')?.remove();
+  } catch (_) {}
+}
+function _readPendingMobileFormDraft() {
+  try {
+    const raw = localStorage.getItem(_tpMobileFormDraftKey());
+    if (!raw) return null;
+    const draft = JSON.parse(raw);
+    if (!draft || !draft.form || !draft.fields) { localStorage.removeItem(_tpMobileFormDraftKey()); return null; }
+    if (Date.now() - Number(draft.at || 0) > _TP_MOBILE_FORM_DRAFT_MAX_AGE) {
+      localStorage.removeItem(_tpMobileFormDraftKey());
+      return null;
+    }
+    return draft;
+  } catch (_) { return null; }
+}
+async function _tpRestoreMobileFormDraft() {
+  const draft = _readPendingMobileFormDraft();
+  document.getElementById('tp-mobile-draft-banner')?.remove();
+  if (!draft) return;
+  try {
+    if (draft.form === 'sale') {
+      await openNewPurchase(null);
+    } else if (draft.form === 'payment') {
+      await _tpEnsureChunk('app-finance.js');
+      await openGeneralPaymentModal(!!draft.chequeOnly);
+    } else if (draft.form === 'expense') {
+      await _tpEnsureChunk('app-extra.js');
+      openExpenseForm(null);
+    } else {
+      return;
+    }
+    await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 60)));
+    const overlay = document.querySelector('.modal-overlay.open');
+    if (!overlay) return;
+    if (draft.form === 'sale' && draft.fields['np-student-id']?.value && typeof _npSelectStudent === 'function') {
+      _npSelectStudent(Number(draft.fields['np-student-id'].value));
+    }
+    if (draft.form === 'payment' && draft.fields['gp-student']?.value && typeof _gpSelectStudent === 'function') {
+      _gpSelectStudent(Number(draft.fields['gp-student'].value));
+    }
+    for (const [id, state] of Object.entries(draft.fields || {})) {
+      const el = overlay.querySelector('#' + CSS.escape(id));
+      if (!el) continue;
+      if (state && typeof state.checked === 'boolean') {
+        el.checked = state.checked;
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      } else if (state && typeof state.value === 'string' && el.value !== state.value) {
+        el.value = state.value;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    }
+    if (draft.form === 'sale' && Array.isArray(draft.saleItems) && draft.saleItems.length) {
+      for (const item of draft.saleItems) {
+        const row = overlay.querySelector(`.np-type-row[data-id="${CSS.escape(item.id)}"], .np-type-item[data-id="${CSS.escape(item.id)}"]`);
+        if (!row) continue;
+        if (!row.classList.contains('selected') && !row.classList.contains('is-selected')) row.click();
+        const qtyEl = row.querySelector('input[data-qty], .np-qty-input, input[type="number"]');
+        if (qtyEl && item.qty) { qtyEl.value = item.qty; qtyEl.dispatchEvent(new Event('input', { bubbles: true })); }
+        const priceEl = row.querySelector('input[data-price], .np-price-input, .amount-input');
+        if (priceEl && item.price) { priceEl.value = item.price; priceEl.dispatchEvent(new Event('input', { bubbles: true })); }
+      }
+    }
+    const body = overlay.querySelector('.modal-body');
+    if (body && draft.scroll > 0) body.scrollTop = draft.scroll;
+    if (Array.isArray(draft.focus) && draft.focus[0]) {
+      const fEl = overlay.querySelector('#' + CSS.escape(draft.focus[0]));
+      if (fEl) {
+        fEl.focus();
+        if (typeof draft.focus[1] === 'number' && typeof fEl.setSelectionRange === 'function') {
+          try { fEl.setSelectionRange(draft.focus[1], draft.focus[2] ?? draft.focus[1]); } catch (_) {}
+        }
+      }
+    }
+    showToast(`فرم ناتمام «${draft.title || 'فرم'}» برگشت ✓`, 'info');
+  } catch (e) {
+    console.warn('restore mobile form draft', e);
+  }
+}
+function _tpShowPendingFormDraftBanner() {
+  if (window._tpDraftBannerShown) return;
+  const draft = _readPendingMobileFormDraft();
+  if (!draft || document.querySelector('.modal-overlay.open')) return;
+  window._tpDraftBannerShown = true;
+  document.getElementById('tp-mobile-draft-banner')?.remove();
+  const bar = document.createElement('div');
+  bar.id = 'tp-mobile-draft-banner';
+  bar.style.cssText = 'position:fixed;inset-inline:12px;bottom:74px;z-index:9500;max-width:460px;margin-inline:auto;background:var(--bg2);border:1px solid var(--accent);border-radius:14px;padding:10px 14px;box-shadow:0 8px 28px rgba(0,0,0,.38);display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px';
+  bar.innerHTML = `<span style="line-height:1.5">📝 فرم ناتمام <b>${escapeHtml(draft.title || 'قبلی')}</b> ذخیره شده</span>
+    <span style="display:flex;gap:6px;flex-shrink:0">
+      <button type="button" class="btn btn-primary btn-sm" onclick="_tpRestoreMobileFormDraft()">ادامه فرم</button>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="_clearOpenMobileFormDraft()">حذف</button>
+    </span>`;
+  document.body.appendChild(bar);
 }
 
 function _showAuthScreen(mode) {
@@ -37429,6 +37669,7 @@ async function _authOnSuccess() {
 
   _startKeyEventReminderLoop();
   _bindServerSyncLifecycleHandlers();
+  setTimeout(() => { if (typeof _tpShowPendingFormDraftBanner === 'function') _tpShowPendingFormDraftBanner(); }, 600);
   setTimeout(() => { void _tpKeepChunksForOffline(); }, 25000);
 
   if (loadedFromServer && _db.meta?.jobId) {
@@ -42885,7 +43126,7 @@ async function _copyPWAInstallUrl(btn) {
 
 function _tpReloadForFreshClient(wantAsset) {
   const want = String(wantAsset || TP_ASSET_V);
-  if (document.querySelector('.modal-overlay.open') || _todoPageHasUnfinishedInput()) {
+  if (_tpHasActiveUserInput() || _todoPageHasUnfinishedInput()) {
     window._tpDeferredAssetReload = want;
     return;
   }
@@ -43459,6 +43700,7 @@ class WebSpeechVoiceEngine {
       else if (!commitFinalOnly && this._interimTranscript) onInterim && onInterim(this._interimTranscript);
     };
 
+    this._finish = () => { emitReplace(true); onEnd?.(); };
     const beginRecognition = () => {
       if (!this._userListening) return;
       this._recognitionBaseTranscript = this._finalTranscript;
@@ -43474,7 +43716,7 @@ class WebSpeechVoiceEngine {
         onStatus && onStatus('در حال ضبط... صحبت کنید');
       };
       rec.onresult = (e) => {
-        if (this._recognition !== rec || !this._userListening) return;
+        if (this._recognition !== rec) return;
         const finalParts = [];
         const interimParts = [];
         for (let i = 0; i < e.results.length; i++) {
@@ -43503,7 +43745,8 @@ class WebSpeechVoiceEngine {
         onError && onError(e.error);
       };
       rec.onend = () => {
-        if (this._recognition === rec) this._recognition = null;
+        if (this._recognition !== rec) return;
+        this._recognition = null;
         if (this._userListening) {
           // Android Chrome معمولاً جلسه را وسط حرف قطع می‌کند. اگر همین‌جا
           // متن را commit کنیم، جلسهٔ بعدی همان جمله را دوباره بعد از مکان‌نما
@@ -43515,8 +43758,7 @@ class WebSpeechVoiceEngine {
           }, _voiceIsAndroid() ? 260 : 120);
           return;
         }
-        emitReplace(true);
-        onEnd && onEnd();
+        this._finish();
       };
       try {
         rec.start();
@@ -43566,8 +43808,9 @@ class WebSpeechVoiceEngine {
     clearTimeout(this._restartTimer);
     this._restartTimer = null;
     if (this._recognition) {
-      try { this._recognition.stop(); } catch (e) {}
-      this._recognition = null;
+      try { this._recognition.stop(); } catch (e) { this._finish(); }
+    } else {
+      this._finish?.();
     }
   }
 }
@@ -43655,6 +43898,10 @@ class MediaRecorderVoiceEngine {
         : await navigator.mediaDevices.getUserMedia({
             audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
           });
+      if (this._cancelled) {
+        this.stop();
+        return;
+      }
       this._chunks = [];
       const mimeType = this._mimeType();
       this._recorder = new MediaRecorder(this._stream, { ...(mimeType ? { mimeType } : {}), ...(this.useAi ? { audioBitsPerSecond: 32000 } : {}) });
@@ -43816,6 +44063,7 @@ class MediaRecorderVoiceEngine {
     }
   }
   stop() {
+    this._cancelled = true;
     if (this._recorder && this._recorder.state !== 'inactive') {
       try { this._recorder.stop(); } catch(e) {}
     } else {
@@ -44011,6 +44259,10 @@ const _VOICE_ICON_STOP = '<svg width="12" height="12" viewBox="0 0 24 24" fill="
 const _VOICE_ICON_WARN = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>';
 
 function _setVoiceBtnState(btn, statusEl, state, label) {
+  const apply = btn.parentElement?.querySelector('[data-voice-apply]');
+  if (apply) apply.hidden = state === 'recording' || state === 'processing';
+  btn.disabled = state === 'processing';
+  btn.setAttribute('aria-label', state === 'recording' ? 'پایان ضبط' : 'نوشتن با صدا');
   btn.classList.remove('voice-recording', 'voice-error');
   if (state === 'recording') { btn.classList.add('voice-recording'); btn.innerHTML = _VOICE_ICON_STOP; btn.title = 'پایان ضبط'; }
   else if (state === 'error') { btn.classList.add('voice-error'); btn.innerHTML = _VOICE_ICON_WARN; btn.title = 'خطا در ورودی صوتی'; }
@@ -44209,7 +44461,7 @@ function _startVoiceTimer(session, statusEl) {
     const sec = Math.floor((Date.now() - session.startedAt) / 1000);
     const mm = String(Math.floor(sec / 60)).padStart(2, '0');
     const ss = String(sec % 60).padStart(2, '0');
-    if (statusEl) { statusEl.textContent = `🔴 ${mm}:${ss}`; statusEl.style.display = 'inline-block'; statusEl.classList.remove('is-error'); }
+    if (statusEl) { statusEl.textContent = `🔴 در حال ضبط · ${mm}:${ss}`; statusEl.style.display = 'inline-block'; statusEl.classList.remove('is-error'); }
   }, 500);
 }
 function _stopVoiceTimer(session) {
@@ -44264,18 +44516,20 @@ function _startIOSKeyboardDictation(el, btn, statusEl) {
 
 function _toggleVoiceInput(el, btn, statusEl, debugEl, noAi = false) {
   const existing = _voiceSessions.get(el);
+  const apply = el.parentElement?.querySelector('[data-voice-apply]') || el.closest?.('.tp-guide-ask')?.querySelector('[data-voice-apply]');
   if (existing) {
-    existing.engine.stop();
-    if (existing.engine.kind === 'media') {
-      _stopVoiceTimer(existing);
-      _setVoiceBtnState(btn, statusEl, 'recording', 'در حال تبدیل صدا به متن...');
-      return;
-    }
+    if (existing.stopping || existing.processing || existing.hadError) return;
+    existing.stopping = true;
     _stopVoiceTimer(existing);
-    _voiceSessions.delete(el);
-    _setVoiceBtnState(btn, statusEl, 'idle', null);
+    _setVoiceBtnState(btn, statusEl, 'processing', 'در حال تبدیل صدا به متن...');
+    existing.engine.stop();
+    if (existing.engine.kind === 'media' && !existing.engine._recorder) {
+      _voiceSessions.delete(el);
+      _setVoiceBtnState(btn, statusEl, 'error', 'ضبط هنوز شروع نشده بود. دوباره تلاش کن.');
+    }
     return;
   }
+  if (apply?.disabled) return;
 
   const engine = _createVoiceEngine(noAi);
   engine.voicePrompt = _buildVoiceHint(el?.dataset?.voiceHint || '');
@@ -44309,20 +44563,34 @@ function _toggleVoiceInput(el, btn, statusEl, debugEl, noAi = false) {
   _voiceHideDebugPanel(debugEl);
   const session = { engine, state, timerId: null, debugEl };
   _voiceSessions.set(el, session);
-  _setVoiceBtnState(btn, statusEl, 'recording', '🔴 00:00');
+  _setVoiceBtnState(btn, statusEl, 'recording', '🔴 در حال ضبط · 00:00');
   _startVoiceTimer(session, statusEl);
 
   engine.start({
     lang: _voiceLangCode(),
     onInterim: (t) => _voiceLiveInsert(el, state, t, false),
-    onFinal: (t) => _voiceLiveInsert(el, state, t, true),
-    onReplace: (t, commitFinalOnly) => _voiceReplaceFromRecognition(el, state, t, commitFinalOnly),
-    onStatus: (label) => _setVoiceBtnState(btn, statusEl, 'recording', label),
+    onFinal: (t) => {
+      if (_voiceSessions.get(el) !== session || session.hadError || !t?.trim()) return;
+      session.transcribed = true;
+      _voiceLiveInsert(el, state, t, true);
+    },
+    onReplace: (t, commitFinalOnly) => {
+      if (_voiceSessions.get(el) !== session || session.hadError) return;
+      if (commitFinalOnly) session.transcribed = !!t?.trim();
+      _voiceReplaceFromRecognition(el, state, t, commitFinalOnly);
+    },
+    onStatus: (label) => {
+      if (_voiceSessions.get(el) !== session || session.hadError || label.startsWith('در حال ضبط')) return;
+      _stopVoiceTimer(session);
+      session.processing = true;
+      _setVoiceBtnState(btn, statusEl, 'processing', label);
+    },
     onError: (err) => {
+      if (_voiceSessions.get(el) !== session || session.hadError) return;
       const errCode = (err && typeof err === 'object') ? err.code : err;
       const errDebug = (err && typeof err === 'object') ? err.debug : null;
       const activeSession = _voiceSessions.get(el);
-      if (activeSession) activeSession.hadError = true;
+      activeSession.hadError = true;
       _stopVoiceTimer(activeSession);
       let msg = 'خطا در تشخیص گفتار، دوباره تلاش کن';
       if (errDebug) _voiceShowDebugPanel(activeSession?.debugEl || debugEl, errDebug);
@@ -44385,15 +44653,21 @@ function _toggleVoiceInput(el, btn, statusEl, debugEl, noAi = false) {
       } else if (errCode === 'debug-report') {
         msg = 'گزارش Debug آماده شد؛ فایل‌های صدا را پخش کن';
       }
+      if (engine.kind === 'webspeech') el.value = state.committedValue;
       _setVoiceBtnState(btn, statusEl, 'error', msg);
-      setTimeout(() => { _voiceSessions.delete(el); _setVoiceBtnState(btn, statusEl, 'idle', null); }, errDebug ? 8000 : 3500);
+      setTimeout(() => { if (_voiceSessions.get(el) !== session) return; _voiceSessions.delete(el); _setVoiceBtnState(btn, statusEl, 'idle', null); }, errDebug ? 8000 : 3500);
     },
     onEnd: () => {
       const activeSession = _voiceSessions.get(el);
-      _stopVoiceTimer(activeSession);
+      if (activeSession !== session || session.hadError) return;
+      _stopVoiceTimer(session);
       _voiceSessions.delete(el);
-      if (activeSession?.hadError) return;
+      if (!session.transcribed || !el.value.trim()) {
+        _setVoiceBtnState(btn, statusEl, 'error', 'متنی از صدا تشخیص داده نشد. دوباره تلاش کن.');
+        return;
+      }
       _setVoiceBtnState(btn, statusEl, 'idle', null);
+      if (session.stopping && el.isConnected && apply?.isConnected && !apply.disabled) apply.click();
     }
   });
 }
@@ -44459,7 +44733,7 @@ function _attachVoiceButton(el) {
   // اگر فیلد از صفحه حذف شد، ضبط در حال اجرا متوقف شود
   el.addEventListener('DOMNodeRemovedFromDocument', () => {
     const s = _voiceSessions.get(el);
-    if (s) { s.engine.stop(); _voiceSessions.delete(el); }
+    if (s) { _voiceSessions.delete(el); _stopVoiceTimer(s); s.engine.stop(); }
   });
 }
 
@@ -45978,12 +46252,12 @@ function _closeInvoiceLookup(input) {
   input.removeAttribute('aria-activedescendant');
 }
 
-function _openInvoiceLookup(input, showAll = false) {
+function _openInvoiceLookup(input, showAll = false, suggestions) {
   const list = document.getElementById(input.id + '-options');
   const none = input.closest('#sp-items')
     ? _invoiceText('در فهرست کالا نیست؛ همین متن ثبت می‌شود', 'Not in the product list; this text will be saved as is')
     : _invoiceText('موردی پیدا نشد', 'No matches');
-  const rows = _invoiceLookupMatches(input.dataset.invoiceLookup, showAll || input.dataset.selected ? '' : input.value);
+  const rows = suggestions?.length ? suggestions.slice(0, 20) : _invoiceLookupMatches(input.dataset.invoiceLookup, showAll || input.dataset.selected ? '' : input.value);
   list.innerHTML = rows.map((row, i) => `<div role="option" id="${input.id}-option-${i}" data-id="${escapeHtml(row.id)}" aria-selected="false">
     <span>${escapeHtml(row.label)}</span>${row.phone ? `<small dir="ltr">${escapeHtml(row.phone)}</small>` : ''}${row.stock || ''}</div>`).join('') ||
     `<p>${none}</p>`;
@@ -46348,8 +46622,10 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
         <button type="button" class="btn btn-ghost btn-sm" onclick="openInvoiceVoice(this)">🎤 ${t('بگو تا پر شود', 'Fill by voice')}</button>
         <div class="invoice-voice-panel" hidden>
           ${typeof _voiceGuideBannerHtml === 'function' ? _voiceGuideBannerHtml('invoice') : ''}
-          <div class="invoice-voice-box"><textarea class="form-textarea" data-voice data-voice-hint="invoice" maxlength="2000" rows="3" aria-label="${t('قلم‌های فاکتور', 'Invoice items')}" placeholder="${t('مثلاً: سه تا چیزکیک هر کدام سیصد و بیست هزار تومان، دو تا تیرامیسو سیصد و نود هزار تومان', 'Say or type the items, quantities and prices')}"></textarea></div>
-          <button type="button" class="btn btn-primary btn-sm" onclick="applyInvoiceVoice(this)">${t('اضافه کن به فاکتور', 'Add to invoice')}</button>
+          <div class="voice-form-field invoice-voice-box">
+            <textarea class="form-textarea" data-voice data-voice-hint="invoice" maxlength="2000" rows="3" aria-label="${t('قلم‌های فاکتور', 'Invoice items')}" placeholder="${t('مثلاً: سه تا چیزکیک هر کدام سیصد و بیست هزار تومان، دو تا تیرامیسو سیصد و نود هزار تومان', 'Say or type the items, quantities and prices')}"></textarea>
+            <button data-voice-apply type="button" class="btn btn-primary btn-sm" onclick="applyInvoiceVoice(this)">${t('اضافه کن به فاکتور', 'Add to invoice')}</button>
+          </div>
           <span role="status"></span> <button type="button" class="btn btn-ghost btn-sm invoice-voice-undo" hidden>↩ ${t('برگرداندن', 'Undo')}</button>
           <button type="button" class="btn btn-ghost btn-sm invoice-voice-products" hidden onclick="addInvoicePhotoProducts(this)">${t('افزودن کالاهای تازه به فهرست کالا', 'Add new products to the catalog')}</button>
         </div>

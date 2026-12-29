@@ -51,12 +51,26 @@ test('optional item_kind helpers normalize Persian and English service/product v
 
 test('suppliersTabsHtml renders clean main tabs and nests buys/payments under suppliers section', () => {
   let supOn = true;
-  const ctx = vm.createContext({ _suppliersModuleOn: () => supOn });
+  const ctx = vm.createContext({
+    _suppliersModuleOn: () => supOn,
+    _teamAccessSession: () => null,
+    _teamCan: () => true,
+    _teamCanWriteOwnerStudents: () => true,
+  });
+  vm.runInContext(functionText(suppliersJs, 'suppliersPageActionsHtml'), ctx);
+  vm.runInContext(functionText(suppliersJs, '_canManageSuppliers'), ctx);
   vm.runInContext(functionText(suppliersJs, 'suppliersTabsHtml'), ctx);
   vm.runInContext(functionText(suppliersJs, 'supplierAccountTabsHtml'), ctx);
 
   const htmlOn = ctx.suppliersTabsHtml('catalog');
   assert.match(htmlOn, /کالا و خدمات/);
+  assert.match(htmlOn, /tp-mobile-fab.*کالا \/ خدمت جدید/);
+  ctx._teamAccessSession = () => ({});
+  ctx._teamCanWriteOwnerStudents = () => false;
+  assert.doesNotMatch(ctx.suppliersTabsHtml('catalog'), /tp-mobile-fab/);
+  assert.doesNotMatch(ctx.suppliersTabsHtml('suppliers'), /tp-mobile-fab/);
+  ctx._teamAccessSession = () => null;
+  ctx._teamCanWriteOwnerStudents = () => true;
   assert.match(htmlOn, /تأمین‌کنندگان/);
   assert.equal((htmlOn.match(/role="tab"/g) || []).length, 2);
 

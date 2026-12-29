@@ -37,13 +37,20 @@ const QUESTIONS = {
   sales_summary: ['این ماه چقدر دریافتی داشتیم؟', { range: 'this_month', metric: 'payments' }],
   customer_balance: ['مریم احمدی چقدر بدهکاره؟', { customer_name: 'مریم احمدی' }],
   top_debtors: ['بدهکارترین مشتری‌ها کیان؟', {}],
+  top_customers: ['بهترین مشتری‌هام که بیشترین پول رو برام ساختن کیا بودن', { range: 'all' }],
+  top_products: ['پرفروش‌ترین خدمات امسال', { range: 'this_year', metric: 'sales' }],
+  account_balances: ['موجودی حساب‌هام چقدره؟', {}],
+  monthly_profit: ['سود ماه قبل چقدر شد؟', { range: 'last_month' }],
+  low_stock: ['چی داره تموم میشه؟', {}],
+  session_notes: ['نکات جلسه آخر با مریم احمدی چی بود؟', { customer_name: 'مریم احمدی', range: 'all' }],
+  knowledge_search: ['دستورالعمل سحرخیزی که توی مرکز دانش نوشتم چیه؟', { topic: 'دستورالعمل سحرخیزی' }],
   schedule_agenda: ['فردا چه جلساتی دارم؟', { range: 'tomorrow', scope: 'sessions' }],
   upcoming_cheques: ['چک‌های این هفته چیا هستن؟', { range: 'this_week', direction: 'all' }],
   payment_reminders: ['یادآوری‌های پرداخت امروز چیا هستن؟', { range: 'today' }],
   trace_cheque: ['چک با صیادی 1234567890123456 مال کیه؟', { sayad_id: '1234567890123456', serial: null, amount: null, party_name: null }],
 };
 
-test('each of the five questions comes back as a structured query, without any figure', async t => {
+test('each question comes back as a structured query, without any figure', async t => {
   assert.deepEqual(Object.keys(QUESTIONS).sort(), Object.keys(QUERIES).sort());
   for (const [query, [text, params]] of Object.entries(QUESTIONS)) {
     assert.equal(isHowTo(text), false, text);
@@ -135,13 +142,19 @@ test('figures and names of an answer are never sent out: not in a request, not t
 const FILES = ['app.js', 'app-extra.js', 'app-finance.js', 'app-todos.js', 'app-suppliers.js'].map(read);
 // تعریف‌ها به ترتیب خود فایل‌ها چیده می‌شوند، چون بعضی ثابت‌ها از ثابت قبلی ساخته شده‌اند.
 function pick(name) {
+  const fnRe = new RegExp(`^(?:async )?function ${name}\\([^\\n]*\\}$|^(?:async )?function ${name}\\([\\s\\S]*?\\)\\s*\\{[\\s\\S]*?\\n\\}`, 'm');
+  const varRe = new RegExp(`^(?:const|let) ${name} = [^\\n]*;(?=\\s|$)|^(?:const|let) ${name} = [\\s\\S]*?\\n[\\]})]+;`, 'm');
   for (const [n, source] of FILES.entries()) {
-    const found = source.match(new RegExp(`^(?:async )?function ${name}\\([^\\n]*\\}$|^(?:async )?function ${name}\\([\\s\\S]*?\\n\\}|^(?:const|let) ${name} = [^\\n]*;(?=\\s|$)|^(?:const|let) ${name} = [\\s\\S]*?\\n[\\]})]+;`, 'm'));
+    const found = source.match(fnRe) || source.match(varRe);
     if (found) return { at: n * 1e8 + found.index, code: found[0].replace(/^(?:const|let) /, 'var ') };
   }
   throw new Error('not found in the app: ' + name);
 }
 const NEEDS = ['escapeHtml', 'fa', 'faDigits', 'fmt', 'DateService', 'GMONTHS', 'JMONTHS', '_tpSearchNormalize', '_formatJalali', '_isClientStudent', '_mainCurrency', '_todayJalaliStr', 'chequeQueueRows', '_plPeriodLabel', '_moneyCurrency', '_addDays', '_partyRoles', '_isKnownCurrency', '_jalaliKey', 'chequeQueueDueDate', 'salesSummaryFigures', 'jalaliToGregorian', '_studentSummary', '_ALL_CURRENCIES', '_jalaliParse', 'parseJalali', '_plInPeriod', 'div', '_studentSummaryCache', '_studentsForFinance', '_todoCanView', 'enDigits', '_receiptState', '_normalizeQuickTodoText', '_numToPersianWords', '_isSupplierStudent', 'mod', '_studentRelMaps', '_studentListSummary', '_todoBelongsToActiveAccount', '_jalaliDaysInMonth', '_faNumWordAlt', 'gregorianToJalali', '_studentRelIndex', '_studentListSummaryCache', '_todoActiveOwnerId', '_daysUntil', '_FA_NUM_WORDS', 'jalaliWeekdayName', '_groupRowsByStudentId', '_rowsForStudent', '_todoIsMineScope', '_appTodayGregorianParts', '_quickTodoDayWordsToDigits', 'JWEEKDAY_FULL', '_resolvePackageType', '_todoIsOwnAssigned', '_timeZoneParts', '_quickTodoDayWordRe', '_packageTypeDisplayFields', '_teamEmail', '_appTimeZone', '_QUICK_TODO_ALL_MONTHS', '_QUICK_TODO_MONTHS', '_QUICK_TODO_GREGORIAN_NAMES', '_QUICK_TODO_GREGORIAN_MONTHS', 'PACKAGE_TYPE_ORPHAN_LABEL', '_todoOwnStaffIds', 'sortChequeQueueRows', '_QUICK_TODO_MONTH_END', 'PACKAGE_TYPE_ORPHAN_COLOR', '_todoOwnIdsCache', '_faDigits', '_isPackageChargeable', '_packagePaymentDueDate', '_todoSessionStaff', '_packageDefersUntilDue', '_todoCurrentTeamMember', '_packageQuantity', '_isTomanCurrency', '_todoIsStaffAssignedTask', '_fxBooksFrom', '_todoIsOverdue', '_jalaliToday', '_customerOwes', '_todoScheduledDate', '_tpTodoItemsForDay', '_homeIsAutoTodo', '_tpTodoWeekStartOf', '_expensePrevMonth'];
+NEEDS.push('_canViewFinanceMargin', '_stockQty', '_stockStatus', '_computeCatalogInsights', '_salesPaceMap',
+  '_jalaliDayNum', '_lastPurchasePrices', '_sortPurchasesNewestFirst', '_serviceMergeKey', '_serviceLabelKey',
+  '_financialAccountBalance', 'loanDebit', 'loanAmountIn', '_computeProfitLossReport', '_rpCosts', '_rpMain',
+  '_rpDay', '_forecastDate');
 const APP = NEEDS.map(pick).sort((a, b) => a.at - b.at).map(row => row.code).join('\n');
 const TODAY = [1405, 10, 5]; // شنبه
 const d = value => value.replace(/\d/g, x => '۰۱۲۳۴۵۶۷۸۹'[x]);
@@ -184,7 +197,7 @@ function runtime({ perms = null, modules = {}, complete = true, data = DATA() } 
     _sbUser: { id: 'u' }, _teamAccessSession: () => (perms ? { ownerUserId: 'o', staffId: 1 } : null), _isTeamGuest: () => !!perms,
     _teamPerm: key => !perms || perms.includes(key), _teamCan: key => !perms || perms.includes(key) || (key === 'suppliers' && perms.includes('payments')), _moduleEnabled: key => modules[key] !== false,
     _tpEnsureChunk: async () => {}, _ensureCompleteBusinessParts: async () => {}, _ensureDocumentParts: async () => {},
-    _businessPartCompleteAndFresh: () => complete, _tpLocalPartsWhole: () => false, _loadTodoPage: async () => complete, _todoPagingState: () => ({ done: complete }),
+    _tpPartLoaded: () => complete, _businessPartCompleteAndFresh: () => complete, _tpLocalPartsWhole: () => false, _loadTodoPage: async () => complete, _todoPagingState: () => ({ done: complete }),
     _packageTypesList: () => [{ id: 7, label: 'طراحی سایت' }, { id: 8, label: 'دوره آموزش' }], packageTypeDefaultPrice: () => 1500000, _saleCustomerPriceTier: () => 'retail',
     _entityWordPlain: plural => (plural ? 'مشتریان' : 'مشتری'), showToast: (...args) => calls.push(['toast', ...args]), currentPage: 'tutorial',
     openGeneralPaymentModal: opener('payment'), openSupplierPaymentModal: opener('supplierPayment'), openInvoiceForm: opener('invoice'), openSupplierPurchaseModal: opener('purchase'),
@@ -234,6 +247,104 @@ test('customer balance: wallet included, foreign currency apart, one chosen from
   assert.deepEqual(money(many.query.view), { 'بدهکار است': [['تومان', 8000000]] });
   await r.query('customer_balance', { customer_name: 'بهروز' });
   assert.match(r.html(), /«بهروز» در فهرست .* پیدا نشد/);
+});
+
+test('local reports recognize Persian variants and keep how-to questions in the guide', () => {
+  const cases = [
+    ['top_products', { range: 'all', metric: 'sales' }, ['پرفروش‌ترین کالاها', 'کدوم کالا بیشتر فروخته']],
+    ['top_products', { range: 'all', metric: 'profit' }, ['پرسودترین کالاهام کدومان', 'چی بیشتر سود داده']],
+    ['top_products', { range: 'this_month', metric: 'sales' }, ['پرفروش‌ترین خدمات این ماه']],
+    ['account_balances', {}, ['توی بانک چقدر پول دارم', 'توی صندوق چقدر پول دارم', 'چقدر نقد دارم', 'موجودی کارت‌هام']],
+    ['monthly_profit', { range: 'this_month' }, ['این ماه چقدر سود کردم', 'سود این ماه چقدر شد', 'تراز سود و زیان این ماه']],
+    ['low_stock', {}, ['کالاهای ناموجود', 'کالاهای رو به اتمام', 'موجودی انبار چی کمه', 'چی باید بخرم']],
+  ];
+  for (const [query, params, questions] of cases) {
+    for (const q of questions) assert.deepEqual(ask('other', {}, q), { kind: 'query', query, params, issues: [] }, q);
+  }
+  for (const q of ['موجودی حساب‌ها رو کجا ببینم؟', 'چطور پرفروش‌ترین کالاها را ببینم؟']) assert.equal(ask('other', {}, q), null);
+});
+
+test('local reports enforce staff access and module visibility before loading data', async () => {
+  const denied = runtime({ perms: ['todolist'] });
+  denied.context._apiFetch = () => assert.fail('local reports must not send a request');
+  for (const key of ['top_products', 'account_balances', 'monthly_profit', 'low_stock']) {
+    await denied.run('tpGuideAsk(' + JSON.stringify(QUESTIONS[key][0]) + ')');
+    assert.match(denied.run('_tpGuideTurns().at(-1).a'), /دسترسی نداری/, key);
+  }
+  const stock = runtime({ perms: ['suppliers'] });
+  assert.equal(stock.run("_tpQueryBlock('low_stock', {})"), '');
+  assert.match(stock.run("_tpQueryBlock('top_products', {})"), /دسترسی نداری/);
+  const sales = runtime({ perms: ['payments'] });
+  assert.equal(sales.run("_tpQueryBlock('top_products', { metric: 'profit' })"), '');
+  for (const type of ['monthly_profit', 'account_balances']) assert.match(sales.run("_tpQueryBlock('" + type + "', {})"), /دسترسی نداری/);
+  assert.match(runtime({ modules: { suppliers: false } }).run("_tpQueryBlock('low_stock', {})"), /خاموش است/);
+});
+
+test('local report cards use real sales, purchase costs, settled cash and tracked stock', async () => {
+  const data = DATA();
+  data.package_types = [
+    { id: 7, label: 'کالا', track_stock: true, min_stock: 2, stock_qty: 2, buy_price: 1000000 },
+    { id: 8, label: 'ناموجود', track_stock: true, stock_qty: 0 },
+    { id: 9, label: 'خدمت', stock_qty: 0 },
+  ];
+  data.financial_accounts = [{ id: 1, name: 'صندوق', opening_balance: 1000000 }];
+  data.payments[0].account_id = data.payments[4].account_id = 1;
+  data.expenses[0].account_id = 1;
+  const r = runtime({ data });
+  r.context._apiFetch = () => assert.fail('local report must not send a request');
+  r.run('_tpGuideAi.guide = true');
+  for (const type of ['top_products', 'account_balances', 'monthly_profit', 'low_stock']) {
+    const q = type === 'monthly_profit' ? 'سود این ماه چقدره؟' : QUESTIONS[type][0];
+    await r.run('tpGuideAsk(' + JSON.stringify(q) + ')');
+    const turn = r.run('_tpGuideTurns().at(-1)');
+    assert.equal(turn.query.type, type);
+    assert.ok(turn.query.view, type);
+    assert.match(r.html(), /رفتن به/);
+    if (type === 'top_products') {
+      assert.match(r.html(), /سود تقریبی/);
+      assert.equal(r.run('_tpGuideFollowUps(_tpGuideTurns().at(-1))').match(/<button/g).length, 3);
+    }
+    if (type === 'account_balances') assert.deepEqual(money(turn.query.view)['جمع نقدینگی حساب‌ها و صندوق'], [['تومان', 3150000]]);
+    if (type === 'monthly_profit') assert.deepEqual(money(turn.query.view)['سود تقریبی'], [['تومان', 7850000]]);
+    if (type === 'low_stock') assert.deepEqual(plain(turn.query.view.rows.map(row => row.main)), ['ناموجود', 'کالا']);
+  }
+  const limited = runtime({ data, perms: ['students', 'suppliers'] });
+  await limited.query('top_products', { range: 'all', metric: 'sales' });
+  assert.doesNotMatch(limited.html(), /تومان|سود تقریبی/);
+  assert.match(limited.run("_tpQueryBlock('top_products', { metric: 'profit' })"), /دسترسی نداری/);
+});
+
+test('top customers: colloquial questions, explicit periods and how-to exclusion', () => {
+  for (const [q, range] of [
+    [QUESTIONS.top_customers[0], 'all'], ['کی بیشترین پول رو برام ساخته؟', 'all'],
+    ['پرخریدترین شاگردها امسال', 'this_year'], ['مشتری‌های برتر این ماه', 'this_month'],
+    ['پرفروش‌ترین مشتری‌ها در کل', 'all'], ['کدام مشتری بیشترین پرداخت را داشت؟', 'all'],
+    ['کیا بیشترین درآمد رو ساختن؟', 'all'], ['بیشترین خرید رو کی داشته؟', 'all'],
+  ]) {
+    assert.deepEqual(ask('other', {}, q), { kind: 'query', query: 'top_customers', params: { range }, issues: [] }, q);
+  }
+  assert.equal(ask('other', {}, 'بهترین مشتری‌ها را از کجا ببینم؟'), null);
+});
+
+test('top customers: local report ranks sales, shows settled receipts and respects permissions', async () => {
+  const r = runtime({ perms: ['payments'] });
+  r.context._db.students.push({ id: 7, name: 'هفتم' }, { id: 8, name: 'هشتم' });
+  for (const id of [7, 8]) r.context._db.packages.push({ student_id: id, total_amount: 100000 * id });
+  r.context._apiFetch = () => assert.fail('local report must not send a request');
+  r.run('_tpGuideAi.guide = true');
+  await r.run('tpGuideAsk(' + JSON.stringify(QUESTIONS.top_customers[0]) + ')');
+  const rows = r.run('_tpGuideTurns().at(-1).query.view.rows');
+  assert.deepEqual(plain(rows.map(row => row.main)), ['مریم احمدی', 'مريم رضایی', 'سارا محمودی', 'هشتم', 'هفتم']);
+  assert.equal(rows[0].side, 'فروش ' + r.run('fmt(10200000)') + ' تومان');
+  assert.equal(rows[0].meta, 'دریافت ' + r.run('fmt(2500000)') + ' تومان');
+  assert.match(r.html(), /رفتن به پرونده‌ها/);
+  assert.match(r.run('_tpGuideFollowUps(_tpGuideTurns().at(-1))'), /بدهکاران اصلی/);
+  await r.run('tpGuideQueryGo(0)');
+  assert.deepEqual(plain(r.calls.at(-1)), ['page', 'students']);
+  const month = await r.query('top_customers', { range: 'this_month' });
+  assert.equal(month.query.view.rows.length, 1);
+  const denied = runtime({ perms: ['todolist'] });
+  assert.match(denied.run("_tpQueryBlock('top_customers', {})"), /دسترسی نداری/);
 });
 
 test('top debtors: sorted, totalled and the same people as the balances page', async () => {
@@ -427,4 +538,106 @@ test('payment_reminders: parses ranges, totals open payment reminders and respec
 
   assert.match(runtime({ perms: ['todolist'] }).run("_tpQueryBlock('payment_reminders', { range: 'today' })"), /دسترسی نداری/);
   assert.equal(runtime({ perms: ['reminders'] }).run("_tpQueryBlock('payment_reminders', { range: 'today' })"), '');
+});
+
+test('session_notes: local query detects colloquial session questions, matches phonetically, and returns newest notes', async () => {
+  const q1 = parseQueryReply('', 'نکاتی که تو جلسه آخر من با رضا حسن تبار گفته شده رو برام بفرست');
+  assert.equal(q1?.query, 'session_notes');
+  assert.equal(q1?.params?.customer_name, 'رضا حسن تبار');
+
+  const q2 = parseQueryReply('', 'امروز توی جلسه‌ام با رضا حسن توار در مورد چی صحبت کردم؟');
+  assert.equal(q2?.query, 'session_notes');
+  assert.equal(q2?.params?.customer_name, 'رضا حسن توار');
+  assert.equal(q2?.params?.range, 'today');
+
+  const q3 = parseQueryReply('', 'ایراداتی که مهدیه داداش پور در مورد سیستم حسابداریشون بهم گفت امروز چی بود؟');
+  assert.equal(q3?.query, 'session_notes');
+  assert.equal(q3?.params?.customer_name, 'مهدیه داداش پور');
+  assert.equal(q3?.params?.range, 'today');
+
+  const data = DATA();
+  data.students.push({ id: 20, name: 'رضا', lname: 'حسن تبار' }, { id: 21, name: 'مهدیه', lname: 'داداش پور' });
+  data.sessions.push(
+    { id: 10, student_id: 20, date_jalali: d('1405/10/01'), title: 'جلسه اول', notes: 'بررسی اهداف فصل زمستان' },
+    { id: 11, student_id: 20, date_jalali: d('1405/10/05'), title: 'جلسه فروش', notes: 'تمرکز روی پیگیری سرنخ‌ها و افزایش نرخ تبدیل' },
+    { id: 12, student_id: 21, date_jalali: d('1405/09/20'), title: 'جلسه قبل', notes: 'صحبت کلی' },
+    { id: 13, student_id: 21, date_jalali: d('1405/10/05'), title: 'بررسی هلو', notes: 'ایراد اصلی گزارش سود و موجودی انبار بود' }
+  );
+  const r = runtime({ data });
+  const turn = await r.query('session_notes', { customer_name: 'رضا حسن توار' });
+  assert.equal(turn.query.customerId, 20);
+  assert.equal(turn.query.view.rows.length, 2);
+  assert.equal(turn.query.view.rows[0].main, 'جلسه فروش');
+  assert.match(turn.query.view.rows[0].meta, /پیگیری سرنخ‌ها/);
+
+  const todayTurn = await r.query('session_notes', { customer_name: 'مهدیه داداش پور', range: 'today' });
+  assert.equal(todayTurn.query.customerId, 21);
+  assert.equal(todayTurn.query.view.rows.length, 1);
+  assert.equal(todayTurn.query.view.rows[0].main, 'بررسی هلو');
+  assert.match(todayTurn.query.view.rows[0].meta, /موجودی انبار/);
+
+  const noPerm = runtime({ perms: ['todolist'], data });
+  assert.match(noPerm.run("_tpQueryBlock('session_notes', {})"), /دسترسی نداری/);
+});
+
+test('knowledge_search: local query finds fuzzy-matched Knowledge Center notes and enforces permissions', async () => {
+  const q1 = parseQueryReply('', 'دستورالعمل سرخیزی من که توی مرکزی دانش نوشتم چیه؟');
+  assert.equal(q1?.query, 'knowledge_search');
+  assert.equal(q1?.params?.topic, 'دستورالعمل سرخیزی');
+
+  assert.equal(parseQueryReply('{}', 'تو به بخش مرکز دانش تیمپالس هم دسترسی داری؟'), null);
+
+  const data = DATA();
+  data.instructions = [
+    { id: 1, type: 'category', title: 'عادت‌ها', content: '' },
+    { id: 2, parent_id: 1, type: 'note', title: 'دستورالعمل سحرخیزی', content: '<p>ساعت ۵ بیدار شو و اول ۲ لیوان آب بخور.</p>', tags: ['روتین'] },
+    { id: 3, parent_id: 1, type: 'note', title: 'چک‌لیست فروش', content: 'تماس با مشتریان قدیمی' },
+    { id: 4, type: 'category', title: 'دستورالعمل های جسمی', content: '' },
+    { id: 5, parent_id: 4, type: 'note', title: 'جسم سر حال و آماده', content: 'من صبح ها که میرم دریا همون اول صبح به عنوان اولین کار چشم هام خیلی بهتر عمل میکنه' },
+    { id: 6, type: 'note', title: 'دستورالعمل ادیتور', content: '--- title: x --- از نظر من یک ادیتور باید این کار را انجام دهد و دستورالعمل داشته باشد' },
+  ];
+  const r = runtime({ data });
+  const turn = await r.query('knowledge_search', { topic: 'دستورالعمل سرخیزی' });
+  assert.equal(turn.query.view.rows[0].main, 'دستورالعمل سحرخیزی');
+  assert.equal(turn.query.view.rows[0].side, 'عادت‌ها');
+  assert.match(turn.query.view.rows[0].meta, /ساعت ۵ بیدار شو/);
+
+  // سؤال طولانی محاوره‌ای + فاصله متفاوت («سرحال» vs «سر حال») نباید مغلوب متن‌های طولانی دارای کلمات عمومی شود
+  const q2 = parseQueryReply('', 'از نظر من یک جسم سرحال چه دستورالعملی باید داشته باشه؟ این چیزیه که من قبلاً ثبتش کردم توی مرکز دانش');
+  assert.equal(q2?.query, 'knowledge_search');
+  const turn2 = await r.query('knowledge_search', q2.params);
+  assert.equal(turn2.query.view.rows[0].main, 'جسم سر حال و آماده');
+  assert.equal(turn2.query.view.rows[0].side, 'دستورالعمل های جسمی');
+
+  const noPerm = runtime({ perms: ['todolist'], data });
+  assert.match(noPerm.run("_tpQueryBlock('knowledge_search', { topic: 'سحرخیزی' })"), /دسترسی نداری/);
+});
+
+test('universal_search: searches across Knowledge Center, sessions, todos, students and catalog while enforcing permissions', async () => {
+  const data = DATA();
+  data.instructions = [
+    { id: 2, type: 'note', title: 'دستورالعمل سحرخیزی', content: 'ساعت ۵ بیدار شو و ورزش کن' },
+  ];
+  data.students.push({ id: 30, name: 'مهدیه', lname: 'داداش پور' });
+  data.sessions.push({ id: 31, student_id: 30, date_jalali: d('1405/10/05'), title: 'بررسی هلو', notes: 'ایراد گزارش موجودی در سیستم حسابداری' });
+
+  const r = runtime({ data });
+  // سؤال آزاد بدون بردن نام «مرکز دانش» و با غلط املایی «سرخیزی»
+  const kbTurn = await r.query('universal_search', { q: 'در مورد سرخیزی چی داشتم؟' });
+  assert.equal(kbTurn.query.view.rows.length, 1);
+  assert.match(kbTurn.query.view.rows[0].main, /سحرخیزی/);
+  assert.equal(kbTurn.query.view.rows[0].side, 'مرکز دانش');
+
+  // سؤال آزاد درباره یادداشت جلسه بدون کلمه «جلسه»
+  const sessTurn = await r.query('universal_search', { q: 'قضیه سیستم حسابداری مهدیه چی بود؟' });
+  assert.ok(sessTurn.query.view.rows.some(row => /بررسی هلو/.test(row.main)));
+
+  // پرسنل بدون دسترسی مرکز دانش نباید یادداشت مرکز دانش را در جستجوی سراسری ببیند
+  const staff = runtime({ perms: ['todolist'], data });
+  const staffTurn = await staff.query('universal_search', { q: 'در مورد سحرخیزی چی داشتم؟' });
+  assert.equal(staffTurn.query.view.rows.length, 0);
+
+  // سؤال بی‌ربط هیچ نتیجه الکی برنمی‌گرداند
+  const emptyTurn = await r.query('universal_search', { q: 'آب و هوای تهران فردا چطوره؟' });
+  assert.equal(emptyTurn.query.view.rows.length, 0);
 });

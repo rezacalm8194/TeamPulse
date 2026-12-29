@@ -121,7 +121,7 @@ test('finance expense nav says «هزینه و بدهی» and shows supplier deb
   const extra = read('app-extra.js');
   const sb = vm.createContext({
     currentPage: 'expenses', _paymentsTab: 'purchases', _expensesMainTab: 'expenses',
-    canSup: true, supMod: true,
+    _db: { loans: [] }, canSup: true, supMod: true,
     _teamCan: p => p === 'suppliers' ? sb.canSup : true,
     _teamPerm: () => true,
     _moduleEnabled: k => k === 'suppliers' ? sb.supMod : true,
@@ -134,10 +134,12 @@ test('finance expense nav says «هزینه و بدهی» and shows supplier deb
   assert.match(sb._expensesMainTabsHtml(2), /بدهی به تأمین‌کنندگان \(2\)/);
   sb.supMod = false;
   assert.doesNotMatch(sb._financeNavHtml(), /هزینه و بدهی/);
-  assert.equal(sb._expensesMainTabsHtml(2), '');
+  assert.match(sb._expensesMainTabsHtml(2), /وام‌ها و اقساط/);
+  assert.doesNotMatch(sb._expensesMainTabsHtml(2), /بدهی به تأمین‌کنندگان/);
   sb.supMod = true; sb.canSup = false;
   assert.doesNotMatch(sb._financeNavHtml(), /هزینه و بدهی/);
-  assert.equal(sb._expensesMainTabsHtml(2), '');
+  assert.match(sb._expensesMainTabsHtml(2), /وام‌ها و اقساط/);
+  assert.doesNotMatch(sb._expensesMainTabsHtml(2), /بدهی به تأمین‌کنندگان/);
 });
 
 test('page back history restores previous page and tab, and modal back returns to previous modal', async () => {

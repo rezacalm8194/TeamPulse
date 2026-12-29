@@ -611,6 +611,53 @@ function openDashboardFinanceSection(page) {
 function _financialTransactionsFilters() {
   return window._financialTransactionsFilter || (window._financialTransactionsFilter={type:'all',account:'all',year:'all',period:'all',from:'',to:'',query:''});
 }
+function loanSummary(loan) {
+  const total = Number(loan.total_installments);
+  const paid = Math.min(total, Number(loan.paid_before_count || 0) + (loan.payments || []).length);
+  const remaining = Math.max(0, total - paid);
+  return { paid, remaining, balance: remaining * Number(loan.installment_amount) };
+}
+
+function loanDueDate(loan, offset = 0) {
+  const date = parseJalali(loan.next_due_date);
+  if (!date) return '';
+  return _formatJalali(..._addMonths(...date, offset * Number(loan.interval_months || 1)));
+}
+
+function loanSchedule(loan, days, ref) {
+  const dues = [];
+  if (loan.status === 'settled') return dues;
+  const { paid, remaining } = loanSummary(loan);
+  for (let i = 0; i < remaining; i++) {
+    const date = loanDueDate(loan, i);
+    if (!date || _daysUntil(date, ref) > days) break;
+    dues.push({ date, number: paid + i + 1, amount: Number(loan.installment_amount) });
+  }
+  return dues;
+}
+
+function applyLoanPayment(loan, payment) {
+  const { paid, remaining } = loanSummary(loan);
+  if (!remaining || loan.status === 'settled' || payment.installment_no !== paid + 1) return null;
+  return { ...loan, payments: [...(loan.payments || []), payment], updated_at: payment.created_at,
+    next_due_date: remaining === 1 ? '' : loanDueDate(loan, 1),
+    status: remaining === 1 ? 'settled' : 'active' };
+}
+
+function loanAmountIn(amount, currency, target) {
+  if (currency === target) return Number(amount);
+  if (currency === 'ریال' && target === 'تومان') return Number(amount) / 10;
+  if (currency === 'تومان' && target === 'ریال') return Number(amount) * 10;
+  return 0;
+}
+
+function loanDebit(account) {
+  const target = account.currency || _mainCurrency();
+  return (_db.loans || []).reduce((total, loan) => total + (loan.payments || []).reduce((sum, payment) =>
+    String(payment.account_id) === String(account.id)
+      ? sum + loanAmountIn(payment.amount, loan.currency || _mainCurrency(), target) : sum, 0), 0);
+}
+
 function _financialTransactionRows() {
   const accounts=new Map((_db.financial_accounts||[]).map(a=>[String(a.id),a.name]));
   const staff=new Map((_db.staff||[]).map(s=>[String(s.id),`${s.name||''} ${s.lname||''}`.trim()||'پرسنل']));
@@ -625,7 +672,14 @@ function _financialTransactionRows() {
     const toName=accounts.get(String(t.to_account_id||''))||'حساب مقصد';
     return{id:`transfer-${t.id}`,rawId:Number(t.id)||0,kind:'transfer',kindLabel:'انتقال حساب',date:t.date_jalali||'',amount:Number(t.amount||0),currency:_mainCurrency(),accountId:'',transferFromId:String(t.from_account_id||''),transferToId:String(t.to_account_id||''),account:`${fromName} ← ${toName}`,party:`${fromName} ← ${toName}`,description:t.note||'انتقال بین حساب‌های مالی'};
   });
-  return [...income,...salary,...expense,...transfers].sort((a,b)=>_jalaliKey(b.date)-_jalaliKey(a.date)||(b.rawId-a.rawId));
+  const installments = (_db.loans || []).flatMap(loan => (loan.payments || []).map(payment => ({
+    id: 'loan-' + loan.id + '-' + payment.installment_no, rawId: payment.installment_no,
+    kind: 'loan', kindLabel: '🏦 قسط وام', date: payment.date_jalali, amount: Number(payment.amount),
+    currency: loan.currency || _mainCurrency(), accountId: String(payment.account_id),
+    account: accounts.get(String(payment.account_id)) || '—', party: loan.lender || loan.title,
+    description: 'قسط ' + fa(payment.installment_no) + ' از ' + fa(loan.total_installments) + ' — ' + loan.title + ' ' + (payment.note || '')
+  })));
+  return [...income,...salary,...expense,...transfers,...installments].sort((a,b)=>_jalaliKey(b.date)-_jalaliKey(a.date)||(b.rawId-a.rawId));
 }
 
 function _ftRowMatchesAccount(row, accountFilter) {
@@ -638,6 +692,10 @@ function _ftRowMatchesAccount(row, accountFilter) {
 
 function _ftSignedAmountForAccount(row, accountId) {
   const aid = String(accountId || '');
+  if (row.kind === 'loan') {
+    const account = (_db.financial_accounts || []).find(a => String(a.id) === aid);
+    return -loanAmountIn(row.amount, row.currency, account?.currency || _mainCurrency());
+  }
   if (row.kind === 'income') return (row.currency === _mainCurrency()) ? Number(row.amount || 0) : 0;
   if (row.kind === 'transfer') {
     if (row.transferToId === aid) return Number(row.amount || 0);
@@ -747,11 +805,11 @@ async function renderFinancialTransactions() {
     : rows.filter(x=>x.kind==='income'&&x.currency===_mainCurrency()).reduce((s,x)=>s+x.amount,0);
   const outgoing=selAcc
     ? rows.reduce((s,x)=>{ const v=_ftSignedAmountForAccount(x, selAcc.id); return v<0 ? s+Math.abs(v) : s; }, 0)
-    : rows.filter(x=>x.kind==='salary'||x.kind==='expense').reduce((s,x)=>s+x.amount,0);
+    : rows.filter(x=>x.kind==='salary'||x.kind==='expense'||x.kind==='loan').reduce((s,x)=>s+(x.kind==='loan'?loanAmountIn(x.amount,x.currency,_mainCurrency()):x.amount),0);
   const accountOptions=(_db.financial_accounts||[]).map(a=>`<option value="${a.id}" ${String(f.account)===String(a.id)?'selected':''}>${escapeHtml(a.name)}</option>`).join('');
   const years=[...new Set(allRows.map(x=>DateService.monthOf(x.date)?.y).filter(Boolean))].sort((a,b)=>b-a);
   const yearOptions=years.map(y=>`<option value="${y}" ${String(f.year)===String(y)?'selected':''}>${fa(y)}</option>`).join('');
-  const kindColor={income:'var(--green)',salary:'var(--amber)',expense:'var(--red)',transfer:'#60a5fa'};
+  const kindColor={loan:'var(--red)',income:'var(--green)',salary:'var(--amber)',expense:'var(--red)',transfer:'#60a5fa'};
   const periodChips=[['all','همه'],['today','امروز'],['this_month','این ماه'],['last_month','ماه قبل'],['quarter','۳ ماه اخیر']].map(([k,l])=>
     `<button type="button" class="exp-period-chip${(f.period||'all')===k?' active':''}" onclick="setFinancialTransactionsPeriod('${k}')">${l}</button>`
   ).join('');
@@ -780,7 +838,7 @@ async function renderFinancialTransactions() {
     </div>
     <div class="form-grid" style="padding:0 16px 14px">
       <div class="form-group"><label class="form-label">حساب مالی</label><select class="form-select" id="ft-account" onchange="updateFinancialTransactionsFilters()"><option value="all">همه حساب‌ها</option>${accountOptions}<option value="__none__" ${f.account==='__none__'?'selected':''}>⚠️ بدون حساب مالی${unlinkedCount ? ` (${fa(unlinkedCount)})` : ''}</option></select></div>
-      <div class="form-group"><label class="form-label">نوع تراکنش</label><select class="form-select" id="ft-type" onchange="updateFinancialTransactionsFilters()"><option value="all">همه</option><option value="income" ${f.type==='income'?'selected':''}>دریافت مشتری</option><option value="salary" ${f.type==='salary'?'selected':''}>حقوق و پرسنل</option><option value="expense" ${f.type==='expense'?'selected':''}>هزینه</option><option value="transfer" ${f.type==='transfer'?'selected':''}>انتقال بین حساب‌ها</option></select></div>
+      <div class="form-group"><label class="form-label">نوع تراکنش</label><select class="form-select" id="ft-type" onchange="updateFinancialTransactionsFilters()"><option value="all">همه</option><option value="income" ${f.type==='income'?'selected':''}>دریافت مشتری</option><option value="salary" ${f.type==='salary'?'selected':''}>حقوق و پرسنل</option><option value="expense" ${f.type==='expense'?'selected':''}>هزینه</option><option value="loan" ${f.type==='loan'?'selected':''}>🏦 قسط وام</option><option value="transfer" ${f.type==='transfer'?'selected':''}>انتقال بین حساب‌ها</option></select></div>
       <div class="form-group"><label class="form-label">سال مالی</label><select class="form-select" id="ft-year" onchange="updateFinancialTransactionsFilters()"><option value="all">همه سال‌ها</option>${yearOptions}</select></div>
       <div class="form-group"><label class="form-label">از تاریخ</label><input class="form-input jdate" id="ft-from" value="${escapeHtml(f.from)}" onchange="updateFinancialTransactionsFilters()" placeholder="۱۴۰۵/۰۱/۰۱"></div>
       <div class="form-group"><label class="form-label">تا تاریخ</label><input class="form-input jdate" id="ft-to" value="${escapeHtml(f.to)}" onchange="updateFinancialTransactionsFilters()" placeholder="۱۴۰۵/۱۲/۲۹"></div>
@@ -896,6 +954,7 @@ function _currentBudgets() {
   return [_budgetFor(y, m), _budgetFor(y, 0)].filter(Boolean);
 }
 function _budgetCoversItem(b, item) {
+  if (item.kind === 'loan') return false;
   if (item.dueIn < 0) return true; // عقب‌افتاده همین حالا پرداخت می‌شود
   const mo = DateService.monthOfForYear(item.date, b.year);
   return !!mo && Number(mo.y) === Number(b.year) && (!Number(b.month) || Number(mo.m) === Number(b.month));
@@ -938,7 +997,7 @@ function _forecastDate(value) {
 
 // نوبت‌های پیش روی هزینه‌های تکرارشونده (اجاره، اشتراک…). فقط‌خواندنی است: یادآور ذخیره‌شده بعد از پرداخت جلو نمی‌رود،
 // پس هزینه‌ای هم‌دسته با همان شرح (یا اگر شرح ندارد، مبلغ نزدیک تا ۲۵٪) یعنی آن نوبت پرداخت شده است.
-function _recurringExpenseDues(days = 30) {
+function _recurringExpenseDues(days = 30, refJalali) {
   const main = _mainCurrency();
   // «اجاره آذر» و «اجاره دی ۱۴۰۵» یک هزینه‌اند.
   const months = new Set([...JMONTHS, ...GMONTHS, 'ماه']);
@@ -962,12 +1021,12 @@ function _recurringExpenseDues(days = 30) {
     const paidIn = Math.max(-Infinity, ...expenses.filter(e => (e.currency || main) === main &&
       (e.category || 'سایر') === (row.category || 'سایر') &&
       (label && text(e.description) ? text(e.description) === label : Math.abs(Number(e.amount) - amount) <= amount * .25) &&
-      _forecastDate(e.date_jalali)).map(e => _daysUntil(_forecastDate(e.date_jalali))));
+      _forecastDate(e.date_jalali)).map(e => _daysUntil(_forecastDate(e.date_jalali), refJalali)));
     const at = step => _formatJalali(..._addMonths(...base, step * repeat));
     let step = 0;
     // پرداختِ تا ۱۰ روز زودتر هم همان نوبت است؛ از نوبت‌های قدیمیِ ثبت‌نشده فقط آخری می‌ماند.
-    while (step < 600 && (_daysUntil(at(step)) < paidIn + 10 || _daysUntil(at(step + 1)) <= 0)) step++;
-    for (let count = 0; count < 12 && _daysUntil(at(step)) <= days; count++, step++) {
+    while (step < 600 && (_daysUntil(at(step), refJalali) < paidIn + 10 || _daysUntil(at(step + 1), refJalali) <= 0)) step++;
+    for (let count = 0; count < 12 && _daysUntil(at(step), refJalali) <= days; count++, step++) {
       dues.push({ date: at(step), amount, category: row.category || 'سایر', label: String(row.description || '').trim(), expenseId: row.expense_id,
         reminderDays: Math.max(0, Number(row.reminder_days) || 0) });
     }
@@ -975,7 +1034,7 @@ function _recurringExpenseDues(days = 30) {
   return dues;
 }
 
-function _cashForecast(days = 30, { excludeExpenseId, draftCheque, draftPurchase, recurring = true } = {}) {
+function _cashForecast(days = 30, { excludeExpenseId, draftCheque, draftPurchase, recurring = true, refJalali, settledOnly = false } = {}) {
   const currency = _mainCurrency();
   const isMain = row => (row.currency || currency) === currency;
   const amountOf = value => Number.isFinite(Number(value)) ? Math.max(0, Number(value)) : 0;
@@ -991,7 +1050,7 @@ function _cashForecast(days = 30, { excludeExpenseId, draftCheque, draftPurchase
       if (list === outgoing && extra.kind !== 'cheque' && amount > handoffCoverage) undated.push({ amount: amount - handoffCoverage, name: [party?.name, party?.lname].filter(Boolean).join(' ') || fallback, title, ...extra });
       return;
     }
-    const dueIn = _daysUntil(date);
+    const dueIn = _daysUntil(date, refJalali);
     if (dueIn <= days) {
       list.push({ date, dueIn, amount, name: [party?.name, party?.lname].filter(Boolean).join(' ') || fallback, title, handoffCoverage, ...extra });
     }
@@ -1150,7 +1209,7 @@ function _cashForecast(days = 30, { excludeExpenseId, draftCheque, draftPurchase
   let staffDue = 0;
   for (const row of _db.staff_reminders || []) {
     if (row.done || !isMain(row)) continue;
-    const settlement = _staffReminderSettlement(row);
+    const settlement = _staffReminderSettlement(row, refJalali);
     staffDue += amountOf(settlement.remaining);
     append(outgoing, _forecastDate(row.due_date_jalali), settlement.remaining,
       staff.get(String(row.staff_id)), 'پرسنل', row.title || 'پرداخت پرسنل', 0, { kind: 'staff', category: 'حقوق و دستمزد' });
@@ -1158,16 +1217,29 @@ function _cashForecast(days = 30, { excludeExpenseId, draftCheque, draftPurchase
   // حقوق ثبت‌شده و پرداخت‌نشده‌ای که یادآور تاریخ‌دار آن را پوشش نمی‌دهد.
   const unpaidSalary = (_db.staff_monthly || []).filter(row => !row.paid && isMain(row)).reduce((sum, row) => sum + amountOf(row.total), 0);
   append(outgoing, '', unpaidSalary - staffDue, null, 'پرسنل', 'حقوق پرداخت‌نشده', 0, { kind: 'staff', category: 'حقوق و دستمزد' });
-  if (recurring) for (const due of _recurringExpenseDues(days)) {
+  if (recurring) for (const due of _recurringExpenseDues(days, refJalali)) {
     append(outgoing, due.date, due.amount, null, due.category, due.label || 'هزینه تکرارشونده', 0,
       { kind: 'recurring', category: due.category, expenseId: due.expenseId, reminderDays: due.reminderDays });
   }
 
+  const foreignLoans = [];
+  for (const loan of _db.loans || []) {
+    for (const due of loanSchedule(loan, days, refJalali)) {
+      const amount = loanAmountIn(due.amount, loan.currency || currency, currency);
+      if (!amount) {
+        append(foreignLoans, due.date, due.amount, null, loan.lender || 'قسط ' + fa(due.number),
+          'قسط وام — ' + loan.title, 0, { kind: 'loan', currency: loan.currency, loanId: loan.id });
+        continue;
+      }
+      append(outgoing, due.date, amount, null, loan.lender || 'قسط ' + fa(due.number),
+        'قسط وام — ' + loan.title, 0, { kind: 'loan', loanId: loan.id, installment_no: due.number });
+    }
+  }
   const sum = list => list.reduce((total, item) => total + item.amount, 0);
   [outgoing, cheques, incoming].forEach(list => list.sort((a, b) => a.dueIn - b.dueIn));
   const accounts = (_db.financial_accounts || []).filter(isMain);
   const cash = accounts
-    .reduce((total, account) => total + _financialAccountBalance(account, { mainCurrencyOnly: true }), 0);
+    .reduce((total, account) => total + _financialAccountBalance(account, { mainCurrencyOnly: true, settledOnly }), 0);
   const totals = { outgoing: sum(outgoing), cheques: sum(cheques), incoming: sum(incoming) };
   const handoffCoverage = outgoing.reduce((total, item) => total + item.handoffCoverage, 0);
   const reversedDebit = editedPayment && isMain(editedPayment) &&
@@ -1175,7 +1247,7 @@ function _cashForecast(days = 30, { excludeExpenseId, draftCheque, draftPurchase
     ? Number(editedPayment.amount || 0) : 0;
   let withoutUncertainReceipts = cash + reversedDebit;
   let ifAllCollected = cash + reversedDebit;
-  const today = _formatJalali(..._todayJalali());
+  const today = refJalali || _formatJalali(..._todayJalali());
   const lowest = { withoutUncertainReceipts: { amount: cash, date: today }, ifAllCollected: { amount: cash, date: today } };
   // The stable sort keeps outflows ahead of receipts on the same effective day.
   const timeline = [...outgoing.map(item => ({ ...item, debit: true })), ...cheques, ...incoming]
@@ -1193,14 +1265,14 @@ function _cashForecast(days = 30, { excludeExpenseId, draftCheque, draftPurchase
     }
     if (ifAllCollected < lowest.ifAllCollected.amount) lowest.ifAllCollected = { amount: ifAllCollected, date };
   }
-  return { cash, hasAccounts: accounts.length > 0, outgoing, cheques, incoming, undated, totals, handoffCoverage, withoutUncertainReceipts, ifAllCollected, lowest };
+  return { cash, hasAccounts: accounts.length > 0, foreignLoans, outgoing, cheques, incoming, undated, totals, handoffCoverage, withoutUncertainReceipts, ifAllCollected, lowest };
 }
 
 const _CASH_FORECAST_DOCUMENT_PARTS = ['financial_accounts', 'staff', 'staff_payments', 'staff_reminders',
   'staff_adjustments', 'staff_monthly', 'staff_roles', 'staff_role_entries'];
 
 // بخش‌هایی که پیش‌بینی را کامل‌تر می‌کنند ولی نبودنشان (حساب قدیمی، دسترسی محدود) نباید آن را متوقف کند.
-const _COMMITMENT_EXTRA_PARTS = ['expense_reminders', 'financial_budgets', 'account_transfers'];
+const _COMMITMENT_EXTRA_PARTS = ['loans', 'expense_reminders', 'financial_budgets', 'account_transfers'];
 
 // آمادگی هر تعهد: پول امروز به ترتیب سررسید خرج می‌شود و روی دریافتی‌های نامطمئن حساب نمی‌شود.
 // state: ready = پولش هست، depends = فقط اگر دریافتی‌های قبل از آن روز برسد، short = با همه دریافتی‌ها هم کم است.
@@ -1289,13 +1361,17 @@ function _commitmentAlerts(f) {
   const plan = _commitmentPlan(f);
   const seen = item => item === plan.first || item.dueIn <= (item.kind === 'recurring' ? Math.max(3, item.reminderDays || 0) : 7);
   const alerts = plan.items.filter(item => seen(item) && (item.kind !== 'staff' || item === plan.first)).map(item => ({
-    kind: item.kind === 'staff' ? 'commitment' : item.kind,
+    kind: ['staff','loan'].includes(item.kind) ? 'commitment' : item.kind,
     title: `${item.title} · ${item.name}`,
     detail: `${_forecastDueLabel(item.dueIn)} · ${fmt(item.amount)} ${_curLabel()}${f.hasAccounts ? ` · ${_commitmentStateText(item)}` : ''}`,
     urgent: item.dueIn <= 0 || (f.hasAccounts && item.state !== 'ready') || (item.kind === 'cheque' && item.dueIn <= 3),
     id: item.kind === 'purchase' ? item.supplierId : item.expenseId,
     amount: item.amount,
   }));
+  for (const item of f.foreignLoans || []) {
+    alerts.push({ kind: 'commitment', title: item.title, urgent: item.dueIn <= 0,
+      detail: _forecastDueLabel(item.dueIn) + ' · ' + fmt(item.amount) + ' ' + item.currency });
+  }
   if (f.undated.length) alerts.push({ kind: 'commitment', title: `${fa(f.undated.length)} تعهد بدون سررسید`,
     detail: `جمع ${fmt(f.undated.reduce((sum, item) => sum + item.amount, 0))} ${_curLabel()}؛ تا تاریخ نداشته باشد هشدار نمی‌گیرد`, urgent: false });
   return alerts;
@@ -1392,6 +1468,7 @@ async function openCashForecast(days = 30) {
       aria-pressed="${n === days}" onclick="openCashForecast(${n})">${fa(n)} روز</button>`).join('')}
     </div>
     <p><span>مانده فعلی حساب‌ها</span> <b>${money(f.cash)}</b></p>
+    ${f.foreignLoans.map(item => `<p>${escapeHtml(item.title)} · ${escapeHtml(item.date)} · ${fmt(item.amount)} ${escapeHtml(item.currency)}</p>`).join('')}
     ${_commitmentPlanHtml(f, plan)}
     ${_cashForecastBalancesHtml(f)}
     ${sections.map(([key, title, color]) => {
@@ -1525,14 +1602,14 @@ function financialAccountOptionsHtml(selectedId=null, emptyLabel='بدون ات�
   const accounts=_db.financial_accounts||[];
   return `<option value="">${emptyLabel}</option>${accounts.map(a=>`<option value="${a.id}" ${String(a.id)===String(selectedId||'')?'selected':''}>${escapeHtml(a.name)} · ${FINANCIAL_ACCOUNT_TYPES[a.type]||'سایر'}</option>`).join('')}`;
 }
-function _financialAccountBalance(account, { mainCurrencyOnly = false } = {}) {
+function _financialAccountBalance(account, { mainCurrencyOnly = false, settledOnly = false } = {}) {
   const id=String(account.id);
   const received=(_db.payments||[]).filter(p=>String(p.account_id||'')===id&&(p.currency||_mainCurrency())===_mainCurrency()&&!(p.cheque&&Number(p.cheque.status)!==1)).reduce((sum,p)=>sum+Number(p.amount||0),0);
-  const spent=(_db.expenses||[]).filter(e=>String(e.account_id||'')===id&&(!mainCurrencyOnly||(e.currency||_mainCurrency())===_mainCurrency())).reduce((sum,e)=>sum+Number(e.amount||0),0);
+  const spent=(_db.expenses||[]).filter(e=>(!settledOnly || (!e.cheque_handoff && (!e.cheque || Number(e.cheque.status) === 1)))&&String(e.account_id||'')===id&&(!mainCurrencyOnly||(e.currency||_mainCurrency())===_mainCurrency())).reduce((sum,e)=>sum+Number(e.amount||0),0);
   const transfers=_db.account_transfers||[];
   const transferIn=transfers.filter(t=>String(t.to_account_id||'')===id).reduce((sum,t)=>sum+Number(t.amount||0),0);
   const transferOut=transfers.filter(t=>String(t.from_account_id||'')===id).reduce((sum,t)=>sum+Number(t.amount||0),0);
-  return Number(account.opening_balance||0)+received-spent+transferIn-transferOut;
+  return Number(account.opening_balance||0)+received-spent+transferIn-transferOut-(_db.loans?.length ? loanDebit(account) : 0);
 }
 function _syncStaffPaymentExpense(payment) {
   if (!payment) return null;
@@ -2823,6 +2900,7 @@ function saveFinancialAccount(id=null) {
 async function deleteFinancialAccount(id) {
   const used=(_db.payments||[]).some(p=>String(p.account_id||'')===String(id))
     ||(_db.expenses||[]).some(e=>String(e.account_id||'')===String(id))
+    ||(_db.loans||[]).some(l=>String(l.account_id)===String(id)||(l.payments||[]).some(p=>String(p.account_id)===String(id)))
     ||(_db.account_transfers||[]).some(t=>String(t.from_account_id||'')===String(id)||String(t.to_account_id||'')===String(id));
   if(used){showToast('این حساب به تراکنش‌ها یا انتقال‌ها متصل است و قابل حذف نیست','error');return;}
   if(!await tpConfirm('این حساب حذف شود؟'))return;
@@ -2854,9 +2932,11 @@ function _expenseFormHtml(expense={}, isNew=false) {
     ${typeof _voiceGuideBannerHtml === 'function' ? _voiceGuideBannerHtml('expense') : ''}
     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-block-end:6px">
       <label class="form-label" style="margin:0">⚡🎤 ثبت سریع یا صوتی هزینه (اختیاری)</label>
-      <button type="button" class="btn btn-primary btn-sm" onclick="applyExpenseVoice(this)">✨ پر کردن هوشمند فرم</button>
     </div>
-    <div class="tp-voice-field"><textarea class="form-textarea" id="expense-quick" data-voice data-voice-hint="expense" rows="2" oninput="_updateQuickExpensePreview()" placeholder="بگو یا بنویس — مثلاً: پانصد تومن پیک موتوری دیروز از کارت بانکی&#10;یا چند خط برای ثبت گروهی"></textarea></div>
+    <div class="voice-form-field tp-voice-field">
+      <textarea class="form-textarea" id="expense-quick" data-voice data-voice-hint="expense" rows="2" oninput="_updateQuickExpensePreview()" placeholder="بگو یا بنویس — مثلاً: پانصد تومن پیک موتوری دیروز از کارت بانکی&#10;یا چند خط برای ثبت گروهی"></textarea>
+      <button data-voice-apply type="button" class="btn btn-primary btn-sm" onclick="applyExpenseVoice(this)">✨ پر کردن هوشمند فرم</button>
+    </div>
     <div id="expense-voice-status" class="tp-desc" role="status" style="font-size:11.5px;color:var(--accent2);margin-block-start:6px"></div>
     <div id="expense-quick-preview" style="margin-top:6px"><div class="tp-desc" style="font-size:11px;color:var(--text3)">با دکمه «پر کردن هوشمند» مبلغ، تاریخ، دسته و حساب خودکار پر می‌شود؛ یا هر خط یک هزینه بنویس.</div></div>
   </div>` : '';
@@ -3157,12 +3237,220 @@ function openExpenseManager() {
   renderPage();
 }
 
+let loanFilter = 'active';
+
+function filterLoans(status) {
+  loanFilter = status === 'settled' ? 'settled' : 'active';
+  renderLoans();
+}
+
+function loanById(id) {
+  return _teamCan('expenses') && (_db.loans || []).find(loan => Number(loan.id) === Number(id));
+}
+
+function renderLoans() {
+  if (!_teamCan('expenses')) return;
+  updateTopbarActions('');
+  const loans = _db.loans || [];
+  const active = loans.filter(l => l.status !== 'settled');
+  const today = _todayJalali();
+  const end = _formatJalali(today[0], today[1], _jalaliDaysInMonth(today[0], today[1]));
+  const totals = new Map();
+  const monthly = new Map();
+  const add = (map, currency, amount) => map.set(currency, (map.get(currency) || 0) + amount);
+  const display = map => [...map].map(([currency, value]) => fmt(value) + ' ' + escapeHtml(currency)).join('<br>') || '۰';
+  for (const loan of active) {
+    const currency = loan.currency || _mainCurrency();
+    add(totals, currency, loanSummary(loan).balance);
+    for (const due of loanSchedule(loan, _daysUntil(end))) {
+      if (_jalaliKey(due.date) >= today[0] * 10000 + today[1] * 100 + 1) add(monthly, currency, due.amount);
+    }
+  }
+  const sorted = active.slice().sort((a,b) => _jalaliKey(a.next_due_date) - _jalaliKey(b.next_due_date));
+  const nearest = sorted[0];
+  const list = loanFilter === 'active' ? sorted : loans.filter(l => l.status === 'settled');
+  const debts = typeof _suppliersForFinance === 'function' && _canSeeSupplierDebts()
+    ? _suppliersForFinance({ includeArchived: true }).filter(s => Number(s.balance) > 0).length : 0;
+  const canAddLoan = _teamPerm('dashboard') || _teamPerm('payments');
+  const actions = _expensesPageActionsHtml(canAddLoan ? ['+ وام جدید', 'openLoanForm()'] : null);
+  setContent(`${_expensesMainTabsHtml(debts, actions)}
+    <div class="loan-summary">
+      <div>کل مانده اقساط<strong>${display(totals)}</strong></div>
+      <div>اقساط این ماه<strong>${display(monthly)}</strong></div>
+      <div>نزدیک‌ترین سررسید<strong>${nearest ? escapeHtml(nearest.next_due_date) : '—'}</strong></div>
+    </div>
+    <div class="loan-actions">
+      <select aria-label="وضعیت وام" class="form-select" onchange="filterLoans(this.value)">
+        <option value="active">فعال</option><option value="settled" ${loanFilter === 'settled' ? 'selected' : ''}>تسویه‌شده</option>
+      </select>
+    </div>
+    <div class="loan-list">${list.map(loanCard).join('') || '<p>در این فهرست وامی ندارید.</p>'}</div>`);
+}
+
+function loanCard(loan) {
+  const id = Number(loan.id);
+  const { paid, remaining, balance } = loanSummary(loan);
+  const currency = escapeHtml(loan.currency || _mainCurrency());
+  const late = remaining && _daysUntil(loan.next_due_date) < 0;
+  return `<article class="loan-card">
+    <strong>${escapeHtml(loan.title)}</strong> <small>${escapeHtml(loan.lender || '')}</small>
+    <div>${fa(paid)} از ${fa(loan.total_installments)} قسط · ${fa(remaining)} باقی‌مانده</div>
+    <progress value="${paid}" max="${Number(loan.total_installments)}" aria-label="اقساط پرداخت‌شده"></progress>
+    <div>هر قسط ${fmt(loan.installment_amount)} ${currency}</div>
+    <div>مانده تقریبی <strong>${fmt(balance)} ${currency}</strong></div>
+    <div class="${late ? 'loan-late' : ''}">${remaining ? 'سررسید بعدی ' + escapeHtml(loan.next_due_date) + (late ? ' · سررسید گذشته' : '') : '✓ تسویه‌شده'}</div>
+    <div class="loan-actions">
+      ${remaining ? `<button class="btn btn-primary" onclick="openLoanPayment(${id})">✓ ثبت پرداخت قسط ${fa(paid+1)}</button>` : ''}
+      <details><summary>گزینه‌ها</summary>
+        <button class="btn btn-ghost" onclick="openLoanForm(${id})">ویرایش</button>
+        <button class="btn btn-ghost" onclick="loanHistory(${id})">تاریخچه اقساط</button>
+        <button class="btn btn-ghost loan-late" onclick="deleteLoan(${id})">حذف</button>
+      </details>
+    </div>
+  </article>`;
+}
+
+function loanInput(key, label, value, numeric = false, locked = false) {
+  return `<label class="form-group">${label}<input class="form-input" id="loan-${key}"
+    ${numeric ? 'inputmode="decimal"' : ''} ${locked ? 'readonly' : ''} value="${escapeAttr(String(value ?? ''))}"></label>`;
+}
+
+function loanValue(key) {
+  return document.getElementById('loan-' + key).value.trim();
+}
+
+function loanNumber(key) {
+  return Number(enDigits(loanValue(key)).replace(/[,٬]/g, '').replace('٫', '.'));
+}
+
+function loanDate() {
+  const date = parseJalali(readCalendarDateField('loan-date'));
+  if (!date) return '';
+  const [y,m,d] = date;
+  if (y < 1200 || y > 1600 || m < 1 || m > 12 || d < 1 || d > _jalaliDaysInMonth(y,m)) return '';
+  return _formatJalali(...date);
+}
+
+function loanAccount(id, currency) {
+  return (_db.financial_accounts || []).find(a => String(a.id) === id &&
+    loanAmountIn(1, currency, a.currency || _mainCurrency()) > 0);
+}
+
+function openLoanForm(id = 0) {
+  if (!_teamCan('expenses')) return;
+  const loan = id ? loanById(id) : {};
+  if (!loan) return;
+  const locked = !!loan.payments?.length;
+  openModal(id ? 'ویرایش وام' : '➕ ثبت وام جدید', `
+    <p>برای وام در جریان، تعداد کل و تعداد اقساطی را که پیش از ثبت در تیم‌پالس پرداخت کرده‌اید وارد کنید.</p>
+    <div class="form-grid">
+      ${loanInput('title','عنوان وام',loan.title)}
+      ${loanInput('lender','بانک یا وام‌دهنده (اختیاری)',loan.lender)}
+      ${loanInput('principal','اصل وام (اختیاری)',loan.principal,true)}
+      <label class="form-group">ارز<select class="form-select" id="loan-currency" ${locked ? 'disabled' : ''}>${currencyOptions(loan.currency)}</select></label>
+      ${loanInput('amount','مبلغ هر قسط',loan.installment_amount,true)}
+      ${loanInput('total','تعداد کل اقساط',loan.total_installments,true)}
+      ${loanInput('before','پرداخت‌شده پیش از ثبت',loan.paid_before_count ?? 0,true,locked)}
+      <label class="form-group">فاصله اقساط<select class="form-select" id="loan-interval">${[1,2,3].map(n=>`<option value="${n}" ${n===loan.interval_months?'selected':''}>هر ${fa(n)} ماه</option>`).join('')}</select></label>
+      <div>${calendarDateFieldHtml('loan-date',loan.next_due_date,'سررسید قسط بعدی',false)}</div>
+      <label class="form-group">حساب پیش‌فرض<select class="form-select" id="loan-account">${financialAccountOptionsHtml(loan.account_id,'انتخاب هنگام پرداخت')}</select></label>
+      ${loanInput('note','یادداشت',loan.note)}
+    </div>`, [{label:'ذخیره', cls:'btn-primary', action:'saveLoan('+id+')'}]);
+}
+
+function saveLoan(id) {
+  if (!_teamCan('expenses')) return;
+  const old = id ? loanById(id) : null;
+  if (id && !old) return;
+  const total = loanNumber('total');
+  const before = loanNumber('before');
+  const amount = loanNumber('amount');
+  const principal = loanNumber('principal');
+  const payments = old?.payments || [];
+  const paid = before + payments.length;
+  const currency = loanValue('currency');
+  const account = loanValue('account');
+  if (!loanValue('title') || !Number.isSafeInteger(total) || total < 1 || total > 1200 ||
+      !Number.isInteger(before) || before < 0 || paid > total || !Number.isFinite(amount) || amount <= 0 ||
+      !Number.isFinite(principal) || principal < 0 || (paid < total && !loanDate())) {
+    return showToast('عنوان، مبلغ، تعداد اقساط و سررسید را بررسی کنید','error');
+  }
+  if (account && !loanAccount(account,currency)) return showToast('حساب متناسب با ارز وام را انتخاب کنید','error');
+  const loan = { id: id || _nextId('loans'), title: loanValue('title'), lender: loanValue('lender'),
+    principal, installment_amount: amount, total_installments: total, paid_before_count: before,
+    next_due_date: paid === total ? '' : loanDate(), interval_months: Number(loanValue('interval')),
+    account_id: account, currency, note: loanValue('note'), payments,
+    status: paid === total ? 'settled' : 'active', updated_at: new Date().toISOString() };
+  storeLoan(loan);
+}
+
+function storeLoan(loan) {
+  _db.loans = (_db.loans || []).filter(l => String(l.id) !== String(loan.id));
+  _db.loans.push(loan);
+  _enqueueDurableBusinessDelta('loans',loan);
+  _save();
+  closeModal();
+  filterLoans(loan.status);
+  showToast(loan.status === 'settled' ? 'وام تسویه شد ✓' : 'ذخیره شد ✓','success');
+}
+
+function openLoanPayment(id) {
+  const loan = loanById(id);
+  if (!loan || loan.status === 'settled') return;
+  const number = loanSummary(loan).paid + 1;
+  openModal('ثبت پرداخت قسط ' + fa(number), `
+    <p>${escapeHtml(loan.title)} · سررسید ${escapeHtml(loan.next_due_date)}</p>
+    ${loanInput('amount','مبلغ پرداختی (' + escapeHtml(loan.currency) + ')',loan.installment_amount,true)}
+    ${calendarDateFieldHtml('loan-date',null,'تاریخ پرداخت')}
+    <label class="form-group">حساب برداشت<select class="form-select" id="loan-account">${financialAccountOptionsHtml(loan.account_id,'انتخاب حساب')}</select></label>
+    ${loanInput('note','یادداشت (اختیاری)')}`,
+    [{label:'✓ ثبت پرداخت',cls:'btn-primary',action:'saveLoanPayment('+id+','+number+')'}]);
+}
+
+function saveLoanPayment(id, number) {
+  const loan = loanById(id);
+  if (!loan || !document.getElementById('loan-amount')) return;
+  const amount = loanNumber('amount');
+  const date = loanDate();
+  const account = loanValue('account');
+  if (!Number.isFinite(amount) || amount <= 0 || !date || _daysUntil(date) > 0) return showToast('مبلغ و تاریخ پرداخت را بررسی کنید','error');
+  if (!loanAccount(account,loan.currency)) return showToast('حساب متناسب با ارز وام را انتخاب کنید','error');
+  const updated = applyLoanPayment(loan, { id: id + '-' + number, installment_no: number,
+    date_jalali: date, amount, account_id: account, method: 'برداشت بانکی', note: loanValue('note'),
+    created_at: new Date().toISOString() });
+  if (!updated) return showToast('این قسط قبلاً ثبت شده است','error');
+  storeLoan(updated);
+}
+
+function loanHistory(id) {
+  const loan = loanById(id);
+  if (!loan) return;
+  const rows = (loan.payments || []).map(p => {
+    const account = (_db.financial_accounts || []).find(a => String(a.id) === String(p.account_id));
+    return `<p>قسط ${fa(p.installment_no)} · ${escapeHtml(p.date_jalali)} · ${fmt(p.amount)} ${escapeHtml(loan.currency)}
+      <br>${escapeHtml(account?.name || '')} ${escapeHtml(p.note || '')}</p>`;
+  });
+  openModal('تاریخچه اقساط', `<strong>${escapeHtml(loan.title)}</strong><p>پیش از ثبت در تیم‌پالس ${fa(loan.paid_before_count)} قسط</p>${rows.join('') || 'هنوز پرداختی ثبت نشده است.'}`);
+}
+
+async function deleteLoan(id) {
+  const loan = loanById(id);
+  if (!loan || !await tpConfirm('وام و همه پرداخت‌هایش حذف شوند؟ موجودی حساب‌ها هم تغییر می‌کند.')) return;
+  return _tpUndoableDelete({ label:'وام حذف شد', collections:['loans'], refresh:renderLoans, run() {
+    _recordDeletedItems('loans',id);
+    _db.loans = _db.loans.filter(l => Number(l.id) !== id);
+    _enqueueDurableBusinessDelta('loans',loan,'delete');
+    _save();
+    renderLoans();
+  }});
+}
+
 let _expensesMainTab = 'expenses';
 let _supplierDebtsFilter = 'debt';
 let _supplierDebtsQuery = '';
 
 function _setExpensesMainTab(tab) {
-  _expensesMainTab = (tab === 'debts' && typeof _canSeeSupplierDebts === 'function' && _canSeeSupplierDebts()) ? 'debts' : 'expenses';
+  _expensesMainTab = tab === 'loans' && _teamCan('expenses') ? 'loans' : (tab === 'debts' && typeof _canSeeSupplierDebts === 'function' && _canSeeSupplierDebts()) ? 'debts' : 'expenses';
   renderExpenses();
 }
 
@@ -3196,10 +3484,10 @@ async function _openSupplierPaymentFromFinance(supplierId = null, chequeOnly = f
 
 // دکمه‌های بالای «هزینه و بدهی». دسکتاپ: همه کنار هم؛ گوشی: فقط «+» می‌ماند و بقیه زیر ⋮ می‌روند.
 // نام کارها داخل ⋮ هم (پنهان) هست تا صفحه‌خوان و «نشانم بده» راهنما پیدایش کنند.
-function _expensesTopbarHtml(add, more = []) {
+function _expensesPageActionsHtml(add, more = []) {
   return `<div class="exp-topbar-actions">
     ${more.map(([label, action]) => `<button type="button" class="btn btn-ghost btn-sm mob-hide" onclick="${action}">${label}</button>`).join('')}
-    ${add ? `<button type="button" class="btn btn-primary exp-topbar-add" onclick="${add[1]}"><span class="btn-icon">+</span><span>${add[0].replace('+', '')}</span></button>` : ''}
+    ${add ? `<button type="button" class="btn btn-primary exp-topbar-add tp-mobile-fab" onclick="${add[1]}"><span class="btn-icon">+</span><span>${add[0].replace('+', '')}</span></button>` : ''}
     ${more.length ? `<div class="row-menu exp-topbar-more">
       <button type="button" class="row-menu-btn" onclick="toggleRowMenu(event,'exp-topbar-menu')" aria-haspopup="menu" title="کارهای بیشتر">⋮<span class="exp-topbar-more-names">${more.map(([label]) => label).join('، ')}</span></button>
       <div class="row-menu-panel" id="exp-topbar-menu">${more.map(([label, action]) => `<div class="row-menu-item" role="menuitem" onclick="${action}">${label}</div>`).join('')}</div>
@@ -3213,15 +3501,20 @@ function _toggleExpMobileFilters(btn) {
   btn?.setAttribute('aria-expanded', window._expMobileFiltersOpen ? 'true' : 'false');
 }
 
-function _expensesMainTabsHtml(debtCount = 0) {
-  if (typeof _canSeeSupplierDebts !== 'function' || !_canSeeSupplierDebts()) return '';
-  const active = _expensesMainTab === 'debts' ? 'debts' : 'expenses';
+function _expensesMainTabsHtml(debtCount = 0, actions = '') {
+  const canDebts = typeof _canSeeSupplierDebts === 'function' && _canSeeSupplierDebts();
+  const canLoans = typeof _teamCan === 'function' && _teamCan('expenses');
+  if (!canDebts && !canLoans) return `<div class="tp-page-head-bar">${actions}</div>`;
+  const active = _expensesMainTab;
+  const count = (canLoans ? _db.loans || [] : []).reduce((sum, loan) => sum + loanSchedule(loan, 7).length, 0);
   const badge = debtCount > 0 ? ` (${fa(debtCount)})` : '';
-  return `<div class="payments-toolbar account-tabs-toolbar">
+  return `<div class="payments-toolbar account-tabs-toolbar tp-page-head-bar">
     <div class="payments-segmented" role="tablist" aria-label="هزینه و بدهی">
       <button type="button" class="${active === 'expenses' ? 'active' : ''}" role="tab" aria-selected="${active === 'expenses'}" onclick="_setExpensesMainTab('expenses')">🧾 هزینه‌ها</button>
-      <button type="button" class="${active === 'debts' ? 'active' : ''}" role="tab" aria-selected="${active === 'debts'}" onclick="_setExpensesMainTab('debts')">🏭 بدهی به تأمین‌کنندگان${badge}</button>
+      ${canDebts ? `<button type="button" class="${active === 'debts' ? 'active' : ''}" role="tab" aria-selected="${active === 'debts'}" onclick="_setExpensesMainTab('debts')">🏭 بدهی به تأمین‌کنندگان${badge}</button>` : ''}
+      ${canLoans ? `<button type="button" role="tab" class="${active === 'loans' ? 'active' : ''}" aria-selected="${active === 'loans'}" onclick="_setExpensesMainTab('loans')">🏦 وام‌ها و اقساط${count ? ' ('+fa(count)+')' : ''}</button>` : ''}
     </div>
+    ${actions}
   </div>`;
 }
 
@@ -3230,10 +3523,11 @@ async function _renderSupplierDebtsTab() {
     await _ensureCompleteBusinessParts(['students', 'purchases', 'expenses']);
   }
   const canPay = typeof _teamPerm !== 'function' || _teamPerm('suppliers');
-  updateTopbarActions(_expensesTopbarHtml(
+  updateTopbarActions('');
+  const actions = _expensesPageActionsHtml(
     canPay ? ['+ پرداخت به تأمین‌کننده', '_openSupplierPaymentFromFinance(null, false)'] : null,
     [['🏭 تأمین و خدمات', '_openSuppliersPageFromFinance()']],
-  ));
+  );
 
   const allSuppliers = typeof _suppliersForFinance === 'function' ? _suppliersForFinance({ includeArchived: true }) : [];
   const expenses = _db.expenses || [];
@@ -3307,7 +3601,7 @@ async function _renderSupplierDebtsTab() {
     </tr>`;
   }).join('');
 
-  const html = `${_expensesMainTabsHtml(debtCount)}
+  const html = `${_expensesMainTabsHtml(debtCount, actions)}
   <div class="stats-row stats-bento exp-stats">
     <div class="stat-card s-red">
       <div class="stat-label">کل بدهی به تأمین‌کنندگان</div>
@@ -3348,16 +3642,18 @@ async function _renderSupplierDebtsTab() {
 async function renderExpenses() {
   if (typeof _tpRecordPageVisit === 'function') _tpRecordPageVisit();
   const canDebts = typeof _canSeeSupplierDebts === 'function' && _canSeeSupplierDebts();
+  if (_expensesMainTab === 'loans' && _teamCan('expenses')) return renderLoans();
   if (!canDebts) _expensesMainTab = 'expenses';
   if (canDebts && _expensesMainTab === 'debts') {
     return _renderSupplierDebtsTab();
   }
   const supplierDebtCount = canDebts && typeof _suppliersForFinance === 'function'
     ? _suppliersForFinance({ includeArchived: true }).filter(s => Number(s.balance || 0) > 0).length : 0;
-  updateTopbarActions(_expensesTopbarHtml(['+ هزینه جدید', 'openExpenseForm()'], [
+  updateTopbarActions('');
+  const actions = _expensesPageActionsHtml(!_isTeamGuest() ? ['+ هزینه جدید', 'openExpenseForm()'] : null, [
     ...(_canImportFinance() ? [['📥 ورود اکسل هزینه‌ها', 'openFinanceImportModal()']] : []),
     ['📩 از پیامک بانک', 'openBankSms()'],
-  ]));
+  ]);
   const f = _expensesFilters();
   const all = _db.expenses || [];
   const curMonth = DateService.currentMonth();
@@ -3434,7 +3730,7 @@ async function renderExpenses() {
   // فیلترهایی که در گوشی پشت دکمه «فیلترها» می‌روند؛ بازه و جست‌وجو همیشه دیده می‌شوند.
   const foldedFilterCount = (f.category !== 'all' ? 1 : 0) + (f.account !== 'all' ? 1 : 0) + (f.hidePayroll ? 1 : 0);
   const filtersOpen = !!window._expMobileFiltersOpen;
-  const html = `${_expensesMainTabsHtml(supplierDebtCount)}
+  const html = `${_expensesMainTabsHtml(supplierDebtCount, actions)}
   <div class="stats-row stats-bento exp-stats">
     <div class="stat-card s-red">
       <div class="stat-label">هزینه این ماه (${DateService.monthName(curMonth.m)})</div>
@@ -4126,7 +4422,7 @@ async function renderStaff() {
     return;
   }
 
-  updateTopbarActions(`<button class="btn btn-primary" onclick="openAddStaffChoice()">+ پرسنل جدید</button>`);
+  updateTopbarActions('');
   STAFF_ROLES = await window.api.staffRoles.getAll();
   const staffList = (await window.api.staff.getAll())
     .map((s, i) => ({ s, i }))
@@ -4148,6 +4444,13 @@ async function renderStaff() {
   _scheduleFeedbackRefresh();
   const feedbackScope = escapeHtml(_feedbackScope());
   let html = `${hubNav}
+  <div class="tp-page-head-bar">
+    ${endedStaffList.length ? `<div class="staff-status-tabs" role="tablist" aria-label="فیلتر وضعیت همکاری">
+      <button type="button" class="btn btn-sm ${_staffListFilter==='active'?'btn-primary':'btn-ghost'}" onclick="setStaffListFilter('active')">فعال (${fa(activeStaffList.length)})</button>
+      <button type="button" class="btn btn-sm ${_staffListFilter==='ended'?'btn-primary':'btn-ghost'}" onclick="setStaffListFilter('ended')">پایان همکاری (${fa(endedStaffList.length)})</button>
+    </div>` : '<strong>پرسنل و همکاران</strong>'}
+    ${!_isTeamGuest() ? '<button class="btn btn-primary tp-mobile-fab" onclick="openAddStaffChoice()">+ پرسنل جدید</button>' : ''}
+  </div>
   <div data-feedback-alerts data-feedback-scope="${feedbackScope}"></div>
   <div class="stats-row stats-bento">
     <div class="stat-card s-accent">
@@ -4179,10 +4482,6 @@ async function renderStaff() {
         <span class="title">لیست پرسنل و اعضا</span>
         <span class="subtitle">${fa(activeStaffList.length)} نفر فعال${endedStaffList.length ? ` · ${fa(endedStaffList.length)} پایان همکاری` : ''}</span>
       </div>
-      ${endedStaffList.length ? `<div class="staff-status-tabs" role="tablist" aria-label="فیلتر وضعیت همکاری">
-        <button type="button" class="btn btn-sm ${_staffListFilter==='active'?'btn-primary':'btn-ghost'}" onclick="setStaffListFilter('active')">فعال (${fa(activeStaffList.length)})</button>
-        <button type="button" class="btn btn-sm ${_staffListFilter==='ended'?'btn-primary':'btn-ghost'}" onclick="setStaffListFilter('ended')">پایان همکاری (${fa(endedStaffList.length)})</button>
-      </div>` : ''}
       ${!_isTeamGuest()?'<button class="btn btn-ghost btn-sm" onclick="openWorksite()">تعیین محل کار</button>':''}
       <button class="btn btn-ghost btn-sm" style="margin-inline-start:auto" onclick="openManageRoles()">🏷 مدیریت نقش‌ها</button>
       ${!_isTeamGuest()?'<button class="btn btn-ghost btn-sm" onclick="openStaffGuide()">📜 قوانین و انتظارات</button>':''}
@@ -10450,23 +10749,6 @@ function toggleGoalPin(id) {
   if (currentPage === 'goals') renderGoals();
   showToast(g.pinned ? 'هدف در بالای صفحه پین شد 📌' : 'پین برداشته شد', 'success');
 }
-function _goalsStickyAddHtml() {
-  return `<div class="todo-sticky-add-box goals-sticky-add-box">
-    <button class="tp-cta" onclick="openAddGoal()"
-      style="width:100%;padding:14px 20px;border-radius:14px;border:none;cursor:pointer;
-        font-family:var(--font);font-size:15px;font-weight:700;
-        background:linear-gradient(135deg,#7c6af7,#5b4de0);
-        color:white;letter-spacing:.01em;
-        box-shadow:0 4px 20px rgba(124,106,247,.4);
-        display:flex;align-items:center;justify-content:center;gap:10px">
-      <span>🎯 هدف جدید اضافه کن</span>
-      <span style="width:28px;height:28px;border-radius:8px;background:rgba(255,255,255,.2);
-        display:flex;align-items:center;justify-content:center;font-size:16px;flex-shrink:0">+</span>
-    </button>
-    ${_goalAiButtonHtml()}
-  </div>`;
-}
-
 function _goalAiButtonHtml() {
   return `<div data-ai-text${_aiTextHidden()}>
       <button class="btn btn-ghost" onclick="openGoalAi()" style="width:100%;min-height:44px;margin-top:8px;justify-content:center;color:var(--accent2);border-color:var(--accent2)">✨ خواسته‌ام را به برنامه تبدیل کن</button>
@@ -11072,19 +11354,22 @@ function renderGoals() {
   _goalsInit();
   _scheduleGoalVisionPersist();
   _syncGoalAchievements();
-  updateTopbarActions(`
-    <button class="btn btn-ghost btn-sm" onclick="openGoalsReportPicker()">📊 گزارش</button>
-    <button class="btn btn-ghost btn-sm" data-ai-text${_aiTextHidden()} onclick="openGoalAi()">✨ هوش مصنوعی</button>
-    <button class="btn btn-primary btn-sm" onclick="openAddGoal()">+ هدف جدید</button>
-  `);
+  updateTopbarActions('');
+  const pageBar = `<div class="tp-page-head-bar">
+    <div class="tp-page-actions">
+      <button class="btn btn-ghost btn-sm" onclick="openGoalsReportPicker()">📊 گزارش</button>
+      <button class="btn btn-ghost btn-sm" data-ai-text${_aiTextHidden()} onclick="openGoalAi()">✨ هوش مصنوعی</button>
+    </div>
+    ${_teamPerm('goals') ? `<button class="btn btn-primary tp-mobile-fab" onclick="openAddGoal()">+ هدف جدید</button>` : ''}
+  </div>`;
 
   const goals = _db.goals || [];
   const fa = n => String(n).replace(/[0-9]/g, d => '۰۱۲۳۴۵۶۷۸۹'[+d]);
 
   if (goals.length === 0) {
-    setContent(`
+    setContent(`${pageBar}
       <div style="max-width:920px;margin:0 auto">
-        ${_goalsStickyAddHtml()}
+        ${_goalAiButtonHtml()}
         <div style="margin:40px auto;text-align:center;padding:40px 20px">
           <div style="font-size:56px;margin-bottom:16px">🎯</div>
           <h2 style="font-size:18px;font-weight:700;margin-bottom:8px;color:var(--text)">هنوز هدفی تعریف نکرده‌ای</h2>
@@ -11308,7 +11593,7 @@ function renderGoals() {
 
   const achievementsSection = _goalsStatusFilter === 'done' ? _goalAchievementsHtml() : '';
 
-  setContent(`
+  setContent(`${pageBar}
     <div class="goals-page-wrap${_goalsViewMode === 'compact' ? ' is-compact' : ''}">
       ${headerBarHTML}
       ${todayWidgetHTML}
@@ -13422,10 +13707,13 @@ function _habitLastDone(habitId) {
 
 function renderHabits() {
   _habitsInit();
-  updateTopbarActions(`
-    <button class="btn btn-ghost btn-sm" data-ai-text${_aiTextHidden()} onclick="openHabitAiCoach()">✨ تحلیل عادت‌ها</button>
-    <button class="btn btn-primary btn-sm" onclick="openAddHabit()">+ عادت جدید</button>
-  `);
+  updateTopbarActions('');
+  const pageBar = `<div class="tp-page-head-bar">
+    <div class="tp-page-actions">
+      <button class="btn btn-ghost btn-sm" data-ai-text${_aiTextHidden()} onclick="openHabitAiCoach()">✨ تحلیل عادت‌ها</button>
+    </div>
+    ${_teamPerm('habits') ? `<button class="btn btn-primary tp-mobile-fab" onclick="openAddHabit()">+ عادت جدید</button>` : ''}
+  </div>`;
 
   const habits = _db.habits || [];
   const logs = _db.habit_logs || [];
@@ -13434,16 +13722,13 @@ function renderHabits() {
   const weekdayLabels = ['ش','ی','د','س','چ','پ','ج'];
 
   if (habits.length === 0) {
-    setContent(`
+    setContent(`${pageBar}
       <div style="max-width:920px;margin:40px auto;text-align:center;padding:40px 20px">
         <div style="font-size:56px;margin-bottom:16px">🔥</div>
         <h2 style="font-size:18px;font-weight:700;margin-bottom:8px;color:var(--text)">هنوز عادتی تعریف نکرده‌ای</h2>
         <p style="color:var(--text2);font-size:13px;margin-bottom:24px;line-height:1.8">
           عادت‌های مثبت روزانه‌ات را اینجا پیگیری کن. استمرار بساز و ثابت‌قدم باش!
         </p>
-        <button class="btn btn-primary" style="padding:12px 28px;font-size:14px" onclick="openAddHabit()">
-          🔥 اولین عادتم را بسازم
-        </button>
       </div>`);
     return;
   }
@@ -13513,7 +13798,7 @@ function renderHabits() {
     </div>`;
 
   if (displayHabits.length === 0) {
-    setContent(`
+    setContent(`${pageBar}
       <div class="habits-page-wrap">
         ${topToolbarHTML}
         ${todayProgressBarHTML}
@@ -13641,7 +13926,7 @@ function renderHabits() {
     </div>`;
   }).join('');
 
-  setContent(`
+  setContent(`${pageBar}
     <div class="habits-page-wrap">
       ${topToolbarHTML}
       ${todayProgressBarHTML}

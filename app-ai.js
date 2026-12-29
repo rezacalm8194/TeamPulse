@@ -797,7 +797,7 @@ function _aiVoiceBenchHtml() {
     const recording = busy === i && recorder;
     return `<div style="border-top:1px solid var(--border);padding:10px 0">
       <div style="font-size:13px;line-height:2">${fa(i + 1)}. ${escapeHtml(sentence)}</div>
-      <button type="button" class="btn ${recording ? 'btn-danger' : 'btn-ghost'} btn-sm" onclick="_aiVoiceRecord(${i})"${busy >= 0 && !recording ? ' disabled' : ''}>${recording ? '⏹ تمام شد' : busy === i ? 'در حال تبدیل…' : results[i] ? '🎙 دوباره' : '🎙 بخوان'}</button>
+      <button type="button" class="btn ${recording ? 'btn-danger' : 'btn-ghost'} btn-sm" onclick="_aiVoiceRecord(${i})"${busy >= 0 && !recording ? ' disabled' : ''}>${recording ? '⏹ پایان ضبط' : busy === i ? 'در حال تبدیل…' : results[i] ? '🎙 دوباره' : '🎙 بخوان'}</button>
       ${(results[i] || []).map(r => `<div style="font-size:12px;line-height:2;margin-top:6px"><b>${escapeHtml(r.engine)}</b> ${r.error
     ? `<span style="color:var(--red)">${escapeHtml(r.error)}</span>`
     : `<span style="color:${r.score >= 95 ? 'var(--green)' : r.score >= 85 ? 'var(--amber)' : 'var(--red)'}">${fa(r.score)}٪</span> <span style="color:var(--text3)">${fa(r.seconds)} ثانیه</span><br>${escapeHtml(r.text || '— چیزی نشنید —')}`}</div>`).join('')}</div>`;
@@ -1410,6 +1410,68 @@ function openInvoiceVoice(button) {
   if (!panel.hidden) panel.querySelector('textarea').focus();
 }
 
+function _matchCustomerFuzzy(query, students) {
+  const clean = value => String(value || '').toLowerCase()
+    .replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/[آأإ]/g, 'ا')
+    .replace(/[\u064b-\u065fـ]/g, '').replace(/[^\p{L}]+/gu, ' ').trim();
+  const sound = value => value.replace(/[صث]/g, 'س').replace(/[ذضظ]/g, 'ز')
+    .replace(/ط/g, 'ت').replace(/غ/g, 'ق').replace(/ح/g, 'ه');
+  function distance(a, b) {
+    const row = Array.from({ length: b.length + 1 }, (_, i) => i);
+    for (let i = 1; i <= a.length; i++) {
+      let diagonal = row[0];
+      row[0] = i;
+      for (let j = 1; j <= b.length; j++) {
+        const previous = row[j];
+        row[j] = Math.min(previous + 1, row[j - 1] + 1, diagonal + Number(a[i - 1] !== b[j - 1]));
+        diagonal = previous;
+      }
+    }
+    return row[b.length];
+  }
+
+  const target = clean(query);
+  if (!target) return { winner: null, suggestions: [] };
+  const words = sound(target).split(' ');
+  const ranked = [];
+  for (const student of students) {
+    if (!student || student.archived) continue;
+    const name = clean(student.label || [student.name, student.lname].join(' '));
+    if (!name) continue;
+    let score = name === target ? 4 : name.includes(target) ? 3 : 0;
+    if (!score) {
+      const parts = sound(name).split(' ');
+      let total = 0;
+      let strong = true;
+      for (const word of words) {
+        let best = 0;
+        for (const part of parts) {
+          const length = Math.max(word.length, part.length);
+          if (length < 4 && word !== part) continue;
+          const edits = distance(word, part);
+          const similarity = 1 - edits / length;
+          const close = edits <= (length >= 7 ? 2 : 1) || similarity >= 0.75;
+          const weight = close ? 0.8 + similarity * 0.2 : similarity;
+          best = Math.max(best, weight);
+        }
+        if (best < 0.5) {
+          total = 0;
+          break;
+        }
+        if (best < 0.8) strong = false;
+        total += best;
+      }
+      if (!total) continue;
+      score = (strong ? 1 : 0) + total / words.length;
+    }
+    ranked.push({ student, score });
+  }
+  ranked.sort((a, b) => b.score - a.score);
+  const first = ranked[0];
+  const clear = first && first.score >= 1.8 && (!ranked[1] || first.score - ranked[1].score >= 0.1);
+  return { winner: clear ? first.student : null, suggestions: ranked.map(item => item.student) };
+}
+
 async function applyInvoiceVoice(button) {
   const box = button.closest('#invoice-voice');
   const input = box.querySelector('textarea');
@@ -1571,23 +1633,17 @@ async function applyInvoiceVoice(button) {
     const customer = document.getElementById('invoice-customer');
     const curCustVal = String(customer?.value || '').trim();
     const isWalkInCust = !curCustVal || curCustVal === 'مشتری گذری' || curCustVal === 'Walk-in customer' || !customer.dataset.selected;
+    let selectedCustomer;
     if (customer && isWalkInCust && invoice.customer) {
       const allCust = typeof _invoiceLookupRows === 'function' ? _invoiceLookupRows('customer') : [];
-      const exact = allCust.filter(row => _serviceLabelKey(row.label) === _serviceLabelKey(invoice.customer));
-      const pTarget = _ivPhonetic(invoice.customer);
-      const pWords = pTarget.split(' ').filter(Boolean);
-      const phonetic = exact.length ? exact : allCust.filter(row => {
-        const own = _ivPhonetic(row.label);
-        if (!own || !pTarget) return false;
-        if (own === pTarget) return true;
-        const ownW = own.split(' ').filter(Boolean);
-        return pWords.length > 0 && pWords.every(w => ownW.some(ow => ow.startsWith(w)));
-      });
-      if (phonetic.length === 1) {
-        void selectInvoiceLookup(customer, phonetic[0].id);
+      const { winner, suggestions } = _matchCustomerFuzzy(invoice.customer, allCust);
+      if (winner) {
+        await selectInvoiceLookup(customer, winner.id);
+        selectedCustomer = winner.label;
       } else {
         customer.value = invoice.customer;
         customer.dispatchEvent?.(new Event('input', { bubbles: true }));
+        _openInvoiceLookup(customer, false, suggestions);
       }
     }
     const _ivParseDate = (rawStr, future = false) => {
@@ -1623,6 +1679,7 @@ async function applyInvoiceVoice(button) {
       if (parsedDue) writeCalendarDateField(dueEl.id, parsedDue);
     }
     const messages = [];
+    if (selectedCustomer) messages.push(`مشتری: ${selectedCustomer}`);
     if (updatedCount && addedCount) messages.push(`${fa(updatedCount)} ردیف کامل و ${fa(addedCount)} قلم اضافه شد.`);
     else if (updatedCount) messages.push(`${fa(updatedCount)} ردیف کامل شد.`);
     else messages.push(count ? fa(count) + ' قلم اضافه شد.' : 'قلمی اضافه نشد.');
@@ -1783,21 +1840,13 @@ async function applySaleVoice(button) {
         if (typeof _npSelectWalkInStudent === 'function') await _npSelectWalkInStudent();
         summary.push('مشتری: گذری');
       } else {
-        const students = (_db?.students || []).filter(st => st && !st.archived);
-        const pWords = custNorm.split(' ').filter(Boolean);
-        const exact = students.filter(st => _svPhonetic(`${st.name || ''} ${st.lname || ''}`) === custNorm);
-        const hits = exact.length ? exact : students.filter(st => {
-          const own = _svPhonetic(`${st.name || ''} ${st.lname || ''}`);
-          if (!own || !pWords.length) return false;
-          const ownW = own.split(' ').filter(Boolean);
-          return pWords.every(w => ownW.some(ow => ow.startsWith(w)));
-        });
-        if (hits.length === 1 && typeof _npSelectStudent === 'function') {
-          _npSelectStudent(hits[0].id);
-          summary.push(`مشتری: ${hits[0].name || ''} ${hits[0].lname || ''}`.trim());
+        const { winner, suggestions } = _matchCustomerFuzzy(invoice.customer, _npFilterStudents('', true));
+        if (winner && typeof _npSelectStudent === 'function') {
+          _npSelectStudent(winner.id);
+          summary.push(`مشتری: ${winner.name || ''} ${winner.lname || ''}`.trim());
         } else {
           stuSearch.value = invoice.customer;
-          if (typeof _npOnStudentSearchInput === 'function') _npOnStudentSearchInput(invoice.customer);
+          if (typeof _npOnStudentSearchInput === 'function') _npOnStudentSearchInput(invoice.customer, suggestions);
           summary.push(`مشتری «${invoice.customer}» را از فهرست انتخاب کن`);
         }
       }
@@ -2287,6 +2336,15 @@ function _invoicePhotoStart(message = '') {
     <button type="button" class="btn btn-ghost btn-sm" onclick="pickInvoicePhoto()">📷 ورود از عکس</button>`;
 }
 
+// فرم فاکتور و دستیار هوشمند هر دو همین متن را نشان می‌دهند.
+function _invoicePhotoErrorText(body, status) {
+  // مدیر سایت علت دقیق را می‌بیند تا مدل یا اعتبار را درست کند.
+  if (_auth.isAdmin()) return status === 413 ? AI_ERRORS.image_too_large : _aiErrorText(body, status);
+  const own = ['image_wait', 'too_many_jobs', 'job_not_found', 'invalid_image', 'image_too_large', 'not_an_invoice', 'no_invoice_lines', 'ai_bad_answer', 'ai_not_allowed', 'daily_limit', 'provider_timeout', 'too_many_ai_requests'];
+  return own.includes(body?.error) ? AI_ERRORS[body.error]
+    : status === 413 ? AI_ERRORS.image_too_large : 'عکس خوانده نشد. کمی بعد امتحان کن یا فاکتور را دستی وارد کن.';
+}
+
 async function readInvoicePhoto() {
   const box = document.getElementById('invoice-photo');
   const photo = _invoicePhoto;
@@ -2301,13 +2359,7 @@ async function readInvoicePhoto() {
   const { ok, status, body } = await _aiJob('/invoice-photo', { image: photo.url }, () => box.isConnected && _invoicePhoto === photo);
   clearInterval(clock);
   if (!box.isConnected || _invoicePhoto !== photo) return;
-  if (!ok || !body?.invoice) {
-    // مدیر سایت علت دقیق را می‌بیند تا مدل یا اعتبار را درست کند.
-    if (_auth.isAdmin()) return _invoicePhotoStart(status === 413 ? AI_ERRORS.image_too_large : _aiErrorText(body, status));
-    const own = ['image_wait', 'too_many_jobs', 'job_not_found', 'invalid_image', 'image_too_large', 'not_an_invoice', 'no_invoice_lines', 'ai_bad_answer', 'ai_not_allowed', 'daily_limit', 'provider_timeout', 'too_many_ai_requests'];
-    return _invoicePhotoStart(own.includes(body?.error) ? AI_ERRORS[body.error]
-      : status === 413 ? AI_ERRORS.image_too_large : 'عکس خوانده نشد. کمی بعد امتحان کن یا فاکتور را دستی وارد کن.');
-  }
+  if (!ok || !body?.invoice) return _invoicePhotoStart(_invoicePhotoErrorText(body, status));
   photo.invoice = body.invoice;
   if (photo.invoice.currency !== 'unknown') return _fillInvoiceFromPhoto(photo.invoice.currency);
   _renderInvoicePhotoPanel();
@@ -2321,6 +2373,19 @@ function _invoicePhotoCurrency() {
 function _invoicePhotoDivisor(unit) {
   const cur = _invoicePhotoCurrency();
   return unit === 'rial' && cur === 'تومان' ? 10 : unit === 'toman' && cur === 'ریال' ? 0.1 : 1;
+}
+
+// عکسی که در دستیار هوشمند خوانده شده: فرم نو باز و با همان منطق ورود از عکس پر می‌شود. ثبت با کاربر است.
+async function openInvoiceFromPhoto({ url, invoice, unit }) {
+  // prefill خالی: فاکتور نیمه‌تمام قبلی روی دستگاه می‌ماند و با ردیف‌های این عکس قاطی نمی‌شود.
+  await openInvoiceForm('', false, false, '', {});
+  const box = document.getElementById('invoice-photo');
+  if (!box) return false;
+  box.hidden = false;
+  _invoicePhoto = { url, invoice, unit: '', box };
+  await _fillInvoiceFromPhoto(unit);
+  _persistOpenInvDraft();
+  return true;
 }
 
 async function _fillInvoiceFromPhoto(unit) {
@@ -2396,13 +2461,17 @@ function _fillInvoicePhotoHead(invoice) {
   if (note && !note.value.trim()) note.value = 'از عکس' + (invoice.number ? '، شماره ' + invoice.number : '');
 }
 
-function _markInvoicePhotoLine(item, line, issues, divisor) {
-  const voice = item.dataset.invoiceVoice;
-  const texts = issues.map(issue => issue === 'catalog_guess'
+function _invoicePhotoIssueTexts(line, issues, divisor, voice) {
+  return issues.map(issue => issue === 'catalog_guess'
     ? `گفتی «${line.name}»، «${line.catalog_name}» از فهرستت گذاشته شد؛ درست است؟`
     : voice && issue === 'total' ? 'جمع گفته‌شده را بررسی کن' : issue === 'total'
     ? `تعداد × قیمت می‌شود ${fmt(line.quantity * line.unit_price / divisor)}، ولی در عکس ${fmt(line.total / divisor)} نوشته شده`
     : PHOTO_ISSUES[issue]).filter(Boolean);
+}
+
+function _markInvoicePhotoLine(item, line, issues, divisor) {
+  const voice = item.dataset.invoiceVoice;
+  const texts = _invoicePhotoIssueTexts(line, issues, divisor, voice);
   item.classList.add('invoice-photo-check');
   const note = document.createElement('div');
   note.className = 'invoice-photo-note';

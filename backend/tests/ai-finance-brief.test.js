@@ -276,4 +276,4 @@ test('wiring: finance tools menu button, AI consent gate, route, and privacy not
   assert.match(aiRoute, /router\.post\('\/weekly-finance-brief',\s*auth,/);
   assert.match(privacyHtml, /۵ تصمیم مهم این هفته/);
   assert.match(privacyHtml, /مشتری A/);
-});
+});

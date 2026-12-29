@@ -31,7 +31,7 @@ function importer(types = []) {
   const api = app.slice(app.indexOf('  packageTypes: {\n'), app.indexOf('\n  families: {', app.indexOf('  packageTypes: {\n')));
   vm.runInContext([
     ...['escapeHtml', ...CODES, '_importCellText', '_importIsFooterRow', '_importIsTotalRow', '_importMoneyHint', '_importPickTable'].map(n => extract(app, n)),
-    ...['_svcImportNumber', '_svcImportUnit', '_svcImportHeadText', '_svcImportHeaderMap', '_svcImportHeaderIndex', '_svcImportCode', '_svcImportFromRows', '_svcImportMergeDups', '_importSourceOf', '_importNamesAlike', '_svcImportSecondSource',
+    ...['_svcImportNumber', '_svcImportUnit', '_svcImportHeadText', '_svcImportHeaderMap', '_svcImportHeaderIndex', '_svcImportCode', '_svcImportResolveCategory', '_svcImportFromRows', '_svcImportMergeDups', '_importSourceOf', '_importNamesAlike', '_svcImportSecondSource',
       '_svcImportFills', '_svcImportFillText', '_packQtySheetRows', '_svcImportBadCodesHtml', '_svcImportRowHasSelectedChange', '_svcImportWillAdd', '_svcImportSplitPaste', '_importSheets', '_svcImportGuessMoney', '_svcImportLoad'].map(n => extract(finance, n)),
     'var _svcImportRaw, _svcImportMap, _svcImportFile;', `var api = {${api}};`,
   ].join('\n'), ctx);
