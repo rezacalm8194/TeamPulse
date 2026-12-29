@@ -126,6 +126,16 @@ test('sellers can record at the same time, others cannot read or write', async t
   await write('coach', [row('x')]);
   assert.deepEqual(await get('coach'), []);
   assert.equal((await get('owner')).length, 3);
+  // سند مرجوعی فروش تکی: با دسترسی دریافت ثبت و لغو می‌شود، بقیه نه می‌نویسند نه می‌بینند
+  const returned = extra => ({ id: 'sr1', package_id: 1, amount: 5, sale: { id: 1, total_amount: 5 }, updated_at: '2026-12-29T10:00:00.000Z', ...extra });
+  const record = (user, item) => call(user, '/delta', { collections: { sale_returns: { upsert: [item], delete: [] } } });
+  assert.equal((await record('seller', returned())).status, 200);
+  assert.equal((await record('seller', returned({ cancelled_at: '2026-12-29T11:00:00.000Z', updated_at: '2026-12-29T11:00:00.000Z' }))).status, 200);
+  await record('seller', returned()); // دستگاه عقب‌مانده لغو را برنمی‌گرداند
+  await record('buyer', returned({ id: 'sr2' }));
+  const saved = await get('owner', 'sale_returns');
+  assert.deepEqual([saved.length, saved[0].cancelled_at, saved[0].sale.total_amount], [1, '2026-12-29T11:00:00.000Z', 5]);
+  assert.deepEqual([(await get('seller', 'sale_returns')).length, (await get('buyer', 'sale_returns')).length], [1, 0]);
   // دسترسی تازه «تأمین‌کنندگان» فقط برای همین فهرست است
   await call('buyer', '/delta', { collections: { payments: { upsert: [{ id: 2, amount: 9, updated_at: '2026-12-23T12:00:00.000Z' }], delete: [] }, package_types: { upsert: [{ id: 1, label: 'هک' }], delete: [] } } });
   assert.deepEqual(await get('owner', 'package_types'), types);

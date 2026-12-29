@@ -4563,11 +4563,11 @@ function saleStateHtml(sale, { left, pending, late, undecided }) {
   const t = _invoiceText;
   if (left <= 0) return `<span class="invoice-state invoice-state-settled">${t('تسویه', 'Paid')}</span>`;
   if (pending >= left) return `<span class="invoice-state invoice-state-cheque">${t('چک در جریان', 'Pending cheque')}</span>`;
-  const key = _teamPerm('payments') ? _openSaleKey(sale) : '';
+  const key = undecided && _teamPerm('payments') ? _openSaleKey(sale) : '';
   const quickMethod = typeof _preferredReceiptMethod === 'function' ? _preferredReceiptMethod() : 'کارت‌به‌کارت';
   return `${undecided ? `<span class="sale-undecided" title="${t('نه دریافتی دارد، نه چک، نه سررسید', 'No receipt, cheque or due date')}">${t('بلاتکلیف', 'Undecided')}</span> ` : ''}<button type="button" class="sale-receive${late ? ' is-late' : ''}" onclick="openSaleReceipt(${Number(sale.id)})">
     <span>${t('مانده', 'Left')} ${_moneyLabel(left - pending, sale.currency)}</span><b>${t('دریافت', 'Receive')}</b></button>${key
-      ? ` <button type="button" class="sale-quick-settle" onclick="settleOpenSale('${key}','${quickMethod}')">${t(`✓ تسویه ${quickMethod}`, '✓ Quick settle')}</button>` : ''}${pending > 0
+      ? ` <button type="button" class="sale-quick-settle" onclick="settleOpenSale('${key}','${quickMethod}')">${t('⚡ تسویه سریع', '⚡ Quick settle')}</button>` : ''}${pending > 0
       ? ` <small class="receipt-pending">+ ${t('چک در جریان', 'pending cheque')} ${_moneyLabel(pending, sale.currency)}</small>` : ''}`;
 }
 
@@ -4783,7 +4783,8 @@ function salesHeaderHtml(view, { search = '', filters = '', sums = '' } = {}) {
       ${tab('sales', t('فروش تکی', 'Single sales'))}${tab('invoices', t('فاکتورها', 'Invoices'))}
     </div>` : `<span class="title">${t('فروش‌ها', 'Sales')}</span>`,
     placeholder: view === 'invoices' ? t('نام مشتری، شماره یا کالا', 'Customer, number or product') : t('نام مشتری، کالا، بارکد یا شماره فیش', 'Customer, product, barcode or receipt #'),
-    tools: `<button class="btn btn-ghost btn-sm sales-catalog" type="button" onclick="openServiceProductsCatalog()">${t('کالاها و خدمات', 'Goods and services')}</button>` });
+    tools: `<button class="btn btn-ghost btn-sm sales-catalog" type="button" onclick="openServiceProductsCatalog()">${t('کالاها و خدمات', 'Goods and services')}</button>${
+      view === 'sales' && _teamPerm('payments') ? `<button class="btn btn-ghost btn-sm sales-returns" type="button" onclick="openSaleReturns()">${t('↩ مرجوعی‌ها', '↩ Returns')}</button>` : ''}` });
 }
 
 // Only «settled» receipts are money in hand; a cheque counts after it clears.
