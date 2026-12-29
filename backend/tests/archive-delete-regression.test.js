@@ -73,6 +73,7 @@ test('client applies mass archive tombstones even before pagination finishes', (
     _serverPageTotalForKey: () => 1,
     _collectionLooksTruncatedRelativeToLocal: () => true,
     _tombstoneStripWouldTruncate: () => true,
+    _withoutReplacedRows: (key, list) => list,
     _isPaginatedSyncKey: () => true,
     _paginatedCollectionFullyLoaded: () => false,
   });

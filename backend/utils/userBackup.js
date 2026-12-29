@@ -12,6 +12,7 @@ const { createHmac, timingSafeEqual } = require('node:crypto');
 const { restoreInvoiceRows, readWorkspaceInvoiceTemplate, restoreWorkspaceInvoiceTemplate } = require('./invoices');
 const { ensureWorkspaceTrashSchema } = require('./workspaceTrash');
 const { sanitizeFinancePolicy } = require('../../app-allocations');
+const { settleRestoredVersion } = require('./deletedItems');
 
 const DATA_ARRAY_KEYS = [
   'students',
@@ -251,6 +252,7 @@ function restoreAccountAppBackup(db, accountId, backup) {
     const trusted = !!proof && typeof doc.invoiceProof === 'string' && /^[a-f0-9]{64}$/.test(doc.invoiceProof) &&
       timingSafeEqual(Buffer.from(proof, 'hex'), Buffer.from(doc.invoiceProof, 'hex'));
     restoreInvoiceRows(db, storageKey, existing?.data, doc.data, trusted);
+    settleRestoredVersion(existing?.data, doc.data);
     restoreWorkspaceInvoiceTemplate(db, storageKey, doc.invoiceTemplate);
     writeWorkspaceDocument(db, storageKey, doc.data, {
       replaceAll: true,
