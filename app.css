@@ -9060,6 +9060,10 @@ th.stu-col-extra small { display:block; font-size:9.5px; font-weight:400; opacit
 .fa-rec-log-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px; color: var(--text2); border-block-start: 1px solid var(--border); padding-block-start: 6px; }
 .pl-wrap { display: flex; flex-direction: column; gap: 12px; }
 .pl-periods { display: flex; flex-wrap: wrap; gap: 6px; }
+.exp-period-chip { min-block-size: 32px; padding-block: 4px; padding-inline: 12px; border: 1px solid var(--border); border-radius: 999px; background: transparent; color: var(--text2); font-family: var(--font); font-size: 12px; cursor: pointer; white-space: nowrap; }
+.exp-period-chip:hover, .exp-period-chip:focus-visible { border-color: var(--accent); }
+.exp-period-chip.active { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent2); font-weight: 700; }
+@media (max-width: 768px) { .exp-period-chip { min-block-size: 38px; } }
 .pl-summary-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .pl-kpi { padding: 12px; border: 1px solid var(--border2); border-radius: 12px; background: var(--bg3); display: flex; flex-direction: column; gap: 4px; }
 .pl-kpi > span { font-size: 11px; color: var(--text2); }
