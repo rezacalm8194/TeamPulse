@@ -2288,11 +2288,12 @@ body.modal-keyboard-open .settings-pane .modal-actions { position: static !impor
 }
 .np-svc-add-ic {
   display: inline-flex; align-items: center; justify-content: center;
-  width: 22px; height: 22px; border-radius: 6px; flex-shrink: 0;
-  border: 1px solid var(--border2); background: var(--bg2); color: var(--accent2);
+  inline-size: 18px; block-size: 18px; border-radius: 5px; flex-shrink: 0;
+  border: 0; background: transparent; color: var(--text3);
   font-size: 14px; font-weight: 700; line-height: 1;
 }
-.np-svc-row:not(.is-on):hover .np-svc-add-ic { background: var(--accent); color: #fff; border-color: var(--accent); }
+.np-svc-row:not(.is-on):hover .np-svc-add-ic { background: rgba(124,106,247,.16); color: var(--accent2); }
+.np-svc-row .color-dot { inline-size: 7px; block-size: 7px; }
 .np-svc-row .pkg-check {
   flex: 1; min-width: 0; width: auto;
   border-color: transparent; background: transparent;
@@ -8328,8 +8329,15 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
 .invoice-ai-bar #invoice-photo { margin-block-end: 0; }
 .invoice-ai-bar #invoice-voice { flex: 0 1 auto; }
 .invoice-ai-bar #invoice-voice:has(.invoice-voice-panel:not([hidden])) { flex: 1 0 100%; }
-.np-ai-voice { margin-block-end: 10px; }
+.np-ai-voice { margin-block-end: 6px; }
 .np-ai-voice[hidden] { display: none; }
+.np-ai-voice-btn { padding-block: 4px; padding-inline: 10px; font-size: 12px; }
+.tp-voice-guide-chip-acts { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.tp-voice-guide-close {
+  border: 0; background: transparent; color: inherit; opacity: .7;
+  font-size: 15px; line-height: 1; padding-inline: 4px; cursor: pointer;
+}
+.tp-voice-guide-close:hover { opacity: 1; }
 .np-ai-voice-status { display: inline-block; margin-inline-start: 8px; font-size: 12px; color: var(--text2); line-height: 1.7; }
 .tp-voice-cta-highlight { border-color: var(--accent) !important; background: rgba(124, 106, 247, 0.16) !important; color: var(--text) !important; box-shadow: 0 0 0 2px rgba(124, 106, 247, 0.28); }
 .invoice-customer-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin-block-start: 6px; font-size: 11.5px; color: var(--text2); }
@@ -10412,9 +10420,10 @@ body:has(#tp-scan-overlay) #tp-dialog-root { z-index: 100600; }
 .np-adv-summary { cursor: pointer; font-size: .8rem; color: var(--text2); user-select: none; }
 .np-adv-grid { margin-block-start: .55rem; }
 .np-adv-fields.is-plain > .np-adv-grid { margin-block-start: 0; }
-.np-fast-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem; margin-block-end: .45rem; }
-.np-fast-actions:has(> [hidden]) { grid-template-columns: 1fr; }
+.np-fast-actions { display: grid; grid-template-columns: 1fr; gap: .45rem; margin-block-end: .45rem; }
+.np-fast-actions:has(> [hidden]:only-child) { display: none; }
 .np-voice-toggle[hidden] { display: none !important; }
+.np-filter-bar .np-barcode-cta { inline-size: auto; flex: 0 0 auto; white-space: nowrap; padding-block: .46rem; padding-inline: .75rem; }
 .np-barcode-cta, .np-voice-toggle { inline-size: 100%; justify-content: center; border: 1px solid var(--border2); background: var(--bg3); color: var(--text2); font-weight: 600; padding-block: .48rem; padding-inline: .7rem; border-radius: 9px; }
 .np-barcode-cta:hover, .np-voice-toggle:hover { border-color: var(--accent2); color: var(--text); background: var(--bg4); }
 .np-barcode-cta.is-featured { border-color: rgba(124, 106, 247, .48); background: rgba(124, 106, 247, .09); color: var(--text); }

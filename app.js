@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp86ff03b0aa';
+const TP_ASSET_V = 'tp397fc57ded';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpe78a4bf9ce','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tpdf09bf9fa4','app-finance.js':'tpe3b711df4a','app-guide.js':'tpb51d304e00','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp7f47a017e1','app-todos.js':'tp8b2fe30293','app.css':'tp8a64454746','i18n-en.js':'tpd9a54f2f41','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpe78a4bf9ce','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tpdf09bf9fa4','app-finance.js':'tpe3b711df4a','app-guide.js':'tpb51d304e00','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp7f47a017e1','app-todos.js':'tp8b2fe30293','app.css':'tpd5ad7691c3','i18n-en.js':'tpd9a54f2f41','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -17588,14 +17588,16 @@ function newPurchaseServicePickerHtml(preset = {}) {
       <button type="button" class="np-kind-chip" data-kind="product" onclick="setNewPurchaseKindFilter('product')">📦 کالاها (${fa(productCount)})</button>
       ${serviceCount ? `<button type="button" class="np-kind-chip" data-kind="service" onclick="setNewPurchaseKindFilter('service')">✨ خدمات (${fa(serviceCount)})</button>` : ''}
     </div>` : '';
+  const barcodeBtnHtml = typeof openBarcodeScannerModal === 'function'
+    ? `<button type="button" class="btn btn-ghost btn-sm np-barcode-cta${productCount > 0 ? ' is-featured' : ''}" onclick="scanNewPurchaseBarcode()" title="اسکن بارکد کالا">📷 بارکد</button>`
+    : '';
   const fastActionsHtml = `
     <div class="np-fast-actions">
-      ${typeof openBarcodeScannerModal === 'function' ? `<button type="button" class="btn btn-ghost btn-sm np-barcode-cta${productCount > 0 ? ' is-featured' : ''}" onclick="scanNewPurchaseBarcode()">📷 اسکن بارکد کالا</button>` : ''}
       <button type="button" class="btn btn-ghost btn-sm np-voice-toggle" id="np-quick-toggle" aria-expanded="false" onclick="toggleNewPurchaseQuickBox()">🎤 افزودن کالا/خدمت با ویس</button>
     </div>
     <div class="np-quick-box" id="np-quick-box" hidden>
       <label class="form-label">⚡ افزودن سریع چند کالا یا خدمت با ویس یا متن</label>
-      <textarea class="form-textarea" id="np-quick" rows="3" oninput="onNewPurchaseQuickInput()" placeholder="هر خط یک کالا یا خدمت — مثلاً:&#10;طراحی سایت&#10;۲ عدد هدفون ۹۹۰ هزار ${_curLabel()}"></textarea>
+      <textarea class="form-textarea" id="np-quick" rows="2" oninput="onNewPurchaseQuickInput()" placeholder="هر خط یک کالا یا خدمت — مثلاً:&#10;طراحی سایت&#10;۲ عدد هدفون ۹۹۰ هزار ${_curLabel()}"></textarea>
       <div id="np-quick-preview" class="np-quick-preview"><div style="font-size:11px;color:var(--text3)">نام کالا یا خدمت را بنویس یا بگو؛ قیمت از کاتالوگ می‌آید مگر مبلغ را بنویسی.</div></div>
     </div>`;
   return `
@@ -17608,6 +17610,7 @@ function newPurchaseServicePickerHtml(preset = {}) {
       ${kindFilterHtml}
       <div class="np-filter-bar">
         <input class="form-input" id="np-svc-filter" placeholder="جستجو با نام، کد کالا یا بارکد..." oninput="filterNewPurchaseServices()" onkeydown="onNewPurchaseFilterKeydown(event)">
+        ${barcodeBtnHtml}
       </div>
       <div class="np-svc-list" id="np-svc-list">${rows || '<div class="np-svc-empty">هنوز کالا یا خدمتی در کاتالوگ نیست</div>'}</div>
       ${large ? `<small class="np-svc-more" id="np-svc-more">${_npMoreText(types.length - shown.length)}</small>` : ''}
@@ -18332,7 +18335,7 @@ async function openNewPurchase(studentId, preset = {}) {
       <div class="invoice-voice-panel" hidden>
         ${typeof _voiceGuideBannerHtml === 'function' ? _voiceGuideBannerHtml('invoice') : ''}
         <div class="voice-form-field invoice-voice-box">
-          <textarea class="form-textarea" data-voice data-voice-hint="invoice" maxlength="2000" rows="3" aria-label="شرح فروش با صدا" placeholder="مثلاً: برای آقای رضایی، ۲ تا سایت ۱۰ میلیونی، نصفشو الان داد، بقیه‌اش چکیه — یا: مشتری گذری، ۳ تا تعمیرات ۲ تومنی، تسویه کامل، فاکتور هم صادر کن"></textarea>
+          <textarea class="form-textarea" data-voice data-voice-hint="invoice" maxlength="2000" rows="2" aria-label="شرح فروش با صدا" placeholder="مثلاً: برای آقای رضایی، ۲ تا سایت ۱۰ میلیونی، نصفشو الان داد، بقیه‌اش چکیه — یا: مشتری گذری، ۳ تا تعمیرات ۲ تومنی، تسویه کامل، فاکتور هم صادر کن"></textarea>
           <button data-voice-apply type="button" class="btn btn-primary btn-sm" onclick="applySaleVoice(this)">پر کردن فرم فروش</button>
         </div>
         <span role="status" class="np-ai-voice-status"></span>
@@ -44317,15 +44320,20 @@ function _voiceGuideBannerHtml(context) {
       <button type="button" class="tp-voice-guide-link" onclick="openVoiceSetupGuideModal('${ctx}')">ویرایش راهنما</button>
     </div>`;
   }
+  if (r.dismissed) return '';
   return `<div class="tp-voice-guide-chip is-todo">
     <span>💡 برای تشخیص دقیق‌تر اسم کالاها، دسته‌ها و مبلغ‌ها، اول راهنمای واژگان کسب‌وکارت را در ۱ دقیقه تنظیم کن</span>
-    <button type="button" class="tp-voice-guide-link" onclick="openVoiceSetupGuideModal('${ctx}')">تنظیم سریع ←</button>
+    <span class="tp-voice-guide-chip-acts">
+      <button type="button" class="tp-voice-guide-link" onclick="openVoiceSetupGuideModal('${ctx}')">تنظیم سریع ←</button>
+      <button type="button" class="tp-voice-guide-close" aria-label="بستن" title="بستن" onclick="_dismissVoiceGuideBanner(this)">×</button>
+    </span>
   </div>`;
 }
 
-function _dismissVoiceGuideBanner() {
+function _dismissVoiceGuideBanner(btn) {
   try { localStorage.setItem('tp_voice_guide_dismissed:' + (_sbUser?.id || ''), '1'); } catch (_) {}
   document.getElementById('tp-voice-guide-banner')?.remove();
+  btn?.closest?.('.tp-voice-guide-chip')?.remove();
 }
 
 // نقطه‌ی Feature Flag: هر موتور جدیدی اضافه شد، فقط همین‌جا سوییچ کن
