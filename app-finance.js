@@ -1322,6 +1322,9 @@ async function openServiceProductsCatalog() {
       <div class="service-price-amount">
         <input class="form-input amount-input" id="svc-cat-new-price" type="text" inputmode="decimal" data-num min="0" placeholder="قیمت فروش (تومان)">
       </div>
+      <div class="service-price-amount">
+        <input class="form-input amount-input" id="svc-cat-new-partner-price" type="text" inputmode="decimal" data-num min="0" placeholder="قیمت همکاری (اختیاری)" title="قیمت همکاری / عمده (اختیاری)">
+      </div>
       <button class="btn btn-primary btn-sm" type="button" onclick="addServiceProductFromCatalog()">+ افزودن</button>
     </div>
   `, [
@@ -1841,6 +1844,7 @@ async function addServiceProductFromCatalog() {
   const label = document.getElementById('svc-cat-new-label')?.value.trim();
   const color = document.getElementById('svc-cat-new-color')?.value || '#7c6af7';
   const price = _pkgTypePrice(document.getElementById('svc-cat-new-price')?.value);
+  const partner_price = _pkgTypePrice(document.getElementById('svc-cat-new-partner-price')?.value);
   const unit = _pkgTypeUnitKind(document.getElementById('svc-cat-new-unit')?.value);
   const unit_label = unit === 'custom' ? String(document.getElementById('svc-cat-new-unit-label')?.value || '').trim() : '';
   const item_kind = typeof _pkgTypeItemKind === 'function' ? _pkgTypeItemKind(document.getElementById('svc-cat-new-kind')?.value) : '';
@@ -1860,7 +1864,7 @@ async function addServiceProductFromCatalog() {
   const dupSku = sku ? _findDuplicateSkuItem(sku, same?.id) : null;
   const barcode = _normalizeCatalogBarcode(document.getElementById('svc-cat-new-barcode')?.value);
   const dupBarcode = _findDuplicateBarcodeItem(barcode, same?.id);
-  const added = await window.api.packageTypes.add({ label, color, price, unit, unit_label, ...(item_kind ? { item_kind } : {}), ...(sku ? { sku } : {}), ...(barcode ? { barcode } : {}), ...(category ? { category } : {}) });
+  const added = await window.api.packageTypes.add({ label, color, price, ...(partner_price > 0 ? { partner_price } : {}), unit, unit_label, ...(item_kind ? { item_kind } : {}), ...(sku ? { sku } : {}), ...(barcode ? { barcode } : {}), ...(category ? { category } : {}) });
   PKG_TYPES = await window.api.packageTypes.getAll();
   if (dupSku) showToast(`اضافه شد — توجه: کد ${sku} قبلاً برای «${dupSku.label}» استفاده شده`, 'warning');
   else if (dupBarcode) showToast(`اضافه شد — توجه: این بارکد قبلاً برای «${dupBarcode.label}» ثبت شده`, 'warning');

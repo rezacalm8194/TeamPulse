@@ -1992,6 +1992,9 @@ async function _renderSuppliersCatalogTab(search) {
       <div class="service-price-amount sup-cat-add-price">
         <input class="form-input amount-input" id="svc-cat-new-price" type="text" data-num min="0" inputmode="numeric" placeholder="قیمت (${escapeHtml(mainCur)})">
       </div>
+      <div class="service-price-amount sup-cat-add-price">
+        <input class="form-input amount-input" id="svc-cat-new-partner-price" type="text" data-num min="0" inputmode="numeric" placeholder="قیمت همکاری (اختیاری)" title="قیمت همکاری / عمده (اختیاری)">
+      </div>
       <div class="sup-cat-add-kind">
         ${typeof _pkgItemKindSelectHtml === 'function' ? _pkgItemKindSelectHtml({}, { id: 'svc-cat-new-kind', onchange: '_syncNewItemSku()' }) : ''}
       </div>
