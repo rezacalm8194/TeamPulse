@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp7162189011';
+const TP_ASSET_V = 'tp86ff03b0aa';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpe78a4bf9ce','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tpdf09bf9fa4','app-finance.js':'tpe3b711df4a','app-guide.js':'tpb51d304e00','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp7f47a017e1','app-todos.js':'tp8b2fe30293','app.css':'tpfa1215a10e','i18n-en.js':'tpd9a54f2f41','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpe78a4bf9ce','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tpdf09bf9fa4','app-finance.js':'tpe3b711df4a','app-guide.js':'tpb51d304e00','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp7f47a017e1','app-todos.js':'tp8b2fe30293','app.css':'tp8a64454746','i18n-en.js':'tpd9a54f2f41','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -17942,6 +17942,18 @@ function updateNewPurchaseSummary() {
     const remainCls = state.remain > 0 ? ' is-debt' : ' is-paid';
     el.innerHTML = `${chipsHtml}<div class="np-sum-bar"><span class="np-sum-stat"><small>${fa(state.count)} ${unitWord} (${fa(state.units)} عدد)</small><b>جمع: ${totals}</b></span><span class="np-sum-stat"><small>پرداخت الان</small><b>${fmt(state.paid)} ${escapeHtml(state.payCurrency)}</b></span><span class="np-sum-stat np-sum-remain${remainCls}"><small>مانده</small><b>${fmt(state.remain)} ${escapeHtml(state.payCurrency)}</b></span></div>${wordsText}`;
   }
+  const liveEl = document.getElementById('np-pay-live');
+  if (liveEl) {
+    if (!state.count) {
+      liveEl.hidden = true;
+      liveEl.innerHTML = '';
+    } else {
+      const totals = [...state.byCur].map(([cur, amount]) => `${fmt(amount)} ${escapeHtml(cur)}`).join(' + ');
+      const remainCls = state.remain > 0 ? ' is-debt' : ' is-paid';
+      liveEl.hidden = false;
+      liveEl.innerHTML = `<span>جمع کل: <b>${totals}</b></span><span class="np-pay-live-remain${remainCls}">مانده: <b>${fmt(state.remain)} ${escapeHtml(state.payCurrency)}</b></span>`;
+    }
+  }
   _syncNewPurchaseProductMode(allProducts, state);
   if (typeof _refreshNewPurchaseStockHints === 'function') _refreshNewPurchaseStockHints();
   const btn = document.querySelector('#modal-overlay .modal-actions .btn-primary');
@@ -18335,6 +18347,7 @@ async function openNewPurchase(studentId, preset = {}) {
           <span class="np-step-badge">۳</span>
           <label class="form-label np-step-title" title="بین اقلام همان واحد پول تقسیم می‌شود.">پرداخت الآن (نقد/کارت) و زمان‌بندی</label>
         </div>
+        <div class="np-pay-live" id="np-pay-live" hidden></div>
         <div class="form-group full np-pay-now">
           <div class="np-pay-now-row">
             <input class="form-input amount-input" id="np-current" type="text" inputmode="decimal" data-num placeholder="مبلغ پرداختی الان (۰)" value="${current || ''}" oninput="_onNewPurchasePaidInput()">
@@ -36317,36 +36330,111 @@ function _tpDetectOpenMobileForm() {
   }
   return null;
 }
+function _tpDraftHasValue(raw) {
+  const s = String(raw ?? '').replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[\s,٬،]/g, '');
+  if (!s) return false;
+  if (/^\d+(?:\.\d+)?$/.test(s)) return Number(s) > 0;
+  return true;
+}
+function _tpMobileDraftSummary(info, fields, saleItems) {
+  const toFa = typeof fa === 'function' ? fa : String;
+  if (info.form === 'sale') {
+    const customer = String(fields['np-student-search']?.value || '').trim();
+    const extraNew = fields['np-new-toggle']?.checked && String(fields['np-new-service-label']?.value || '').trim() ? 1 : 0;
+    const count = saleItems.length + extraNew;
+    const parts = [
+      customer ? `برای ${customer}` : '',
+      count > 0 ? `${toFa(count)} قلم` : '',
+    ].filter(Boolean);
+    return parts.join(' · ');
+  }
+  if (info.form === 'payment') {
+    const customer = String(fields['gp-student-search']?.value || '').trim();
+    return customer ? `برای ${customer}` : '';
+  }
+  return '';
+}
+function _tpMobileDraftIsMeaningful(info, fields, saleItems) {
+  const hasVal = raw => {
+    const s = String(raw ?? '').replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[\s,٬،]/g, '');
+    if (!s) return false;
+    if (/^\d+(?:\.\d+)?$/.test(s)) return Number(s) > 0;
+    return true;
+  };
+  if (info.form === 'sale') {
+    if (saleItems.length > 0) return true;
+    if (fields['np-new-toggle']?.checked && (String(fields['np-new-service-label']?.value || '').trim() || hasVal(fields['np-new-service-amount']?.value))) return true;
+    return hasVal(fields['np-current']?.value)
+      || hasVal(fields['np-paid']?.value)
+      || hasVal(fields['np-initial']?.value)
+      || !!String(fields['np-note']?.value || '').trim()
+      || !!String(fields['np-public-note']?.value || '').trim()
+      || !!String(fields['np-sale-note']?.value || '').trim()
+      || !!String(fields['np-quick']?.value || '').trim();
+  }
+  if (info.form === 'payment') {
+    return hasVal(fields['gp-amount']?.value)
+      || !!String(fields['gp-note']?.value || '').trim()
+      || !!String(fields['gp-cheque-sayad']?.value || '').trim()
+      || !!String(fields['gp-cheque-bank']?.value || '').trim()
+      || !!String(fields['gp-cheque-due']?.value || '').trim();
+  }
+  if (info.form === 'expense') {
+    return hasVal(fields['expense-amount']?.value)
+      || !!String(fields['expense-description']?.value || '').trim()
+      || !!String(fields['expense-title']?.value || '').trim()
+      || !!String(fields['expense-note']?.value || '').trim();
+  }
+  return false;
+}
 function _persistOpenMobileFormDraft() {
   try {
     const info = _tpDetectOpenMobileForm();
     if (!info) return;
     const fields = {};
-    let hasContent = false;
-    const ignoreIds = new Set(['np-date', 'gp-date', 'expense-date', 'gp-currency', 'expense-currency']);
     info.overlay.querySelectorAll('input[id], textarea[id], select[id]').forEach(el => {
       if (!el.id || el.type === 'file' || el.type === 'password') return;
       if (el.type === 'checkbox' || el.type === 'radio') {
         fields[el.id] = { checked: !!el.checked };
         return;
       }
-      const val = String(el.value ?? '');
-      fields[el.id] = { value: val };
-      if (!ignoreIds.has(el.id) && val.trim() && val.trim() !== '0') hasContent = true;
+      fields[el.id] = { value: String(el.value ?? '') };
     });
     const saleItems = [];
     if (info.form === 'sale') {
-      info.overlay.querySelectorAll('.np-type-row.selected, .np-type-row.is-selected, .np-type-item.selected').forEach(row => {
-        const id = row.dataset.id || row.dataset.typeId || '';
-        const qtyEl = row.querySelector('input[data-qty], .np-qty-input, input[type="number"]');
-        const priceEl = row.querySelector('input[data-price], .np-price-input, .amount-input');
+      info.overlay.querySelectorAll('#np-svc-list .np-svc-row').forEach(row => {
+        const cb = row.querySelector('.np-svc-cb');
+        if (!cb?.checked) return;
+        const id = row.dataset.typeId || cb.value || '';
+        const qtyEl = row.querySelector('.np-svc-qty');
+        const priceEl = row.querySelector('.np-svc-amount');
+        const curEl = row.querySelector('.np-svc-currency');
         if (id) {
-          saleItems.push({ id: String(id), qty: qtyEl ? String(qtyEl.value || '1') : '1', price: priceEl ? String(priceEl.value || '') : '' });
-          hasContent = true;
+          saleItems.push({
+            id: String(id),
+            qty: qtyEl ? String(qtyEl.value || '1') : '1',
+            price: priceEl ? String(priceEl.value || '') : '',
+            currency: curEl ? String(curEl.value || '') : '',
+          });
         }
       });
     }
-    if (!hasContent) return;
+    const hasVal = raw => {
+      const s = String(raw ?? '').replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[\s,٬،]/g, '');
+      if (!s) return false;
+      if (/^\d+(?:\.\d+)?$/.test(s)) return Number(s) > 0;
+      return true;
+    };
+    const meaningful = typeof _tpMobileDraftIsMeaningful === 'function'
+      ? _tpMobileDraftIsMeaningful(info, fields, saleItems)
+      : (info.form === 'sale'
+        ? saleItems.length > 0 || hasVal(fields['np-current']?.value) || hasVal(fields['np-paid']?.value) || hasVal(fields['np-initial']?.value) || !!String(fields['np-note']?.value || '').trim() || !!String(fields['np-public-note']?.value || '').trim()
+        : hasVal(fields['gp-amount']?.value) || hasVal(fields['expense-amount']?.value) || !!String(fields['gp-note']?.value || fields['expense-description']?.value || '').trim());
+    // انتخاب صرفِ نام مشتری یا باز کردن فرم بدون کالا/مبلغ/یادداشت پیش‌نویس نمی‌سازد.
+    if (!meaningful) {
+      if (typeof _clearOpenMobileFormDraft === 'function') _clearOpenMobileFormDraft();
+      return;
+    }
     const active = document.activeElement;
     const focus = active && info.overlay.contains(active) && active.id
       ? [active.id, typeof active.selectionStart === 'number' ? active.selectionStart : null, typeof active.selectionEnd === 'number' ? active.selectionEnd : null]
@@ -36355,6 +36443,7 @@ function _persistOpenMobileFormDraft() {
     const payload = {
       form: info.form,
       title: info.title,
+      summary: typeof _tpMobileDraftSummary === 'function' ? _tpMobileDraftSummary(info, fields, saleItems) : '',
       chequeOnly: !!info.chequeOnly,
       fields,
       saleItems,
@@ -36423,14 +36512,24 @@ async function _tpRestoreMobileFormDraft() {
     }
     if (draft.form === 'sale' && Array.isArray(draft.saleItems) && draft.saleItems.length) {
       for (const item of draft.saleItems) {
-        const row = overlay.querySelector(`.np-type-row[data-id="${CSS.escape(item.id)}"], .np-type-item[data-id="${CSS.escape(item.id)}"]`);
+        const row = typeof _npRow === 'function'
+          ? _npRow(item.id)
+          : overlay.querySelector(`#np-svc-list .np-svc-row[data-type-id="${CSS.escape(item.id)}"]`);
         if (!row) continue;
-        if (!row.classList.contains('selected') && !row.classList.contains('is-selected')) row.click();
-        const qtyEl = row.querySelector('input[data-qty], .np-qty-input, input[type="number"]');
+        const cb = row.querySelector('.np-svc-cb');
+        if (cb && !cb.checked) {
+          cb.checked = true;
+          if (typeof onNewPurchaseServiceToggle === 'function') onNewPurchaseServiceToggle(cb);
+          else cb.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        const qtyEl = row.querySelector('.np-svc-qty');
         if (qtyEl && item.qty) { qtyEl.value = item.qty; qtyEl.dispatchEvent(new Event('input', { bubbles: true })); }
-        const priceEl = row.querySelector('input[data-price], .np-price-input, .amount-input');
+        const priceEl = row.querySelector('.np-svc-amount');
         if (priceEl && item.price) { priceEl.value = item.price; priceEl.dispatchEvent(new Event('input', { bubbles: true })); }
+        const curEl = row.querySelector('.np-svc-currency');
+        if (curEl && item.currency) { curEl.value = item.currency; curEl.dispatchEvent(new Event('change', { bubbles: true })); }
       }
+      if (typeof updateNewPurchaseSummary === 'function') updateNewPurchaseSummary();
     }
     const body = overlay.querySelector('.modal-body');
     if (body && draft.scroll > 0) body.scrollTop = draft.scroll;
@@ -36457,7 +36556,8 @@ function _tpShowPendingFormDraftBanner() {
   const bar = document.createElement('div');
   bar.id = 'tp-mobile-draft-banner';
   bar.style.cssText = 'position:fixed;inset-inline:12px;bottom:74px;z-index:9500;max-width:460px;margin-inline:auto;background:var(--bg2);border:1px solid var(--accent);border-radius:14px;padding:10px 14px;box-shadow:0 8px 28px rgba(0,0,0,.38);display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px';
-  bar.innerHTML = `<span style="line-height:1.5">📝 فرم ناتمام <b>${escapeHtml(draft.title || 'قبلی')}</b> ذخیره شده</span>
+  const detail = draft.summary ? ` <small style="color:var(--text2)">(${escapeHtml(draft.summary)})</small>` : '';
+  bar.innerHTML = `<span style="line-height:1.5">📝 فرم ناتمام <b>${escapeHtml(draft.title || 'قبلی')}</b>${detail} ذخیره شده</span>
     <span style="display:flex;gap:6px;flex-shrink:0">
       <button type="button" class="btn btn-primary btn-sm" onclick="_tpRestoreMobileFormDraft()">ادامه فرم</button>
       <button type="button" class="btn btn-ghost btn-sm" onclick="_clearOpenMobileFormDraft()">حذف</button>
