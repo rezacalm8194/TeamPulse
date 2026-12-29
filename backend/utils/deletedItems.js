@@ -159,6 +159,10 @@ function mergeAndApplyDeletedItems(previousData, nextData, {
     nextData.loans = [...loans.values()];
   }
   const tombstones = mergeDeletedItemMaps(previousData?._deletedItems, nextData._deletedItems);
+  if (previousData?._restoredItems) {
+    nextData._restoredItems = { ...nextData._restoredItems, ...previousData._restoredItems };
+    dropRevivedTombstones(tombstones, nextData._restoredItems);
+  }
   if (resurrectPresent) resurrectPresentIds(tombstones, nextData);
   if (inferRemovals) {
     const now = new Date().toISOString();
@@ -186,6 +190,7 @@ function mergeAndApplyDeletedItems(previousData, nextData, {
     }
     if (blocked && Object.keys(blocked).length) tombstones[key] = capTombstones(blocked);
   });
+  if (tombstones.selective_replace) tombstones.selective_replace = capTombstones(tombstones.selective_replace);
   nextData._deletedItems = tombstones;
   return retainUnsentPaginatedRows(previousData, nextData);
 }
@@ -234,10 +239,68 @@ function hasExplicitCatalogImportDeletion(data, key, row) {
   return imported && map && !Array.isArray(map) && Object.hasOwn(map, String(row.id));
 }
 
+// «انتقال انتخابی از فایل پشتیبان» در حالت جایگزینی: مدیر دو بار تأیید کرده و کلاینت تک‌تک ردیف‌های حذف‌شده را نام برده است.
+const SELECTIVE_REPLACE_COLLECTIONS = ['families', 'expenses', 'expense_reminders', 'package_types', 'staff', 'staff_roles', 'todos', 'goals', 'habits', 'habit_logs', 'financial_accounts', 'invoices'];
+
+function hasExplicitSelectiveReplace(data, key, id) {
+  const map = data?._deletedItems?.selective_replace;
+  return SELECTIVE_REPLACE_COLLECTIONS.includes(key) && map && typeof map === 'object' && !Array.isArray(map)
+    && Object.hasOwn(map, `${key}|${id}`);
+}
+
+// برگشت به نسخه پیش از «انتقال انتخابی»: دستگاهی که ردیف‌های منتقل‌شده را دارد، بدون این نشانه آن‌ها را دوباره به سرور می‌فرستاد.
+function settleSelectiveImportRestore(current, restored, now = new Date().toISOString()) {
+  const deleted = { ...(restored._deletedItems || {}) };
+  const named = { ...deleted.selective_replace };
+  for (const [key, rows] of Object.entries(current || {})) {
+    if (!Array.isArray(rows) || !Array.isArray(restored[key] ?? [])) continue;
+    const kept = new Set((restored[key] || []).map(row => String(row?.id)));
+    const gone = { ...deleted[key] };
+    let found = false;
+    for (const row of rows) {
+      if (row?.id == null || kept.has(String(row.id)) || !(row.backup_ref || row.ref_type === 'backup_import')) continue;
+      gone[row.id] = named[`${key}|${row.id}`] = now;
+      found = true;
+    }
+    if (found) Object.assign(deleted, { [key]: gone, selective_replace: named });
+  }
+  restored._deletedItems = deleted;
+  // ردیفی که «جایگزینی» حذفش کرده بود و حالا برگشته: نشانه حذف قدیمیِ دستگاه‌های دیگر نباید دوباره حذفش کند.
+  const revived = { ...(current?._restoredItems || {}) };
+  for (const [name, at] of Object.entries(current?._deletedItems?.selective_replace || {})) {
+    const [key, id] = [name.slice(0, name.indexOf('|')), name.slice(name.indexOf('|') + 1)];
+    if (named[name] || !(restored[key] || []).some?.(row => String(row?.id) === id)) continue;
+    revived[name] = [now, at, current._deletedItems[key]?.[id] || ''].sort().at(-1);
+  }
+  if (Object.keys(revived).length) restored._restoredItems = capTombstones(revived);
+  return restored;
+}
+
+function dropRevivedTombstones(deletedItems, revived) {
+  for (const [name, at] of Object.entries(revived || {})) {
+    const cut = name.indexOf('|'), key = name.slice(0, cut), id = name.slice(cut + 1);
+    if (deletedItems?.[key]?.[id] && deletedItems[key][id] <= at) delete deletedItems[key][id];
+    if (deletedItems?.selective_replace?.[name] && deletedItems.selective_replace[name] <= at) delete deletedItems.selective_replace[name];
+  }
+  return deletedItems;
+}
+
+// دستگاهی که خبر برگرداندن نسخه را هنوز ندارد، حذف قدیمی را دوباره می‌فرستد؛ آن حذف نادیده گرفته می‌شود.
+function withoutStaleDeletes(patch, revived) {
+  if (!revived || !Object.keys(revived).length) return patch;
+  const collections = Object.fromEntries(Object.entries(patch.collections || {}).map(([key, change]) => [key, !Array.isArray(change?.delete) ? change
+    : { ...change, delete: change.delete.filter(id => {
+      const at = revived[`${key}|${id}`];
+      return !at || String(patch.scalars?._deletedItems?.[key]?.[id] || '') > at;
+    }) }]));
+  return { ...patch, collections };
+}
+
 function countWithoutExplicitStudentDeletes(previousData, nextData, key) {
   return (Array.isArray(previousData?.[key]) ? previousData[key] : [])
     .filter(row => !hasExplicitStudentDeletion(nextData, key, row?.id) && !hasExplicitKnowledgeDeletion(nextData, key, row?.id)
-      && !hasExplicitFinanceImportDeletion(nextData, key, row) && !hasExplicitCatalogImportDeletion(nextData, key, row)).length;
+      && !hasExplicitFinanceImportDeletion(nextData, key, row) && !hasExplicitCatalogImportDeletion(nextData, key, row)
+      && !hasExplicitSelectiveReplace(nextData, key, row?.id)).length;
 }
 
 function looksLikeDestructiveCollectionOverwrite(previousData, nextData) {
@@ -298,7 +361,8 @@ function patchLooksDestructive(previousData, patch) {
     const deletes = Array.isArray(change?.delete)
       ? change.delete.filter(id => !hasExplicitStudentDeletion(patch?.scalars, key, id) && !hasExplicitKnowledgeDeletion(patch?.scalars, key, id)
         && !hasExplicitFinanceImportDeletion(patch?.scalars, key, rows?.get(String(id)))
-        && !hasExplicitCatalogImportDeletion(patch?.scalars, key, rows?.get(String(id)))).length : 0;
+        && !hasExplicitCatalogImportDeletion(patch?.scalars, key, rows?.get(String(id)))
+        && !hasExplicitSelectiveReplace(patch?.scalars, key, id)).length : 0;
     const prev = collectionLength(previousData, key);
     if (KNOWLEDGE_DELETE_COLLECTIONS.includes(key) || SMALL_WIPE_GUARD_COLLECTIONS.includes(key)) {
       if (prev >= 3 && deletes >= prev && !(Array.isArray(change?.upsert) && change.upsert.length)) return true;
@@ -320,4 +384,7 @@ module.exports = {
   looksLikeDestructiveOverwrite,
   looksLikeDestructiveCollectionOverwrite,
   patchLooksDestructive,
+  hasExplicitSelectiveReplace,
+  settleSelectiveImportRestore,
+  withoutStaleDeletes,
 };

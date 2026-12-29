@@ -26,6 +26,9 @@ const {
   looksLikeDestructiveOverwrite,
   looksLikeDestructiveCollectionOverwrite,
   patchLooksDestructive,
+  hasExplicitSelectiveReplace,
+  settleSelectiveImportRestore,
+  withoutStaleDeletes,
 } = require('../utils/deletedItems');
 const { settleWallets } = require('../utils/walletLedger');
 const { recordTeamSales, reconcileOwnerStock } = require('../utils/stockLedger');
@@ -802,7 +805,8 @@ async function persistWorkspaceDocumentLocked(req, res, {
     const previousTodoCount = Array.isArray(previousData?.todos) ? previousData.todos.length : 0;
     const incomingTodoCount = Array.isArray(data?.todos) ? data.todos.length : 0;
     const explicitTodoDeletes = Array.isArray(data?._deletedTodoIds) ? data._deletedTodoIds.length : 0;
-    if (!grant && incomingTodoCount === 0 && previousTodoCount >= 3 && !explicitTodoDeletes && !force) {
+    const todosReplaced = previousTodoCount > 0 && previousData.todos.every(todo => hasExplicitSelectiveReplace(data, 'todos', todo?.id));
+    if (!grant && incomingTodoCount === 0 && previousTodoCount >= 3 && !explicitTodoDeletes && !todosReplaced && !force) {
       return res.status(409).json({
         error: 'destructive_overwrite_blocked',
         message: 'Refusing to overwrite existing account data with an almost empty payload.',
@@ -982,7 +986,7 @@ async function handleDocumentDelta(req, res) {
     const hasCollections = collections && typeof collections === 'object' && Object.keys(collections).length;
     const hasScalars = scalars && typeof scalars === 'object' && Object.keys(scalars).length;
     if (!hasCollections && !hasScalars) return res.status(400).json({ error: 'empty_patch' });
-    const patch = { collections: hasCollections ? collections : {}, scalars: hasScalars ? scalars : {} };
+    let patch = { collections: hasCollections ? collections : {}, scalars: hasScalars ? scalars : {} };
     // A device with a wrong clock would otherwise lose (or wrongly win) every
     // edit conflict; put its row timestamps on the server clock first.
     const clockSkew = clientClockSkewMs(req.body?.client_now);
@@ -1001,6 +1005,7 @@ async function handleDocumentDelta(req, res) {
         try { previousData = JSON.parse(meta.serialized || 'null'); }
         catch { return res.status(500).json({ error: 'invalid_server_data' }); }
       }
+      patch = withoutStaleDeletes(patch, previousData?._restoredItems);
       let data;
       if (grant) {
         data = applyDocumentPatch(previousData, allowedTeamDocumentPatch(patch, grant));
@@ -1622,6 +1627,25 @@ router.get('/:accountId/versions', auth, (req, res) => {
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
 
+// نسخه ایمنی پیش از «انتقال انتخابی از فایل پشتیبان»؛ منتظر نوبت ساعتی نمی‌ماند.
+router.post('/:accountId/versions', auth, async (req, res) => {
+  try {
+    const targetId = req.params.accountId;
+    if (req.user.id !== targetId && req.user.role !== 'admin') return res.status(403).json({ error: 'forbidden' });
+    const workspace = resolveWorkspace(req, res, targetId);
+    if (!workspace) return;
+    const { storageKey } = workspace;
+    const found = await withPersistLock(storageKey, async () => {
+      const meta = loadWorkspaceMeta(db, storageKey);
+      if (meta) saveCurrentVersionSnapshot(storageKey, meta, { force: true });
+      return !!meta;
+    });
+    if (!found) return res.status(404).json({ error: 'data_not_found' });
+    // اگر آخرین نسخه عین وضعیت فعلی باشد، نسخه تازه‌ای ساخته نمی‌شود و همان برمی‌گردد.
+    res.json({ success: true, version: listVersionSummaries(db, storageKey, 1)[0] || null });
+  } catch(e) { res.status(500).json({ error: e.message }); }
+});
+
 router.post('/:accountId/versions/:versionId/restore', auth, async (req, res) => {
   try {
     const targetId = req.params.accountId;
@@ -1648,7 +1672,9 @@ router.post('/:accountId/versions/:versionId/restore', auth, async (req, res) =>
     await withPersistLock(storageKey, async () => {
       const currentMeta = loadWorkspaceMeta(db, storageKey);
       saveCurrentVersionSnapshot(storageKey, currentMeta, { force: true });
-      restoreInvoiceRows(db, storageKey, loadWorkspaceDocument(db, storageKey)?.data, restored, true);
+      const currentData = loadWorkspaceDocument(db, storageKey)?.data;
+      restoreInvoiceRows(db, storageKey, currentData, restored, true);
+      settleSelectiveImportRestore(currentData, restored);
       savedEtag = (await writeWorkspaceDocumentAsync(db, storageKey, restored, {
         replaceAll: true,
         replaceTodoCollection: true,

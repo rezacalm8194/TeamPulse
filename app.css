@@ -11852,3 +11852,22 @@ tr.is-role-selected > td { background:rgba(124,106,247,.1); }
     display: none;
   }
 }
+
+/* ── انتقال انتخابی از فایل پشتیبان ── */
+.sbi { display: grid; gap: 8px; font-size: 13px; line-height: 1.8; }
+.sbi h4 { margin-block: 8px 0; font-size: 13.5px; }
+.sbi h4 .tag { font-weight: 400; }
+.sbi p { margin: 0; }
+.sbi-intro { color: var(--text2); overflow-wrap: anywhere; }
+.sbi-row, .sbi-mode { border: 1px solid var(--border); border-radius: 10px; background: var(--bg2); padding-block: 8px; padding-inline: 10px; }
+.sbi-row.is-off { opacity: .55; }
+.sbi-row label, .sbi-mode { display: flex; align-items: flex-start; gap: 10px; min-block-size: 32px; cursor: pointer; }
+.sbi-row.is-off label { cursor: default; }
+.sbi input { flex: 0 0 auto; inline-size: 18px; block-size: 18px; margin-block-start: 3px; accent-color: var(--accent); }
+.sbi label span { min-inline-size: 0; }
+.sbi small { display: block; color: var(--text2); font-size: 12px; }
+.sbi-row .sbi-sub { margin-block-start: 6px; padding-inline-start: 28px; }
+.sbi-note { color: var(--text2); font-size: 12px; }
+.sbi-row .sbi-note { padding-inline-start: 28px; }
+.sbi-warn { border: 1px solid var(--amber); border-radius: 10px; padding-block: 8px; padding-inline: 10px; font-size: 12.5px; }
+.sbi-result { margin: 0; padding-inline-start: 18px; }

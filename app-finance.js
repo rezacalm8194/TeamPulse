@@ -9592,3 +9592,630 @@ function printManagerCommandDeck() {
   popup.focus();
   popup.print();
 }
+
+// ── انتقال انتخابی از فایل پشتیبان ─────────────────────────────────────
+// _sbiBuild فقط حساب می‌کند چه چیزی اضافه، عوض یا حذف می‌شود و به _db دست نمی‌زند؛ پیش‌نمایش و ثبت هر دو از همان می‌آیند.
+// ثبت و همگام‌سازی همان مسیر «انتقال از نرم‌افزار قبلی» است (صف ردیف‌ها + _importPushToServer)، نه جایگزینی کل سند.
+const SBI_SECTIONS = [
+  { key: 'catalog', icon: '📦', title: 'کالاها و خدمات', parts: [['package_types', 'مورد']], money: true },
+  { key: 'people', icon: '👥', title: 'مشتریان و تأمین‌کنندگان', parts: [['students', 'نفر'], ['families', 'حساب مشترک']] },
+  { key: 'knowledge', icon: '💡', title: 'مرکز دانش و یادداشت‌ها', parts: [['instructions', 'پوشه و یادداشت'], ['guide_categories', 'دسته راهنما'], ['guide_items', 'راهنما']] },
+  { key: 'settings', icon: '⚙️', title: 'تنظیمات کسب‌وکار و حساب‌های مالی', parts: [['settings', 'تنظیم'], ['financial_accounts', 'حساب مالی']], money: true },
+  { key: 'staff', icon: '🧑‍💼', title: 'پرسنل و نقش‌ها', parts: [['staff', 'نفر'], ['staff_roles', 'نقش']], money: true },
+  { key: 'work', icon: '✅', title: 'کارها، اهداف و عادت‌ها', parts: [['todos', 'کار'], ['goals', 'هدف'], ['habits', 'عادت'], ['habit_logs', 'تیک عادت']] },
+  { key: 'sales', icon: '🛒', title: 'فروش‌ها، فاکتورها و دریافت‌ها', parts: [['packages', 'فروش'], ['invoices', 'فاکتور'], ['payments', 'دریافت'], ['wallet_tx', 'گردش کیف پول']], needs: ['catalog', 'people'], tx: true, money: true },
+  { key: 'costs', icon: '💸', title: 'هزینه‌ها و خریدها', parts: [['expenses', 'هزینه و پرداخت'], ['purchases', 'خرید'], ['expense_reminders', 'هزینه تکراری']], needs: ['catalog', 'people'], tx: true, money: true },
+  { key: 'notes', icon: '📝', title: 'جلسات و یادآوری‌ها', parts: [['sessions', 'جلسه'], ['reminders', 'یادآوری']], needs: ['people'], tx: true, money: true },
+];
+// پدر همیشه پیش از فرزند، تا هنگام بررسی فرزند شناسه تازه پدر معلوم باشد.
+const SBI_ORDER = ['families', 'package_types', 'financial_accounts', 'staff_roles', 'staff', 'students', 'guide_categories', 'guide_items', 'instructions',
+  'goals', 'habits', 'habit_logs', 'todos', 'packages', 'purchases', 'payments', 'invoices', 'expenses', 'wallet_tx', 'sessions', 'reminders', 'expense_reminders'];
+const SBI_REFS = { student_id: 'students', supplier_id: 'students', handoff_supplier_id: 'students', family_id: 'families', type_id: 'package_types',
+  staff_id: 'staff', assignee_id: 'staff', reviewer_id: 'staff', todo_reviewer_id: 'staff', role_id: 'staff_roles', account_id: 'financial_accounts',
+  package_id: 'packages', form_package_id: 'packages', payment_id: 'payments', form_payment_id: 'payments', purchase_id: 'purchases', expense_id: 'expenses',
+  supplier_payment_id: 'expenses', goal_id: 'goals', habit_id: 'habits', reminder_id: 'reminders', session_id: 'sessions', category_id: 'guide_categories',
+  recurrence_parent_id: 'todos', recurring_parent_id: 'todos', parent_todo_id: 'todos', root: 'todos' };
+// ردیفی که این ارجاعش پیدا نشود اصلاً وارد نمی‌شود، تا داده یتیم ساخته نشود.
+const SBI_REQUIRED = { packages: ['student_id'], payments: ['student_id'], wallet_tx: ['student_id'], sessions: ['student_id'], purchases: ['supplier_id'],
+  habit_logs: ['habit_id'], expense_reminders: ['expense_id'], reminders: ['student_id', 'package_id'] };
+// رمز، توکن، شناسه کاربر، اتصال بیرونی و نشانه‌های ورود اکسل هیچ‌وقت کپی نمی‌شوند.
+const SBI_SECRET_KEY = /token|passw|secret|credential|api_?key|refresh|(?:^|_)(?:jwt|otp)|^(?:gcal|gdrive|bale|push)_/i;
+const SBI_DROP_KEYS = new Set(['owner_id', 'user_id', 'owner_account_id', 'account_email', 'assignee_email', 'created_by', 'created_by_name', 'updated_by', 'reviewed_by',
+  'approved_by', 'returned_by', 'completed_by', 'done_by', 'completion_answered_by', 'shared_with', 'sharedWith', 'import_batch', 'import_batch_id', 'import_source',
+  'party_claim_id', 'link_id', 'monthly_id', 'staff_payment_id', 'profile_id', 'source_quote_id', 'converted_invoice_id', 'invoice_id', 'eval_form_id', 'eval_period_id',
+  'case_form_id', 'field_times', 'backup_ref']);
+const SBI_FILE_KEYS = new Set(['attachments', 'receipts', 'report_attachments', 'vision_assets']);
+const SBI_TERMS = ['entitySingular', 'entityPlural', 'sessionSingular', 'sessionPlural'];
+const SBI_META = ['jobId', 'modules', 'automation', 'message_templates', 'voiceGlossary', 'archive_stale_days', 'customer_level_by', 'customer_table_columns', 'tx_columns', 'earner_custom', 'finance_policy'];
+const SBI_RECEIPT = ['store_name', 'phone', 'address', 'footer', 'account_name', 'card', 'iban', 'show_card', 'show_iban'];
+const SBI_NOT_MOVED = { topics: 'موضوع‌های پرونده', key_events: 'رویدادهای مهم', case_forms: 'فرم‌های پرونده', staff_payments: 'پرداخت‌های پرسنل', staff_monthly: 'حقوق ماهانه',
+  staff_adjustments: 'پاداش و جریمه', staff_reminders: 'یادآوری حقوق', loans: 'وام‌ها', account_transfers: 'انتقال بین حساب‌ها', financial_budgets: 'بودجه‌ها', team_members: 'دسترسی هم‌تیمی‌ها' };
+
+// نام مشتری در هر حساب همان واژه خود کاربر است (شاگرد، مراجع، …).
+const _sbiTitle = section => (section.key === 'people' ? `${_entityWordPlain(true)} و تأمین‌کنندگان` : section.title);
+const _sbiRows = (data, key) => (Array.isArray(data?.[key]) ? data[key].filter(row => row && typeof row === 'object' && row.id != null) : []);
+const _sbiBlank = value => value == null || value === '';
+const _sbiFullName = row => _serviceLabelKey([row?.name, row?.lname].filter(Boolean).join(' '));
+const _sbiPhones = row => _tpPhoneCanonical(row?.phone).split('، ').filter(phone => phone.replace(/\D/g, '').length >= 7);
+// نشانه اصل ردیف: ورود دوباره همان فایل، یا فایل پشتیبان خود همین حساب، فروش و دریافت را دو برابر نمی‌کند.
+function _sbiOrigin(row) {
+  if (row.backup_ref) return String(row.backup_ref);
+  if (row.created_at) return row.id + '|' + row.created_at;
+  const when = row.date_jalali || row.start_date || row.date || row.due_date_jalali;
+  return when ? [row.id, when, row.amount ?? row.total_amount ?? row.delta ?? ''].join('|') : '';
+}
+
+// خود سند، یا داخل data، یا خروجی سرور (app_data و workspaces).
+function _sbiReadDocument(raw) {
+  const plain = value => (value && typeof value === 'object' && !Array.isArray(value) ? value : null);
+  const root = plain(raw);
+  const main = Array.isArray(root?.workspaces) ? root.workspaces.find(row => row?.id === 'default') || root.workspaces[0] : null;
+  const known = [...SBI_ORDER, 'team_members'];
+  for (const doc of [root, plain(root?.data), plain(root?.data?.data), plain(root?.app_data), plain(root?.data?.app_data), plain(main?.data)]) {
+    if (!doc || !known.some(key => Array.isArray(doc[key]))) continue;
+    if (known.some(key => doc[key] != null && !Array.isArray(doc[key]))) continue;
+    return doc;
+  }
+  return null;
+}
+
+function _sbiSettingsCount(src) {
+  const meta = src.meta && typeof src.meta === 'object' ? src.meta : {};
+  return (SBI_TERMS.some(key => meta[key] && meta[key] !== DEFAULT_META[key]) ? 1 : 0)
+    + SBI_META.filter(key => !_sbiBlank(meta[key]) && key !== 'archive_stale_days' && key !== 'automation').length
+    + (src.invoice_settings && Object.keys(src.invoice_settings).length ? 1 : 0);
+}
+function _sbiCounts(src) {
+  return Object.fromEntries(SBI_SECTIONS.map(section => [section.key, section.parts.map(([key, label]) =>
+    ({ key, label, n: key === 'settings' ? _sbiSettingsCount(src) : _sbiRows(src, key).length })).filter(part => part.n)]));
+}
+// بخشی که موقع گرفتن پشتیبان روی آن دستگاه باز نشده بود؛ «خالی» نیست، پس در حالت جایگزینی هم چیزی را پاک نمی‌کند.
+function _sbiMissing(src) {
+  if (!Array.isArray(src._loadedParts) || !Array.isArray(src._availableParts)) return new Set();
+  return new Set(SBI_ORDER.filter(key => src._availableParts.includes(key) && !src._loadedParts.includes(key) && !_sbiRows(src, key).length));
+}
+const _sbiCurrency = data => String(data?.meta?.mainCurrency || 'تومان');
+
+// بخش لازم خودکار تیک می‌خورد؛ با برداشتن تیک یک بخش، بخش‌های وابسته به آن هم برداشته می‌شوند.
+function _sbiPick(picked, key, on) {
+  const next = new Set(picked);
+  if (on) [key, ...(SBI_SECTIONS.find(section => section.key === key)?.needs || [])].forEach(item => next.add(item));
+  else {
+    next.delete(key);
+    SBI_SECTIONS.filter(section => section.needs?.includes(key)).forEach(section => next.delete(section.key));
+  }
+  return next;
+}
+
+function _sbiMatcher(key, rows, maps) {
+  const origin = new Map(rows.map(row => [_sbiOrigin(row), row]).filter(([ref]) => ref));
+  const index = (keysOf, list = rows) => {
+    const map = new Map();
+    list.forEach(row => keysOf(row).filter(Boolean).forEach(item => { if (!map.has(item)) map.set(item, row); }));
+    return map;
+  };
+  const by = keysOf => { const map = index(keysOf); return row => keysOf(row).map(item => item && map.get(item)).find(Boolean); };
+  let natural = () => null;
+  if (key === 'package_types') {
+    const code = _catalogCodeIndex(rows), label = by(row => [_serviceMergeKey(row.label)]);
+    natural = row => code(row.sku, row.barcode).item || label(row);
+  } else if (key === 'students' || key === 'staff') {
+    const phone = by(_sbiPhones), name = by(row => [_sbiFullName(row)]);
+    natural = row => phone(row) || name(row);
+  } else if (key === 'families') natural = by(row => [_serviceLabelKey(row.name)]);
+  else if (key === 'staff_roles') natural = by(row => [_serviceMergeKey(row.label)]);
+  else if (key === 'financial_accounts') natural = by(row => [_serviceLabelKey(row.name) && _serviceLabelKey(row.name) + '|' + (row.type || 'other')]);
+  else if (key === 'goals' || key === 'habits') natural = by(row => [_serviceLabelKey(row.title)]);
+  else if (key === 'habit_logs') natural = (row, moved) => rows.find(item => String(item.habit_id) === String(moved.habit_id) && item.date === row.date);
+  else if (key === 'todos') {
+    const same = row => [_serviceLabelKey(row.title), row.date_jalali || row.scheduled_date || '', row.time || '', row.assignee_id ?? ''].join('|');
+    const map = index(row => [row.title && same(row)]);
+    natural = (row, moved) => row.title && map.get(same(moved));
+  } else if (['instructions', 'guide_categories', 'guide_items'].includes(key)) {
+    // پوشه هم‌نام در همان جا یکی است؛ یادداشت فقط وقتی تکراری است که متنش هم یکی باشد.
+    const folder = row => row.type === 'category' || row.type === 'kcategory' || key === 'guide_categories';
+    const same = row => [row.parent_id ?? '', row.category_id ?? '', row.type || '', _serviceLabelKey(row.title || row.name || row.label), folder(row) ? '' : (row.content || '') + '\u001f' + (row.extra_note || '')].join('\u001e');
+    const map = index(row => [row.type === 'kcategory' && row.kcat_key ? 'k|' + row.kcat_key : '', same(row)]);
+    natural = (row, moved) => (row.type === 'kcategory' && row.kcat_key && map.get('k|' + row.kcat_key)) || map.get(same(moved));
+  }
+  return (row, moved) => origin.get(_sbiOrigin(row)) || natural(row, moved) || null;
+}
+
+// پوشه بالاتر پیش از زیرپوشه؛ پدر گمشده یا حلقه یعنی ریشه.
+function _sbiTreeOrder(rows) {
+  const byId = new Map(rows.map(row => [String(row.id), row]));
+  const done = new Set(), out = [];
+  const visit = (row, path) => {
+    const id = String(row.id);
+    if (done.has(id)) return;
+    const parent = byId.get(String(row.parent_id));
+    if (parent && !path.has(String(row.parent_id))) visit(parent, new Set([...path, id]));
+    if (!done.has(id)) { done.add(id); out.push(row); }
+  };
+  rows.forEach(row => visit(row, new Set([String(row.id)])));
+  return out;
+}
+
+function _sbiBuild(src, dst, { sections, mode = 'merge', zeroStock = false, now = new Date().toISOString(), batch = '', nextId, userId = '' }) {
+  const replace = mode === 'replace';
+  const counts = _sbiCounts(src);
+  // بخشی که فقط به‌خاطر وابستگی تیک خورده و در فایل خالی است، در حالت جایگزینی نباید چیزی را پاک کند.
+  const picked = new Set(sections.filter(key => counts[key]?.length));
+  const chosen = new Set(SBI_SECTIONS.filter(section => picked.has(section.key)).flatMap(section => section.parts.map(([key]) => key)));
+  const maps = Object.fromEntries(SBI_ORDER.map(key => [key, new Map()]));
+  const add = {}, update = {}, remove = {}, stock = [], wallet = new Map(), scalars = {};
+  const report = { add: {}, dup: {}, update: {}, remove: {}, kept: {}, orphan: 0, files: 0, finalInvoices: 0, sameName: [] };
+  const count = (group, key, n = 1) => { report[group][key] = (report[group][key] || 0) + n; };
+  const aliases = new Map((Array.isArray(src.service_type_aliases) ? src.service_type_aliases : []).filter(row => row?.merged_into_id != null).map(row => [String(row.id), String(row.merged_into_id)]));
+  const knownFiles = new Set(JSON.stringify(SBI_ORDER.filter(key => ['instructions', 'expenses', 'sessions', 'todos', 'goals'].includes(key)).map(key => dst[key] || [])).match(/"f_[\w-]+"/g) || []);
+  const invoices = new Map(_sbiRows(src, 'invoices').map(row => [String(row.id), row]));
+
+  const lookup = (key, id) => {
+    if (_sbiBlank(id)) return null;
+    let ref = String(id);
+    if (key === 'package_types') for (let i = 0; i < 20 && !maps[key].has(ref) && aliases.has(ref); i++) ref = aliases.get(ref);
+    return maps[key].get(ref) ?? null;
+  };
+  const clean = value => {
+    if (Array.isArray(value)) return value.map(clean);
+    if (!value || typeof value !== 'object') return typeof value === 'string' && /^\/?api\/files\//.test(value) ? '' : value;
+    const out = {};
+    for (const [key, item] of Object.entries(value)) {
+      if (SBI_SECRET_KEY.test(key) || SBI_DROP_KEYS.has(key)) continue;
+      if (SBI_FILE_KEYS.has(key) && Array.isArray(item)) {
+        // خود فایل داخل پشتیبان نیست و حساب دیگر اجازه دیدنش را ندارد؛ فقط آنچه همراه متن آمده می‌ماند.
+        const kept = item.filter(file => file && (/^data:|^https?:/.test(String(file.data || file.src || '')) || knownFiles.has(JSON.stringify(String(file.file_id || file.id || '')))));
+        report.files += item.length - kept.length;
+        out[key] = clean(kept);
+      } else out[key] = SBI_REFS[key] && (typeof item !== 'object' || item === null) ? lookup(SBI_REFS[key], item) : clean(item);
+    }
+    return out;
+  };
+  // فروشِ فاکتور قطعی به شکل فروش معمولی می‌آید: شماره و خود فاکتور قطعی را فقط سرور می‌سازد.
+  const shape = (key, row, id) => {
+    const files = report.files;
+    const out = clean(row);
+    if (id === undefined) report.files = files;
+    if (key === 'instructions' || key === 'guide_categories' || key === 'guide_items') out.parent_id = lookup(key, row.parent_id);
+    if (key === 'instructions' && out.parent_id == null && row.type !== 'kcategory' && !out.staff_id) out.parent_id = publicFolder();
+    if (key === 'instructions' && /@/.test(out.author || '')) out.author = '';
+    if (key === 'package_types') {
+      if (id !== undefined) out.key = 'pt' + id;
+      delete out.stock_qty;
+      if (row.track_stock === true) { out.track_stock_since = now; out.stock_qty = 0; } else delete out.track_stock_since;
+    }
+    if (key === 'todos') {
+      Object.assign(out, { owner_id: userId || 'local-owner', created_by: userId || 'local-owner', created_by_name: '', assignee_email: '', shared_with: [], sync_gcal: false, gcal_event_id: null, gcal_calendar_id: null });
+      if (out.source === 'google_calendar') out.source = '';
+      if (out.assignee_id == null && out.visibility === 'assignee') out.visibility = 'private';
+    }
+    if (key === 'habit_logs' && id !== undefined) out.id = out.habit_id + '__' + out.date;
+    if (['packages', 'payments', 'expenses', 'purchases', 'reminders'].includes(key) && !out.currency) out.currency = _sbiCurrency(src);
+    if (key === 'packages' && row.invoice_id) {
+      const number = invoices.get(String(row.invoice_id))?.number;
+      out.note = [out.note, 'از فاکتور ' + (number || 'قطعی') + ' حساب قبلی'].filter(Boolean).join(' · ');
+    }
+    if (key === 'payments' && Array.isArray(row.allocations)) {
+      delete out.allocations;
+      const invoice = row.allocations.length === 1 ? invoices.get(String(row.allocations[0]?.invoice_id)) : null;
+      const amount = Number(row.cheque?.amount ?? row.amount);
+      if (out.package_id == null && invoice?.package_ids?.length === 1 && Number(row.allocations[0].amount) === amount) out.package_id = lookup('packages', invoice.package_ids[0]);
+    }
+    if (key === 'expenses' && (row.source === 'staff_payment' || (row.source === 'supplier_payment' && out.supplier_id == null))) out.source = '';
+    if (key === 'expenses' && out.source === 'supplier_payment' && out.supplier_payment_id == null && id !== undefined) out.supplier_payment_id = id;
+    if (key === 'expenses' && out.cheque_handoff && out.cheque_handoff.payment_id == null) delete out.cheque_handoff;
+    if (key === 'reminders' && row.cheque_record_id != null) out.cheque_record_id = lookup(row.cheque_collection === 'expenses' ? 'expenses' : 'payments', row.cheque_record_id);
+    if (key === 'invoices') {
+      const text = value => (value == null ? '' : String(value));
+      return { type: 'sale', status: 'draft', student_id: text(out.student_id), date_jalali: out.date_jalali || '', due_date_jalali: out.due_date_jalali || '', currency: out.currency || _sbiCurrency(src),
+        discount: Number(out.discount) || 0, initial_payment: Number(out.initial_payment) || 0, payment_method: out.payment_method || '', ...(out.cheque ? { cheque: out.cheque } : {}),
+        account_id: text(out.account_id), internal_note: out.internal_note || '', description: out.description || '', created_at: row.created_at || now,
+        lines: (out.lines || []).map(line => ({ type_id: text(line.type_id), name: line.name || '', unit_label: line.unit_label || '', unit: line.unit || 'count', quantity: String(line.quantity ?? 1), unit_price: Number(line.unit_price) || 0, discount: Number(line.discount) || 0 })) };
+    }
+    return out;
+  };
+  // صفحه مرکز دانش در ریشه فقط دسته‌ها را نشان می‌دهد؛ پوشه بی‌دسته حساب قدیمی زیر «عمومی» می‌رود تا دیده شود.
+  const publicFolder = () => {
+    const rows = [...(dst.instructions || []), ...(add.instructions || [])].filter(row => row?.type === 'kcategory');
+    return (rows.find(row => row.kcat_key === 'public') || rows[0])?.id ?? null;
+  };
+
+  const todo = [];
+  for (const key of SBI_ORDER) {
+    const target = _sbiRows(dst, key);
+    let rows = _sbiRows(src, key);
+    if (!rows.length) continue;
+    if (['instructions', 'guide_categories', 'guide_items'].includes(key)) rows = _sbiTreeOrder(rows);
+    const match = _sbiMatcher(key, target, maps);
+    const matched = new Set(), used = new Set();
+    for (const row of rows) {
+      if (key === 'invoices' && (row.status === 'final' || row.status === 'void')) { if (chosen.has(key)) report.finalInvoices++; continue; }
+      const lost = (SBI_REQUIRED[key] || []).some(field => !_sbiBlank(row[field]) && lookup(SBI_REFS[field], row[field]) == null)
+        || (key === 'wallet_tx' && _sbiBlank(row.student_id))
+        || (key === 'reminders' && row.cheque_record_id != null && lookup(row.cheque_collection === 'expenses' ? 'expenses' : 'payments', row.cheque_record_id) == null);
+      const old = lost ? null : match(row, shape(key, row));
+      if (old) {
+        maps[key].set(String(row.id), old.id);
+        if (!chosen.has(key)) continue;
+        if (key === 'students') {
+          const mine = _sbiPhones(row), theirs = _sbiPhones(old);
+          if (mine.length && theirs.length && !mine.some(phone => theirs.includes(phone))) report.sameName.push([row.name, row.lname].filter(Boolean).join(' '));
+        }
+        if (!replace || matched.has(String(old.id))) { count('dup', key); continue; }
+        matched.add(String(old.id));
+        todo.push({ key, row, old });
+        continue;
+      }
+      if (!chosen.has(key)) continue;
+      if (lost) { report.orphan++; continue; }
+      if (key === 'habit_logs' && used.has(lookup('habits', row.habit_id) + '|' + row.date)) continue;
+      used.add(key === 'habit_logs' && lookup('habits', row.habit_id) + '|' + row.date);
+      const id = key === 'habit_logs' ? lookup('habits', row.habit_id) + '__' + row.date : key === 'invoices' ? crypto.randomUUID() : nextId(key);
+      maps[key].set(String(row.id), id);
+      const item = { key, row, id };
+      todo.push(item);
+      // پوشه تازه باید همین حالا دیده شود تا زیرپوشه‌ها جایش را پیدا کنند.
+      if (key === 'instructions' && row.type === 'kcategory') (add.instructions ||= []).push(item.made = { id });
+      if (item.made) Object.assign(item.made, { type: 'kcategory', kcat_key: row.kcat_key });
+    }
+  }
+  // دور دوم: همه شناسه‌ها معلوم‌اند و ارجاع‌های رو به جلو (مثل اقدام جلسه به یادآوری) هم درست می‌شوند.
+  for (const { key, row, old, id, made } of todo) {
+    if (old) {
+      const next = { ...old, ...shape(key, row, old.id), id: old.id, updated_at: now };
+      if (old.created_at) next.created_at = old.created_at;
+      if (key === 'package_types') {
+        if (old.track_stock === true) Object.assign(next, { track_stock: true, stock_qty: old.stock_qty, track_stock_since: old.track_stock_since });
+        if (next.track_stock === true) stock.push({ id: old.id, qty: zeroStock ? 0 : _stockQty(row.track_stock === true ? row.stock_qty : old.stock_qty) });
+      }
+      if (key === 'students') Object.assign(next, { wallet: old.wallet, wallet_base: old.wallet_base });
+      (update[key] ||= []).push(next);
+      count('update', key);
+      continue;
+    }
+    const next = { id, ...shape(key, row, id) };
+    if (key !== 'habit_logs') next.id = id;
+    // همه ردیف‌های آمده نشانه دارند تا سرور هنگام برگشت به نسخه قبل، آن‌ها را از دستگاه‌های دیگر هم بردارد.
+    next.backup_ref = _sbiOrigin(row) || batch + '|' + row.id;
+    next.updated_at = now;
+    if (key === 'package_types' && next.track_stock === true && !zeroStock) stock.push({ id, qty: _stockQty(row.stock_qty) });
+    if (key === 'students') {
+      // مانده کیف پول از گردش‌ها ساخته می‌شود؛ بدون بخش فروش‌ها، مانده آزمایشی هم نمی‌آید.
+      const moves = _sbiRows(src, 'wallet_tx').filter(tx => String(tx.student_id) === String(row.id)).reduce((sum, tx) => sum + (Number(tx.delta) || 0), 0);
+      next.wallet_base = chosen.has('wallet_tx') ? Math.round(((Number(row.wallet) || 0) - moves) * 100) / 100 : 0;
+      next.wallet = next.wallet_base;
+    }
+    if (made) Object.assign(made, next);
+    else (add[key] ||= []).push(next);
+    count('add', key);
+  }
+  (add.wallet_tx || []).forEach(tx => wallet.set(String(tx.student_id), (wallet.get(String(tx.student_id)) || 0) + (Number(tx.delta) || 0)));
+  if (chosen.has('financial_accounts')) Object.assign(scalars, _sbiSettings(src, dst, replace, clean));
+  if (chosen.has('students')) for (const key of ['archive_columns', 'archive_categories', 'archive_relationship_statuses']) {
+    const mine = Array.isArray(dst[key]) ? dst[key] : [];
+    const extra = (Array.isArray(src[key]) ? src[key] : []).filter(item => typeof item === 'string' && item && !mine.includes(item));
+    if (extra.length) scalars[key] = [...mine, ...extra];
+  }
+  if (replace) _sbiRemovals(src, dst, { chosen, update, add, remove, wallet, count });
+  return { add, update, remove, stock, wallet, scalars, report, batch };
+}
+
+function _sbiSettings(src, dst, replace, clean) {
+  const from = src.meta && typeof src.meta === 'object' ? src.meta : {}, mine = dst.meta || {}, meta = {}, out = {};
+  if (SBI_TERMS.every(key => from[key]) && (replace || SBI_TERMS.every(key => !mine[key] || mine[key] === DEFAULT_META[key]))) SBI_TERMS.forEach(key => { meta[key] = String(from[key]).slice(0, 60); });
+  for (const key of SBI_META) {
+    if (_sbiBlank(from[key])) continue;
+    const value = clean(from[key]);
+    if (key === 'modules') meta.modules = replace ? { ...mine.modules, ...value } : { ...value, ...mine.modules };
+    else if (key === 'message_templates') {
+      const have = new Set((mine[key] || []).map(row => _serviceLabelKey(row?.title)));
+      const extra = (Array.isArray(value) ? value : []).filter(row => row?.title && row.body && !have.has(_serviceLabelKey(row.title)));
+      if (extra.length) meta[key] = [...(mine[key] || []), ...extra];
+    } else if (key === 'finance_policy') {
+      const policy = sanitizeFinancePolicy(value);
+      if (policy && (replace || !mine[key])) meta[key] = policy;
+    } else if (replace || _sbiBlank(mine[key])) meta[key] = value;
+  }
+  if (Object.keys(meta).some(key => JSON.stringify(meta[key]) !== JSON.stringify(mine[key]))) out.meta = { ...mine, ...meta };
+  // مشخصات فیش یکجا می‌آید یا اصلاً نمی‌آید؛ وگرنه نام یک فروشگاه با شماره کارت دیگری روی فیش می‌نشست.
+  const receipt = Object.fromEntries(SBI_RECEIPT.filter(key => !_sbiBlank(src.invoice_settings?.[key])).map(key => [key, src.invoice_settings[key]]));
+  if (Object.keys(receipt).length && (replace || !Object.keys(dst.invoice_settings || {}).length)) out.invoice_settings = receipt;
+  return out;
+}
+
+// حالت جایگزینی: ردیفی که در فایل نیست حذف می‌شود، مگر بخش دیگری که دست نمی‌خورد به آن وصل باشد یا به فاکتور قطعی تعلق داشته باشد.
+function _sbiRemovals(src, dst, { chosen, update, add, remove, wallet, count }) {
+  const locked = _sbiRows(dst, 'invoices').filter(row => row.status && row.status !== 'draft');
+  const lockedIds = new Set(locked.map(row => String(row.id)));
+  const lockedPackages = new Set(locked.flatMap(row => (row.package_ids || []).map(String)));
+  const gone = Object.fromEntries(SBI_ORDER.map(key => [key, new Set()]));
+  const protect = {
+    invoices: row => lockedIds.has(String(row.id)),
+    packages: row => !!row.invoice_id || lockedPackages.has(String(row.id)),
+    payments: row => lockedPackages.has(String(row.package_id)) || (row.allocations || []).some(part => lockedIds.has(String(part?.invoice_id))),
+    reminders: row => !!row.invoice_id || lockedPackages.has(String(row.package_id)),
+    expenses: row => row.source === 'staff_payment' || row.staff_payment_id != null,
+  };
+  // پوشه‌ای که یادداشت‌های فایل زیرش رفته‌اند می‌ماند.
+  const parents = new Map(_sbiRows(dst, 'instructions').map(row => [String(row.id), row.parent_id]));
+  const holders = new Set();
+  [...(add.instructions || []), ...(update.instructions || [])].forEach(row => {
+    for (let id = row.parent_id; id != null && !holders.has(String(id)); id = parents.get(String(id))) holders.add(String(id));
+  });
+  protect.instructions = row => holders.has(String(row.id));
+  const missing = _sbiMissing(src);
+  const used = target => {
+    const ids = new Set();
+    const read = (value, own) => {
+      if (Array.isArray(value)) return value.forEach(item => read(item, own));
+      if (!value || typeof value !== 'object') return;
+      for (const [field, item] of Object.entries(value)) {
+        if (item && typeof item === 'object') read(item, own);
+        else if (!_sbiBlank(item) && (SBI_REFS[field] === target || (target === 'financial_accounts' && /^(?:from|to)_account_id$/.test(field)))) ids.add(String(item));
+      }
+    };
+    const updated = key => new Map((update[key] || []).map(row => [String(row.id), row]));
+    for (const [key, rows] of Object.entries(dst)) {
+      // فروش فقط با دریافتی که می‌ماند نگه داشته می‌شود؛ یادآوری‌اش پایین‌تر همراهش حذف می‌شود.
+      if (!Array.isArray(rows) || key === target || (target === 'packages' && key !== 'payments') || key === 'stock_moves' || key === 'todo_history' || key === 'service_type_aliases') continue;
+      const fresh = updated(key);
+      rows.forEach(row => { if (row && !gone[key]?.has(String(row.id))) read(fresh.get(String(row.id)) || row); });
+    }
+    if (target === 'students') Object.entries(dst.eval_forms || {}).forEach(([id, forms]) => { if (forms?.length) ids.add(id); });
+    return ids;
+  };
+  // فرزند پیش از پدر: مشتری وقتی حذف می‌شود که هیچ فروش مانده‌ای نداشته باشد.
+  for (const key of [...SBI_ORDER].reverse()) {
+    if (!chosen.has(key) || missing.has(key)) continue;
+    const stay = new Set((update[key] || []).map(row => String(row.id)));
+    const linked = used(key);
+    for (const row of _sbiRows(dst, key)) {
+      const id = String(row.id);
+      if (stay.has(id) || gone[key].has(id)) continue;
+      if (protect[key]?.(row) || linked.has(id)) { count('kept', key); continue; }
+      gone[key].add(id);
+    }
+  }
+  // همان کاری که حذف یک فروش در برنامه می‌کند: یادآوری همان فروش یا چک هم می‌رود.
+  _sbiRows(dst, 'reminders').forEach(row => {
+    if (gone.packages.has(String(row.package_id)) || (row.source === 'cheque_due' && gone[row.cheque_collection]?.has(String(row.cheque_record_id)))) gone.reminders.add(String(row.id));
+  });
+  if (update.reminders) update.reminders = update.reminders.filter(row => !gone.reminders.has(String(row.id)));
+  for (const key of SBI_ORDER) {
+    if (!gone[key].size) continue;
+    remove[key] = _sbiRows(dst, key).filter(row => gone[key].has(String(row.id)));
+    count('remove', key, remove[key].length);
+  }
+  (remove.wallet_tx || []).forEach(tx => wallet.set(String(tx.student_id), (wallet.get(String(tx.student_id)) || 0) - (Number(tx.delta) || 0)));
+}
+
+function _sbiCommit(plan) {
+  const now = new Date().toISOString();
+  for (const key of SBI_ORDER) {
+    const gone = plan.remove[key] || [], fresh = new Map((plan.update[key] || []).map(row => [String(row.id), row]));
+    if (!gone.length && !fresh.size && !plan.add[key]?.length) continue;
+    const ids = new Set(gone.map(row => String(row.id)));
+    if (gone.length) {
+      if (key === 'todos') {
+        _rememberDeletedTodos([...ids]);
+        gone.forEach(row => { if (row.gcal_event_id && _gcal.enabled) _gcal.deleteEvent(row.gcal_event_id, row.gcal_calendar_id); });
+      } else _recordDeletedItems(key, [...ids]);
+      // سرور حذف گروهی بی‌نشانه را «پاک شدن ناگهانی» می‌داند و رد می‌کند؛ این نشانه فقط همین ردیف‌ها را مجاز می‌کند.
+      _recordDeletedItems('selective_replace', [...ids].map(id => key + '|' + id));
+      if (BUSINESS_PAGINATED_KEYS.includes(key)) _enqueueDurableBusinessDeltas(key, gone, 'delete');
+    }
+    _db[key] = (Array.isArray(_db[key]) ? _db[key] : []).filter(row => !ids.has(String(row?.id))).map(row => {
+      const next = fresh.get(String(row?.id));
+      if (!next) return row;
+      if (key === 'students') _stampStudentEdit(next, _studentBeforeEdit(row));
+      return next;
+    }).concat(plan.add[key] || []);
+  }
+  const touched = new Set([...(plan.update.students || []), ...(plan.add.students || [])]);
+  const suppliers = new Set([...(plan.add.purchases || []), ...(plan.add.expenses || [])].map(row => row.supplier_id).filter(id => id != null).map(String));
+  _db.students.forEach(row => {
+    const delta = plan.wallet.get(String(row?.id));
+    const supplier = suppliers.has(String(row?.id)) && !_partyRoles(row).is_supplier;
+    if (!delta && !supplier) return;
+    if (delta) row.wallet = Math.round(((Number(row.wallet) || 0) + delta) * 100) / 100;
+    if (supplier) { const { is_client } = _partyRoles(row); Object.assign(row, { is_supplier: true, is_client }); }
+    row.updated_at = now;
+    touched.add(row);
+  });
+  for (const { id, qty } of plan.stock) {
+    const pt = _db.package_types.find(row => String(row.id) === String(id));
+    if (pt) _recordStockMove(id, _stockQty(qty - _stockQty(pt.stock_qty)), { pt, reason: plan.update.package_types?.some(row => row.id === id) ? 'adjust' : 'opening', ref_type: 'backup_import', ref_id: plan.batch, allowRepeat: true, note: 'موجودی از فایل پشتیبان' });
+  }
+  Object.assign(_db, plan.scalars);
+  _syncTodoIdAllocator(_db);
+  for (const key of BUSINESS_PAGINATED_KEYS) _enqueueDurableBusinessDeltas(key, key === 'students' ? [...touched] : [...(plan.update[key] || []), ...(plan.add[key] || [])]);
+  _invalidateStudentRelIndex();
+}
+
+// ── پنجره انتقال انتخابی ──
+let _sbi = null;
+
+async function openSelectiveBackupImport() {
+  if (_teamAccessSession()) { showToast('این کار فقط برای صاحب حساب است', 'error'); return; }
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.json,.gz,.json.gz,application/json,application/gzip';
+  input.onchange = () => { if (input.files[0]) void _sbiOpenFile(input.files[0]); };
+  input.click();
+}
+
+async function _sbiOpenFile(file) {
+  let src = null;
+  try { src = _sbiReadDocument(JSON.parse(await _readBackupFileText(file))); } catch (e) { /* پیام پایین */ }
+  if (!src) { await tpAlert('این فایل پشتیبان تیم‌پالس نیست یا ناقص است. فایلی را انتخاب کن که با «گرفتن پشتیبان دستی» ساخته شده (‎.json یا ‎.json.gz). چیزی عوض نشد.', { title: 'فایل نامعتبر' }); return; }
+  const counts = _sbiCounts(src);
+  if (!Object.values(counts).some(parts => parts.length)) { await tpAlert('این فایل پشتیبان خالی است و چیزی برای انتقال ندارد.'); return; }
+  const otherMoney = _sbiCurrency(src) !== _sbiCurrency(_db);
+  const picked = new Set(SBI_SECTIONS.filter(section => !section.tx && counts[section.key].length && !(otherMoney && section.money)).map(section => section.key));
+  _sbi = { src, name: file.name, counts, otherMoney, picked, zeroStock: true, mode: 'merge', busy: false };
+  _sbiRender();
+}
+
+function _sbiCountText(parts) {
+  return parts.map(part => `${fa(part.n)} ${part.label}`).join(' · ');
+}
+
+function _sbiRender() {
+  const { src, counts, picked, mode, otherMoney } = _sbi;
+  const need = key => SBI_SECTIONS.filter(section => picked.has(section.key) && section.needs?.includes(key)).map(_sbiTitle);
+  const row = section => {
+    const parts = counts[section.key], blocked = otherMoney && section.money, off = !parts.length || blocked;
+    const forced = need(section.key);
+    return `<div class="sbi-row${off ? ' is-off' : ''}">
+      <label><input type="checkbox" ${picked.has(section.key) && !off ? 'checked' : ''} ${off ? 'disabled' : ''} onchange="_sbiToggle('${section.key}',this.checked)">
+        <span><b>${section.icon} ${escapeHtml(_sbiTitle(section))}</b><small>${blocked && parts.length ? 'واحد پول فایل با این حساب فرق دارد' : parts.length ? _sbiCountText(parts) : 'در این فایل نیست'}</small></span></label>
+      ${forced.length && !off ? `<p class="sbi-note">برای «${forced.join('» و «')}» لازم است. اگر برداری، آن هم برداشته می‌شود.</p>` : ''}
+      ${section.key === 'catalog' && picked.has('catalog') ? `<label class="sbi-sub"><input type="checkbox" ${_sbi.zeroStock ? 'checked' : ''} onchange="_sbiSet('zeroStock',this.checked)"><span>صفر کردن موجودی کالاها هنگام انتقال</span></label>` : ''}
+    </div>`;
+  };
+  const left = Object.entries(SBI_NOT_MOVED).map(([key, label]) => [label, _sbiRows(src, key).length]).filter(([, n]) => n).map(([label, n]) => `${label} (${fa(n)})`);
+  openModal('📦 انتقال انتخابی از فایل پشتیبان', `<div class="sbi">
+    <p class="sbi-intro">فایل <bdi>${escapeHtml(_sbi.name)}</bdi> به «${escapeHtml(META?.appTitle || 'این حساب')}» منتقل می‌شود. هر بخشی را که لازم داری تیک بزن.</p>
+    ${_sbiMissing(src).size ? '<p class="sbi-warn">بعضی بخش‌های این فایل موقع گرفتن پشتیبان هنوز روی آن دستگاه باز نشده بود و در فایل نیست. اگر چیزی کم است، در حساب مبدأ همان بخش را یک بار باز کن و دوباره پشتیبان بگیر.</p>' : ''}
+    ${otherMoney ? `<p class="sbi-warn">واحد پول فایل «${escapeHtml(_sbiCurrency(src))}» و واحد این حساب «${escapeHtml(_sbiCurrency(_db))}» است. برای اینکه مبلغ‌ها اشتباه نشود، بخش‌های پولی بسته شده‌اند.</p>` : ''}
+    <h4>داده‌های پایه</h4>${SBI_SECTIONS.filter(section => !section.tx).map(row).join('')}
+    <h4>تراکنش‌ها و سوابق <span class="tag">معمولاً در حساب تستی نیاز نیست</span></h4>${SBI_SECTIONS.filter(section => section.tx).map(row).join('')}
+    ${picked.has('sales') || picked.has('costs') ? '<p class="sbi-note">فروش و خرید منتقل‌شده موجودی کالاها را کم یا زیاد نمی‌کند. فاکتور قطعی به شکل فروش معمولی می‌آید، چون شماره رسمی فاکتور فقط در همین حساب ساخته می‌شود.</p>' : ''}
+    <h4>روش انتقال</h4>
+    <label class="sbi-mode"><input type="radio" name="sbi-mode" ${mode === 'merge' ? 'checked' : ''} onchange="_sbiSet('mode','merge')"><span><b>ادغام هوشمند</b><small>داده‌های فعلی دست نمی‌خورد. مورد تکراری دوباره ساخته نمی‌شود.</small></span></label>
+    <label class="sbi-mode"><input type="radio" name="sbi-mode" ${mode === 'replace' ? 'checked' : ''} onchange="_sbiSet('mode','replace')"><span><b>جایگزینی بخش‌های انتخاب‌شده</b><small>هر چه در این بخش‌ها داری و در فایل نیست، حذف می‌شود.</small></span></label>
+    ${mode === 'replace' ? '<p class="sbi-warn">⚠️ داده فعلی بخش‌های تیک‌خورده با فایل جایگزین می‌شود. فاکتور قطعی و موردی که بخش دیگری به آن وصل است می‌ماند. بخش‌های بدون تیک عوض نمی‌شوند.</p>' : ''}
+    <p class="sbi-note">رمز، توکن، ایمیل و شماره ورود، دسترسی هم‌تیمی‌ها، فایل‌های پیوست و لوگو و ظاهر فاکتور منتقل نمی‌شود.${left.length ? ` این‌ها هم در فایل هست ولی منتقل نمی‌شود: ${left.join('، ')}.` : ''}</p>
+  </div>`, [
+    { label: 'بررسی و ادامه', cls: 'btn-primary', action: '_sbiReview()' },
+    { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+}
+
+function _sbiRedraw() {
+  const top = document.querySelector('#modal-overlay .modal-body')?.scrollTop || 0;
+  _sbiRender();
+  const body = document.querySelector('#modal-overlay .modal-body');
+  if (body) body.scrollTop = top;
+}
+function _sbiToggle(key, on) {
+  if (!_sbi) return;
+  _sbi.picked = _sbiPick(_sbi.picked, key, on);
+  _sbiRedraw();
+}
+function _sbiSet(key, value) {
+  if (!_sbi) return;
+  _sbi[key] = value;
+  if (key === 'mode') _sbiRedraw();
+}
+
+function _sbiPlan() {
+  const next = {};
+  // شماره کار باید از بالاترین شماره‌ای که سرور دیده بزرگ‌تر باشد، وگرنه سرور آن را تکراری می‌داند.
+  const nextId = key => (next[key] ||= key === 'todos' ? (() => { let id = _allocateTodoId() - 1; return () => { id += 1; return id; }; })() : _idAllocator(key))();
+  return _sbiBuild(_sbi.src, _db, { sections: [..._sbi.picked], mode: _sbi.mode, zeroStock: _sbi.zeroStock, batch: 'sbi' + Date.now().toString(36), nextId, userId: _sbUser?.id || '' });
+}
+
+// تشخیص تکراری فقط وقتی درست است که همه داده حساب روی دستگاه باشد.
+async function _sbiLoadTarget() {
+  const status = await _apiFetch('/api/data/' + encodeURIComponent(_sbUser.id) + '/status' + _workspaceQuery());
+  // حساب تازه‌ای که هنوز چیزی روی سرور ندارد؛ داده‌ای برای رسیدن نیست.
+  if (status.ok && !(await status.json()).etag) return true;
+  await _ensureCompleteBusinessParts(BUSINESS_PAGINATED_KEYS);
+  if (!BUSINESS_PAGINATED_KEYS.every(_businessPartCompleteAndFresh)) return false;
+  if (!await _reloadCompleteTodosFromServer()) return false;
+  if (!await _ensureDocumentParts([...(window._tpAvailableParts || [])].filter(key => key !== '__scalars__' && key !== 'todos'))) return false;
+  for (const key of [...SBI_ORDER, 'stock_moves']) if (key !== 'todos' && !BUSINESS_PAGINATED_KEYS.includes(key) && !await _ensureOptionalPart(key)) return false;
+  return true;
+}
+
+async function _sbiSafetyVersion() {
+  _saveVersion();
+  const res = await _apiFetch('/api/data/' + encodeURIComponent(_sbUser.id) + '/versions' + _workspaceQuery(), { method: 'POST', body: '{}' });
+  const body = await res.json().catch(() => ({}));
+  if (res.ok) return body.version || {};
+  return res.status === 404 && body.error === 'data_not_found' ? {} : null;
+}
+
+function _sbiReportLines(report) {
+  const names = { settings: 'تنظیم' };
+  SBI_SECTIONS.forEach(section => section.parts.forEach(([key, label]) => { names[key] = label; }));
+  Object.assign(names, { package_types: 'کالا و خدمت', students: _entityWordPlain() + ' و تأمین‌کننده', instructions: 'پوشه و یادداشت مرکز دانش', staff: 'پرسنل' });
+  const list = group => SBI_ORDER.filter(key => report[group][key]).map(key => `${fa(report[group][key])} ${names[key]}`).join('، ');
+  const total = group => Object.values(report[group]).reduce((sum, n) => sum + n, 0);
+  return [
+    [list('add'), text => `➕ ${text} اضافه`],
+    [list('update'), text => `✏️ ${text} با فایل به‌روز`],
+    [list('remove'), text => `🗑 ${text} حذف`],
+    [total('dup') && fa(total('dup')), text => `⏭ ${text} مورد تکراری رد`],
+    [total('kept') && list('kept'), text => `🔒 ${text} چون جای دیگری استفاده شده حفظ`],
+  ].filter(([text]) => text).map(([text, line]) => line(text));
+}
+function _sbiExtraLines(report) {
+  return [
+    report.sameName.length && `${fa(report.sameName.length)} نفر هم‌نام ولی با شماره متفاوت؛ یک نفر به حساب می‌آیند: ${report.sameName.slice(0, 5).join('، ')}${report.sameName.length > 5 ? ' و…' : ''}`,
+    report.orphan && `${fa(report.orphan)} ردیف بدون انتقال می‌ماند، چون مشتری یا فروش مربوط به آن در این انتقال نیست`,
+    report.finalInvoices && `${fa(report.finalInvoices)} فاکتور قطعی یا باطل خودش نمی‌آید؛ فروش و دریافت آن به شکل معمولی می‌آید`,
+    report.files && `${fa(report.files)} فایل پیوست داخل پشتیبان نیست و باید دوباره گذاشته شود`,
+  ].filter(Boolean);
+}
+
+async function _sbiReview() {
+  if (!_sbi || _sbi.busy) return;
+  if (!_sbi.picked.size) { showToast('حداقل یک بخش را انتخاب کن', 'warning'); return; }
+  if (!_sbUser || !_sbSession?.token) { showToast('اول وارد حساب شو', 'error'); return; }
+  const job = _sbi, workspace = window._activeDBKey;
+  const stopped = () => _teamAccessSession() || window._activeDBKey !== workspace || _sbi !== job;
+  job.busy = true;
+  try {
+    await _importProgress('در حال خواندن داده‌های فعلی حساب…');
+    let ready = false;
+    try { ready = await _sbiLoadTarget(); } catch (e) { console.warn('[TeamPulse] selective import load failed:', e.message); }
+    _importProgress('');
+    if (!ready) { showToast('برای تشخیص موارد تکراری باید همه داده حساب از سرور برسد؛ اینترنت را بررسی کن. چیزی عوض نشد.', 'error'); return; }
+    if (stopped()) return;
+    const preview = _sbiPlan();
+    const lines = _sbiReportLines(preview.report);
+    if (!Object.keys(preview.add).length && !Object.keys(preview.update).length && !Object.keys(preview.remove).length && !Object.keys(preview.scalars).length) {
+      await tpAlert('چیز تازه‌ای برای انتقال نیست؛ همه موارد انتخاب‌شده از قبل در این حساب هست.'); return;
+    }
+    const extra = _sbiExtraLines(preview.report);
+    const text = (lines.map(line => line + ' می‌شود').join('\n') || 'فقط تنظیمات منتقل می‌شود') + (extra.length ? '\n\n' + extra.join('\n') : '') + '\n\nپیش از ثبت، یک نسخه ایمنی از وضعیت فعلی روی سرور ذخیره می‌شود.';
+    if (!await tpConfirm(text, { title: 'نتیجه انتقال', danger: false, okText: job.mode === 'replace' ? 'ادامه' : 'انتقال بده' }) || stopped()) return;
+    if (job.mode === 'replace') {
+      const removed = Object.values(preview.report.remove).reduce((sum, n) => sum + n, 0);
+      if (!await tpConfirm(`داده فعلی این بخش‌ها جایگزین می‌شود و ${fa(removed)} مورد حذف می‌شود:\n${SBI_SECTIONS.filter(section => job.picked.has(section.key)).map(_sbiTitle).join('، ')}\n\nمطمئنی؟`, { title: '⚠️ تأیید دوم جایگزینی', danger: true, okText: 'بله، جایگزین کن' }) || stopped()) return;
+    }
+    await _importProgress('در حال ذخیره نسخه ایمنی…');
+    // تغییرهای قبلی همین دستگاه هم باید در نسخه ایمنی باشد.
+    let version = null;
+    try { if (await _importPushToServer() && await _sbiLoadTarget()) version = await _sbiSafetyVersion(); } catch (e) { console.warn('[TeamPulse] safety version failed:', e.message); }
+    if (!version || stopped()) { _importProgress(''); showToast('نسخه ایمنی روی سرور ساخته نشد؛ انتقال انجام نشد و چیزی عوض نشد. اینترنت را بررسی کن و دوباره بزن.', 'error'); return; }
+    await _importProgress('در حال ثبت…');
+    const plan = _sbiPlan();
+    // بدون فهرست «چه چیزی روی سرور هست»، فرستادن تفاوت ناقص می‌شود؛ فقط آن وقت سند کامل (با بررسی نسخه) می‌رود.
+    if (!_readServerSyncHashes()?.collections) _forceNextServerSync();
+    _sbiCommit(plan);
+    _save(true, { urgent: true });
+    const sent = await _importPushToServer();
+    _importProgress('');
+    _sbi = null;
+    await _sbiFinish(plan.report, sent, version);
+  } finally {
+    job.busy = false;
+    _importProgress('');
+  }
+}
+
+async function _sbiFinish(report, sent, version) {
+  closeModal();
+  allStudents = await window.api.students.getAll();
+  await reloadAllData();
+  const lines = [..._sbiReportLines(report).map(line => line + ' شد'), ..._sbiExtraLines(report)];
+  const at = version.created_at ? DateService.fromInstantTime(new Date(version.created_at)) : '';
+  openModal(sent ? '✅ انتقال انجام شد' : '⏳ انتقال روی این دستگاه ثبت شد', `<div class="sbi">
+    <ul class="sbi-result">${(lines.length ? lines : ['تنظیمات منتقل شد']).map(line => `<li>${escapeHtml(line)}</li>`).join('')}</ul>
+    ${sent ? '' : '<p class="sbi-warn">هنوز کامل به سرور نرسیده است. با اینترنت وصل، برنامه را باز بگذار تا فرستاده شود.</p>'}
+    <p class="sbi-note">اگر پشیمان شدی، در همین تب از «بازگشت به نسخه‌های قبلی» نسخه سرور${at ? ` ${escapeHtml(at)}` : ' پیش از انتقال'} را انتخاب کن. تغییرهایی که بعد از انتقال ثبت کرده‌ای هم با آن برمی‌گردد.</p>
+  </div>`, [{ label: 'باشه', cls: 'btn-primary', action: 'closeModal()' }]);
+}
