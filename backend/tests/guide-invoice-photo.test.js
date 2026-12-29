@@ -49,12 +49,12 @@ function runtime({ perms = null, modules = {}, image = true, guideOn = true, adm
 const good = data => async () => ({ ok: true, status: 200, body: { invoice: invoice(data) } });
 const bad = (error, status = 502, detail) => async () => ({ ok: false, status, body: { error, detail } });
 
-test('the button needs image reading, the invoices section and the payments permission', () => {
+test('the button needs image reading and at least one supported photo section/permission', () => {
   const hidden = options => runtime(options).elements['tp-guide-attach'].hidden;
   assert.equal(hidden({}), false);
   assert.equal(hidden({ perms: ['payments'] }), false);
   assert.equal(hidden({ image: false }), true);
-  assert.equal(hidden({ modules: { invoices: false } }), true);
+  assert.equal(hidden({ modules: { invoices: false, suppliers: false, dashboard: false } }), true);
   assert.equal(hidden({ perms: ['todolist'] }), true);
 });
 
@@ -166,9 +166,9 @@ test('the assistant fills the invoice form with the same code as the form itself
   assert.equal(JSON.stringify(events[0]), JSON.stringify(['open', '', false, false, '', {}]));
   // unit خالی یعنی اولین پر شدن فرم؛ box یعنی عکس مال همین فرم است.
   assert.deepEqual([events[1][1], events[1][2].unit, events[1][2].box === box, events[2][0], box.hidden], ['rial', '', true, 'draft', false]);
-  const section = guide.split('// ── عکس فاکتور در نوار چت ──')[1].split('// ── دستورها:')[0];
+  const section = guide.split('// ── عکس در نوار چت دستیار هوشمند')[1].split('// ── دستورها:')[0];
   assert.doesNotMatch(section, /saveInvoiceForm|_syncToServer|addInvoiceLine/);
-  assert.equal((ai.match(/عکس خوانده نشد\. کمی بعد امتحان کن یا فاکتور را دستی/g) || []).length, 1);
+  assert.equal((ai.match(/عکس خوانده نشد\. کمی بعد امتحان کن یا دستی وارد کن\./g) || []).length, 1);
 });
 
 test('camera, gallery, paste and drop are wired; the guide and the server prompt know the feature', () => {
