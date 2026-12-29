@@ -8210,7 +8210,7 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
   .invoice-line-row > output { order: 3; flex: 1 0 100%; padding-block-end: 0; margin-block-start: -2px; }
   .invoice-line-row > #invoice-error { order: 4; }
 }
-.invoice-form-modal .modal-actions { flex-wrap: wrap; justify-content: flex-start; align-items: center; gap: 8px; }
+.invoice-form-modal .modal-actions { flex-direction: row; flex-wrap: wrap; justify-content: flex-start; align-items: center; gap: 8px; }
 .invoice-form-modal .modal-actions > output,
 .invoice-form-modal .modal-actions > div,
 .invoice-form-modal .modal-actions > details { order: 0; }
@@ -8341,7 +8341,7 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
   background: rgba(124, 106, 247, .18);
   color: var(--text);
 }
-.invoice-line-prod { display: flex; align-items: center; gap: 6px; }
+.invoice-line-prod { display: flex; flex-direction: row; align-items: center; gap: 6px; }
 .invoice-line-prod > .invoice-lookup { flex: 1 1 auto; min-inline-size: 0; }
 .invoice-line-num {
   display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
