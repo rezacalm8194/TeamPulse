@@ -267,8 +267,11 @@ test('_preferredReceiptMethod adapts to recent payments and financial accounts',
     vm.runInContext(fn(app, '_preferredReceiptMethod'), ctx);
     return ctx._preferredReceiptMethod();
   };
+  // بدون پرداخت و بدون حساب کارت‌خوان ← کارت‌به‌کارت
   assert.equal(run({ payments: [], financial_accounts: [{ id: 1, type: 'bank' }] }), C2C);
+  // بدون پرداخت ولی دارای حساب کارت‌خوان ← کارت‌خوان
   assert.equal(run({ payments: [], financial_accounts: [{ id: 1, type: 'pos' }] }), POS);
+  // بیشترین دریافت‌های اخیر برنده می‌شود
   assert.equal(run({ payments: [{ amount: 100, method: C2C }, { amount: 200, method: C2C }, { amount: 50, method: POS }], financial_accounts: [{ id: 1, type: 'pos' }] }), C2C);
   assert.equal(run({ payments: [{ amount: 100, method: 'نقدی' }, { amount: 200, method: 'نقدی' }], financial_accounts: [] }), 'نقدی');
 });
