@@ -40,6 +40,7 @@ const QUESTIONS = {
   top_customers: ['بهترین مشتری‌هام که بیشترین پول رو برام ساختن کیا بودن', { range: 'all' }],
   top_products: ['پرفروش‌ترین خدمات امسال', { range: 'this_year', metric: 'sales' }],
   account_balances: ['موجودی حساب‌هام چقدره؟', {}],
+  net_worth: ['ارزش خالص کسب‌وکارم چقدره؟', {}],
   monthly_profit: ['سود ماه قبل چقدر شد؟', { range: 'last_month' }],
   low_stock: ['چی داره تموم میشه؟', {}],
   session_notes: ['نکات جلسه آخر با مریم احمدی چی بود؟', { customer_name: 'مریم احمدی', range: 'all' }],

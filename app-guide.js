@@ -242,6 +242,11 @@ const TP_GUIDE = [
     desc: 'در یک نگاه ببین پول تعهدها آماده است، فروش به سربه‌سر می‌رسد و بدون فروش تازه چند ماه دوام می‌آوری.',
     steps: ['در مدیریت مالی، ابزارها را باز کن و اتاق فرمان ۵ عددی مدیر را بزن.', 'اول کارت‌های قرمز را بررسی کن. برای پیگیری، دکمهٔ همان کارت را بزن.', 'برای شریک یا حسابدار، خلاصه را کپی کن یا یک صفحه چاپ بگیر.'],
     go: { page: 'dashboard', run: ['openFinanceTools'], find: 'اتاق فرمان ۵ عددی مدیر', in: '.bottom-sheet' } },
+  { id: 'net-worth', group: 'money', icon: '💎', title: 'دارایی‌ها و ارزش خالص', page: 'dashboard', mod: 'dashboard', keys: 'دارایی ارزش خالص ثروت ملک خودرو طلا سپرده تجهیزات دستگاه بدهی سرمایه',
+    desc: 'ببین کسب‌وکارت چه دارد، چه بدهکار است و ارزش خالصش چقدر است.',
+    steps: ['در «مدیریت مالی» دکمه «ابزارها» و بعد «دارایی‌ها و ارزش خالص» را بزن.', 'حساب‌ها، انبار، چک‌ها، طلب، بدهی و وام‌ها خودکار حساب می‌شود؛ با «مشاهده ←» به همان بخش برو.', 'برای دستگاه، ملک، خودرو، طلا یا سپرده «+ افزودن دارایی» را بزن.', 'هر وقت قیمت عوض شد، کنار همان دارایی «به‌روزرسانی قیمت» را بزن.'],
+    tips: ['دارایی «شخصی» با ارزش خالص کسب‌وکار جمع نمی‌شود؛ در نمای «شخصی» یا «همه» آن را می‌بینی.', 'همکاری که دسترسی «مدیریت مالی» دارد، این بخش و دارایی‌های شخصی را هم می‌بیند.', 'چک در جریان از طلب همان مشتری کم می‌شود تا یک پول دو بار شمرده نشود.', 'اگر از آخرین ارزیابی بیش از ۹۰ روز گذشته باشد، «نیاز به به‌روزرسانی قیمت» می‌آید.'],
+    go: { page: 'dashboard', run: ['openFinanceTools'], find: 'دارایی‌ها و ارزش خالص', in: '.bottom-sheet' } },
   { id: 'cash-forecast', group: 'money', icon: '🔮', title: 'پیش‌بینی نقدینگی و تعهدها', page: 'dashboard', mod: 'dashboard', keys: 'نقدینگی کمبود پول آینده تعهد چک پیش بینی',
     desc: 'ببین در ۷، ۳۰ یا ۹۰ روز آینده برای چک‌ها، خریدها و هزینه‌ها پول کم می‌آید یا نه.',
     steps: ['اول موجودی حساب‌های مالی را وارد کن.', 'در «مدیریت مالی» دکمه «ابزارها» و بعد «پیش‌بینی نقدینگی» را بزن.', 'اولین روز کمبود و مبلغ آن را بالای پنجره ببین.'],
@@ -501,6 +506,7 @@ function _tpLocalReportQuery(text) {
   if (/موجودی(?:حساب|کارت|بانک|صندوق)|چقدر(?:نقد|پولنقد)دارم|(?:بانک|صندوق|حساب|کارت).*چقدر(?:پول|نقد|موجودی)|چقدرپول.*(?:بانک|صندوق|حساب|کارت)/.test(q)) {
     return report('account_balances');
   }
+  if (/ارزشخالص(?!(?:یعنی|چیه|چیست))|(?:کل|جمع|مجموع|همهی?)دارایی|دارایی.*چقدر|چقدر.*دارایی/.test(q)) return report('net_worth');
   if (!product && /سود|زیان/.test(q) && /ماه|سودوزیان|چقدرسود|سودخالص/.test(q)) {
     if (range !== 'all' && range !== 'this_month' && range !== 'last_month') issues.push('range_unsupported');
     return report('monthly_profit', { range: range === 'last_month' ? range : 'this_month' });
@@ -2386,6 +2392,7 @@ const TP_QUERIES = {
     can: p => _tpAnyPerm('payments', 'dashboard', 'families', 'students', 'reminders', 'archive') &&
       (_teamCan('suppliers') || _teamCan('dashboard')) && (p.metric !== 'profit' || _canViewFinanceMargin()) },
   account_balances: { icon: '🏦', name: 'موجودی حساب‌ها', mod: 'dashboard', can: () => _teamPerm('dashboard') },
+  net_worth: { icon: '💎', name: 'ارزش خالص', mod: 'dashboard', can: () => _teamPerm('dashboard') && _canViewFinanceMargin() },
   monthly_profit: { icon: '📈', name: 'سود و زیان ماهانه', mod: 'dashboard', can: () => _teamPerm('dashboard') && _canViewFinanceMargin() },
   low_stock: { icon: '📦', name: 'کالاهای رو به اتمام', mod: 'suppliers', can: () => _teamCan('suppliers') },
   schedule_agenda: { icon: '🗓', name: 'برنامه کارها', mod: 'todolist', can: () => _teamCan('todolist') },
@@ -2559,6 +2566,27 @@ const _TP_QUERY_RUN = {
     return { fresh, plain: true, rows, stats: [{ label: 'جمع نقدینگی حساب‌ها و صندوق', money: new Map([[main, total]]) }],
       notes: rows.length ? [] : ['حساب مالی ثبت نشده است.'], go: ['accounts', 'حساب‌های مالی'],
       say: 'جمع موجودی ' + _numToPersianWords(total) + ' ' + main };
+  },
+
+  async net_worth() {
+    await Promise.all([_tpEnsureChunk('app-extra.js'), _tpEnsureChunk('app-finance.js')]);
+    const documents = ['assets', 'financial_accounts', 'account_transfers', 'loans', 'package_types'];
+    // حسابی که هنوز دارایی یا وامی نداشته، این بخش را روی سرور ندارد؛ این «ناقص» نیست.
+    await _ensureDocumentParts(documents);
+    for (const key of documents) if (!_tpPartLoaded(key)) await _ensureOptionalPart(key);
+    const fresh = await _tpQueryLoad(['students', 'packages', 'payments', 'expenses', 'purchases'], documents);
+    const report = _computeNetWorth('business');
+    const each = key => new Map(report.totals.map(total => [total.currency, total[key]]));
+    const rows = [...['cash', 'stock', 'cheques', 'receivables'].map(key => [NW_LABELS[key][1], key]), ['دارایی‌های ثابت', 'fixed'],
+      ...['payables', 'chequesOut', 'loans'].map(key => [NW_LABELS[key][1], key, 'bad'])]
+      .filter(([, key]) => report.money[key].size).map(([main, key, tone]) => ({ main, side: _nwSum(report, key).join(' + '), tone }));
+    const personal = _computeNetWorth('personal');
+    const notes = _nwNotes(report);
+    if (personal.fixed.length) notes.push(`دارایی‌های شخصی (${_nwSum(personal, 'fixed').join(' و ')}) در این عدد نیست.`);
+    const net = report.totals.filter(total => total.net);
+    return { fresh, plain: true, sub: 'کسب‌وکار، امروز', rows, notes, go: ['assets', 'دارایی‌ها و ارزش خالص'],
+      stats: [{ label: 'ارزش خالص', money: each('net'), tone: net.some(total => total.net < 0) ? 'bad' : 'good' }, { label: 'کل دارایی‌ها', money: each('assets') }, { label: 'کل بدهی‌ها', money: each('debts') }],
+      say: net.length ? 'ارزش خالص کسب‌وکار ' + net.map(total => (total.net < 0 ? 'منفی ' : '') + _numToPersianWords(total.net) + ' ' + total.currency).join(' و ') : 'ارزش خالص کسب‌وکار صفر است' };
   },
 
   async monthly_profit({ range }) {
@@ -3180,6 +3208,7 @@ async function tpGuideQueryGo(index) {
   if (target === 'todos') return _homeNavigate('todolist');
   if (target === 'customers') return _homeNavigate('students');
   if (target === 'accounts') return openFinancialAccounts();
+  if (target === 'assets') return _homeNavigate('assets');
   if (target === 'insights') return openCatalogInsightsModal(turn.query.params.range === 'all' ? 0 : 30);
   if (target === 'stock') {
     await _tpEnsureChunk('app-suppliers.js');

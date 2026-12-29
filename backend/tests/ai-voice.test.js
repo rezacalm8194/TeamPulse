@@ -82,3 +82,10 @@ test('every feature that sends user content asks once first', () => {
   const toggle = app.slice(app.indexOf('function _toggleVoiceInput('), app.indexOf('function _attachVoiceButton('));
   assert.ok(toggle.indexOf('_aiConsent()') > 0 && toggle.indexOf('_aiConsent()') < toggle.indexOf('engine.start('));
 });
+
+test('cleanTranscript repairs glued Latin Persian suffixes without touching standalone English words', () => {
+  const { cleanTranscript } = require('../utils/aiVoice');
+  assert.equal(cleanTranscript('فروش سایت به علی اسرافیلian'), 'فروش سایت به علی اسرافیلیان');
+  assert.equal(cleanTranscript('آقای داداشpour و خانم حسنzadeh'), 'آقای داداشپور و خانم حسنزاده');
+  assert.equal(cleanTranscript('خدمات SEO و Ian و Google'), 'خدمات SEO و Ian و Google');
+});

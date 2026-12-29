@@ -65,3 +65,38 @@ test('new sale modal UI: multi-column chip list, hidden voice toggle fix, and li
   assert.match(cssSrc, /\.np-pay-live\s*\{/);
   assert.match(appSrc, /id="np-pay-live"/);
 });
+
+test('new sale service sorting: best sellers first, then Persian alphabetical', () => {
+  const sortCtx = vm.createContext({
+    _db: {
+      packages: [
+        { type_id: 3 },
+        { type_id: 3 },
+        { type_id: 2, voided: true },
+      ],
+      invoices: [
+        { status: 'final', lines: [{ type_id: 1 }] },
+        { status: 'void', lines: [{ type_id: 2 }, { type_id: 2 }, { type_id: 2 }] },
+      ],
+    },
+    _packageTypesList: () => [
+      { id: 4, label: 'کوچینگ' },
+      { id: 2, label: 'ادیتور' },
+      { id: 1, label: 'سایت' },
+      { id: 3, label: 'متفرقه' },
+    ],
+  });
+  vm.runInContext(fn('_npSortedPackageTypes'), sortCtx);
+  const ordered = Array.from(sortCtx._npSortedPackageTypes(), x => x.label);
+  assert.deepEqual(ordered, ['متفرقه', 'سایت', 'ادیتور', 'کوچینگ']);
+});
+
+test('new sale letter filter: normalizes Persian/Arabic first letters cleanly', () => {
+  const letterCtx = vm.createContext({});
+  vm.runInContext(fn('_npFirstLetter'), letterCtx);
+  assert.equal(letterCtx._npFirstLetter('آرایش'), 'ا');
+  assert.equal(letterCtx._npFirstLetter('ادیتور'), 'ا');
+  assert.equal(letterCtx._npFirstLetter('پشتیبانی سایت'), 'پ');
+  assert.equal(letterCtx._npFirstLetter('كوچينگ'), 'ک');
+  assert.equal(letterCtx._npFirstLetter('seo'), 'S');
+});
