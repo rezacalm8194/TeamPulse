@@ -8210,7 +8210,13 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
   .invoice-line-row > output { order: 3; flex: 1 0 100%; padding-block-end: 0; margin-block-start: -2px; }
   .invoice-line-row > #invoice-error { order: 4; }
 }
-.invoice-form-modal .modal-actions { flex-wrap: wrap; }
+.invoice-form-modal .modal-actions { flex-wrap: wrap; justify-content: flex-start; align-items: center; gap: 8px; }
+.invoice-form-modal .modal-actions > output,
+.invoice-form-modal .modal-actions > div,
+.invoice-form-modal .modal-actions > details { order: 0; }
+.invoice-form-modal .modal-actions > .btn-primary { order: 1; min-inline-size: 8.5rem; font-weight: 700; }
+.invoice-form-modal .modal-actions > .btn-ghost { order: 2; border: 1px solid var(--border2); background: var(--bg2); }
+.invoice-form-modal .modal-actions > .btn-ghost:hover { border-color: var(--accent2); background: var(--bg3); }
 .invoice-form-modal #invoice-total { flex: 1 0 100%; font-weight: 700; }
 .invoice-form-modal #invoice-error { color: var(--red); }
 .invoice-form-modal details > summary { cursor: pointer; margin-block: 8px; }
@@ -8322,6 +8328,28 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
 .invoice-lookup-list [aria-selected="true"], .invoice-lookup-list [role="option"]:hover { background: var(--bg3); }
 .invoice-form-modal .invoice-quick-add { display: inline-flex; align-items: center; flex: 0 0 auto; width: auto; margin-block: 0; white-space: nowrap; }
 .invoice-ai-bar { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; margin-block-end: 8px; }
+.invoice-ai-bar > #invoice-photo > .btn,
+.invoice-ai-bar > #invoice-voice > .btn {
+  border: 1px solid rgba(124, 106, 247, .45);
+  background: rgba(124, 106, 247, .10);
+  color: var(--accent2);
+  font-weight: 600;
+}
+.invoice-ai-bar > #invoice-photo > .btn:hover,
+.invoice-ai-bar > #invoice-voice > .btn:hover {
+  border-color: var(--accent);
+  background: rgba(124, 106, 247, .18);
+  color: var(--text);
+}
+.invoice-line-prod { display: flex; align-items: center; gap: 6px; }
+.invoice-line-prod > .invoice-lookup { flex: 1 1 auto; min-inline-size: 0; }
+.invoice-line-num {
+  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  inline-size: 22px; block-size: 22px; border-radius: 999px;
+  background: rgba(124, 106, 247, .15); color: var(--accent2);
+  font-size: 11px; font-weight: 800; line-height: 1;
+}
+.invoice-pay-hint { margin-inline-start: 4px; align-self: center; }
 .invoice-ai-bar:empty { display: none; }
 .invoice-ai-bar:not(:has(> :not([hidden]))) { display: none; }
 .invoice-form-modal .invoice-ai-bar { margin-block-end: 4px; }
@@ -8349,8 +8377,17 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
 .invoice-pay-grid .is-dimmed:focus-within { opacity: 1; }
 .invoice-pay-grid .cheque-fields { background: var(--bg2); border: 1px solid var(--border); border-radius: 10px; padding-block: 10px; padding-inline: 12px; margin-block-start: 4px; }
 .invoice-disc-label { display: flex; align-items: center; justify-content: space-between; gap: 4px; width: 100%; }
-.invoice-disc-mode { border: 1px solid var(--border2); background: var(--bg3); color: var(--accent2); border-radius: 6px; padding-block: 1px; padding-inline: 6px; font: inherit; font-size: 10.5px; font-weight: 700; cursor: pointer; line-height: 1.4; }
-.invoice-disc-mode[data-discount-mode="percent"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.invoice-disc-mode {
+  display: inline-flex; align-items: center; gap: 2px;
+  border: 1px solid var(--border2); background: var(--bg3); color: var(--text3);
+  border-radius: 7px; padding: 1px; font: inherit; font-size: 10px; font-weight: 700;
+  cursor: pointer; line-height: 1.4;
+}
+.invoice-disc-mode > span { padding-block: 1px; padding-inline: 5px; border-radius: 5px; }
+.invoice-disc-mode[data-discount-mode="amount"] > .is-amt,
+.invoice-disc-mode[data-discount-mode="percent"] > .is-pct {
+  background: var(--accent); color: #fff;
+}
 .invoice-disc-hint { display: block; font-size: 10.5px; color: var(--text2); margin-block-start: 3px; }
 .invoice-disc-hint[hidden] { display: none; }
 .tp-money-words { display: block; font-size: 11px; color: var(--text2); margin-block-start: 4px; line-height: 1.5; }
