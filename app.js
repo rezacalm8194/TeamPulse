@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp9860c4dd8a';
+const TP_ASSET_V = 'tp9813e66630';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpfbe18a666f','app-allocations.js':'tp339563950f','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tp7c5339f7be','app-finance.js':'tp4c60dcfcef','app-guide.js':'tp0d36a0ff6f','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp568e283e28','app-suppliers.js':'tp70d54f4a91','app-todos.js':'tp8b2fe30293','app.css':'tpdaf643bc97','i18n-en.js':'tpd9a54f2f41','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpfbe18a666f','app-allocations.js':'tp339563950f','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tp7c5339f7be','app-finance.js':'tp0b6a68fb7f','app-guide.js':'tp0d36a0ff6f','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp568e283e28','app-suppliers.js':'tp70d54f4a91','app-todos.js':'tp8b2fe30293','app.css':'tpdaf643bc97','i18n-en.js':'tpd9a54f2f41','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -18804,15 +18804,42 @@ async function openInvoiceFromSale() {
   }
 }
 
-// فروش مشتری گذری بدون پرداخت معمولاً یعنی کارت کشیده شده ولی دریافتش ثبت نشده؛ پیش از ذخیره یک بار پرسیده می‌شود.
+// پرکاربردترین روش دریافت همین کسب‌وکار (از روی ۳۰ دریافت اخیر و نوع حساب‌های مالی).
+// اگر کاربر کارت‌خوان نداشته باشد و دریافت کارت‌خوان هم ثبت نکرده باشد، پیش‌فرض «کارت‌به‌کارت» است.
+function _preferredReceiptMethod() {
+  const allowed = ['کارت‌به‌کارت', 'کارت‌خوان', 'نقدی'];
+  const counts = new Map(allowed.map(m => [m, 0]));
+  const recent = (_db?.payments || [])
+    .filter(p => p && !p.deleted_at && !p.voided && Number(p.amount) > 0 && !p.cheque)
+    .slice(-30);
+  for (const p of recent) {
+    const raw = String(p.method || p.payment_method || '').trim();
+    const norm = raw === 'انتقال' || raw === 'انتقال بانکی' ? 'کارت‌به‌کارت'
+      : raw === 'کارت' ? 'کارت‌خوان' : raw;
+    if (counts.has(norm)) counts.set(norm, counts.get(norm) + 1);
+  }
+  let best = '';
+  let max = 0;
+  for (const [m, c] of counts) {
+    if (c > max) { max = c; best = m; }
+  }
+  if (best) return best;
+  const accounts = (_db?.financial_accounts || []).filter(a => a && !a.deleted_at && !a.archived);
+  if (accounts.some(a => a.type === 'pos')) return 'کارت‌خوان';
+  return 'کارت‌به‌کارت';
+}
+
+// فروش مشتری گذری بدون پرداخت معمولاً یعنی همان موقع تسویه شده ولی دریافتش ثبت نشده؛ پیش از ذخیره یک بار پرسیده می‌شود.
 // خروجی: روش پرداخت، «credit» (نسیه)، یا null وقتی پنجره بسته شد و باید به فرم برگشت.
 function _askWalkInSettlement(amountText) {
+  const first = typeof _preferredReceiptMethod === 'function' ? _preferredReceiptMethod() : 'کارت‌به‌کارت';
+  const second = first === 'کارت‌خوان' ? 'کارت‌به‌کارت' : 'کارت‌خوان';
   return _tpDialog({
     title: `مانده این فروش: ${amountText}`,
     message: 'برای مشتری گذری پرداختی وارد نشده — آیا الان تسویه شد؟',
     buttons: [
-      { label: '✓ تسویه با کارت‌خوان', value: 'کارت‌خوان', primary: true },
-      { label: '✓ تسویه با کارت‌به‌کارت', value: 'کارت‌به‌کارت' },
+      { label: `✓ تسویه با ${first}`, value: first, primary: true },
+      { label: `✓ تسویه با ${second}`, value: second },
       { label: 'ثبت بدون دریافت (نسیه)', value: 'credit' },
     ],
     extraClass: 'tp-dialog-menu',
