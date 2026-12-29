@@ -4563,11 +4563,11 @@ function saleStateHtml(sale, { left, pending, late, undecided }) {
   const t = _invoiceText;
   if (left <= 0) return `<span class="invoice-state invoice-state-settled">${t('تسویه', 'Paid')}</span>`;
   if (pending >= left) return `<span class="invoice-state invoice-state-cheque">${t('چک در جریان', 'Pending cheque')}</span>`;
-  const key = _teamPerm('payments') ? _openSaleKey(sale) : '';
+  const key = undecided && _teamPerm('payments') ? _openSaleKey(sale) : '';
   const quickMethod = typeof _preferredReceiptMethod === 'function' ? _preferredReceiptMethod() : 'کارت‌به‌کارت';
   return `${undecided ? `<span class="sale-undecided" title="${t('نه دریافتی دارد، نه چک، نه سررسید', 'No receipt, cheque or due date')}">${t('بلاتکلیف', 'Undecided')}</span> ` : ''}<button type="button" class="sale-receive${late ? ' is-late' : ''}" onclick="openSaleReceipt(${Number(sale.id)})">
     <span>${t('مانده', 'Left')} ${_moneyLabel(left - pending, sale.currency)}</span><b>${t('دریافت', 'Receive')}</b></button>${key
-      ? ` <button type="button" class="sale-quick-settle" onclick="settleOpenSale('${key}','${quickMethod}')">${t(`✓ تسویه ${quickMethod}`, '✓ Quick settle')}</button>` : ''}${pending > 0
+      ? ` <button type="button" class="sale-quick-settle" onclick="settleOpenSale('${key}','${quickMethod}')">${t('⚡ تسویه سریع', '⚡ Quick settle')}</button>` : ''}${pending > 0
       ? ` <small class="receipt-pending">+ ${t('چک در جریان', 'pending cheque')} ${_moneyLabel(pending, sale.currency)}</small>` : ''}`;
 }
 

@@ -8517,8 +8517,8 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
 .sale-receive:hover, .sale-receive:focus-visible { border-color: var(--accent); }
 @media (max-width: 768px) { .sale-receive { min-height: 38px; padding: 4px 14px; font-size: 12px; } }
 .sale-undecided { display: inline-block; padding-block: 2px; padding-inline: 8px; border: 1px dashed var(--amber); border-radius: 999px; color: var(--amber); font-size: 11px; white-space: nowrap; }
-.sale-quick-settle { display: inline-flex; align-items: center; min-height: 30px; padding-block: 3px; padding-inline: 10px; border: 1px solid var(--border2); border-radius: 999px; background: transparent; color: var(--green); font-family: var(--font); font-size: 11.5px; cursor: pointer; white-space: nowrap; }
-.sale-quick-settle:hover, .sale-quick-settle:focus-visible { border-color: var(--green); }
+.sale-quick-settle { display: inline-flex; align-items: center; gap: 4px; min-height: 30px; padding-block: 3px; padding-inline: 10px; border: 1px solid rgba(124, 106, 247, .42); border-radius: 999px; background: rgba(124, 106, 247, .08); color: var(--accent2); font-family: var(--font); font-size: 11.5px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.sale-quick-settle:hover, .sale-quick-settle:focus-visible { border-color: var(--accent); background: rgba(124, 106, 247, .16); color: var(--text); }
 @media (max-width: 768px) { .sale-quick-settle { min-height: 38px; margin-block-start: 5px; padding-inline: 14px; font-size: 12px; } }
 .sales-record { display: flex; gap: 8px; margin-inline-start: auto; }
 .sales-record .btn { min-height: 42px; padding: 0 18px; border-radius: 12px; font-size: 13px; font-weight: 800; white-space: nowrap; justify-content: center; }
