@@ -3434,7 +3434,13 @@ async function openGeneralPaymentModal(chequeOnly = false, prefill = null) {
     ? 'فروش ثبت شد و این چک به همان فروش وصل می‌شود. شناسه صیادی و سررسید را وارد کن (یا با عکس چک / ویس پر کن).'
     : prefill && !prefill.student_id ? 'فرم از روی چک پر شد و هنوز ثبت نشده است. طرف حساب، مبلغ و سررسید را بررسی کن.' : '';
   const photoShortcut = !chequeOnly
-    ? `<button type="button" class="btn btn-ghost btn-sm tp-receipt-photo-btn" id="gp-receipt-photo-btn" hidden onclick="pickReceiptPhotoForModal('gp')">📷 از عکس فیش</button>` : '';
+    ? `<details class="tp-receipt-photo-menu" id="gp-receipt-photo-menu" hidden>
+        <summary class="btn btn-ghost btn-sm tp-receipt-photo-btn" id="gp-receipt-photo-btn">📷 از عکس فیش</summary>
+        <div class="tp-receipt-photo-drop" role="menu">
+          <button type="button" role="menuitem" class="btn btn-ghost btn-sm" onclick="pickReceiptPhotoForModal('gp', true)">📷 گرفتن عکس با دوربین</button>
+          <button type="button" role="menuitem" class="btn btn-ghost btn-sm" onclick="pickReceiptPhotoForModal('gp', false)">🖼 انتخاب از گالری / فایل</button>
+        </div>
+      </details>` : '';
   const smsShortcut = !chequeOnly && (typeof _teamCan !== 'function' || _teamCan('payments') || _teamCan('dashboard'))
     ? `<button type="button" class="btn btn-ghost btn-sm tp-receipt-sms-btn" onclick="openBankSms()">📩 از پیامک بانک</button>` : '';
   const quickShortcuts = (photoShortcut || smsShortcut)
