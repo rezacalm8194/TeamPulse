@@ -4230,7 +4230,11 @@ function _openSaleTitle(state) {
 
 function _openSaleRowHtml(state) {
   const invoicesOn = !state.invoiceId || _moduleEnabled('invoices');
-  const settle = _OPEN_SALE_METHODS.map(method =>
+  const preferred = typeof _preferredReceiptMethod === 'function' ? _preferredReceiptMethod() : '';
+  const ordered = preferred && _OPEN_SALE_METHODS.includes(preferred)
+    ? [preferred, ..._OPEN_SALE_METHODS.filter(m => m !== preferred)]
+    : _OPEN_SALE_METHODS;
+  const settle = ordered.map(method =>
     `<button type="button" class="btn btn-ghost btn-sm dreg-open-pay" onclick="settleOpenSale('${state.key}','${method}','register')">✓ ${method}</button>`).join('');
   return `<div class="dreg-open-row${state.due ? ' has-due' : ''}">
     <div class="dreg-open-head">
@@ -4298,9 +4302,24 @@ async function settleOpenSale(key, method, from = 'list') {
     const today = formatJalali(...todayJalali());
     const date = _jalaliKey(state.date) && _jalaliKey(state.date) <= _jalaliKey(today) ? state.date : today;
     const amount = `${fmt(state.need)} ${state.currency}`;
-    // در فهرست، فروش می‌تواند قدیمی باشد؛ تاریخ دریافت پیش از ثبت گفته می‌شود.
-    if (from === 'list' && !await tpConfirm(`دریافت کامل ${amount} از «${_openSaleCustomer(state)}» با ${method}، به تاریخ همان فروش (${DateService.disp(date)}) ثبت شود؟ اگر پول امروز رسیده، «دریافت» را بزن.`,
-      { danger: false, okText: 'ثبت دریافت' })) return;
+    // در فهرست، فروش می‌تواند قدیمی باشد؛ تاریخ دریافت پیش از ثبت گفته می‌شود و کاربر می‌تواند روش دیگری انتخاب کند.
+    if (from === 'list') {
+      if (typeof _tpDialog === 'function') {
+        const others = _OPEN_SALE_METHODS.filter(m => m !== method);
+        const picked = await _tpDialog({
+          title: `تسویه کامل ${amount}`,
+          message: `دریافت کامل از «${_openSaleCustomer(state)}» به تاریخ همان فروش (${DateService.disp(date)}) ثبت شود؟ اگر پول امروز رسیده، «دریافت» را بزن.`,
+          buttons: [
+            { label: `✓ ثبت با ${method}`, value: method, primary: true },
+            ...others.map(m => ({ label: `ثبت با ${m}`, value: m })),
+          ],
+          extraClass: 'tp-dialog-menu',
+        });
+        if (!picked || !_OPEN_SALE_METHODS.includes(picked)) return;
+        method = picked;
+      } else if (!await tpConfirm(`دریافت کامل ${amount} از «${_openSaleCustomer(state)}» با ${method}، به تاریخ همان فروش (${DateService.disp(date)}) ثبت شود؟ اگر پول امروز رسیده، «دریافت» را بزن.`,
+        { danger: false, okText: 'ثبت دریافت' })) return;
+    }
     const accountId = _pickDefaultFinancialAccountId(method, state.currency) || null;
     const reminders = (_db.reminders || []).filter(row => String(row.student_id) === String(state.student_id)).map(row => ({ row, before: { ...row } }));
     const dues = state.members.map(row => ({ row, before: row.payment_due_date }));
@@ -4545,9 +4564,10 @@ function saleStateHtml(sale, { left, pending, late, undecided }) {
   if (left <= 0) return `<span class="invoice-state invoice-state-settled">${t('تسویه', 'Paid')}</span>`;
   if (pending >= left) return `<span class="invoice-state invoice-state-cheque">${t('چک در جریان', 'Pending cheque')}</span>`;
   const key = _teamPerm('payments') ? _openSaleKey(sale) : '';
+  const quickMethod = typeof _preferredReceiptMethod === 'function' ? _preferredReceiptMethod() : 'کارت‌به‌کارت';
   return `${undecided ? `<span class="sale-undecided" title="${t('نه دریافتی دارد، نه چک، نه سررسید', 'No receipt, cheque or due date')}">${t('بلاتکلیف', 'Undecided')}</span> ` : ''}<button type="button" class="sale-receive${late ? ' is-late' : ''}" onclick="openSaleReceipt(${Number(sale.id)})">
     <span>${t('مانده', 'Left')} ${_moneyLabel(left - pending, sale.currency)}</span><b>${t('دریافت', 'Receive')}</b></button>${key
-      ? ` <button type="button" class="sale-quick-settle" onclick="settleOpenSale('${key}','کارت‌خوان')">${t('✓ تسویه کارت‌خوان', '✓ Paid by POS')}</button>` : ''}${pending > 0
+      ? ` <button type="button" class="sale-quick-settle" onclick="settleOpenSale('${key}','${quickMethod}')">${t(`✓ تسویه ${quickMethod}`, '✓ Quick settle')}</button>` : ''}${pending > 0
       ? ` <small class="receipt-pending">+ ${t('چک در جریان', 'pending cheque')} ${_moneyLabel(pending, sale.currency)}</small>` : ''}`;
 }
 
