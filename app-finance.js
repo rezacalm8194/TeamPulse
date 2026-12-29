@@ -4783,7 +4783,8 @@ function salesHeaderHtml(view, { search = '', filters = '', sums = '' } = {}) {
       ${tab('sales', t('فروش تکی', 'Single sales'))}${tab('invoices', t('فاکتورها', 'Invoices'))}
     </div>` : `<span class="title">${t('فروش‌ها', 'Sales')}</span>`,
     placeholder: view === 'invoices' ? t('نام مشتری، شماره یا کالا', 'Customer, number or product') : t('نام مشتری، کالا، بارکد یا شماره فیش', 'Customer, product, barcode or receipt #'),
-    tools: `<button class="btn btn-ghost btn-sm sales-catalog" type="button" onclick="openServiceProductsCatalog()">${t('کالاها و خدمات', 'Goods and services')}</button>` });
+    tools: `<button class="btn btn-ghost btn-sm sales-catalog" type="button" onclick="openServiceProductsCatalog()">${t('کالاها و خدمات', 'Goods and services')}</button>${
+      view === 'sales' && _teamPerm('payments') ? `<button class="btn btn-ghost btn-sm sales-returns" type="button" onclick="openSaleReturns()">${t('↩ مرجوعی‌ها', '↩ Returns')}</button>` : ''}` });
 }
 
 // Only «settled» receipts are money in hand; a cheque counts after it clears.
