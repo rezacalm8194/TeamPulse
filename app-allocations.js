@@ -31,6 +31,7 @@ function paymentInvoiceShare(payment, invoice) {
 function invoiceReturnState(invoice) {
   const lines = (invoice?.lines || []).map(line => ({ sold: Math.round((Number(line.quantity) || 0) * 1000), returned: 0, amount: 0 }));
   for (const entry of invoice?.returns || []) {
+    if (entry.cancelled_at) continue; // مرجوعیِ لغوشده فقط در تاریخچه می‌ماند
     for (const row of entry.lines || []) {
       const line = lines[row.line];
       if (!line) continue;
@@ -52,7 +53,7 @@ function invoiceReturnAmount(line, state, quantity) {
 
 // بخشی از مرجوعی‌ها که از مانده خود فاکتور کم شده؛ اعتبار و عودت وجه در آن نیست.
 function invoiceReturnedCredit(invoice) {
-  return (invoice?.returns || []).reduce((sum, entry) => sum + (Number(entry.deducted) || 0), 0);
+  return (invoice?.returns || []).reduce((sum, entry) => entry.cancelled_at ? sum : sum + (Number(entry.deducted) || 0), 0);
 }
 
 function detachPaymentInvoice(payment, invoice) {

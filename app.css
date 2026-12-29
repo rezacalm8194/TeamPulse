@@ -10730,6 +10730,9 @@ button.cheque-kpi-card:hover { border-color: var(--accent2); background: var(--b
 .inv-return-mark { display: block; color: var(--amber); }
 .inv-return-entry { padding-block-end: .4rem; }
 .inv-return-entry > small { display: block; font-size: .74rem; color: var(--text2); line-height: 1.8; }
+.inv-return-entry.is-cancelled { opacity: .65; }
+.inv-return-entry.is-cancelled .detail-row > span:last-child, .inv-return-entry.is-cancelled > small { text-decoration: line-through; }
+.inv-return-entry > .btn { margin-block-start: .3rem; }
 .detail-row.is-return { color: var(--amber); }
 .sale-ret-modes { display: flex; flex-direction: column; gap: .45rem; }
 .sale-ret-mode { display: flex; align-items: flex-start; gap: .55rem; padding-block: .55rem; padding-inline: .7rem; border-radius: 10px; border: 1px solid var(--border); background: var(--bg2); cursor: pointer; transition: border-color .15s, background .15s; }

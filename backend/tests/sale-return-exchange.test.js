@@ -46,10 +46,10 @@ test('_computeSaleReturnPlan calculates full and partial return amounts and quan
 
 test('saveSaleReturn handles exchange (opens new sale), refund (negative payment on account), and partial return (updates package)', async () => {
   const log = [];
-  const makeCtx = ({ pkg, qty, mode, accountId = '10', method = 'کارت‌به‌کارت' }) => {
+  const makeCtx = ({ pkg, qty, mode, accountId = '10', method = 'کارت‌به‌کارت', staff = false }) => {
     const db = { packages: [pkg], package_types: [{ id: 5, label: 'کمربند ایمنی دو قلاب', track_stock: true }] };
     const ctx = vm.createContext({
-      _db: db,
+      _db: db, _teamAccessSession: () => staff ? { permissions: ['payments'] } : null,
       allStudents: [],
       currentPage: 'payments',
       window: {
@@ -87,6 +87,7 @@ test('saveSaleReturn handles exchange (opens new sale), refund (negative payment
       openNewPurchase: async (sid, preset) => log.push(['openNewPurchase', sid, preset.note]),
     });
     vm.runInContext([
+      extractFn(appSrc, '_canRefundMoney'),
       extractFn(appSrc, '_computeSaleReturnPlan'),
       extractFn(appSrc, 'saveSaleReturn'),
     ].join('\n'), ctx);
@@ -108,6 +109,17 @@ test('saveSaleReturn handles exchange (opens new sale), refund (negative payment
   assert.deepEqual(log[0], ['updatePkg', 102, 2, 800000]);
   assert.deepEqual(log[1], ['addPay', 9, -400000, '10', 'نقدی']);
   assert.equal(log.some(r => r[0] === 'openNewPurchase'), false);
+
+  // 3) پس دادن پول فقط با مدیر است: برای همکار هیچ چیز عوض نمی‌شود، ولی بستانکاری مجاز است
+  const pkg = () => ({ id: 103, student_id: 9, type_id: 5, quantity: 3, unit_price: 400000, total_amount: 1200000 });
+  log.length = 0;
+  await makeCtx({ pkg: pkg(), qty: 1, mode: 'refund', staff: true }).saveSaleReturn(103);
+  assert.deepEqual(log, [['toast', 'error', 'پس دادن پول به مشتری فقط با مدیر است']]);
+  log.length = 0;
+  await makeCtx({ pkg: pkg(), qty: 1, mode: 'credit', staff: true }).saveSaleReturn(103);
+  assert.deepEqual([log[0], log.some(r => r[0] === 'addPay')], [['updatePkg', 103, 2, 800000], false]);
+  const form = extractFn(appSrc, 'openSaleReturnModal');
+  assert.match(form, /\$\{_canRefundMoney\(\) \? `<label class="sale-ret-mode">\s*<input type="radio" name="ret-mode" value="refund"/);
 });
 
 test('sale return/exchange entry points and logical CSS are wired', () => {

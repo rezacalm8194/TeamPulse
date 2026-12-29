@@ -164,7 +164,7 @@ test('frontend _matchInvoiceProfileForCustomer auto-selects by customer category
   assert.equal(ctx._matchInvoiceProfileForCustomer(1, profiles), 'default');
   assert.equal(ctx._matchInvoiceProfileForCustomer(3, profiles), 'default');
 
-  assert.match(dataRoute, /\['quote', 'final', 'set-due', 'return', 'logo', 'profiles'\]\.includes\(action\)/);
+  assert.match(dataRoute, /\['quote', 'final', 'set-due', 'return', 'cancel-return', 'logo', 'profiles'\]\.includes\(action\)/);
 });
 
 test('partner pricing falls back to retail when unset, resolves by profile/category, and maps Excel partner price column', () => {

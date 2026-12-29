@@ -146,10 +146,14 @@ function recordInvoiceReturn(data, invoice, entry) {
   });
 }
 
+function undoInvoiceReturn(data, invoice, entry) {
+  return syncStockForRef(data, 'invoice_return', entry.id, [], { reason: 'void_return', note: 'لغو مرجوعی فاکتور ' + invoice.number });
+}
+
 function recordTeamInvoice(data, invoice) {
   return syncStockForRef(data, 'invoice', invoice.id, linesFromInvoice(invoice), {
     date_jalali: invoice.date_jalali, refCreatedAt: invoice.finalized_at || invoice.created_at,
   });
 }
 
-module.exports = { syncStockForRef, recordTeamSales, reconcileOwnerStock, recordTeamInvoice, recordInvoiceReturn, linesFromPackage, linesFromInvoice };
+module.exports = { syncStockForRef, recordTeamSales, reconcileOwnerStock, recordTeamInvoice, recordInvoiceReturn, undoInvoiceReturn, linesFromPackage, linesFromInvoice };

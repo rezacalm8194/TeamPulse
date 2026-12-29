@@ -1073,13 +1073,13 @@ router.post('/:accountId/invoice-actions', auth, async (req, res) => {
   const isOwner = req.user.id === targetId;
   if (!isOwner) {
     const grant = getTeamGrant(req, targetId, workspace.workspaceId);
-    if (!['quote', 'final', 'set-due', 'return', 'logo', 'profiles'].includes(action) || !grant || !teamWritableCollections(grant.permissions).includes('invoices')) {
+    if (!['quote', 'final', 'set-due', 'return', 'cancel-return', 'logo', 'profiles'].includes(action) || !grant || !teamWritableCollections(grant.permissions).includes('invoices')) {
       return res.status(403).json({ error: 'forbidden' });
     }
   }
   try {
     const result = await withPersistLock(workspace.storageKey, () =>
-      transactInvoice(db, workspace.storageKey, req.user.id, action, req.body, { recordStock: !isOwner }));
+      transactInvoice(db, workspace.storageKey, req.user.id, action, req.body, { recordStock: !isOwner, canRefund: isOwner })); // پول پس دادن فقط با مدیر
     // A teammate may have finalized this invoice: the owner's app needs those stock moves
     // before it records or reverses anything for it.
     const stockRefInvoice = result.invoice || result.deleted_invoice;

@@ -5,7 +5,7 @@ const { paymentAllocationParts, paymentInvoiceShare, detachPaymentInvoice, invoi
 const { randomUUID, createHash } = require('node:crypto');
 const { loadWorkspaceDocument, writeWorkspaceDocument } = require('./documentStore');
 const { upsertRows, deleteRows } = require('./businessStore');
-const { recordTeamInvoice, recordInvoiceReturn } = require('./stockLedger');
+const { recordTeamInvoice, recordInvoiceReturn, undoInvoiceReturn } = require('./stockLedger');
 
 function invalid(code, status = 400) {
   throw Object.assign(new Error(code), { status });
@@ -377,10 +377,41 @@ function returnInvoiceLines(db, storageKey, data, invoice, input, actorId, now) 
   const reminder = (data.reminders || []).find(row => sameId(row.invoice_id, invoice.id) && !row.done);
   if (reminder && !invoiceBalance(data, invoice, main).owed) {
     Object.assign(reminder, { done: true, updated_at: now });
+    entry.closed_reminder = true;
     upsertRows(db, storageKey, 'reminders', [reminder], options);
   }
   upsertRows(db, storageKey, 'packages', packages, options);
   if (refund) upsertRows(db, storageKey, 'payments', [refund], options);
+  upsertRows(db, storageKey, 'invoices', [invoice], options);
+  const { etag } = writeWorkspaceDocument(db, storageKey, data);
+  return { invoice, return: entry, etag, nextIds: data._nextId };
+}
+
+// لغو مرجوعیِ اشتباه: ردیف‌های مرجوعی، عودت وجه و حرکت انبارش با هم برمی‌گردند؛ خود سند با تاریخ لغو در تاریخچه فاکتور می‌ماند.
+function cancelInvoiceReturn(db, storageKey, data, invoice, input, actorId, now, canRefund) {
+  const entry = (invoice.returns || []).find(row => row.id === input.return_id);
+  if (!entry) invalid('invoice_return_not_found', 404);
+  if (entry.cancelled_at) return { invoice, return: entry };
+  if (entry.refunded && !canRefund) invalid('invoice_refund_owner_only', 403);
+  const mine = row => sameId(row.invoice_id, invoice.id) && row.invoice_return_id === entry.id;
+  data._deletedItems ||= {};
+  for (const key of ['packages', 'payments']) {
+    const ids = (data[key] || []).filter(mine).map(row => row.id);
+    if (!ids.length) continue;
+    data._deletedItems[key] ||= {};
+    for (const id of ids) data._deletedItems[key][id] = now;
+    data[key] = data[key].filter(row => !mine(row));
+    deleteRows(db, storageKey, key, ids);
+  }
+  Object.assign(entry, { cancelled_at: now, cancelled_by: actorId });
+  invoice.updated_at = now;
+  undoInvoiceReturn(data, invoice, entry);
+  const options = { authoritative: true };
+  const reminder = entry.closed_reminder && (data.reminders || []).find(row => sameId(row.invoice_id, invoice.id) && row.done);
+  if (reminder && invoiceBalance(data, invoice, data.meta?.mainCurrency || 'تومان').owed) {
+    Object.assign(reminder, { done: false, notified_levels: [], updated_at: now });
+    upsertRows(db, storageKey, 'reminders', [reminder], options);
+  }
   upsertRows(db, storageKey, 'invoices', [invoice], options);
   const { etag } = writeWorkspaceDocument(db, storageKey, data);
   return { invoice, return: entry, etag, nextIds: data._nextId };
@@ -604,7 +635,7 @@ function resolveInvoiceProfileBranding(db, storageKey, profileId) {
   return { branding: snap, profile_id: 'default', profile_label: String(root.profile_label || '') };
 }
 
-function transactInvoice(db, storageKey, actorId, action, input, { recordStock = false } = {}) {
+function transactInvoice(db, storageKey, actorId, action, input, { recordStock = false, canRefund = true } = {}) {
   ensureInvoiceSchema(db);
   return db.transaction(() => {
     const data = loadWorkspaceDocument(db, storageKey)?.data;
@@ -693,7 +724,12 @@ function transactInvoice(db, storageKey, actorId, action, input, { recordStock =
     }
     if (action === 'return') {
       if (existing?.status !== 'final') invalid('invoice_not_final', 409);
+      if (input.settlement === 'refund' && !canRefund) invalid('invoice_refund_owner_only', 403);
       return returnInvoiceLines(db, storageKey, data, existing, input, actorId, now);
+    }
+    if (action === 'cancel-return') {
+      if (existing?.status !== 'final') invalid('invoice_not_final', 409);
+      return cancelInvoiceReturn(db, storageKey, data, existing, input, actorId, now, canRefund);
     }
     // سررسید فاکتور قطعی فقط وقتی خالی است پر می‌شود («نسیه است» در بستن صندوق)؛ باقی فاکتور عوض نمی‌شود.
     if (action === 'set-due') {

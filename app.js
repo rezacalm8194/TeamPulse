@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp09a45bbb37';
+const TP_ASSET_V = 'tp517355ad81';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpfbe18a666f','app-allocations.js':'tp3bef82f0df','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tp85eb2240d8','app-finance.js':'tp4c60dcfcef','app-guide.js':'tp0dc85dce93','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp568e283e28','app-suppliers.js':'tp70d54f4a91','app-todos.js':'tp8b2fe30293','app.css':'tp511751dce8','i18n-en.js':'tpd9a54f2f41','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpfbe18a666f','app-allocations.js':'tp339563950f','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tp85eb2240d8','app-finance.js':'tp4c60dcfcef','app-guide.js':'tpdb317d6b7c','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp568e283e28','app-suppliers.js':'tp70d54f4a91','app-todos.js':'tp8b2fe30293','app.css':'tpfb190ce4a2','i18n-en.js':'tpd9a54f2f41','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -48379,6 +48379,8 @@ function _invoiceError(error) {
     invalid_invoice_quantity: t('تعداد مرجوعی معتبر نیست.', 'Check the return quantity.'),
     invoice_return_no_balance: t('این فاکتور دیگر مانده‌ای ندارد؛ بستانکاری یا عودت وجه را انتخاب کنید.', 'This invoice has no balance left. Choose credit or refund.'),
     invoice_refund_exceeds_receipts: t('از این مشتری به این اندازه پول دریافت نشده؛ عودت وجه ممکن نیست.', 'This is more than what was received from the customer.'),
+    invoice_refund_owner_only: t('پس دادن پول به مشتری و لغو آن فقط با مدیر است.', 'Only the owner can refund money or cancel a refund.'),
+    invoice_return_not_found: t('این مرجوعی پیدا نشد؛ فاکتور را دوباره باز کنید.', 'Return not found. Reopen the invoice.'),
     invoice_not_final: t('این فاکتور دیگر قطعی نیست.', 'This invoice is no longer final.'),
     invoice_due_already_set: t('این فاکتور از قبل سررسید دارد.', 'This invoice already has a due date.'),
     forbidden: t('دسترسی ندارید.', 'Access denied.'),
@@ -48404,6 +48406,20 @@ function _undoInvoiceReturnStock(invoice, note) {
   return (invoice.returns || []).flatMap(row => _stockSyncRef('invoice_return', row.id, [], { reason: 'adjust', note: `${note} · برگشت مرجوعی قبلی`, warn: false }));
 }
 
+// ردیف‌های مرجوعیِ لغوشده از این دستگاه هم برداشته می‌شوند تا همگام‌سازی بعدی آن‌ها را برنگرداند.
+function _dropCancelledReturnRows(invoice) {
+  const cancelled = new Map((invoice.returns || []).filter(row => row.cancelled_at).map(row => [row.id, row.cancelled_at]));
+  if (!cancelled.size) return;
+  _db._deletedItems ||= {};
+  for (const key of ['packages', 'payments']) {
+    const gone = (_db[key] || []).filter(row => row.invoice_id === invoice.id && cancelled.has(row.invoice_return_id));
+    if (!gone.length) continue;
+    _db._deletedItems[key] ||= {};
+    for (const row of gone) _db._deletedItems[key][String(row.id)] = cancelled.get(row.invoice_return_id);
+    _db[key] = _db[key].filter(row => !gone.includes(row));
+  }
+}
+
 async function _acceptInvoiceAction(result) {
   const invoice = result.invoice;
   if (!invoice) return;
@@ -48421,6 +48437,7 @@ async function _acceptInvoiceAction(result) {
     _db.packages = (_db.packages || []).filter(row => !ids.has(String(row.id)));
     for (const row of _db.payments || []) detachPaymentInvoice(row, invoice);
   }
+  _dropCancelledReturnRows(invoice);
   // اگر همکار این فاکتور را قطعی کرده، حرکت‌هایش را سرور ثبت کرده و شاید هنوز به این دستگاه نرسیده باشد.
   if (_stockWritable() && result.stock_moves?.length) {
     _db.stock_moves = _mergeIdList(_db.stock_moves, result.stock_moves);
@@ -48744,11 +48761,13 @@ function _invoiceReturnsHtml(invoice) {
     row.credited > 0 && `${money(row.credited)} ${t('بستانکاری مشتری', 'customer credit')}`,
     row.refunded > 0 && `${money(row.refunded)} ${t('به مشتری عودت شد', 'refunded')}`,
   ].filter(Boolean).join(' · ');
+  const canCancel = row => invoice.status === 'final' && !row.cancelled_at && _teamPerm('payments') && (!row.refunded || _canRefundMoney()) && /^[\w-]+$/.test(row.id);
   return `<div class="detail-section inv-returns"><h3>↩ ${t('مرجوعی‌های این فاکتور', 'Returns on this invoice')}</h3>${invoice.returns.map(row => `
-    <div class="inv-return-entry">
-      <div class="detail-row"><span>${t('مرجوعی', 'Return')} ${fmt(row.number)} · ${_invoiceDisplayDate(row.date_jalali) || ''}</span><span>−${money(row.amount)}</span></div>
+    <div class="inv-return-entry${row.cancelled_at ? ' is-cancelled' : ''}">
+      <div class="detail-row"><span>${t('مرجوعی', 'Return')} ${fmt(row.number)} · ${_invoiceDisplayDate(row.date_jalali) || ''}${row.cancelled_at ? ` · <b>${t('لغو شد', 'Cancelled')} ${_invoiceDisplayDate(studentIsoJalali(row.cancelled_at)) || ''}</b>` : ''}</span><span>−${money(row.amount)}</span></div>
       <small>${(row.lines || []).map(line => `${escapeHtml(line.name || '')} × ${_invoiceQuantityLabel(line)}`).join('، ')}</small>
       <small>${parts(row)}${row.reason ? ` · ${escapeHtml(row.reason)}` : ''}</small>
+      ${canCancel(row) ? `<button type="button" class="btn btn-ghost btn-sm" onclick="cancelInvoiceReturn('${invoice.id}','${row.id}')">✕ ${t('لغو این مرجوعی', 'Cancel this return')}</button>` : ''}
     </div>`).join('')}</div>`;
 }
 
@@ -48783,7 +48802,8 @@ function openInvoiceReturnModal(id) {
     <div class="sale-ret-modes" role="radiogroup" aria-label="${t('تکلیف مبلغ مرجوعی', 'What to do with the amount')}">
       ${uncovered > 0 ? mode('deduct', `🧾 ${t('کسر از مانده همین فاکتور', 'Take off this invoice’s balance')}`, `${t('مانده فعلی', 'Balance now')}: ${_moneyLabel(uncovered, invoice.currency)}`, true) : ''}
       ${mode('credit', `💳 ${t('بستانکاری مشتری', 'Customer credit')}`, t('برای خرید بعدی یا تعویض در حسابش می‌ماند', 'Stays on the account for the next purchase or an exchange'), !(uncovered > 0))}
-      ${mode('refund', `💵 ${t('عودت وجه به مشتری', 'Refund the customer')}`, t('از حساب مالی انتخابی کم می‌شود و در بستن صندوق امروز می‌آید', 'Leaves the chosen account and shows in today’s register'), false)}
+      ${_canRefundMoney() ? mode('refund', `💵 ${t('عودت وجه به مشتری', 'Refund the customer')}`, t('از حساب مالی انتخابی کم می‌شود و در بستن صندوق امروز می‌آید', 'Leaves the chosen account and shows in today’s register'), false)
+        : `<span class="tp-field-hint">${t('پس دادن پول به مشتری فقط با مدیر است.', 'Only the owner can refund money.')}</span>`}
     </div>
     <div class="form-grid" id="inv-ret-refund" hidden>
       <div class="form-group"><label class="form-label" for="inv-ret-method">${t('روش عودت', 'Refund method')}</label>
@@ -48889,6 +48909,30 @@ async function saveInvoiceReturn(id) {
     _invoiceSubmitting = false;
     if (button?.isConnected) button.disabled = false;
   }
+}
+
+async function cancelInvoiceReturn(id, returnId) {
+  if (_invoiceSubmitting || !_teamPerm('payments')) return;
+  const t = _invoiceText;
+  const invoice = (_db.invoices || []).find(row => row.id === id && row.status === 'final');
+  const entry = invoice?.returns?.find(row => row.id === returnId && !row.cancelled_at);
+  if (!entry) return;
+  if (entry.refunded && !_canRefundMoney()) return showToast(_invoiceError(new Error('invoice_refund_owner_only')), 'error');
+  _invoiceSubmitting = true;
+  try {
+    const money = `${fmt(entry.refunded || entry.amount)} ${invoice.currency}`;
+    const effect = entry.refunded
+      ? t(`ثبت عودت وجه ${money} هم حذف می‌شود؛ اگر این پول واقعاً به مشتری داده شده، لغو نکنید.`, `The ${money} refund is removed too. Do not cancel if the money was really paid out.`)
+      : t(`${money} دوباره به حساب مشتری برمی‌گردد.`, `${money} goes back on the customer’s account.`);
+    if (!await tpConfirm(t(`مرجوعی ${fmt(entry.number)} لغو شود؟ کالاها دوباره فروخته‌شده حساب و از انبار کم می‌شوند. ${effect}`, `Cancel return ${entry.number}? The items count as sold again and leave the stock. ${effect}`),
+      { danger: true, okText: t('بله، لغو شود', 'Cancel return'), cancelText: t('بازگشت', 'Back') })) return;
+    await _syncToServer();
+    await _acceptInvoiceAction(await _requestInvoiceAction('cancel-return', { id, return_id: returnId }));
+    showToast(t('مرجوعی لغو شد ✓', 'Return cancelled ✓'), 'success');
+    await openInvoiceDetail(id);
+  } catch (error) {
+    showToast(error.message === 'offline' ? t('برای لغو مرجوعی، اتصال اینترنت لازم است', 'Connect to cancel a return') : _invoiceError(error), 'error');
+  } finally { _invoiceSubmitting = false; }
 }
 
 async function openInvoiceVoid(id) {
@@ -50436,6 +50480,11 @@ function _buildSaleOrderReceiptData(pkg) {
   };
 }
 
+// بیرون دادن پول از صندوق یا حساب فقط با صاحب حساب است؛ همکار مبلغ را بستانکاری یا کسر از مانده ثبت می‌کند.
+function _canRefundMoney() {
+  return !_teamAccessSession();
+}
+
 function _computeSaleReturnPlan(pkg, rawReturnQty, mode = 'exchange') {
   if (!pkg) return null;
   const oldQty = _packageQuantity(pkg);
@@ -50532,14 +50581,15 @@ function openSaleReturnModal(pkgId) {
           <input type="radio" name="ret-mode" value="exchange" checked onchange="_onSaleReturnFormChange(${Number(pkgId)})">
           <span><strong>🔄 تعویض با کالای دیگر</strong><small>مبلغ به عنوان اعتبار می‌ماند و بلافاصله فرم فروش جدید برای انتخاب کالای جایگزین باز می‌شود</small></span>
         </label>
-        <label class="sale-ret-mode">
+        ${_canRefundMoney() ? `<label class="sale-ret-mode">
           <input type="radio" name="ret-mode" value="refund" onchange="_onSaleReturnFormChange(${Number(pkgId)})">
           <span><strong>💵 استرداد وجه نقد / کارت به مشتری</strong><small>مبلغ مرجوعی از حساب مالی انتخابی کسر و به مشتری برگردانده می‌شود</small></span>
-        </label>
+        </label>` : ''}
         <label class="sale-ret-mode">
           <input type="radio" name="ret-mode" value="credit" onchange="_onSaleReturnFormChange(${Number(pkgId)})">
           <span><strong>💳 ماندن به عنوان اعتبار در حساب مشتری</strong><small>مبلغ به عنوان بستانکاری برای خریدهای بعدی مشتری می‌ماند</small></span>
         </label>
+        ${_canRefundMoney() ? '' : '<span class="tp-field-hint">پس دادن پول به مشتری فقط با مدیر است.</span>'}
       </div>
       <div class="form-group full" id="ret-refund-account-box" hidden>
         <div class="form-grid">
@@ -50570,6 +50620,7 @@ async function saveSaleReturn(pkgId) {
   const pkg = (_db.packages || []).find(x => Number(x.id) === Number(pkgId));
   if (!pkg || pkg.invoice_id) return;
   const mode = document.querySelector('input[name="ret-mode"]:checked')?.value || 'exchange';
+  if (mode === 'refund' && !_canRefundMoney()) { showToast('پس دادن پول به مشتری فقط با مدیر است', 'error'); return; }
   const plan = _computeSaleReturnPlan(pkg, document.getElementById('ret-qty')?.value, mode);
   if (!plan) { showToast('تعداد مرجوعی معتبر نیست', 'error'); return; }
   const reason = (document.getElementById('ret-reason')?.value || '').trim();

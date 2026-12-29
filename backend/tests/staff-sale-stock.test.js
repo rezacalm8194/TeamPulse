@@ -244,7 +244,7 @@ test('staff sales change stock once; owner edits and voids stay correct', async 
     assert.equal(voided.status, 200, JSON.stringify(voided.body));
     assert.equal(voided.body.stock_moves.length, 3);
     const noop = async () => {};
-    const client = clientFunctions([...STOCK, '_businessRowTimestamp', '_mergeIdList', '_stockWritable', '_stockSyncRef', '_undoInvoiceReturnStock', '_acceptInvoiceAction'], {
+    const client = clientFunctions([...STOCK, '_businessRowTimestamp', '_mergeIdList', '_stockWritable', '_stockSyncRef', '_undoInvoiceReturnStock', '_dropCancelledReturnRows', '_acceptInvoiceAction'], {
       _db: old, _reloadBusinessFirstPagesFromServer: noop, _save: noop, _refreshInvoiceList: noop, _stockNegativeWarning() {}, detachPaymentInvoice() {},
       _todayJalali: () => [1405, 10, 2], _formatJalali: (...parts) => parts.join('/'),
     });
@@ -258,6 +258,21 @@ test('staff sales change stock once; owner edits and voids stay correct', async 
     const mine = await act('owner', 'return', { ...giveBack('return-request-0003', 2), id: 'invoice-request-0002' });
     assert.deepEqual(mine.body.stock_moves.map(row => [row.ref_type, row.delta]), [['invoice_return', 2]]);
     assert.deepEqual(stock(), [8, 9]);
+
+    // عودت وجه و لغو آن فقط با مدیر؛ همکار مرجوعی بدون پول را می‌تواند لغو کند.
+    await act('owner', 'final', { ...input('invoice-request-0003'), initial_payment: 250, payment_method: 'نقدی' });
+    const refund = { ...giveBack('return-request-0004', 1), id: 'invoice-request-0003', settlement: 'refund', method: 'نقدی' };
+    const denied = await act('seller', 'return', refund);
+    assert.deepEqual([denied.status, denied.body.error], [403, 'invoice_refund_owner_only']);
+    assert.equal((await act('owner', 'return', refund)).status, 200);
+    const cancel = return_id => ({ id: 'invoice-request-0003', return_id });
+    assert.equal((await act('seller', 'cancel-return', cancel('return-request-0004'))).status, 403);
+    assert.equal((await act('owner', 'cancel-return', cancel('return-request-0004'))).status, 200);
+    const before = stock();
+    assert.equal((await act('seller', 'return', { ...giveBack('return-request-0005', 1), id: 'invoice-request-0003', settlement: 'credit' })).status, 200);
+    assert.deepEqual(stock(), [before[0] + 1, before[1]]);
+    assert.equal((await act('seller', 'cancel-return', cancel('return-request-0005'))).status, 200);
+    assert.deepEqual(stock(), before);
   });
 });
 

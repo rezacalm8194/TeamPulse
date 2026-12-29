@@ -178,6 +178,52 @@ test('an old device cannot drop or edit a return, and only final invoices accept
   assert.throws(() => act('return', { id: 'missing-invoice-id', return_id: 'return-request-99x', lines: [] }), /invoice_not_final/);
 });
 
+test('cancelling a return puts money, stock, reminder and the returnable quantity back, and keeps the record', t => {
+  for (const settlement of ['deduct', 'credit', 'refund']) {
+    const { act, back, data, balance, stock } = fixture(t, { payment: 360 }); // مانده ۹۰
+    const start = data();
+    const was = [balance(), stock()];
+    const { return: entry } = back({ 0: 1, 1: 0.5 }, { settlement, method: 'نقدی', account_id: 5 });
+    assert.notDeepEqual([balance(), stock()], was);
+    assert.equal(data().reminders[0].done, settlement === 'deduct');
+    const cancel = () => act('cancel-return', { return_id: entry.id });
+    const done = cancel().return;
+    assert.ok(done.cancelled_at);
+    const after = data();
+    assert.deepEqual([balance(), stock()], was, settlement);
+    assert.deepEqual([after.packages, after.payments], [start.packages, start.payments]);
+    assert.equal(after.reminders[0].done, false);
+    assert.deepEqual([after.invoices[0].returns.length, after.invoices[0].total_amount], [1, 450]);
+    assert.deepEqual(cancel().return, done); // دوباره زدن اثری ندارد
+    assert.deepEqual([balance(), stock()], was);
+    assert.equal(back({ 0: 3 }).return.number, 2); // همه تعداد دوباره قابل مرجوعی است
+    assert.throws(() => act('cancel-return', { return_id: 'unknown-return-0001' }), /invoice_return_not_found/);
+  }
+});
+
+test('cancelling one of several returns leaves the others, and later returns still add up to the net', t => {
+  const { made, act, back, data, stock } = fixture(t, { sale: { lines: [{ type_id: 1, quantity: 3, unit_price: 100 }], discount: 50 } });
+  const [first, second] = [back({ 0: 1 }).return, back({ 0: 1 }).return];
+  act('cancel-return', { return_id: first.id });
+  assert.equal(stock()[0], 8);
+  const last = back({ 0: 2 }).return;
+  assert.equal(second.amount + last.amount, made.lines[0].net);
+  assert.throws(() => back({ 0: 1 }), /invoice_return_too_many/);
+  assert.equal(data().packages.reduce((sum, row) => sum + row.total_amount, 0), 0);
+});
+
+test('without the refund right, money cannot go out or be cancelled; other returns are fine', t => {
+  const { db, back, data } = fixture(t, { payment: 450 });
+  const staff = (action, input) => transactInvoice(db, 'owner', 'staff', action, { id: INVOICE, ...input }, { recordStock: true, canRefund: false });
+  const request = { return_id: 'staff-return-000001', settlement: 'refund', method: 'نقدی', date_jalali: '1405/10/08', lines: [{ line: 0, quantity: 1 }] };
+  assert.throws(() => staff('return', request), /invoice_refund_owner_only/);
+  assert.equal(data().invoices[0].returns, undefined);
+  const owner = back({ 0: 1 }, { settlement: 'refund', method: 'نقدی' }).return;
+  assert.throws(() => staff('cancel-return', { return_id: owner.id }), /invoice_refund_owner_only/);
+  staff('return', { ...request, settlement: 'credit' });
+  assert.ok(staff('cancel-return', { return_id: request.return_id }).return.cancelled_at);
+});
+
 // ── برنامه ──
 function client(db, more = {}) {
   const _db = { students: [{ id: 1, name: 'سارا', lname: 'نمونه', wallet: 0 }], packages: [], payments: [], invoices: [], reminders: [], package_types: [], financial_accounts: [], expenses: [], purchases: [], ...db };
@@ -186,9 +232,9 @@ function client(db, more = {}) {
     _moneyLabel: (n, c) => `${n} ${c}`, _invoiceText: v => v, _invoiceNumber: n => `فاکتور ${n}`, _invoiceDocumentLabel: i => `فاکتور ${i.number}`, _invoiceDisplayDate: String, _getAppLanguage: () => 'fa',
     _jalaliKey: key, jalaliKey: key, _formatJalali: () => '1405/10/08', _todayJalali: () => [], todayJalali: () => [1405, 10, 8], formatJalali: (y, m, d) => [y, String(m).padStart(2, '0'), String(d).padStart(2, '0')].join('/'),
     _rowsForStudent: (part, id) => _db[part].filter(row => String(row.student_id) === String(id)), _studentRelMaps: () => ({}), DateService: { disp: String }, parseJalali: () => null,
-    _teamPerm: () => true, _moduleEnabled: () => true, _packageTypeDisplayFields: () => ({ type_label: 'کالا' }), ...more,
+    _teamPerm: () => true, _teamAccessSession: () => null, studentIsoJalali: v => v.slice(0, 10), _moduleEnabled: () => true, _packageTypeDisplayFields: () => ({ type_label: 'کالا' }), ...more,
   });
-  const names = ['_packagePaymentDueDate', '_packageDefersUntilDue', '_packageChargeDate', '_isPackageChargeable', '_saleBalances', '_settledInvoiceShare', '_invoiceCoverage', '_invoiceReminderBalance', '_packageQuantity', 'invoiceQuantityThousandths', '_invoiceQuantityLabel', '_invoiceReturnsHtml', '_invoiceReturnPlan', '_packageExactKey', '_dedupeExactPackages', 'uniquePaymentPackageOptions'];
+  const names = ['_packagePaymentDueDate', '_packageDefersUntilDue', '_packageChargeDate', '_isPackageChargeable', '_saleBalances', '_settledInvoiceShare', '_invoiceCoverage', '_invoiceReminderBalance', '_packageQuantity', 'invoiceQuantityThousandths', '_invoiceQuantityLabel', '_canRefundMoney', '_invoiceReturnsHtml', '_invoiceReturnPlan', '_dropCancelledReturnRows', '_packageExactKey', '_dedupeExactPackages', 'uniquePaymentPackageOptions'];
   vm.runInContext(allocations + names.map(n => fn(app, n)).join('') + ['_receiptState', '_saleLeft', '_dailyRegisterDatePredicate', '_computeDailyRegisterReport', '_dailyRegisterPlainText', 'salesSummaryFigures', '_partyTxSortKey', '_partyTxPaymentLabel', '_partyTxPublicDesc', '_buildPartyTxItems', '_partyTxPayWord', '_partyTxKindLabel', '_partyTxCellText', 'reminderBalances', '_groupPurchasesHistory'].map(n => fn(finance, n)).join('') +
     finance.match(/\nconst _PARTY_TX_GENERIC_PAY_LABELS[\s\S]*?;\n/)[0], ctx);
   return ctx;
@@ -252,6 +298,21 @@ test('the form refuses too many, keeps valid lines, and the invoice shows each r
   const html = client({})._invoiceReturnsHtml(invoice);
   assert.match(html, /مرجوعی 1 · 1405\/10\/05[\s\S]*−90 تومان[\s\S]*دستکش[\s\S]*50 تومان از مانده فاکتور کم شد · 40 تومان بستانکاری مشتری · خرابی/);
   assert.equal(client({})._invoiceReturnsHtml({ returns: [] }), '');
+});
+
+test('the cancel button follows the refund right, and a cancelled return stays listed without counting', () => {
+  const entry = more => ({ id: 'r-1', number: 1, date_jalali: '1405/10/05', amount: 90, deducted: 0, credited: 90, refunded: 0, lines: [{ line: 0, quantity: 1, amount: 90, name: 'دستکش', unit: 'count' }], ...more });
+  const invoice = (row, status = 'final') => ({ id: 'inv-1', status, number: 4, currency: 'تومان', total_amount: 270, lines: [{ name: 'دستکش', unit: 'count', quantity: 3, net: 270 }], returns: [row] });
+  const has = (row, staff, status) => /cancelInvoiceReturn\('inv-1','r-1'\)/.test(client({}, { _teamAccessSession: () => staff ? {} : null })._invoiceReturnsHtml(invoice(row, status)));
+  const paidOut = entry({ credited: 0, refunded: 90 });
+  assert.deepEqual([has(entry(), false), has(entry(), true), has(paidOut, false), has(paidOut, true), has(entry(), false, 'void')], [true, true, true, false, false]);
+  const cancelled = invoice(entry({ deducted: 90, credited: 0, cancelled_at: '2026-12-29T10:00:00Z' }));
+  const ctx = client({ packages: [{ id: 9, invoice_id: 'inv-1', invoice_return_id: 'r-1' }, { id: 1, invoice_id: 'inv-1' }], payments: [{ id: 3, invoice_id: 'inv-1', invoice_return_id: 'r-1' }, { id: 4 }] });
+  assert.match(ctx._invoiceReturnsHtml(cancelled), /is-cancelled[\s\S]*لغو شد 2026-12-29/);
+  assert.equal(has(cancelled.returns[0], false), false);
+  assert.deepEqual([ctx.invoiceReturnState(cancelled)[0].remaining, ctx.invoiceReturnedCredit(cancelled)], [3, 0]);
+  ctx._dropCancelledReturnRows(cancelled);
+  assert.deepEqual([plain(ctx._db.packages.map(r => r.id)), plain(ctx._db.payments.map(r => r.id)), Object.keys(ctx._db._deletedItems.packages), Object.keys(ctx._db._deletedItems.payments)], [[1], [4], ['9'], ['3']]);
 });
 
 test('return rows are never offered for a receipt, merged as duplicates or shown as the invoice itself', () => {
