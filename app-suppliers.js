@@ -607,12 +607,13 @@ function _supCatHeadHtml(entry, open, isSelected, thumbInner, img, currency) {
   const warn = /is-loss/.test(marginState.rowClass) ? 'زیر قیمت خرید' : marginState.rowClass ? 'سود کم' : '';
   const parts = [..._supCatSummaryParts(entry), kindText, String(pt.category || '').trim() ? '📁 ' + escapeHtml(pt.category) : ''].filter(Boolean);
   // ستون عدد باید در همه خدمت‌ها یک معنی داشته باشد: جمع فروش. قیمت ثبت‌شده فقط برای کالا یا قلم بی‌فروش، با برچسب.
+  const priceWords = price > 0 && typeof _tpFormatMoneyWords === 'function' ? _tpFormatMoneyWords(price, currency) : '';
   const priceFirst = pt.track_stock === true || kind === 'product' || !canFinance || !(stat.total > 0);
-  const value = price > 0 && priceFirst ? `<small>قیمت</small> ${fmt(price)} <small>${escapeHtml(currency)}</small>`
+  const value = price > 0 && priceFirst ? `<small>قیمت</small> ${fmt(price)} <small>${escapeHtml(currency)}</small>${priceWords ? `<small class="sup-cat-words sup-cat-words-block">${escapeHtml(priceWords)}</small>` : ''}`
     : canFinance && stat.total > 0 ? `${_supMoneyShort(stat.total)} <small>جمع فروش</small>`
       : '<small class="sup-cat-noprice">بدون قیمت</small>';
   const midPriceHtml = !priceFirst && canFinance && price > 0
-    ? `<span class="sup-cat-mid-price">فی: <b>${fmt(price)}</b></span>`
+    ? `<span class="sup-cat-mid-price">فی: <b>${fmt(price)}</b>${priceWords ? ` <small class="sup-cat-words">(${escapeHtml(priceWords)})</small>` : ''}</span>`
     : '';
   return `<div class="sup-cat-lead">
       <label class="sup-cat-check-wrap" title="انتخاب برای ویرایش گروهی">
@@ -1990,10 +1991,12 @@ async function _renderSuppliersCatalogTab(search) {
       <input class="form-input sup-cat-add-name" id="svc-cat-new-label" placeholder="نام کالا یا خدمت (مثلاً: طراحی سایت، کوچینگ، قطعه…)">
       <input class="form-input sup-cat-add-cat" id="svc-cat-new-category" list="sup-cat-categories-list" maxlength="40" placeholder="دسته‌بندی (اختیاری)">
       <div class="service-price-amount sup-cat-add-price">
-        <input class="form-input amount-input" id="svc-cat-new-price" type="text" data-num min="0" inputmode="numeric" placeholder="قیمت (${escapeHtml(mainCur)})">
+        <input class="form-input amount-input" id="svc-cat-new-price" type="text" data-num min="0" inputmode="numeric" placeholder="قیمت (${escapeHtml(mainCur)})" oninput="_tpSyncFieldWords(this)">
+        <span class="tp-money-words sup-cat-field-words" hidden></span>
       </div>
       <div class="service-price-amount sup-cat-add-price">
-        <input class="form-input amount-input" id="svc-cat-new-partner-price" type="text" data-num min="0" inputmode="numeric" placeholder="قیمت همکاری (اختیاری)" title="قیمت همکاری / عمده (اختیاری)">
+        <input class="form-input amount-input" id="svc-cat-new-partner-price" type="text" data-num min="0" inputmode="numeric" placeholder="قیمت همکاری (اختیاری)" title="قیمت همکاری / عمده (اختیاری)" oninput="_tpSyncFieldWords(this)">
+        <span class="tp-money-words sup-cat-field-words" hidden></span>
       </div>
       <div class="sup-cat-add-kind">
         ${typeof _pkgItemKindSelectHtml === 'function' ? _pkgItemKindSelectHtml({}, { id: 'svc-cat-new-kind', onchange: '_syncNewItemSku()' }) : ''}
@@ -2074,7 +2077,10 @@ async function _renderSuppliersCatalogTab(search) {
           entry.saleMarginPct != null ? fact('سود هر فروش', `${fa(Math.round(entry.saleMarginPct))}٪`) : null,
         ] : []),
         price > 0 && stat.total > 0 && canFinance ? (kind === 'product' || isStock
-          ? fact('جمع فروش', _supMoneyShort(stat.total)) : fact('قیمت ثبت‌شده', fmt(price))) : null,
+          ? fact('جمع فروش', _supMoneyShort(stat.total))
+          : fact('قیمت ثبت‌شده', `${fmt(price)}${typeof _tpFormatMoneyWords === 'function' && _tpFormatMoneyWords(price) ? `<small class="sup-cat-words sup-cat-words-block">${escapeHtml(_tpFormatMoneyWords(price))}</small>` : ''}`)) : null,
+        _pkgTypePrice(pt.partner_price) > 0 && canFinance
+          ? fact('قیمت همکاری', `${fmt(_pkgTypePrice(pt.partner_price))}${typeof _tpFormatMoneyWords === 'function' && _tpFormatMoneyWords(pt.partner_price) ? `<small class="sup-cat-words sup-cat-words-block">${escapeHtml(_tpFormatMoneyWords(pt.partner_price))}</small>` : ''}`) : null,
         stat.qty > stat.count ? fact('تعداد فروخته‌شده', fa(_stockQty(stat.qty))) : null,
         canFinance && stat.paid > 1 ? fact('میانگین هر فروش', _supMoneyShort(stat.total / stat.paid)) : null,
         stat.count ? fact('این ماه', stat.month ? `${fa(stat.month)} فروش` : 'فروشی نبوده') : null,
@@ -2133,11 +2139,15 @@ async function _renderSuppliersCatalogTab(search) {
         customOnchange: `saveServiceProductUnit(${pt.id}, this)`,
       })}
       <div class="service-price-amount">
-        <input class="form-input amount-input" type="text" data-num min="0" inputmode="numeric" placeholder="${escapeHtml(hint)}" title="${escapeHtml(hint)}" value="${price || ''}" onchange="saveServiceProductPrice(${pt.id}, this.value)">
+        <input class="form-input amount-input" type="text" data-num min="0" inputmode="numeric" placeholder="${escapeHtml(hint)}" title="${escapeHtml(hint)}" value="${price || ''}" oninput="_tpSyncFieldWords(this)" onchange="saveServiceProductPrice(${pt.id}, this.value)">
+        <span class="tp-money-words sup-cat-field-words"${price && typeof _tpFormatMoneyWords === 'function' ? '' : ' hidden'}>${price && typeof _tpFormatMoneyWords === 'function' ? escapeHtml(_tpFormatMoneyWords(price)) : ''}</span>
       </div>
       ${!hasRefs ? `<button type="button" class="btn btn-ghost btn-sm sup-cat-del" title="حذف" aria-label="حذف" onclick="_deleteCatalogItem(${pt.id})">🗑</button>` : '<button type="button" class="btn btn-ghost btn-sm sup-cat-lock" title="در سوابق فروش یا خرید استفاده شده" aria-label="قفل: در سوابق استفاده شده" onclick="showToast(\'این مورد در سوابق فروش یا خرید استفاده شده و برای حفظ آمار قابل حذف نیست\',\'info\')">🔒</button>'}
       <div class="sup-cat-meta-bar">
-        <input class="form-input amount-input sup-cat-inline sup-cat-partner-price" type="text" data-num min="0" inputmode="numeric" placeholder="قیمت همکاری (اختیاری)" title="قیمت همکاری / عمده (اختیاری)" value="${_pkgTypePrice(pt.partner_price) || ''}" onchange="saveServiceProductPartnerPrice(${pt.id}, this.value)">
+        <div class="sup-cat-partner-wrap">
+          <input class="form-input amount-input sup-cat-inline sup-cat-partner-price" type="text" data-num min="0" inputmode="numeric" placeholder="قیمت همکاری (اختیاری)" title="قیمت همکاری / عمده (اختیاری)" value="${_pkgTypePrice(pt.partner_price) || ''}" oninput="_tpSyncFieldWords(this)" onchange="saveServiceProductPartnerPrice(${pt.id}, this.value)">
+          <span class="tp-money-words sup-cat-field-words"${_pkgTypePrice(pt.partner_price) && typeof _tpFormatMoneyWords === 'function' ? '' : ' hidden'}>${_pkgTypePrice(pt.partner_price) && typeof _tpFormatMoneyWords === 'function' ? escapeHtml(_tpFormatMoneyWords(pt.partner_price)) : ''}</span>
+        </div>
         <input class="form-input sup-cat-inline" list="sup-cat-categories-list" maxlength="40" placeholder="دسته (اختیاری)" title="دسته‌بندی (اختیاری)" value="${escapeHtml(pt.category || '')}" onchange="saveServiceProductCategory(${pt.id}, this.value)">
         <span class="sup-sku-inline-wrap">
           <input class="form-input sup-sku-inline" dir="ltr" maxlength="40" placeholder="کد کالا (اختیاری)" title="کد کالا / SKU (اختیاری)" value="${escapeHtml(pt.sku || '')}" onchange="saveServiceProductSku(${pt.id}, this.value)">

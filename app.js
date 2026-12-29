@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp4e8633adc1';
+const TP_ASSET_V = 'tpfda7cc59e4';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpfbe18a666f','app-allocations.js':'tp339563950f','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tpbc11186e9e','app-finance.js':'tpc05675f462','app-guide.js':'tp3b66d22f70','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp568e283e28','app-suppliers.js':'tpd65070f5aa','app-todos.js':'tp8b2fe30293','app.css':'tp62838f54d7','i18n-en.js':'tp57d564ede1','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpfbe18a666f','app-allocations.js':'tp339563950f','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tpbc11186e9e','app-finance.js':'tp84f56ff08c','app-guide.js':'tp3b66d22f70','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp568e283e28','app-suppliers.js':'tp6366cebb05','app-todos.js':'tp8b2fe30293','app.css':'tpdf2b9db162','i18n-en.js':'tp57d564ede1','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -17767,6 +17767,7 @@ function _npServiceRowHtml(pt, preset = {}, selectedId = '') {
       </div>
       <div class="np-svc-amount-wrap">
         <input class="form-input amount-input np-svc-amount" type="text" data-num min="0" inputmode="numeric" placeholder="${escapeHtml(hint)}" title="${escapeHtml(hint)}" value="${(on ? price : catalogPrice) ? fmt(on ? price : catalogPrice) : ''}" data-auto-price="${catalogPrice || 0}" onfocus="_onNewPurchaseInputFocus(this)" oninput="onNewPurchaseServiceField(this)">
+        <span class="tp-money-words np-svc-words"${(on ? price : catalogPrice) && typeof _tpFormatMoneyWords === 'function' ? '' : ' hidden'}>${(on ? price : catalogPrice) && typeof _tpFormatMoneyWords === 'function' ? escapeHtml(_tpFormatMoneyWords(on ? price : catalogPrice, on && preset.currency ? preset.currency : _mainCurrency())) : ''}</span>
       </div>
       <select class="form-select np-svc-currency" title="واحد پول" aria-label="واحد پول" onfocus="onNewPurchaseServiceField(this)" onchange="onNewPurchaseServiceField(this)">${currencyOptions(on && preset.currency ? preset.currency : _mainCurrency())}</select>
       ${_packQty(pt) ? `<button type="button" class="np-pack-btn" onclick="_addNewPurchasePack(this)">+ بسته ${fa(_packQty(pt))}تایی</button>` : ''}
@@ -18245,6 +18246,22 @@ function updateNewPurchaseSummary() {
     const remainCls = state.remain > 0 ? ' is-debt' : ' is-paid';
     el.innerHTML = `${chipsHtml}<div class="np-sum-bar"><span class="np-sum-stat"><small>${fa(state.count)} ${unitWord} (${fa(state.units)} عدد)</small><b>جمع: ${totals}</b></span><span class="np-sum-stat"><small>پرداخت الان</small><b>${fmt(state.paid)} ${escapeHtml(state.payCurrency)}</b></span><span class="np-sum-stat np-sum-remain${remainCls}"><small>مانده</small><b>${fmt(state.remain)} ${escapeHtml(state.payCurrency)}</b></span></div>${wordsText}`;
   }
+  // نمایش زنده مبلغ به حروف برای هر ردیف انتخاب‌شده، قلم جدید و پرداخت الان.
+  if (typeof _tpFormatMoneyWords === 'function') {
+    document.querySelectorAll('#np-svc-list .np-svc-row.is-on').forEach(row => {
+      const amtEl = row.querySelector('.np-svc-amount');
+      const wEl = row.querySelector('.np-svc-words');
+      if (!amtEl || !wEl) return;
+      const cur = row.querySelector('.np-svc-currency')?.value || _mainCurrency();
+      const txt = _tpFormatMoneyWords(amtEl.value, cur);
+      wEl.textContent = txt;
+      wEl.hidden = !txt;
+    });
+    const curPayEl = document.getElementById('np-current');
+    if (curPayEl) _tpSyncMoneyWords(curPayEl, 'np-current-words', state.payCurrency);
+    const newSvcAmtEl = document.getElementById('np-new-service-amount');
+    if (newSvcAmtEl) _tpSyncFieldWords(newSvcAmtEl, document.getElementById('np-new-service-currency')?.value || _mainCurrency());
+  }
   const liveEl = document.getElementById('np-pay-live');
   if (liveEl) {
     if (!state.count) {
@@ -18253,8 +18270,9 @@ function updateNewPurchaseSummary() {
     } else {
       const totals = [...state.byCur].map(([cur, amount]) => `${fmt(amount)} ${escapeHtml(cur)}`).join(' + ');
       const remainCls = state.remain > 0 ? ' is-debt' : ' is-paid';
+      const totalWords = mainTotal > 0 && typeof _tpFormatMoneyWords === 'function' ? _tpFormatMoneyWords(Math.round(mainTotal), state.payCurrency) : '';
       liveEl.hidden = false;
-      liveEl.innerHTML = `<span>جمع کل: <b>${totals}</b></span><span class="np-pay-live-remain${remainCls}">مانده: <b>${fmt(state.remain)} ${escapeHtml(state.payCurrency)}</b></span>`;
+      liveEl.innerHTML = `<span>جمع کل: <b>${totals}</b>${totalWords ? ` <small class="np-live-words">(${escapeHtml(totalWords)})</small>` : ''}</span><span class="np-pay-live-remain${remainCls}">مانده: <b>${fmt(state.remain)} ${escapeHtml(state.payCurrency)}</b></span>`;
     }
   }
   _syncNewPurchaseProductMode(allProducts, state);
@@ -18657,6 +18675,7 @@ async function openNewPurchase(studentId, preset = {}) {
             <select class="form-select" id="np-pay-currency" onchange="updateNewPurchaseSummary()">${currencyOptions(preset.currency || _mainCurrency())}</select>
             <button type="button" class="btn btn-ghost btn-sm np-pay-full-btn" onclick="_npFillFullPayment()">تسویه کامل</button>
           </div>
+          <span class="tp-money-words" id="np-current-words" hidden></span>
           ${canCheque ? '<span class="tp-field-hint">برای فروش چکی، دکمه «ثبت فروش + چک» را بزنید تا چک دریافتی بلافاصله به همین فروش وصل شود.</span>' : ''}
         </div>
         <div class="np-dates-row">
@@ -44623,6 +44642,33 @@ function _numToPersianWords(n) {
     idx++;
   }
   return parts.join(' و ');
+}
+
+function _tpFormatMoneyWords(raw, currency) {
+  if (typeof _getAppLanguage === 'function' && _getAppLanguage() === 'en') return '';
+  const n = Math.floor(Math.abs(Number(enDigits(String(raw ?? '')).replace(/[^\d.]/g, '')) || 0));
+  if (!n || typeof _numToPersianWords !== 'function') return '';
+  const w = _numToPersianWords(n);
+  if (!w) return '';
+  const cur = currency ? (typeof _curLabel === 'function' ? _curLabel(currency) : currency) : (typeof _curLabel === 'function' ? _curLabel() : 'تومان');
+  return `${w} ${cur}`;
+}
+
+function _tpSyncMoneyWords(inputEl, targetElOrId, currency) {
+  const el = typeof targetElOrId === 'string' ? document.getElementById(targetElOrId) : targetElOrId;
+  if (!el) return;
+  const txt = _tpFormatMoneyWords(inputEl?.value ?? inputEl, currency);
+  el.textContent = txt;
+  el.hidden = !txt;
+}
+
+function _tpSyncFieldWords(inputEl, currency) {
+  if (!inputEl) return;
+  const slot = inputEl.parentElement?.querySelector('.tp-money-words');
+  if (!slot) return;
+  const txt = _tpFormatMoneyWords(inputEl.value, currency);
+  slot.textContent = txt;
+  slot.hidden = !txt;
 }
 
 // ── ساخت راهنمای واژگان شنیداری (بدون اطلاعات خصوصی مشتری) ──
