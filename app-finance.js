@@ -9676,6 +9676,438 @@ function printManagerCommandDeck() {
   popup.print();
 }
 
+// ── دارایی‌ها و ارزش خالص ─────────────────────────────────────────────
+// جاری‌ها و بدهی‌ها از همان محاسبه صفحه‌های خودشان می‌آید؛ فقط دارایی ثابت دستی ثبت می‌شود (_db.assets).
+const ASSET_CATEGORIES = {
+  equipment: ['🛠', 'تجهیزات و دستگاه'], property: ['🏠', 'ملک و رهن'], vehicle: ['🚗', 'خودرو'],
+  gold_fx: ['🪙', 'طلا و ارز'], deposit: ['🏛', 'سپرده و سرمایه‌گذاری'], other: ['📁', 'سایر'],
+};
+const ASSET_SCOPES = { business: 'کسب‌وکار', personal: 'شخصی' };
+const NW_SCOPES = [['business', 'کسب‌وکار'], ['personal', 'شخصی'], ['all', 'همه']];
+const NW_STALE_DAYS = 90;
+const NW_LABELS = {
+  cash: ['🏦', 'موجودی نقد و حساب‌های مالی'], stock: ['📦', 'ارزش موجودی انبار'], cheques: ['🧾', 'چک‌های دریافتی وصول‌نشده'],
+  receivables: ['👤', 'طلب از مشتریان'], payables: ['🏭', 'بدهی به تأمین‌کنندگان'], chequesOut: ['🧾', 'چک‌های پرداختی وصول‌نشده'], loans: ['🏦', 'مانده وام‌ها و اقساط'],
+};
+const NW_SEGMENTS = [['cash', 'نقدینگی'], ['stock', 'موجودی انبار'], ['cheques', 'چک‌های دریافتی'], ['receivables', 'طلب مشتریان'], ['fixed', 'دارایی‌های ثابت']];
+const _nwView = { scope: 'business', workspace: '', report: null };
+
+function _assetId() { return 'as' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+const _assetScope = asset => (asset?.scope === 'personal' ? 'personal' : 'business');
+const _assetCategory = asset => ASSET_CATEGORIES[asset?.category] || ASSET_CATEGORIES.other;
+function _assetStale(asset, today = _todayJalaliStr()) {
+  const day = _jalaliDayNum(asset?.valued_at);
+  return day === null || _jalaliDayNum(today) - day > NW_STALE_DAYS;
+}
+function _canSeeNetWorth() { return _teamCan('assets') && _canViewFinanceMargin() && _teamCanSeeFinanceAmounts(); }
+function _canSeePersonalAssets() { return typeof _isTeamGuest !== 'function' || !_isTeamGuest(); }
+
+// هیچ پولی دو بار شمرده نمی‌شود: مانده مشتری تا وصول چک کم نمی‌شود، پس چک در جریان از طلب همان مشتری کم و فقط در ردیف چک می‌آید؛
+// چک پرداختی هم به همین شکل از بدهی همان تأمین‌کننده کم می‌شود.
+function _computeNetWorth(scope = 'business', today = _todayJalaliStr()) {
+  if (!_canSeePersonalAssets()) scope = 'business';
+  const main = _mainCurrency();
+  const auto = scope !== 'personal';
+  const add = (map, currency, amount) => {
+    const cur = _moneyCurrency(currency), value = Number(amount) || 0;
+    // ریال و تومان یک پول‌اند؛ بقیه ارزها جدا می‌مانند.
+    const inMain = loanAmountIn(value, cur, main);
+    const key = inMain ? main : cur;
+    if (value) map.set(key, (map.get(key) || 0) + (inMain || value));
+  };
+  const money = Object.fromEntries([...Object.keys(NW_LABELS), 'fixed', 'customerCredit', 'supplierCredit'].map(key => [key, new Map()]));
+  const info = { accounts: 0, stockMissing: 0, stockCount: 0, cheques: 0, debtors: 0, creditors: 0, chequesOut: 0, loans: 0, handedOff: 0 };
+  if (auto) {
+    for (const account of _db.financial_accounts || []) {
+      info.accounts++;
+      add(money.cash, account.currency || main, _financialAccountBalance(account, { mainCurrencyOnly: true, settledOnly: true }));
+    }
+    const tracked = (_db.package_types || []).filter(pt => pt && pt.track_stock === true);
+    const prices = new Map(_lastPurchasePrices());
+    tracked.forEach(pt => { if (!prices.has(String(pt.id)) && Number(pt.buy_price) > 0) prices.set(String(pt.id), { price: Number(pt.buy_price) }); });
+    add(money.stock, main, _stockSummary(tracked, prices).value);
+    info.stockCount = tracked.length;
+    info.stockMissing = tracked.filter(pt => _stockQty(pt.stock_qty) > 0 && !(prices.get(String(pt.id))?.price > 0)).length;
+
+    const waiting = { in: new Map(), out: new Map() };
+    const reserve = (side, id, row) => {
+      const left = Math.max(0, (Number(row.cheque.amount) || 0) - (Number(row.amount) || 0));
+      const key = String(id ?? '');
+      if (!waiting[side].has(key)) waiting[side].set(key, new Map());
+      const own = waiting[side].get(key), cur = _moneyCurrency(row.currency);
+      own.set(cur, (own.get(cur) || 0) + left);
+    };
+    const packageOwner = new Map((_db.packages || []).map(row => [String(row.id), row.student_id]));
+    for (const { record, direction, pending, handedOff } of chequeQueueRows(_db.payments || [], _db.expenses || [], [])) {
+      if (!pending) continue;
+      if (direction === 'in') {
+        // چک واگذارشده دیگر دست ما نیست: تا وصول، هم در طلب مشتری و هم در بدهی تأمین‌کننده می‌ماند و اثرش صفر است.
+        if (handedOff) { info.handedOff++; continue; }
+        info.cheques++;
+        add(money.cheques, record.currency, record.cheque.amount);
+        reserve('in', record.student_id ?? packageOwner.get(String(record.package_id)), record);
+      } else {
+        info.chequesOut++;
+        add(money.chequesOut, record.currency, record.cheque.amount);
+        reserve('out', record.supplier_id, record);
+      }
+    }
+    // چک هزینه عادی (اجاره و…) در صف چک‌ها نیست، ولی هنوز از حساب نرفته است.
+    for (const row of _db.expenses || []) {
+      if (row?.source === 'supplier_payment' || row?.cheque_handoff || ![0, '0'].includes(row?.cheque?.status)) continue;
+      info.chequesOut++;
+      add(money.chequesOut, row.currency, Number(row.cheque.amount) || row.amount);
+    }
+    const settle = (books, reserved, owed, credit) => {
+      let owes = false;
+      for (const cur of new Set([...books.keys(), ...(reserved?.keys() || [])])) {
+        const left = (books.get(cur) || 0) - (reserved?.get(cur) || 0);
+        if (left > 0) { add(owed, cur, left); owes = true; } else if (left < 0) add(credit, cur, -left);
+      }
+      return owes;
+    };
+    for (const person of _studentsForFinance()) {
+      const books = new Map([[main, Number(person.balance) || 0], ...(person.fxBooks || []).map(book => [book.currency, book.balance])]);
+      if (settle(books, waiting.in.get(String(person.id)), money.receivables, money.customerCredit)) info.debtors++;
+    }
+    // مانده به ارز اصلی همان عدد تب «بدهی به تأمین‌کنندگان» است؛ آن تب ارزهای دیگر را ندارد، اینجا جدا جمع می‌شوند.
+    const foreign = new Map();
+    const bump = (row, amount) => {
+      const cur = _moneyCurrency(row.currency), id = String(row.supplier_id);
+      if (cur === main) return;
+      if (!foreign.has(id)) foreign.set(id, new Map());
+      foreign.get(id).set(cur, (foreign.get(id).get(cur) || 0) + amount);
+    };
+    (_db.purchases || []).forEach(row => bump(row, _supplierPurchaseTotal(row)));
+    (_db.expenses || []).forEach(row => { if (row?.source === 'supplier_payment') bump(row, -(Number(row.amount) || 0)); });
+    for (const supplier of _suppliersForFinance({ includeArchived: true })) {
+      const books = new Map([[main, Number(supplier.balance) || 0], ...(foreign.get(String(supplier.id)) || [])]);
+      if (settle(books, waiting.out.get(String(supplier.id)), money.payables, money.supplierCredit)) info.creditors++;
+    }
+    for (const loan of _db.loans || []) {
+      const { balance } = loanSummary(loan);
+      if (!(balance > 0) || loan.status === 'settled') continue;
+      info.loans++;
+      add(money.loans, loan.currency, balance);
+    }
+  }
+  const fixed = (_db.assets || []).filter(row => row?.id != null && (scope === 'all' || _assetScope(row) === scope));
+  fixed.forEach(row => add(money.fixed, row.currency, row.amount));
+  const round = value => Math.round(value * 100) / 100;
+  const sum = (keys, cur) => round(keys.reduce((total, key) => total + (money[key].get(cur) || 0), 0));
+  const assetKeys = NW_SEGMENTS.map(([key]) => key), debtKeys = ['payables', 'chequesOut', 'loans'];
+  const currencies = [...new Set([main, ...[...assetKeys, ...debtKeys].flatMap(key => [...money[key].keys()])])];
+  const totals = currencies.map(currency => {
+    const assets = sum(assetKeys, currency), debts = sum(debtKeys, currency);
+    // حساب منفی سهمی از نوار ندارد.
+    const parts = NW_SEGMENTS.map(([key, label]) => ({ key, label, amount: Math.max(0, sum([key], currency)) })).filter(part => part.amount);
+    const whole = parts.reduce((total, part) => total + part.amount, 0);
+    return { currency, assets, debts, net: round(assets - debts), parts: parts.map(part => ({ ...part, share: part.amount / whole * 100 })) };
+  });
+  return { scope, today, currency: main, totals, money, info, fixed };
+}
+
+const _nwMoney = (amount, currency) => `${fmt(Math.round((Number(amount) || 0) * 100) / 100)} ${currency}`;
+function _nwSum(report, key) {
+  const rows = [...report.money[key]].filter(([, amount]) => amount).sort(([a], [b]) => Number(b === report.currency) - Number(a === report.currency));
+  return rows.length ? rows.map(([currency, amount]) => _nwMoney(amount, currency)) : [_nwMoney(0, report.currency)];
+}
+function _nwShare(share) { return share < 1 ? 'کمتر از ۱٪' : fa(Math.round(share)) + '٪'; }
+function _nwNotes(report) {
+  const { info, money, scope } = report;
+  if (scope === 'personal') return ['بدهی شخصی در تیم‌پالس ثبت نمی‌شود؛ این عدد فقط جمع دارایی‌های شخصی است.'];
+  const credit = key => _nwSum(report, key).join(' و ');
+  return [
+    info.stockMissing && `${fa(info.stockMissing)} کالای موجود قیمت خرید ندارد و در ارزش انبار نیامده است.`,
+    !info.accounts && 'هنوز حساب مالی ثبت نشده؛ موجودی نقد صفر حساب شده است.',
+    info.handedOff && `${fa(info.handedOff)} چک واگذارشده تا وصول، هم در طلب مشتری و هم در بدهی تأمین‌کننده است و ارزش خالص را عوض نمی‌کند.`,
+    money.customerCredit.size && `${credit('customerCredit')} بستانکاری مشتریان (پیش‌پرداخت، کیف پول یا چک بیشتر از مانده) در این بدهی‌ها حساب نشده است.`,
+    money.supplierCredit.size && `${credit('supplierCredit')} پیش‌پرداخت به تأمین‌کنندگان در این دارایی‌ها حساب نشده است.`,
+  ].filter(Boolean);
+}
+
+function _nwHint(report, key) {
+  const { info } = report;
+  return {
+    cash: info.accounts ? `${fa(info.accounts)} حساب، بدون چک وصول‌نشده` : 'حسابی ثبت نشده',
+    stock: info.stockCount ? `${fa(info.stockCount)} کالا با آخرین قیمت خرید` : 'موجودی هیچ کالایی پیگیری نمی‌شود',
+    cheques: info.cheques ? `${fa(info.cheques)} چک در جریان` : 'چکی در جریان نیست',
+    receivables: info.debtors ? `${fa(info.debtors)} نفر${info.cheques ? '، بدون مبلغ چک‌های در جریان' : ''}` : 'کسی بدهکار نیست',
+    payables: info.creditors ? `${fa(info.creditors)} تأمین‌کننده${info.chequesOut ? '، بدون مبلغ چک‌های در جریان' : ''}` : 'بدهی بازی نیست',
+    chequesOut: info.chequesOut ? `${fa(info.chequesOut)} چک در جریان` : 'چکی در جریان نیست',
+    loans: info.loans ? `${fa(info.loans)} وام فعال` : 'وام فعالی نیست',
+  }[key];
+}
+const NW_GO = {
+  cash: () => true,
+  stock: () => _moduleEnabled('suppliers') && _teamCan('suppliers'),
+  cheques: () => _teamCan('payments'), receivables: () => _teamCan('payments'), chequesOut: () => _teamCan('payments'),
+  payables: () => _canSeeSupplierDebts(), loans: () => _teamCan('expenses'),
+};
+async function openNetWorthSource(key) {
+  if (!_canSeeNetWorth() || !NW_GO[key]?.()) return;
+  if (key === 'cash') return openFinancialAccounts();
+  if (key === 'stock') { await _tpEnsureChunk('app-suppliers.js'); await _homeNavigate('suppliers'); return openStockTab('all'); }
+  if (key === 'cheques' || key === 'chequesOut') {
+    chequeQueueSearch = ''; chequeQueueMonth = ''; chequeQueueFilter = 'pending'; chequeQueueDirection = key === 'cheques' ? 'in' : 'out';
+    return openFinanceDestination('cheques');
+  }
+  if (key === 'receivables') {
+    stuCatFilter = ''; stuLevelFilter = ''; stuQuietDays = 0; stuChip = 'debt'; stuSort = 'debt';
+    return openFinanceDestination('families');
+  }
+  await _tpEnsureExtra();
+  _expensesMainTab = key === 'loans' ? 'loans' : 'debts';
+  return openFinanceDestination('expense');
+}
+
+function _nwBarHtml(total) {
+  if (!total.parts.length) return '';
+  const text = part => `${part.label}: ${_nwMoney(part.amount, total.currency)}، ${_nwShare(part.share)}`;
+  return `<div class="nw-bar" aria-hidden="true">${total.parts.map(part =>
+    `<span class="nw-seg is-${part.key}" style="flex-grow:${part.share.toFixed(3)}" title="${escapeAttr(text(part))}"></span>`).join('')}</div>
+    <ul class="nw-legend">${total.parts.map(part => `<li><i class="is-${part.key}" aria-hidden="true"></i><span>${part.label}</span><b>${_nwShare(part.share)}</b></li>`).join('')}</ul>`;
+}
+function _nwHeroHtml(report) {
+  const label = NW_SCOPES.find(([key]) => key === report.scope)[1];
+  return `<section class="nw-hero" aria-label="ارزش خالص">
+    <header><h2>💎 ارزش خالص</h2><small>${label} · ${escapeHtml(DateService.disp(report.today))}</small></header>
+    ${report.totals.map(total => `<div class="nw-total">
+      <strong class="${total.net < 0 ? 'is-negative' : ''}"><bdi>${escapeHtml(_nwMoney(total.net, total.currency))}</bdi></strong>
+      ${report.scope === 'personal' ? '' : `<p>کل دارایی‌ها <b>${escapeHtml(_nwMoney(total.assets, total.currency))}</b> − کل بدهی‌ها <b>${escapeHtml(_nwMoney(total.debts, total.currency))}</b></p>`}
+      ${_nwBarHtml(total)}</div>`).join('')}
+    ${_nwNotes(report).map(note => `<p class="nw-note">${escapeHtml(note)}</p>`).join('')}
+  </section>`;
+}
+function _nwAutoHtml(report, title, keys, printing = false) {
+  return `<section class="nw-section"><header><h3>${title}</h3><small>خودکار</small></header>
+    <div class="nw-rows">${keys.map(key => `<div class="nw-row"><span class="nw-ic" aria-hidden="true">${NW_LABELS[key][0]}</span>
+      <div class="nw-main"><b>${NW_LABELS[key][1]}</b><small>${_nwHint(report, key)}</small></div>
+      <div class="nw-amount">${_nwSum(report, key).map(line => `<b><bdi>${escapeHtml(line)}</bdi></b>`).join('')}</div>
+      ${!printing && NW_GO[key]() ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openNetWorthSource('${key}')" aria-label="مشاهده ${NW_LABELS[key][1]}">مشاهده ←</button>` : ''}</div>`).join('')}</div></section>`;
+}
+function _nwFixedHtml(report, printing = false) {
+  const value = row => loanAmountIn(row.amount, _moneyCurrency(row.currency), report.currency);
+  const rows = [...report.fixed].sort((a, b) => value(b) - value(a) || String(b.created_at || '').localeCompare(String(a.created_at || '')));
+  return `<section class="nw-section"><header><h3>دارایی‌های ثابت و سرمایه‌ای</h3>
+      ${printing ? '' : '<button type="button" class="btn btn-primary btn-sm" onclick="openAssetForm()">+ افزودن دارایی</button>'}</header>
+    ${rows.length ? `<div class="nw-rows">${rows.map(row => {
+      const id = _tpOnclickStr(String(row.id)), [icon, category] = _assetCategory(row), scope = _assetScope(row);
+      return `<article class="nw-row nw-asset"><span class="nw-ic" aria-hidden="true">${icon}</span>
+        <div class="nw-main"><b>${escapeHtml(row.title || 'بدون نام')}</b>
+          <small>${category} · <span class="nw-tag is-${scope}">${ASSET_SCOPES[scope]}</span></small>
+          <small>آخرین ارزیابی: ${escapeHtml(DateService.disp(row.valued_at) || 'ثبت نشده')}${_assetStale(row, report.today) ? ' <span class="nw-stale">نیاز به به‌روزرسانی قیمت</span>' : ''}</small>
+          ${row.note ? `<small>${escapeHtml(row.note)}</small>` : ''}</div>
+        <div class="nw-amount"><b><bdi>${escapeHtml(_nwMoney(row.amount, _moneyCurrency(row.currency)))}</bdi></b></div>
+        ${printing ? '' : `<div class="nw-actions"><button type="button" class="btn btn-ghost btn-sm" onclick="openAssetPrice('${id}')">به‌روزرسانی قیمت</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="openAssetForm('${id}')">ویرایش</button>
+          <button type="button" class="btn btn-ghost btn-sm nw-delete" onclick="deleteAsset('${id}')">حذف</button></div>`}</article>`;
+    }).join('')}</div>` : `<p class="nw-empty">${report.scope === 'personal' ? 'هنوز دارایی شخصی ثبت نشده است.' : 'دستگاه، ملک، خودرو، طلا یا سپرده‌ات را اضافه کن تا در ارزش خالص بیاید.'}</p>`}
+  </section>`;
+}
+function _nwSectionsHtml(report, printing = false) {
+  const auto = report.scope !== 'personal';
+  return (auto ? _nwAutoHtml(report, 'دارایی‌های جاری', ['cash', 'stock', 'cheques', 'receivables'], printing) : '')
+    + _nwFixedHtml(report, printing) + (auto ? _nwAutoHtml(report, 'بدهی‌ها', ['payables', 'chequesOut', 'loans'], printing) : '');
+}
+
+// 'fresh' تازه از سرور · 'offline' نسخه کامل روی دستگاه · '' ناقص؛ عدد ناقص نشان داده نمی‌شود.
+async function _nwLoad() {
+  await _tpEnsureExtra();
+  const documents = ['assets', 'financial_accounts', 'account_transfers', 'loans', 'package_types'];
+  const parts = ['students', 'packages', 'payments', 'expenses', 'purchases'];
+  try {
+    await Promise.all([_ensureDocumentParts(documents), _ensureCompleteBusinessParts(parts)]);
+    for (const key of documents) if (!_tpPartLoaded(key)) await _ensureOptionalPart(key);
+  } catch (e) { /* پایین سنجیده می‌شود */ }
+  if (window._initialServerLoadPending || !documents.every(_tpPartLoaded)) return '';
+  if (parts.every(_sbUser ? _businessPartCompleteAndFresh : _tpPartLoaded)) return 'fresh';
+  return _tpLocalPartsWhole(parts) ? 'offline' : '';
+}
+
+function _paintNetWorth(state = 'fresh') {
+  if (currentPage !== 'assets' || !_canSeeNetWorth()) return;
+  const allowPersonal = _canSeePersonalAssets();
+  if (!allowPersonal && _nwView.scope !== 'business') _nwView.scope = 'business';
+  const report = _computeNetWorth(_nwView.scope);
+  Object.assign(_nwView, { report, workspace: window._activeDBKey, state });
+  const scopes = allowPersonal ? NW_SCOPES : NW_SCOPES.slice(0, 1);
+  setContent(`<div class="nw">
+    <div class="nw-top"><div class="payments-segmented" role="group" aria-label="نمای دارایی‌ها">${scopes.map(([key, label]) =>
+      `<button type="button" class="${key === _nwView.scope ? 'active' : ''}" aria-pressed="${key === _nwView.scope}" onclick="setNetWorthScope('${key}')">${label}</button>`).join('')}</div>
+      <div class="nw-tools"><button type="button" class="btn btn-ghost btn-sm" onclick="copyNetWorth()">📋 کپی خلاصه</button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="printNetWorth()">🖨️ چاپ / PDF</button></div></div>
+    ${state === 'offline' ? '<p class="nw-note" role="status">آفلاین حساب شد؛ شاید ثبت‌های دستگاه‌های دیگر هنوز نرسیده باشد.</p>' : ''}
+    ${_nwHeroHtml(report)}${_nwSectionsHtml(report)}</div>`);
+}
+
+async function renderNetWorth() {
+  updatePageTitle();
+  updateTopbarActions('');
+  if (!_canSeeNetWorth()) { setContent(_teamAccessDeniedHtml('dashboard')); return; }
+  const workspace = window._activeDBKey;
+  if (!_nwView.report || _nwView.workspace !== workspace) {
+    _nwView.report = null;
+    setContent('<div class="nw" role="status"><p class="nw-empty">در حال جمع‌کردن داده‌های مالی…</p></div>');
+  }
+  const state = await _nwLoad();
+  if (currentPage !== 'assets' || workspace !== window._activeDBKey) return;
+  if (!state) {
+    _nwView.report = null;
+    setContent('<div class="empty">همه داده‌های مالی هنوز نرسیده است؛ عدد ناقص نشان داده نمی‌شود. اینترنت را بررسی کن.<div style="margin-block-start:12px"><button type="button" class="btn btn-ghost" onclick="renderNetWorth()">تلاش دوباره</button></div></div>');
+    return;
+  }
+  _paintNetWorth(state);
+}
+function setNetWorthScope(scope) {
+  if (!NW_SCOPES.some(([key]) => key === scope)) return;
+  if (!_canSeePersonalAssets() && scope !== 'business') return;
+  _nwView.scope = scope;
+  _paintNetWorth(_nwView.state);
+}
+
+// ── ثبت دارایی ──
+function _assetById(id) { return (_db.assets || []).find(row => String(row?.id) === String(id)); }
+function _assetReady() {
+  if (_canSeeNetWorth() && _tpPartLoaded('assets')) return true;
+  showToast('برای ثبت دارایی، دسترسی مدیریت مالی و بارگیری کامل داده لازم است.', 'error');
+  return false;
+}
+function _assetWords() {
+  const box = document.getElementById('asset-words');
+  if (!box) return;
+  const amount = _receiptAmountNumber(document.getElementById('asset-amount').value);
+  const currency = document.getElementById('asset-currency')?.value || box.dataset.currency || _mainCurrency();
+  box.textContent = amount >= 1 ? `${_numToPersianWords(amount)} ${currency}` : '';
+}
+function _assetAmountBlur(input) { const amount = _receiptAmountNumber(input.value); if (amount > 0) input.value = fmt(amount); }
+function _assetAmountHtml(value, currency) {
+  return `<input class="form-input" id="asset-amount" inputmode="decimal" autocomplete="off" value="${value ? fmt(value) : ''}" placeholder="۰" oninput="_assetWords()" onblur="_assetAmountBlur(this)">
+    <span class="tp-money-words" id="asset-words" data-currency="${escapeAttr(currency)}" aria-live="polite"></span>`;
+}
+function openAssetForm(id = '') {
+  if (!_assetReady()) return;
+  const allowPersonal = _canSeePersonalAssets();
+  const asset = id ? _assetById(id) : { scope: allowPersonal && _nwView.scope === 'personal' ? 'personal' : 'business' };
+  if (!asset || (!allowPersonal && _assetScope(asset) === 'personal')) return;
+  const currency = _moneyCurrency(asset.currency);
+  const options = (list, selected) => list.map(([key, label]) => `<option value="${key}"${key === selected ? ' selected' : ''}>${label}</option>`).join('');
+  const scopeEntries = allowPersonal ? Object.entries(ASSET_SCOPES) : [['business', ASSET_SCOPES.business]];
+  openModal(id ? '✏️ ویرایش دارایی' : '💎 افزودن دارایی', `<div class="form-grid">
+    <div class="form-group full"><label class="form-label" for="asset-title">نام دارایی *</label><input class="form-input" id="asset-title" maxlength="120" value="${escapeAttr(asset.title || '')}" placeholder="مثلاً: دستگاه قهوه‌ساز"></div>
+    <div class="form-group"><label class="form-label" for="asset-category">دسته</label><select class="form-select" id="asset-category">${options(Object.entries(ASSET_CATEGORIES).map(([key, [, label]]) => [key, label]), ASSET_CATEGORIES[asset.category] ? asset.category : id ? 'other' : 'equipment')}</select></div>
+    <div class="form-group"><label class="form-label" for="asset-scope">مربوط به</label><select class="form-select" id="asset-scope">${options(scopeEntries, _assetScope(asset))}</select></div>
+    <div class="form-group"><label class="form-label" for="asset-amount">ارزش تقریبی *</label>${_assetAmountHtml(asset.amount, currency)}</div>
+    <div class="form-group"><label class="form-label" for="asset-currency">واحد پول</label><select class="form-select" id="asset-currency" onchange="_assetWords()">${currencyOptions(currency)}</select></div>
+    <div class="form-group full">${calendarDateFieldHtml('asset-date', asset.valued_at || '', 'تاریخ ارزیابی')}</div>
+    <div class="form-group full"><label class="form-label" for="asset-note">یادداشت (اختیاری)</label><textarea class="form-textarea" id="asset-note" rows="2" maxlength="500">${escapeHtml(asset.note || '')}</textarea></div>
+  </div>`, [{ label: 'ذخیره', cls: 'btn-primary', action: `saveAsset('${_tpOnclickStr(String(id))}')` }, { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' }]);
+  initDatePickers();
+  _assetWords();
+}
+function openAssetPrice(id) {
+  const asset = _assetById(id);
+  if (!asset || !_assetReady() || (!_canSeePersonalAssets() && _assetScope(asset) === 'personal')) return;
+  const currency = _moneyCurrency(asset.currency);
+  openModal('به‌روزرسانی قیمت', `<p class="nw-note">${escapeHtml(asset.title || '')} · ارزش قبلی ${escapeHtml(_nwMoney(asset.amount, currency))}</p><div class="form-grid">
+    <div class="form-group"><label class="form-label" for="asset-amount">ارزش امروز (${escapeHtml(currency)}) *</label>${_assetAmountHtml(asset.amount, currency)}</div>
+    <div class="form-group">${calendarDateFieldHtml('asset-date', '', 'تاریخ ارزیابی')}</div></div>`,
+  [{ label: 'ذخیره قیمت', cls: 'btn-primary', action: `saveAsset('${_tpOnclickStr(String(id))}', true)` }, { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' }]);
+  initDatePickers();
+  _assetWords();
+}
+// ورودی را می‌سنجد و ردیف کامل را برمی‌گرداند؛ متن یعنی خطا.
+function _assetRow(old, input, now = new Date().toISOString()) {
+  const next = { ...old, ...input };
+  const title = String(next.title || '').trim().slice(0, 120);
+  const date = parseJalali(next.valued_at);
+  if (!title) return 'نام دارایی را بنویس';
+  if (!(Number(next.amount) > 0) || !Number.isFinite(Number(next.amount))) return 'ارزش تقریبی باید بیشتر از صفر باشد';
+  if (!date || date[1] < 1 || date[1] > 12 || date[2] < 1 || date[2] > _jalaliDaysInMonth(date[0], date[1])) return 'تاریخ ارزیابی درست نیست';
+  if (_jalaliDayNum(next.valued_at) > _jalaliDayNum(_todayJalaliStr())) return 'تاریخ ارزیابی نمی‌تواند در آینده باشد';
+  // اگر ساعت دستگاه عقب باشد هم ویرایش تازه از نسخه قبلی جدیدتر است.
+  const stamp = old?.updated_at >= now ? new Date(Date.parse(old.updated_at) + 1).toISOString() : now;
+  return { ...next, id: old?.id ?? _assetId(), title, category: ASSET_CATEGORIES[next.category] ? next.category : 'other', scope: _assetScope(next),
+    amount: Number(next.amount), currency: _moneyCurrency(next.currency), valued_at: _formatJalali(...date), note: String(next.note || '').trim().slice(0, 500),
+    created_at: old?.created_at || now, updated_at: stamp };
+}
+function _storeAsset(row) {
+  _db.assets = (_db.assets || []).filter(item => String(item?.id) !== String(row.id)).concat(row);
+  _enqueueDurableBusinessDelta('assets', row, 'upsert');
+  _save(true, { urgent: true });
+}
+function saveAsset(id = '', priceOnly = false) {
+  if (!_assetReady()) return;
+  const allowPersonal = _canSeePersonalAssets();
+  const old = id ? _assetById(id) : null;
+  if (id && !old) { closeModal(); showToast('این دارایی روی دستگاه دیگری حذف شده است.', 'error'); return _paintNetWorth(_nwView.state); }
+  if (!allowPersonal && old && _assetScope(old) === 'personal') { closeModal(); return; }
+  const value = key => document.getElementById('asset-' + key)?.value || '';
+  const scopeVal = allowPersonal ? value('scope') : 'business';
+  const row = _assetRow(old, { amount: _receiptAmountNumber(value('amount')), valued_at: readCalendarDateField('asset-date'),
+    ...(priceOnly ? {} : { title: value('title'), category: value('category'), scope: scopeVal, currency: value('currency'), note: value('note') }) });
+  if (typeof row === 'string') { showToast(row, 'error'); return; }
+  _storeAsset(row);
+  closeModal();
+  showToast(priceOnly ? 'قیمت به‌روز شد ✓' : 'دارایی ذخیره شد ✓', 'success');
+  // ثبتی که در نمای باز دیده نمی‌شود، گم‌شده به نظر می‌رسد.
+  if (_nwView.scope !== 'all' && _nwView.scope !== row.scope) _nwView.scope = row.scope;
+  _paintNetWorth(_nwView.state);
+}
+async function deleteAsset(id) {
+  const asset = _assetById(id);
+  if (!asset || !_assetReady() || (!_canSeePersonalAssets() && _assetScope(asset) === 'personal') || !await tpConfirm(`«${asset.title || 'دارایی'}» حذف شود؟`)) return;
+  return _tpUndoableDelete({ label: 'دارایی حذف شد', collections: ['assets'], refresh: () => _paintNetWorth(_nwView.state), run() {
+    _recordDeletedItems('assets', id);
+    _db.assets = _db.assets.filter(row => String(row?.id) !== String(id));
+    _enqueueDurableBusinessDelta('assets', asset, 'delete');
+    _save(true, { urgent: true });
+    _paintNetWorth(_nwView.state);
+  } });
+}
+
+// ── کپی و چاپ ──
+function _netWorthText(report) {
+  const line = key => `${NW_LABELS[key][1]}: ${_nwSum(report, key).join(' و ')}`;
+  const label = NW_SCOPES.find(([key]) => key === report.scope)[1];
+  return [`💎 ارزش خالص (${label}) — ${DateService.disp(report.today)}`,
+    ...report.totals.map(total => _nwMoney(total.net, total.currency) + (report.scope === 'personal' ? ''
+      : `\nکل دارایی‌ها ${_nwMoney(total.assets, total.currency)} − کل بدهی‌ها ${_nwMoney(total.debts, total.currency)}`)),
+    ...(report.scope === 'personal' ? [] : ['دارایی‌های جاری\n' + ['cash', 'stock', 'cheques', 'receivables'].map(line).join('\n')]),
+    'دارایی‌های ثابت و سرمایه‌ای: ' + _nwSum(report, 'fixed').join(' و ') + report.fixed.map(row => `\n- ${row.title}: ${_nwMoney(row.amount, _moneyCurrency(row.currency))}`).join(''),
+    ...(report.scope === 'personal' ? [] : ['بدهی‌ها\n' + ['payables', 'chequesOut', 'loans'].map(line).join('\n')]),
+    ..._nwNotes(report)].join('\n\n');
+}
+function _nwVisibleReport() {
+  if (_canSeeNetWorth() && _nwView.report && _nwView.workspace === window._activeDBKey) return _nwView.report;
+}
+function copyNetWorth() {
+  const report = _nwVisibleReport();
+  if (report) copyToClipboard(_netWorthText(report), 'خلاصه ارزش خالص کپی شد');
+}
+function _netWorthPrintHtml(report) {
+  return `<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><title>ارزش خالص</title>
+    <style>@page{size:A4;margin:14mm}*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    body{font:11pt/1.7 Vazirmatn,Tahoma,sans-serif;color:#142536;margin:0}h1{font-size:16pt;margin:0 0 4mm}h2{font-size:13pt;margin:0}h3{font-size:12pt;margin:0}p,ul{margin-block:1mm;padding:0}
+    header{display:flex;justify-content:space-between;gap:4mm;align-items:baseline;border-block-end:1px solid #bbb;margin-block:5mm 2mm}
+    .nw-total strong{font-size:18pt}.nw-row{display:flex;gap:3mm;padding-block:2mm;border-block-end:1px solid #ddd;break-inside:avoid}.nw-main{flex:1;min-width:0;overflow-wrap:anywhere}
+    .nw-main small{display:block;font-size:9pt;color:#455}.nw-amount b{display:block;white-space:nowrap}.nw-note{font-size:9pt;color:#455}
+    .nw-bar{display:flex;gap:2px;height:5mm}.nw-seg{flex-basis:0;min-width:2px}.nw-legend{display:flex;flex-wrap:wrap;gap:1mm 5mm;list-style:none;font-size:9pt}.nw-legend i{display:inline-block;width:3mm;height:3mm;margin-inline-end:1mm}.nw-legend b{margin-inline-start:1mm}
+    .is-cash{background:#7c6af7}.is-stock{background:#0d9488}.is-cheques{background:#d97706}.is-receivables{background:#3b82f6}.is-fixed{background:#db2777}</style></head>
+    <body><h1>${escapeHtml(META?.appTitle || 'TeamPulse')}</h1>${_nwHeroHtml(report)}${_nwSectionsHtml(report, true)}</body></html>`;
+}
+function printNetWorth() {
+  const report = _nwVisibleReport();
+  if (!report) return;
+  const popup = window.open('', '_blank');
+  if (!popup) return showToast('مرورگر پنجره چاپ را مسدود کرد', 'error');
+  popup.opener = null;
+  popup.document.write(_netWorthPrintHtml(report));
+  popup.document.close();
+  popup.focus();
+  popup.print();
+}
+
 // ── انتقال انتخابی از فایل پشتیبان ─────────────────────────────────────
 // _sbiBuild فقط حساب می‌کند چه چیزی اضافه، عوض یا حذف می‌شود و به _db دست نمی‌زند؛ پیش‌نمایش و ثبت هر دو از همان می‌آیند.
 // ثبت و همگام‌سازی همان مسیر «انتقال از نرم‌افزار قبلی» است (صف ردیف‌ها + _importPushToServer)، نه جایگزینی کل سند.
@@ -9684,6 +10116,7 @@ const SBI_SECTIONS = [
   { key: 'people', icon: '👥', title: 'مشتریان و تأمین‌کنندگان', parts: [['students', 'نفر'], ['families', 'حساب مشترک']] },
   { key: 'knowledge', icon: '💡', title: 'مرکز دانش و یادداشت‌ها', parts: [['instructions', 'پوشه و یادداشت'], ['guide_categories', 'دسته راهنما'], ['guide_items', 'راهنما']] },
   { key: 'settings', icon: '⚙️', title: 'تنظیمات کسب‌وکار و حساب‌های مالی', parts: [['settings', 'تنظیم'], ['financial_accounts', 'حساب مالی']], money: true },
+  { key: 'assets', icon: '💎', title: 'دارایی‌های ثابت و سرمایه‌ای', parts: [['assets', 'دارایی']], money: true },
   { key: 'staff', icon: '🧑‍💼', title: 'پرسنل و نقش‌ها', parts: [['staff', 'نفر'], ['staff_roles', 'نقش']], money: true },
   { key: 'work', icon: '✅', title: 'کارها، اهداف و عادت‌ها', parts: [['todos', 'کار'], ['goals', 'هدف'], ['habits', 'عادت'], ['habit_logs', 'تیک عادت']] },
   { key: 'sales', icon: '🛒', title: 'فروش‌ها، فاکتورها و دریافت‌ها', parts: [['packages', 'فروش'], ['invoices', 'فاکتور'], ['payments', 'دریافت'], ['wallet_tx', 'گردش کیف پول']], needs: ['catalog', 'people'], tx: true, money: true },
@@ -9691,7 +10124,7 @@ const SBI_SECTIONS = [
   { key: 'notes', icon: '📝', title: 'جلسات و یادآوری‌ها', parts: [['sessions', 'جلسه'], ['reminders', 'یادآوری']], needs: ['people'], tx: true, money: true },
 ];
 // پدر همیشه پیش از فرزند، تا هنگام بررسی فرزند شناسه تازه پدر معلوم باشد.
-const SBI_ORDER = ['families', 'package_types', 'financial_accounts', 'staff_roles', 'staff', 'students', 'guide_categories', 'guide_items', 'instructions',
+const SBI_ORDER = ['families', 'package_types', 'financial_accounts', 'assets', 'staff_roles', 'staff', 'students', 'guide_categories', 'guide_items', 'instructions',
   'goals', 'habits', 'habit_logs', 'todos', 'packages', 'purchases', 'payments', 'invoices', 'expenses', 'wallet_tx', 'sessions', 'reminders', 'expense_reminders'];
 const SBI_REFS = { student_id: 'students', supplier_id: 'students', handoff_supplier_id: 'students', family_id: 'families', type_id: 'package_types',
   staff_id: 'staff', assignee_id: 'staff', reviewer_id: 'staff', todo_reviewer_id: 'staff', role_id: 'staff_roles', account_id: 'financial_accounts',
@@ -9788,6 +10221,7 @@ function _sbiMatcher(key, rows, maps) {
   } else if (key === 'families') natural = by(row => [_serviceLabelKey(row.name)]);
   else if (key === 'staff_roles') natural = by(row => [_serviceMergeKey(row.label)]);
   else if (key === 'financial_accounts') natural = by(row => [_serviceLabelKey(row.name) && _serviceLabelKey(row.name) + '|' + (row.type || 'other')]);
+  else if (key === 'assets') natural = by(row => [_serviceLabelKey(row.title) && [_serviceLabelKey(row.title), row.category || 'other', row.scope || 'business'].join('|')]);
   else if (key === 'goals' || key === 'habits') natural = by(row => [_serviceLabelKey(row.title)]);
   else if (key === 'habit_logs') natural = (row, moved) => rows.find(item => String(item.habit_id) === String(moved.habit_id) && item.date === row.date);
   else if (key === 'todos') {
@@ -9873,7 +10307,7 @@ function _sbiBuild(src, dst, { sections, mode = 'merge', zeroStock = false, now 
       if (out.assignee_id == null && out.visibility === 'assignee') out.visibility = 'private';
     }
     if (key === 'habit_logs' && id !== undefined) out.id = out.habit_id + '__' + out.date;
-    if (['packages', 'payments', 'expenses', 'purchases', 'reminders'].includes(key) && !out.currency) out.currency = _sbiCurrency(src);
+    if (['packages', 'payments', 'expenses', 'purchases', 'reminders', 'assets'].includes(key) && !out.currency) out.currency = _sbiCurrency(src);
     if (key === 'packages' && row.invoice_id) {
       const number = invoices.get(String(row.invoice_id))?.number;
       out.note = [out.note, 'از فاکتور ' + (number || 'قطعی') + ' حساب قبلی'].filter(Boolean).join(' · ');
@@ -10195,7 +10629,7 @@ function _sbiSet(key, value) {
 function _sbiPlan() {
   const next = {};
   // شماره کار باید از بالاترین شماره‌ای که سرور دیده بزرگ‌تر باشد، وگرنه سرور آن را تکراری می‌داند.
-  const nextId = key => (next[key] ||= key === 'todos' ? (() => { let id = _allocateTodoId() - 1; return () => { id += 1; return id; }; })() : _idAllocator(key))();
+  const nextId = key => (next[key] ||= key === 'assets' ? _assetId : key === 'todos' ? (() => { let id = _allocateTodoId() - 1; return () => { id += 1; return id; }; })() : _idAllocator(key))();
   return _sbiBuild(_sbi.src, _db, { sections: [..._sbi.picked], mode: _sbi.mode, zeroStock: _sbi.zeroStock, batch: 'sbi' + Date.now().toString(36), nextId, userId: _sbUser?.id || '' });
 }
 

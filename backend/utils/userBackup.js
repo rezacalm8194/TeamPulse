@@ -28,6 +28,7 @@ const DATA_ARRAY_KEYS = [
   'team_members',
   'goals',
   'habits',
+  'assets',
 ];
 
 const LEGACY_RELATIONAL_TABLES = [

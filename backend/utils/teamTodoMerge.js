@@ -233,6 +233,8 @@ const TEAM_COLLECTION_WRITE_PERMISSIONS = Object.freeze({
   packages: ['payments', 'families'],
   invoices: ['payments'],
   loans: ['dashboard', 'payments'],
+  // دارایی‌ها و ارزش خالص: فقط با دسترسی «مدیریت مالی»، مثل موجودی حساب‌ها.
+  assets: ['dashboard'],
   payments: ['payments', 'families'],
   wallet_tx: ['payments', 'families'],
   reminders: ['payments', 'families', 'reminders'],
@@ -255,6 +257,7 @@ const TEAM_COLLECTION_READ_PERMISSIONS = Object.freeze({
   families: CUSTOMER_FINANCE_READ,
   reminders: ['students', 'families', 'payments', 'reminders', 'dashboard', 'calendar'],
   loans: ['dashboard', 'payments'],
+  assets: ['dashboard'],
   expenses: ['dashboard', 'staff', 'suppliers'],
   expense_reminders: ['dashboard'],
   financial_accounts: ['dashboard'],
