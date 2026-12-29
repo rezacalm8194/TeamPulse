@@ -2331,14 +2331,26 @@ input[type="date"]::-webkit-datetime-edit {
 .modal-actions .btn.gp-cancel-btn { flex: 0 0 auto; border: 1px solid var(--border2); background: var(--bg2); }
 .modal-actions .btn.gp-cancel-btn:hover { border-color: var(--accent2); background: var(--bg3); }
 .tp-receipt-quick-btns { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.tp-receipt-photo-btn[hidden] { display: none !important; }
+.tp-receipt-photo-menu { position: relative; display: inline-block; }
+.tp-receipt-photo-menu[hidden] { display: none !important; }
 .tp-receipt-photo-btn {
+  list-style: none;
   border: 1px solid rgba(124, 106, 247, .45);
   background: rgba(124, 106, 247, .10);
   color: var(--accent2);
   font-weight: 600;
+  cursor: pointer;
 }
+.tp-receipt-photo-btn::-webkit-details-marker { display: none; }
 .tp-receipt-photo-btn:hover { border-color: var(--accent); background: rgba(124, 106, 247, .18); color: var(--text); }
+.tp-receipt-photo-drop {
+  position: absolute; inset-inline-end: 0; top: calc(100% + 4px); z-index: 40;
+  display: flex; flex-direction: column; gap: 2px; min-inline-size: 185px;
+  padding: 4px; border-radius: 10px;
+  background: var(--bg2); border: 1px solid var(--border2);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .35);
+}
+.tp-receipt-photo-drop .btn { justify-content: flex-start; white-space: nowrap; }
 .gp-full-pay-btn[hidden] { display: none !important; }
 .gp-full-pay-btn { flex: 0 0 auto; white-space: nowrap; border: 1px solid rgba(124, 106, 247, .42); background: rgba(124, 106, 247, .08); color: var(--accent2); font-weight: 600; }
 .gp-full-pay-btn:hover { border-color: var(--accent); background: rgba(124, 106, 247, .16); color: var(--text); }
@@ -9719,10 +9731,14 @@ button.sup-cat-kpi:hover, .sup-cat-kpi.is-active { border-color: var(--accent); 
   .sup-sku-field-wrap { grid-column: span 1; }
   .sup-cat-add-submit { grid-column: 1 / -1; justify-content: stretch; }
   .sup-cat-add-submit .btn { flex: 1 1 auto; }
-  .sup-cat-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-  .sup-cat-kpi { padding-block: 7px; padding-inline: 10px; }
-  .sup-cat-kpi > strong { font-size: 14px; }
-  .sup-cat-kpi > small { font-size: 9.5px; }
+  .sup-cat-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; margin-block-end: 6px; }
+  .sup-cat-kpi { padding-block: 5px; padding-inline: 9px; gap: 1px; }
+  .sup-cat-kpi > strong { font-size: 13.5px; }
+  .sup-cat-kpi > small { font-size: 9.5px; line-height: 1.3; }
+  .sup-catalog-actions { display: flex; align-items: center; gap: 8px; inline-size: 100%; }
+  .sup-catalog-actions .sup-new-item-btn { flex: 1 1 auto; justify-content: center; }
+  .sup-cat-fold-bar { padding-block: 5px; padding-inline: 10px; gap: 6px; }
+  .sup-cat-fold-prog { display: none; }
 }
 
 /* تغییر گروهی قیمت‌ها، کد کالا و مرتب‌سازی کاتالوگ */
@@ -11501,9 +11517,10 @@ summary.tp-team-head::-webkit-details-marker { display:none; }
   body .topbar .topbar-actions .income-inline-search{max-inline-size:116px;flex:0 1 116px;min-inline-size:76px;padding-inline:8px;gap:5px}
   body .topbar .topbar-actions .income-inline-search:focus-within{max-inline-size:170px;flex:1 1 140px}
   .topbar-actions .btn-primary .btn-icon{font-size:18px;font-weight:800;line-height:1}
-  .sup-cat-tools{display:flex;flex-wrap:wrap;inline-size:100%;gap:6px}
-  .sup-cat-sort,.sup-cat-catfilter{flex:1 1 100%;inline-size:100%;min-inline-size:0;max-inline-size:none}
-  .sup-cat-bulk-btn{flex:1 1 auto;min-inline-size:0;white-space:nowrap}
+  .sup-cat-tools{display:flex;flex-wrap:wrap;align-items:center;inline-size:100%;gap:5px}
+  .sup-cat-catfilter{flex:1 1 100%;inline-size:100%;min-inline-size:0;max-inline-size:none}
+  .sup-cat-sort{flex:1 1 110px;inline-size:auto;min-inline-size:0;max-inline-size:none;padding-inline:8px;font-size:12px}
+  .sup-cat-bulk-btn{flex:0 1 auto;min-inline-size:0;white-space:nowrap;padding-inline:8px;font-size:12px}
   .sup-tools-menu{flex:0 0 auto}
   .sales-mobile-filter-btn{display:inline-flex;align-items:center;gap:4px;margin-inline-start:auto;min-block-size:32px;padding-inline:10px;border-radius:999px;font-size:12px}
   .sales-mobile-filter-btn.is-active{border-color:var(--accent);color:var(--accent2);background:rgba(124,106,247,.12)}
