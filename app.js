@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp689dd7aa61';
+const TP_ASSET_V = 'tp8c7900e11b';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp2016abc0f5','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tpdf09bf9fa4','app-finance.js':'tp4102524647','app-guide.js':'tp9c333ae005','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tpa8f2b9f908','app-todos.js':'tp8b2fe30293','app.css':'tpae60a47d99','i18n-en.js':'tpd9a54f2f41','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp2016abc0f5','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tpdf09bf9fa4','app-finance.js':'tpcf3e64562f','app-guide.js':'tp418364060c','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tpa8f2b9f908','app-todos.js':'tp8b2fe30293','app.css':'tpeb344899aa','i18n-en.js':'tpd9a54f2f41','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -70,7 +70,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'undoLastCatalogBulkUpdate', 'dismissCatalogBulkUndo', 'openServicePriceHistory', 'openPriceListShareModal',
   'openAddReminder', 'savePurchaseFromReminder', 'savePurchaseFromSale', 'openRenewalPriceIncrease', 'openNewFamily', 'openStudentTransactions',
   'openFamilySummaryStatement', 'copyFamilySummaryStatement', 'sendFamilySummaryStatement', 'printFamilySummaryStatement', 'openQuickNewFamilyProject', 'saveQuickNewFamilyProject',
-  'openManagerCommandDeckModal', 'copyManagerCommandDeck', 'printManagerCommandDeck',
+  'openManagerCommandDeckModal', 'copyManagerCommandDeck', 'printManagerCommandDeck', 'renderNetWorth',
   'openDailyRegisterModal', 'copyDailyRegisterReport', 'printDailyRegisterReport',
   '_partyTxDocumentHtml', '_partyTxFilename', 'setPartyTxPeriod', 'applyPartyTxCustomPeriod',
   'openMigrationWizardModal', 'openPartyImportModal', 'undoLastMigrationImport', 'dismissMigrationUndo',
@@ -3552,7 +3552,7 @@ function _freshData() {
     stock_moves:[],
     sales_history:[],
     lost_demand:[],
-    families:[], students:[], packages:[], payments:[], purchases:[], invoices:[], sessions:[], expenses:[], expense_reminders:[], financial_accounts:[], loans:[],account_transfers:[], fiscal_year_closings:[], financial_budgets:[],
+    families:[], students:[], packages:[], payments:[], purchases:[], invoices:[], sessions:[], expenses:[], expense_reminders:[], financial_accounts:[], loans:[],account_transfers:[], fiscal_year_closings:[], financial_budgets:[], assets:[],
     wallet_tx:[], reminders:[], key_events:[], topics:[],
     staff_roles:[{id:1,label:'طراحی کاور'}],
     staff:[], staff_payments:[], staff_reminders:[], staff_adjustments:[], staff_monthly:[],
@@ -3625,7 +3625,7 @@ function _migrate(d) {
   d._deletedItems = d._deletedItems && typeof d._deletedItems === 'object' ? d._deletedItems : {};
   ['families','students','packages','payments','purchases','invoices','sessions','expenses','expense_reminders','financial_accounts','loans','account_transfers','fiscal_year_closings','financial_budgets','wallet_tx','reminders','key_events','topics',
    'staff','staff_payments','staff_reminders','staff_adjustments','staff_monthly',
-   'instructions','guide_categories','guide_items','case_forms','todos','staff_role_entries','team_members','team_invites','lost_demand','sales_history','stock_moves'].forEach(k=>{if(!d[k])d[k]=[];});
+   'instructions','guide_categories','guide_items','case_forms','todos','staff_role_entries','team_members','team_invites','lost_demand','sales_history','stock_moves','assets'].forEach(k=>{if(!d[k])d[k]=[];});
   d.staff_roles = d.staff_roles?.length ? d.staff_roles : [{id:1,label:'طراحی کاور'}];
   if (!d.meta.staff_personnel_role_renamed_v1) {
     let renamed = false;
@@ -4736,7 +4736,7 @@ const _SYNC_ID_COLLECTION_KEYS = new Set([
   'key_events','topics','staff','staff_payments','staff_reminders','staff_adjustments',
   'staff_monthly','instructions','guide_categories','guide_items','case_forms','todos',
   'staff_role_entries','team_members','team_invites','package_types','staff_roles','lost_demand','sales_history',
-  'goals','goal_achievements','habits','habit_logs','todo_history','todo_calendar_events','stock_moves'
+  'assets','goals','goal_achievements','habits','habit_logs','todo_history','todo_calendar_events','stock_moves'
 ]);
 
 function _isSyncIdCollection(key, value) {
@@ -7444,6 +7444,8 @@ window.api = {
 
   backup: {
     manual: async ()=>{
+      // دارایی‌ها دستی ثبت شده‌اند؛ اگر صفحه‌شان باز نشده باشد هم باید در فایل باشند.
+      if (!_tpPartLoaded('assets')) await _ensureOptionalPart('assets');
       // Build filename with date AND time
       const now = new Date();
       const [jy,jm,jd] = _todayJalali();
@@ -11047,6 +11049,8 @@ const _PAGE_DOCUMENT_PARTS = {
   reports: ['payments', 'packages', 'students', 'sessions', 'reminders', 'expenses', 'purchases', 'financial_accounts', 'loans','account_transfers', 'financial_budgets', 'fiscal_year_closings', 'wallet_tx', 'staff', 'staff_payments', 'staff_reminders', 'staff_adjustments', 'staff_monthly'],
   transactions: ['payments', 'expenses', 'wallet_tx', 'financial_accounts', 'loans','account_transfers', 'students', 'packages'],
   expenses: ['expenses', 'expense_reminders', 'loans', 'financial_accounts', 'staff', 'staff_payments'],
+  // بقیه داده این صفحه را خود renderNetWorth کامل می‌گیرد.
+  assets: ['assets', 'financial_accounts', 'account_transfers', 'loans'],
   settings: ['team_members', 'team_invites', 'staff'],
   tutorial: [],
   admin_panel: [],
@@ -12877,7 +12881,7 @@ let CURRENCIES = [_mainCurrency()];
 let allStudents = [];
 // safe pages list (don't restore admin panel from refresh unless admin)
 const _SAFE_RESTORE_PAGES = ['home','students','suppliers','payments','sessions','families','reminders',
-  'customerlist','archive','staff','instructions','todolist','calendar','tutorial','settings','dashboard','transactions','expenses','reports','admin_panel','goals','habits','my-page'];
+  'customerlist','archive','staff','instructions','todolist','calendar','tutorial','settings','dashboard','transactions','expenses','reports','assets','admin_panel','goals','habits','my-page'];
 function _parseAppHash() {
   const raw = (location.hash || '').replace(/^#/, '').trim();
   const parts = raw ? raw.split('/').filter(Boolean) : [];
@@ -13066,6 +13070,7 @@ function _teamCan(page) {
   if (page === 'payments' && ['reminders','families'].some(p => permissions.includes(p))) return true;
   if (page === 'suppliers' && (permissions.includes('payments') || permissions.includes('students'))) return true;
   if (['transactions','reports'].includes(page) && permissions.includes('dashboard')) return true;
+  if (page === 'assets') return permissions.includes('dashboard');
   if (page === 'expenses' && (permissions.includes('dashboard') || permissions.includes('payments'))) return true;
   return permissions.includes(page);
 }
@@ -13781,6 +13786,7 @@ function _menuPageFor(page) {
   if (page === 'reminders' || page === 'families') return _teamCan('dashboard') ? 'dashboard' : 'payments';
   if (page === 'payments' && _chequesUnderFinance()) return 'dashboard';
   if (page === 'transactions' || page === 'expenses' || page === 'reports') return 'dashboard';
+  if (page === 'assets') return 'dashboard';
   return page;
 }
 (function _syncInitialActiveMenuSync() {
@@ -14817,6 +14823,7 @@ function updatePageTitle() {
     dashboard: 'مدیریت مالی',
     transactions: 'تراکنش‌های مالی',
     reports: 'مرکز گزارش‌ها',
+    assets: 'دارایی‌ها و ارزش خالص',
     expenses: _canSeeSupplierDebts() ? 'هزینه و بدهی' : 'مدیریت هزینه‌ها',
     settings: 'تنظیمات',
     goals: '🎯 اهداف',
@@ -15544,6 +15551,7 @@ async function renderPage() {
     else if (currentPage === 'transactions') await renderFinancialTransactions();
     else if (currentPage === 'expenses') await renderExpenses();
     else if (currentPage === 'reports') await renderReports();
+    else if (currentPage === 'assets') await renderNetWorth();
     else if (currentPage === 'suppliers') await renderSuppliers();
     else await renderStudents();
   } catch(e) {
@@ -30643,6 +30651,7 @@ function initAmountHints() {
 // finance-owned tabs (cheques, reminders, balances), and staff without «مدیریت مالی», whose only way to them is this bar.
 function _isFinancePage(page=currentPage) {
   if (page === 'payments') return _chequesUnderFinance() || (!_teamCan('dashboard') && (_teamPerm('payments') || _teamPerm('reminders')));
+  if (page === 'assets') return true;
   return ['dashboard','transactions','expenses','reports'].includes(page);
 }
 function _canSeeSupplierDebts() {
@@ -30653,7 +30662,7 @@ function _financeNavHtml() {
   const canOverview=_teamCan('dashboard');
   const canReceivables=_teamPerm('reminders')||_teamPerm('payments');
   const expenseLabel=(typeof _canSeeSupplierDebts==='function'&&_canSeeSupplierDebts())?'هزینه و بدهی':'هزینه';
-  const active=currentPage==='dashboard'?'overview':currentPage==='payments'?(_paymentsTab==='cheques'?'tools':(_paymentsTab==='reminders'||_paymentsTab==='families')?'receivables':'income'):currentPage==='expenses'?'expense':currentPage==='transactions'||currentPage==='reports'?'tools':'';
+  const active=currentPage==='dashboard'?'overview':currentPage==='payments'?(_paymentsTab==='cheques'?'tools':(_paymentsTab==='reminders'||_paymentsTab==='families')?'receivables':'income'):currentPage==='expenses'?'expense':currentPage==='transactions'||currentPage==='reports'||currentPage==='assets'?'tools':'';
   const overviewIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="4" height="9" rx="1"/><rect x="10" y="5" width="4" height="15" rx="1"/><rect x="17" y="13" width="4" height="7" rx="1"/></svg>';
   const incomeIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18V9m6 9V5m6 13v-7m4-5-5 5-4-3-6 6"/></svg>';
   const receivablesIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>';
@@ -30705,6 +30714,7 @@ function _financeToolLiveMeta() {
     'مرکز گزارش‌ها': 'فروش، بدهی و انبار',
     'گزارش سود و زیان': 'سود و زیان و چاپ',
     'حقوق و پرسنل': 'پرداخت حقوق و فیش',
+    'دارایی‌ها و ارزش خالص': 'چه داریم و چه بدهکاریم',
     'بودجه‌بندی': budgetCount ? `${fa(budgetCount)} بودجه فعال` : 'سقف هزینه ماهانه',
     'پیش‌بینی نقدینگی': 'موجودی ماه‌های بعد',
     '۵ تصمیم مهم این هفته': 'پیشنهادهای هوشمند',
@@ -30726,6 +30736,7 @@ const _FINANCE_TOOL_ICONS = {
   profit: '<path d="M4 4v16h16M7.5 15.5l4-4 3 2.5L20 8m-4 0h4v4"/>',
   target: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12h.01"/>',
   box: '<path d="m12 3 8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/>',
+  gem: '<path d="M7 4h10l4 5.5L12 20.5 3 9.5zM3 9.5h18M7 4l5 16.5L17 4M9 9.5 12 4l3 5.5"/>',
   forecast: '<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M8 3v4m8-4v4M3.5 10h17M8 17l2.7-2.7 2.2 1.7L16 13"/>',
   sparkle: '<path d="m11 4 1.9 5.1L18 11l-5.1 1.9L11 18l-1.9-5.1L4 11l5.1-1.9zM18.5 16v4m-2-2h4"/>',
   flag: '<path d="M5.5 21V4h12.5l-3 4.25 3 4.25H5.5"/>',
@@ -30740,7 +30751,7 @@ function _canImportFinance() {
 function openFinanceTools() {
   document.getElementById('finance-tools-sheet')?.remove();
   const overlay=document.createElement('div');overlay.id='finance-tools-sheet';overlay.className='bottom-sheet-overlay';
-  const tools=[['bank','حساب‌های مالی',()=>openFinancialAccounts()],...(_teamCan('payments') ? [['drawer','صندوق امروز (گزارش روزانه)',()=>openDailyRegisterModal('today')],['cheque','چک‌ها',()=>openFinanceDestination('cheques')],['folder','پروژه‌ها و گروه‌های حساب',()=>openFinanceDestination('families')]] : []),...(_teamCan('payments')||_teamCan('dashboard') ? [['sms','ثبت از پیامک بانک',()=>openBankSms()]] : []),['ledger','تراکنش‌ها',()=>{currentPage='transactions';location.hash='transactions';renderPage();}],...(_teamCan('staff') ? [['people','حقوق و پرسنل',()=>{window._staffHubTab='members';currentPage='staff';location.hash='staff';renderPage();}]] : []),...(_teamCan('reports') ? [['report','مرکز گزارش‌ها',()=>{currentPage='reports';location.hash='reports';renderPage();}]] : []),['profit','گزارش سود و زیان',()=>openProfitLossReport('this_month')],['target','بودجه‌بندی',()=>openBudgetManager()],...(_teamCan('suppliers') || _teamCan('dashboard') ? [['box','تحلیل فروش و کالاهای راکد',()=>openCatalogInsightsModal()]] : []),...(_teamCan('dashboard') ? [['forecast','پیش‌بینی نقدینگی',()=>openCashForecast()]] : []),...(_canViewFinanceMargin() ? [['sparkle','۵ تصمیم مهم این هفته',()=>openWeeklyFinanceBrief()]] : []),['flag','بستن سال مالی',()=>openFiscalYearClosing()]];
+  const tools=[['bank','حساب‌های مالی',()=>openFinancialAccounts()],...(_teamCan('payments') ? [['drawer','صندوق امروز (گزارش روزانه)',()=>openDailyRegisterModal('today')],['cheque','چک‌ها',()=>openFinanceDestination('cheques')],['folder','پروژه‌ها و گروه‌های حساب',()=>openFinanceDestination('families')]] : []),...(_teamCan('payments')||_teamCan('dashboard') ? [['sms','ثبت از پیامک بانک',()=>openBankSms()]] : []),['ledger','تراکنش‌ها',()=>{currentPage='transactions';location.hash='transactions';renderPage();}],...(_teamCan('staff') ? [['people','حقوق و پرسنل',()=>{window._staffHubTab='members';currentPage='staff';location.hash='staff';renderPage();}]] : []),...(_teamCan('reports') ? [['report','مرکز گزارش‌ها',()=>{currentPage='reports';location.hash='reports';renderPage();}]] : []),['profit','گزارش سود و زیان',()=>openProfitLossReport('this_month')],...(_teamCan('assets') ? [['gem','دارایی‌ها و ارزش خالص',()=>{currentPage='assets';location.hash='assets';renderPage();}]] : []),['target','بودجه‌بندی',()=>openBudgetManager()],...(_teamCan('suppliers') || _teamCan('dashboard') ? [['box','تحلیل فروش و کالاهای راکد',()=>openCatalogInsightsModal()]] : []),...(_teamCan('dashboard') ? [['forecast','پیش‌بینی نقدینگی',()=>openCashForecast()]] : []),...(_canViewFinanceMargin() ? [['sparkle','۵ تصمیم مهم این هفته',()=>openWeeklyFinanceBrief()]] : []),['flag','بستن سال مالی',()=>openFiscalYearClosing()]];
   if (_canViewFinanceMargin() && _teamCanSeeFinanceAmounts()) {
     tools.unshift(['deck','اتاق فرمان ۵ عددی مدیر',()=>openManagerCommandDeckModal()]);
   }
@@ -33184,7 +33195,7 @@ function _mergeLocalPendingChangesIntoOwnerData(localBeforeLoad, ownerData, opti
   if (!localBeforeLoad || !ownerData) return ownerData;
   const collections = [
     'students','packages','payments','sessions','expenses','expense_reminders','financial_accounts','loans','account_transfers','fiscal_year_closings','financial_budgets','families','wallet_tx','reminders','key_events','topics',
-    'staff_roles','staff','staff_payments','staff_reminders','staff_adjustments','staff_monthly',
+    'assets','staff_roles','staff','staff_payments','staff_reminders','staff_adjustments','staff_monthly',
     'instructions','guide_categories','guide_items','case_forms','todos','lost_demand','sales_history',
     'goals','goal_achievements','habits','habit_logs','stock_moves'
   ];
@@ -33213,6 +33224,7 @@ function _mergeLocalPendingChangesIntoOwnerData(localBeforeLoad, ownerData, opti
   Object.entries(localDeleted).forEach(([key, tombstones]) => {
     if (options.teamSafe && key !== 'todos' &&
         !(key === 'instructions' && typeof _teamCan === 'function' && _teamCan('instructions')) &&
+        !(key === 'assets' && typeof _teamCan === 'function' && _teamCan('assets')) &&
         !( _teamCanWriteOwnerStudents() && _TEAM_STUDENT_PENDING_KEYS.includes(key))) return;
     if (!tombstones || typeof tombstones !== 'object') return;
     merged._deletedItems[key] = merged._deletedItems[key] && typeof merged._deletedItems[key] === 'object'
@@ -33253,6 +33265,7 @@ function _mergeLocalPendingChangesIntoOwnerData(localBeforeLoad, ownerData, opti
     const allowLocal = !options.teamSafe || key === 'todos' ||
       (_teamCanWriteOwnerStudents() && _TEAM_STUDENT_PENDING_KEYS.includes(key)) ||
       (key === 'instructions' && typeof _teamCan === 'function' && _teamCan('instructions')) ||
+      (key === 'assets' && typeof _teamCan === 'function' && _teamCan('assets')) ||
       (key === 'lost_demand' && typeof _canLogLostDemand === 'function' && _canLogLostDemand());
     if (!allowLocal || !localArr.length) {
       merged[key] = serverArr;
@@ -36194,7 +36207,7 @@ function _refreshUiAfterServerLoad(updated, opts = {}) {
     window._pendingServerUiRefresh = true;
     if (typeof _checkOpenTodoDraftConflict === 'function') _checkOpenTodoDraftConflict();
   }
-  if (updated && (['payments', 'transactions', 'dashboard', 'home', 'reports'].includes(currentPage) || currentPage === 'expenses')) {
+  if (updated && (['payments', 'transactions', 'dashboard', 'home', 'reports'].includes(currentPage) || currentPage === 'expenses' || currentPage === 'assets')) {
     if (!_tpHasActiveUserInput()) {
       window._pendingServerUiRefresh = false;
       _tpRenderPagePreservingScroll();
@@ -45246,6 +45259,7 @@ const _TP_SEARCH_PAGE_DEFS = [
   { page: 'dashboard', tab: '', label: 'مدیریت مالی', icon: '📊', keys: 'مدیریت مالی finance' },
   { page: 'transactions', tab: '', label: 'تراکنش‌های مالی', icon: '📒', keys: 'تراکنش' },
   { page: 'reports', tab: '', label: 'مرکز گزارش‌ها', icon: '📑', keys: 'گزارش بدهکار فروش report' },
+  { page: 'assets', tab: '', label: 'دارایی‌ها و ارزش خالص', icon: '💎', keys: 'دارایی ارزش خالص ملک خودرو طلا سپرده تجهیزات net worth assets' },
   { page: 'expenses', tab: '', label: 'مدیریت هزینه‌ها', icon: '🧾', keys: 'هزینه هزینه‌ها expense خرج' },
   { page: 'students', tab: '', get label() { return `امور ${_entityWordPlain(true)}`; }, icon: '👥', keys: 'مشتری شاگرد امور students' },
   { page: 'suppliers', tab: '', label: 'تأمین و خدمات', icon: '📦', keys: 'supplier تامین‌کننده خرید کالا خدمات محصول کاتالوگ' },

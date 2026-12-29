@@ -18,6 +18,7 @@ const TOMBSTONE_COLLECTIONS = [
   // Finance rows: a stale device must not bring back a deleted expense or
   // shared account and silently change the totals.
   'loans',
+  'assets',
   'expenses',
   'families',
   // Knowledge-center parts are synced as whole arrays (not 200-row pages).
@@ -37,6 +38,9 @@ const KNOWLEDGE_DELETE_COLLECTIONS = [
   'case_forms',
 ];
 
+// مجموعه‌های کوچکی که حذفشان باید نام برده شود: حذف نام‌برده همیشه پذیرفته می‌شود و خالی شدن بی‌نام رد.
+const EXPLICIT_DELETE_COLLECTIONS = [...KNOWLEDGE_DELETE_COLLECTIONS, 'assets'];
+
 // These collections are served in pages of 200. A client that only loaded the
 // first page still sends a shorter array; missing ids are not user deletions.
 const PAGINATED_COLLECTIONS = [
@@ -49,6 +53,7 @@ const PAGINATED_COLLECTIONS = [
   'families',
   'reminders',
   'loans',
+  'assets',
   'expenses',
   'wallet_tx',
   // Staff is loaded as a workspace part, not a 200-row page. Treat it the same
@@ -205,7 +210,7 @@ function mergeAndApplyDeletedItems(previousData, nextData, {
 const DESTRUCTIVE_COUNT_KEYS = [
   'students', 'packages', 'payments', 'sessions', 'expenses', 'families',
   'todos', 'staff', 'instructions', 'team_members', 'goals', 'habits',
-  'reminders', 'wallet_tx', 'purchases', 'habit_logs', 'goal_achievements',
+  'reminders', 'wallet_tx', 'purchases', 'habit_logs', 'goal_achievements', 'assets',
 ];
 // مجموعه‌های کوچک شخصی: ۱۱ عادت و ۲۴۶ تیک (۱۴۰۵/۰۹/۱۱) با یک سند خالی پاک شد چون
 // آستانه‌ی «۱۰ ردیف» برای عادت‌ها بالا بود و تیک‌ها اصلاً محافظت نداشتند.
@@ -225,7 +230,7 @@ function hasExplicitStudentDeletion(data, key, id) {
 
 function hasExplicitKnowledgeDeletion(data, key, id) {
   const map = data?._deletedItems?.[key];
-  return KNOWLEDGE_DELETE_COLLECTIONS.includes(key) && map && !Array.isArray(map)
+  return EXPLICIT_DELETE_COLLECTIONS.includes(key) && map && !Array.isArray(map)
     && Object.prototype.hasOwnProperty.call(map, String(id));
 }
 
@@ -247,7 +252,7 @@ function hasExplicitCatalogImportDeletion(data, key, row) {
 }
 
 // «انتقال انتخابی از فایل پشتیبان» در حالت جایگزینی: مدیر دو بار تأیید کرده و کلاینت تک‌تک ردیف‌های حذف‌شده را نام برده است.
-const SELECTIVE_REPLACE_COLLECTIONS = ['families', 'expenses', 'expense_reminders', 'package_types', 'staff', 'staff_roles', 'todos', 'goals', 'habits', 'habit_logs', 'financial_accounts', 'invoices'];
+const SELECTIVE_REPLACE_COLLECTIONS = ['families', 'expenses', 'expense_reminders', 'package_types', 'staff', 'staff_roles', 'todos', 'goals', 'habits', 'habit_logs', 'financial_accounts', 'invoices', 'assets'];
 
 function hasExplicitSelectiveReplace(data, key, id) {
   const map = data?._deletedItems?.selective_replace;
@@ -359,7 +364,7 @@ function looksLikeDestructiveCollectionOverwrite(previousData, nextData) {
     // Knowledge parts are tiny (often 1-9 rows): any unexplained wipe to
     // empty is a stale cache, not a user action. Explicit deletes (which the
     // client stamps into _deletedItems) are already subtracted above.
-    if ((KNOWLEDGE_DELETE_COLLECTIONS.includes(key) || SMALL_WIPE_GUARD_COLLECTIONS.includes(key))
+    if ((EXPLICIT_DELETE_COLLECTIONS.includes(key) || SMALL_WIPE_GUARD_COLLECTIONS.includes(key))
       && key in nextData && Array.isArray(nextData[key])) {
       if (prev >= 3 && next === 0) return true;
     }
@@ -411,7 +416,7 @@ function patchLooksDestructive(previousData, patch) {
         && !hasExplicitCatalogImportDeletion(patch?.scalars, key, rows?.get(String(id)))
         && !hasExplicitSelectiveReplace(patch?.scalars, key, id)).length : 0;
     const prev = collectionLength(previousData, key);
-    if (KNOWLEDGE_DELETE_COLLECTIONS.includes(key) || SMALL_WIPE_GUARD_COLLECTIONS.includes(key)) {
+    if (EXPLICIT_DELETE_COLLECTIONS.includes(key) || SMALL_WIPE_GUARD_COLLECTIONS.includes(key)) {
       if (prev >= 3 && deletes >= prev && !(Array.isArray(change?.upsert) && change.upsert.length)) return true;
     }
     if (prev >= 10 && deletes >= prev && !(Array.isArray(change?.upsert) && change.upsert.length)) return true;
