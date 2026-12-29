@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp3f5d91e190';
+const TP_ASSET_V = 'tpbdfe14e95a';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
 const TP_FILE_V = {'app-ai.js':'tp01d0f96f88','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tpdf09bf9fa4','app-finance.js':'tpe3b711df4a','app-guide.js':'tpdf0bf82f33','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp7f47a017e1','app-todos.js':'tp8b2fe30293','app.css':'tp28d8e00c48','i18n-en.js':'tpd9a54f2f41','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
@@ -30301,6 +30301,7 @@ function closeModal() {
   if (typeof _clearOpenSesDraft === 'function') _clearOpenSesDraft();
   if (typeof _clearOpenInvDraft === 'function') _clearOpenInvDraft();
   if (typeof _clearOpenPurDraft === 'function') _clearOpenPurDraft();
+  if (typeof _clearOpenMobileFormDraft === 'function') _clearOpenMobileFormDraft();
   if (typeof _visitAiDraftClosed === 'function') _visitAiDraftClosed();
   _resetSessionTimer();
   closeDatePicker();
@@ -30309,6 +30310,14 @@ function closeModal() {
   _unlockModalPageScroll(true);
   _scheduleTodoUiRefreshAfterEditing();
   if (typeof _instrEdReturn === 'function') _instrEdReturn();
+  if (window._tpDeferredAssetReload) {
+    const want = window._tpDeferredAssetReload;
+    setTimeout(() => {
+      if (window._tpDeferredAssetReload === want && !_tpHasActiveUserInput() && !_todoPageHasUnfinishedInput()) {
+        _tpReloadForFreshClient(want);
+      }
+    }, 500);
+  }
 }
 
 function handleOverlayClick(e) {
@@ -35911,6 +35920,28 @@ function _scheduleTodoUiRefreshAfterEditing() {
   }, 0);
 }
 
+function _tpHasActiveUserInput() {
+  if (document.querySelector('.modal-overlay.open')) return true;
+  if (window._mobileKeyboardOpen || window._fullpageModalDirty) return true;
+  const el = document.activeElement;
+  if (!el) return false;
+  const tag = el.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || el.isContentEditable) return true;
+  return false;
+}
+
+function _tpRenderPagePreservingScroll() {
+  const content = document.getElementById('content');
+  const scrollTop = content?.scrollTop || 0;
+  const winScroll = window.scrollY || document.documentElement.scrollTop || 0;
+  renderPage();
+  requestAnimationFrame(() => {
+    const nextContent = document.getElementById('content');
+    if (nextContent && scrollTop > 0) nextContent.scrollTop = scrollTop;
+    if (winScroll > 0) window.scrollTo(0, winScroll);
+  });
+}
+
 function _refreshUiAfterServerLoad(updated, opts = {}) {
   const force = opts.force === true;
   // Fresh data arrived but the UI gate (modal/focus/scroll) is closed: remember
@@ -35921,9 +35952,9 @@ function _refreshUiAfterServerLoad(updated, opts = {}) {
     if (typeof _checkOpenTodoDraftConflict === 'function') _checkOpenTodoDraftConflict();
   }
   if (updated && (['payments', 'transactions', 'dashboard', 'home', 'reports'].includes(currentPage) || currentPage === 'expenses')) {
-    if (!document.querySelector('.modal-overlay.open')) {
+    if (!_tpHasActiveUserInput()) {
       window._pendingServerUiRefresh = false;
-      renderPage();
+      _tpRenderPagePreservingScroll();
     }
     return;
   }
@@ -35951,7 +35982,7 @@ function _refreshUiAfterServerLoad(updated, opts = {}) {
   }
   if (window._pendingServerUiRefresh && _canAutoRefresh()) {
     window._pendingServerUiRefresh = false;
-    renderPage();
+    _tpRenderPagePreservingScroll();
   }
 }
 
@@ -36190,6 +36221,7 @@ function _bindServerSyncLifecycleHandlers() {
   document.addEventListener('change', _scheduleTodoUiRefreshAfterEditing);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
+      if (typeof _persistOpenMobileFormDraft === 'function') _persistOpenMobileFormDraft();
       clearTimeout(window._serverSyncTimer);
       _flushPendingServerSyncKeepalive();
     } else {
@@ -36200,6 +36232,7 @@ function _bindServerSyncLifecycleHandlers() {
     }
   });
   window.addEventListener('pagehide', () => {
+    if (typeof _persistOpenMobileFormDraft === 'function') _persistOpenMobileFormDraft();
     _flushInteractiveSessionNoteSave();
     clearTimeout(window._serverSyncTimer);
     try { _persistDatabaseSnapshot(window._activeDBKey || DB_KEY, _db); } catch(e) {}
@@ -36223,11 +36256,182 @@ function _bindServerSyncLifecycleHandlers() {
     _scheduleServerResumeSync(0);
   }
   window.addEventListener('beforeunload', () => {
+    if (typeof _persistOpenMobileFormDraft === 'function') _persistOpenMobileFormDraft();
     _flushInteractiveSessionNoteSave();
     clearTimeout(window._serverSyncTimer);
     _adoptManualRestoreFromLocalStorage('beforeunload');
     _flushPendingServerSyncKeepalive();
   });
+}
+
+// ── ذخیره و بازیابی خودکار فرم‌های اصلی هنگام خروج موقت در موبایل ──
+const _TP_MOBILE_FORM_DRAFT_MAX_AGE = 2 * 60 * 60 * 1000;
+function _tpMobileFormDraftKey() {
+  const uid = String(_sbUser?.id || 'local');
+  const acc = typeof _currentAccountId === 'function' ? String(_currentAccountId() || 'default') : 'default';
+  return `tp_mobile_form_draft:${uid}:${acc}`;
+}
+function _tpDetectOpenMobileForm() {
+  const overlay = document.querySelector('.modal-overlay.open');
+  if (!overlay) return null;
+  if (overlay.querySelector('#np-ai-voice') && overlay.querySelector('#np-student-id')) {
+    return { form: 'sale', title: 'ثبت فروش جدید', overlay };
+  }
+  if (overlay.querySelector('#gp-student-picker') && overlay.querySelector('#gp-amount')) {
+    const chequeOnly = !!overlay.querySelector('#gp-cheque-mode:disabled');
+    return { form: 'payment', title: chequeOnly ? 'چک دریافتی' : 'دریافت جدید', chequeOnly, overlay };
+  }
+  if (overlay.querySelector('#expense-amount') && overlay.querySelector('#expense-category') && window._editingExpenseId == null) {
+    return { form: 'expense', title: 'ثبت هزینه جدید', overlay };
+  }
+  return null;
+}
+function _persistOpenMobileFormDraft() {
+  try {
+    const info = _tpDetectOpenMobileForm();
+    if (!info) return;
+    const fields = {};
+    let hasContent = false;
+    const ignoreIds = new Set(['np-date', 'gp-date', 'expense-date', 'gp-currency', 'expense-currency']);
+    info.overlay.querySelectorAll('input[id], textarea[id], select[id]').forEach(el => {
+      if (!el.id || el.type === 'file' || el.type === 'password') return;
+      if (el.type === 'checkbox' || el.type === 'radio') {
+        fields[el.id] = { checked: !!el.checked };
+        return;
+      }
+      const val = String(el.value ?? '');
+      fields[el.id] = { value: val };
+      if (!ignoreIds.has(el.id) && val.trim() && val.trim() !== '0') hasContent = true;
+    });
+    const saleItems = [];
+    if (info.form === 'sale') {
+      info.overlay.querySelectorAll('.np-type-row.selected, .np-type-row.is-selected, .np-type-item.selected').forEach(row => {
+        const id = row.dataset.id || row.dataset.typeId || '';
+        const qtyEl = row.querySelector('input[data-qty], .np-qty-input, input[type="number"]');
+        const priceEl = row.querySelector('input[data-price], .np-price-input, .amount-input');
+        if (id) {
+          saleItems.push({ id: String(id), qty: qtyEl ? String(qtyEl.value || '1') : '1', price: priceEl ? String(priceEl.value || '') : '' });
+          hasContent = true;
+        }
+      });
+    }
+    if (!hasContent) return;
+    const active = document.activeElement;
+    const focus = active && info.overlay.contains(active) && active.id
+      ? [active.id, typeof active.selectionStart === 'number' ? active.selectionStart : null, typeof active.selectionEnd === 'number' ? active.selectionEnd : null]
+      : null;
+    const scroll = info.overlay.querySelector('.modal-body')?.scrollTop || 0;
+    const payload = {
+      form: info.form,
+      title: info.title,
+      chequeOnly: !!info.chequeOnly,
+      fields,
+      saleItems,
+      focus,
+      scroll,
+      at: Date.now(),
+    };
+    localStorage.setItem(_tpMobileFormDraftKey(), JSON.stringify(payload));
+  } catch (_) {}
+}
+function _clearOpenMobileFormDraft() {
+  try {
+    localStorage.removeItem(_tpMobileFormDraftKey());
+    document.getElementById('tp-mobile-draft-banner')?.remove();
+  } catch (_) {}
+}
+function _readPendingMobileFormDraft() {
+  try {
+    const raw = localStorage.getItem(_tpMobileFormDraftKey());
+    if (!raw) return null;
+    const draft = JSON.parse(raw);
+    if (!draft || !draft.form || !draft.fields) { localStorage.removeItem(_tpMobileFormDraftKey()); return null; }
+    if (Date.now() - Number(draft.at || 0) > _TP_MOBILE_FORM_DRAFT_MAX_AGE) {
+      localStorage.removeItem(_tpMobileFormDraftKey());
+      return null;
+    }
+    return draft;
+  } catch (_) { return null; }
+}
+async function _tpRestoreMobileFormDraft() {
+  const draft = _readPendingMobileFormDraft();
+  document.getElementById('tp-mobile-draft-banner')?.remove();
+  if (!draft) return;
+  try {
+    if (draft.form === 'sale') {
+      await openNewPurchase(null);
+    } else if (draft.form === 'payment') {
+      await _tpEnsureChunk('app-finance.js');
+      await openGeneralPaymentModal(!!draft.chequeOnly);
+    } else if (draft.form === 'expense') {
+      await _tpEnsureChunk('app-extra.js');
+      openExpenseForm(null);
+    } else {
+      return;
+    }
+    await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 60)));
+    const overlay = document.querySelector('.modal-overlay.open');
+    if (!overlay) return;
+    if (draft.form === 'sale' && draft.fields['np-student-id']?.value && typeof _npSelectStudent === 'function') {
+      _npSelectStudent(Number(draft.fields['np-student-id'].value));
+    }
+    if (draft.form === 'payment' && draft.fields['gp-student']?.value && typeof _gpSelectStudent === 'function') {
+      _gpSelectStudent(Number(draft.fields['gp-student'].value));
+    }
+    for (const [id, state] of Object.entries(draft.fields || {})) {
+      const el = overlay.querySelector('#' + CSS.escape(id));
+      if (!el) continue;
+      if (state && typeof state.checked === 'boolean') {
+        el.checked = state.checked;
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      } else if (state && typeof state.value === 'string' && el.value !== state.value) {
+        el.value = state.value;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    }
+    if (draft.form === 'sale' && Array.isArray(draft.saleItems) && draft.saleItems.length) {
+      for (const item of draft.saleItems) {
+        const row = overlay.querySelector(`.np-type-row[data-id="${CSS.escape(item.id)}"], .np-type-item[data-id="${CSS.escape(item.id)}"]`);
+        if (!row) continue;
+        if (!row.classList.contains('selected') && !row.classList.contains('is-selected')) row.click();
+        const qtyEl = row.querySelector('input[data-qty], .np-qty-input, input[type="number"]');
+        if (qtyEl && item.qty) { qtyEl.value = item.qty; qtyEl.dispatchEvent(new Event('input', { bubbles: true })); }
+        const priceEl = row.querySelector('input[data-price], .np-price-input, .amount-input');
+        if (priceEl && item.price) { priceEl.value = item.price; priceEl.dispatchEvent(new Event('input', { bubbles: true })); }
+      }
+    }
+    const body = overlay.querySelector('.modal-body');
+    if (body && draft.scroll > 0) body.scrollTop = draft.scroll;
+    if (Array.isArray(draft.focus) && draft.focus[0]) {
+      const fEl = overlay.querySelector('#' + CSS.escape(draft.focus[0]));
+      if (fEl) {
+        fEl.focus();
+        if (typeof draft.focus[1] === 'number' && typeof fEl.setSelectionRange === 'function') {
+          try { fEl.setSelectionRange(draft.focus[1], draft.focus[2] ?? draft.focus[1]); } catch (_) {}
+        }
+      }
+    }
+    showToast(`فرم ناتمام «${draft.title || 'فرم'}» برگشت ✓`, 'info');
+  } catch (e) {
+    console.warn('restore mobile form draft', e);
+  }
+}
+function _tpShowPendingFormDraftBanner() {
+  if (window._tpDraftBannerShown) return;
+  const draft = _readPendingMobileFormDraft();
+  if (!draft || document.querySelector('.modal-overlay.open')) return;
+  window._tpDraftBannerShown = true;
+  document.getElementById('tp-mobile-draft-banner')?.remove();
+  const bar = document.createElement('div');
+  bar.id = 'tp-mobile-draft-banner';
+  bar.style.cssText = 'position:fixed;inset-inline:12px;bottom:74px;z-index:9500;max-width:460px;margin-inline:auto;background:var(--bg2);border:1px solid var(--accent);border-radius:14px;padding:10px 14px;box-shadow:0 8px 28px rgba(0,0,0,.38);display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px';
+  bar.innerHTML = `<span style="line-height:1.5">📝 فرم ناتمام <b>${escapeHtml(draft.title || 'قبلی')}</b> ذخیره شده</span>
+    <span style="display:flex;gap:6px;flex-shrink:0">
+      <button type="button" class="btn btn-primary btn-sm" onclick="_tpRestoreMobileFormDraft()">ادامه فرم</button>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="_clearOpenMobileFormDraft()">حذف</button>
+    </span>`;
+  document.body.appendChild(bar);
 }
 
 function _showAuthScreen(mode) {
@@ -37465,6 +37669,7 @@ async function _authOnSuccess() {
 
   _startKeyEventReminderLoop();
   _bindServerSyncLifecycleHandlers();
+  setTimeout(() => { if (typeof _tpShowPendingFormDraftBanner === 'function') _tpShowPendingFormDraftBanner(); }, 600);
   setTimeout(() => { void _tpKeepChunksForOffline(); }, 25000);
 
   if (loadedFromServer && _db.meta?.jobId) {
@@ -42921,7 +43126,7 @@ async function _copyPWAInstallUrl(btn) {
 
 function _tpReloadForFreshClient(wantAsset) {
   const want = String(wantAsset || TP_ASSET_V);
-  if (document.querySelector('.modal-overlay.open') || _todoPageHasUnfinishedInput()) {
+  if (_tpHasActiveUserInput() || _todoPageHasUnfinishedInput()) {
     window._tpDeferredAssetReload = want;
     return;
   }
