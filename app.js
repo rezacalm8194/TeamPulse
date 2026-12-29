@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp712020a88f';
+const TP_ASSET_V = 'tpc755c4736d';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpe78a4bf9ce','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tpdf09bf9fa4','app-finance.js':'tpe3b711df4a','app-guide.js':'tpb51d304e00','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp7f47a017e1','app-todos.js':'tp8b2fe30293','app.css':'tpedfd76d0ac','i18n-en.js':'tpd9a54f2f41','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpe78a4bf9ce','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tpdf09bf9fa4','app-finance.js':'tpe3b711df4a','app-guide.js':'tpb51d304e00','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp7f47a017e1','app-todos.js':'tp8b2fe30293','app.css':'tp856ed5993c','i18n-en.js':'tpd9a54f2f41','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -46771,16 +46771,13 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
       </div>
     </div>
     <div class="form-group">
-    <div class="np-stu-label-row">
       <label class="form-label" for="invoice-customer">${t('مشتری', 'Customer')}</label>
-      <div class="np-stu-quick-btns">
-        <button type="button" class="btn btn-ghost btn-sm np-walkin-btn" onclick="_invSelectWalkInCustomer()">🚶 ${t('مشتری گذری', 'Walk-in')}</button>
-        ${_teamPerm('students') ? `<button type="button" class="btn btn-ghost btn-sm invoice-quick-add" onclick="quickInvoiceCustomer()">+ ${t('جدید', 'New')}</button>` : ''}
-      </div>
+      ${_invoiceLookup('invoice-customer', 'customer', row?.student_id ?? customerId, `
+        <button type="button" class="btn btn-ghost btn-sm np-walkin-btn invoice-quick-add" onclick="_invSelectWalkInCustomer()">🚶 ${t('مشتری گذری', 'Walk-in')}</button>
+        ${_teamPerm('students') ? `<button type="button" class="btn btn-ghost btn-sm invoice-quick-add" onclick="quickInvoiceCustomer()">+ ${t('جدید', 'New')}</button>` : ''}`)}
+      <div id="invoice-customer-meta" class="invoice-customer-meta" hidden></div>
+      <div id="invoice-customer-glance"></div>
     </div>
-    ${_invoiceLookup('invoice-customer', 'customer', row?.student_id ?? customerId, '')}
-    <div id="invoice-customer-meta" class="invoice-customer-meta" hidden></div>
-    <div id="invoice-customer-glance"></div></div>
     <div class="form-group" id="invoice-profile-group" hidden>
       <label class="form-label" for="invoice-profile">${t('پروفایل فاکتور', 'Invoice profile')}</label>
       <select class="form-select" id="invoice-profile" onchange="onInvoiceProfileChange()"></select>
@@ -46788,27 +46785,37 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
     </div>
     <div class="form-grid">
       <div class="form-group">${_invoiceDateField('invoice-date', copy ? '' : fill?.date_jalali, 'تاریخ', 'Date')}</div>
-      <div class="form-group">${_invoiceDateField('invoice-due', copy && !convert ? '' : fill?.due_date_jalali, 'سررسید', 'Due date', false)}
-        <div class="invoice-due-shortcuts">${[0, 7, 30, 60, 90].map(days =>
-          `<button type="button" class="btn btn-ghost btn-sm" onclick="setInvoiceDue(${days})">${days ? fmt(days) + ' ' + t('روز', 'days') : t('بدون سررسید', 'No due date')}</button>`).join('')}</div>
+      <div class="form-group invoice-due-group">
+        <div class="invoice-due-row">
+          <div class="invoice-due-field">${_invoiceDateField('invoice-due', copy && !convert ? '' : fill?.due_date_jalali, 'سررسید', 'Due date', false)}</div>
+          <details class="invoice-due-menu">
+            <summary class="btn btn-ghost btn-sm invoice-due-dots" aria-label="${t('میانبرهای سررسید', 'Due date shortcuts')}" title="${t('میانبرهای سررسید', 'Due date shortcuts')}">⋮</summary>
+            <div class="invoice-due-shortcuts">${[0, 7, 30, 60, 90].map(days =>
+              `<button type="button" class="btn btn-ghost btn-sm" onclick="setInvoiceDue(${days})">${days ? fmt(days) + ' ' + t('روز', 'days') : t('بدون سررسید', 'No due date')}</button>`).join('')}</div>
+          </details>
+        </div>
       </div>
     </div>
     <div id="invoice-lines" oninput="refreshInvoiceTotals()"></div>
     <button class="btn btn-ghost btn-sm" onclick="addInvoiceLine()">+ ${t('افزودن قلم', 'Add item')}</button>
     <button type="button" class="btn btn-ghost btn-sm tp-scan-btn" onclick="scanInvoiceBarcode()" title="${t('اسکن بارکد', 'Scan barcode')}" aria-label="${t('اسکن بارکد', 'Scan barcode')}">📷 ${t('بارکد', 'Barcode')}</button>
     <div class="form-grid invoice-pay-grid">
-      <div class="form-group full">${_invoiceField('initial', t('دریافت اولیه', 'Initial receipt'), copy ? 0 : fill?.initial_payment || 0, 'money')}
-        <div class="invoice-initial-chips">
-          <button type="button" class="btn btn-ghost btn-sm" onclick="setInvoiceInitialShare(1)">${t('تسویه کامل', 'Full')}</button>
-          <button type="button" class="btn btn-ghost btn-sm" onclick="setInvoiceInitialShare(0.5)">${t('۵۰٪', '50%')}</button>
-          <button type="button" class="btn btn-ghost btn-sm" onclick="setInvoiceInitialShare(0)">${t('۰', '0')}</button>
-          <span class="tp-field-hint invoice-pay-hint" id="invoice-pay-hint">${t('با وارد کردن مبلغ، انتخاب روش دریافت و حساب مالی باز می‌شود', 'Enter an amount to choose receipt method and account')}</span>
+      <div class="form-group full invoice-initial-group">
+        <label class="form-label" for="invoice-initial">${t('دریافت اولیه', 'Initial receipt')}</label>
+        <div class="invoice-initial-row">
+          <input class="form-input" id="invoice-initial" type="text" inputmode="numeric" onblur="formatInvoiceInput(this)" value="${escapeHtml(fmt(copy ? 0 : fill?.initial_payment || 0))}">
+          <div class="invoice-initial-chips">
+            <button type="button" class="btn btn-ghost btn-sm" onclick="setInvoiceInitialShare(1)">${t('تسویه کامل', 'Full')}</button>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="setInvoiceInitialShare(0.5)">${t('۵۰٪', '50%')}</button>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="setInvoiceInitialShare(0)">${t('۰', '0')}</button>
+          </div>
         </div>
+        <span class="tp-field-hint invoice-pay-hint" id="invoice-pay-hint">${t('با وارد کردن مبلغ، انتخاب روش دریافت و حساب مالی باز می‌شود', 'Enter an amount to choose receipt method and account')}</span>
         <span class="tp-money-words" id="invoice-initial-words" hidden></span>
       </div>
-      <div class="form-group full" id="invoice-method-group"><label class="form-label" for="invoice-method">${t('روش دریافت', 'Receipt method')}</label>
+      <div class="form-group" id="invoice-method-group"><label class="form-label" for="invoice-method">${t('روش دریافت', 'Receipt method')}</label>
         ${_invoiceMethodChipsHtml(initialMethod)}</div>
-      <div class="form-group full" id="invoice-account-group"><label class="form-label" for="invoice-account">${t('حساب مالی', 'Financial account')}</label>
+      <div class="form-group" id="invoice-account-group"><label class="form-label" for="invoice-account">${t('حساب مالی', 'Financial account')}</label>
         <select class="form-select" id="invoice-account"><option value="">${t('بدون اتصال به حساب', 'No financial account')}</option>
           ${_invoiceOptions(_db.financial_accounts || [], initialAccountId, item => item.name)}
         </select>
@@ -46912,6 +46919,7 @@ function setInvoiceDue(days) {
   _invoiceWritingDue = true;
   try { writeCalendarDateField('invoice-due', days ? _invoiceDueFromDate(date, days) : ''); }
   finally { _invoiceWritingDue = false; }
+  document.querySelector?.('.invoice-due-menu')?.removeAttribute?.('open');
   if (typeof _scheduleInvoiceCreditCalc === 'function') _scheduleInvoiceCreditCalc();
 }
 
