@@ -83,12 +83,14 @@ test('saveSaleReturn handles exchange (opens new sale), refund (negative payment
       fmt: String,
       closeModal: () => log.push(['close']),
       showToast: (msg, kind) => log.push(['toast', kind, msg]),
+      _ensureOptionalPart: async () => true, _save() {}, _cloneData: v => JSON.parse(JSON.stringify(v)),
       renderPayments: async () => log.push(['renderPayments']),
       openNewPurchase: async (sid, preset) => log.push(['openNewPurchase', sid, preset.note]),
     });
     vm.runInContext([
       extractFn(appSrc, '_canRefundMoney'),
       extractFn(appSrc, '_computeSaleReturnPlan'),
+      extractFn(appSrc, '_addSaleReturn'),
       extractFn(appSrc, 'saveSaleReturn'),
     ].join('\n'), ctx);
     return ctx;
@@ -127,4 +129,127 @@ test('sale return/exchange entry points and logical CSS are wired', () => {
   assert.match(appSrc, /openSaleReturnModal\(/);
   assert.match(cssSrc, /\.sale-ret-modes/);
   assert.match(cssSrc, /#ret-refund-account-box\[hidden\]/);
+});
+
+// داده واقعی‌تر: api روی همان _db کار می‌کند تا «مرجوعی + لغو = همان قبلی» سنجیده شود.
+function returnsApp({ staff = false, confirm = true } = {}) {
+  const queue = [], toasts = [], stock = [];
+  let mode = 'credit', qty = 1, seq = 500;
+  const sale = { id: 1, student_id: 9, type_id: 5, quantity: 3, unit_price: 400, total_amount: 1100, initial_cost: 50, currency: 'تومان', start_date: '1405/10/01', note: 'یادداشت · من', created_at: '2026-12-20T10:00:00Z', sale_group_id: 'g1' };
+  const db = {
+    students: [{ id: 9, name: 'سارا' }], package_types: [{ id: 5, label: 'کفش', track_stock: true }], packages: [sale], sale_returns: [],
+    payments: [{ id: 1, student_id: 9, package_id: 1, amount: 700 }, { id: 2, student_id: 9, package_id: null, amount: 5 }],
+    reminders: [{ id: 1, package_id: 1, student_id: 9, amount: 400, done: false }, { id: 2, package_id: 8 }],
+  };
+  const byId = (key, id) => db[key].find(row => row.id === id);
+  const ctx = vm.createContext({
+    window: { api: {
+      packages: {
+        delete: async id => { db.packages = db.packages.filter(row => row.id !== id); db.reminders = db.reminders.filter(row => row.package_id !== id); },
+        update: async p => { Object.assign(byId('packages', p.id), p); },
+      },
+      payments: {
+        add: async p => { const id = ++seq; db.payments.push({ id, student_id: p.student_id, package_id: p.package_id, amount: p.amount }); return { id }; },
+        delete: async id => { db.payments = db.payments.filter(row => row.id !== id); },
+      },
+    } },
+    _db: db, currentPage: '', allStudents: db.students, Date, Math, JSON, console,
+    document: {
+      getElementById: id => ({ 'ret-qty': { value: String(qty) }, 'ret-reason': { value: 'سایز · کوچک' }, 'ret-method': { value: 'نقدی' }, 'ret-account': { value: '10' } })[id] || null,
+      querySelector: () => ({ value: mode }),
+    },
+    _packageQuantity: p => Math.max(1, Number(p.quantity || 1)), enDigits: String, _moneyCurrency: c => c || 'تومان', fa: String, fmt: String, escapeHtml: String,
+    todayJalali: () => [1405, 10, 8], formatJalali: (...p) => p.join('/'), studentIsoJalali: v => v.slice(0, 10), DateService: { disp: v => v },
+    closeModal() {}, openNewPurchase: async () => {}, openSaleReturns: async () => {}, showToast: (msg, kind) => toasts.push([kind, msg]), tpConfirm: async msg => { ctx.asked = msg; return confirm; },
+    _teamAccessSession: () => (staff ? {} : null), _teamPerm: () => true, _ensureOptionalPart: async () => ctx.ready !== false, _ensureFinancePartsFreshForDecision: async () => true,
+    _save() {}, _cloneData: v => JSON.parse(JSON.stringify(v)), _nextId: () => ++seq, _enqueueDurableBusinessDelta: (key, row, op) => queue.push([key, row.id, op]),
+    _stockLinesFromPackage: row => [{ type_id: row.type_id, qty: -row.quantity }], _stockSyncRef: (...args) => stock.push(args),
+  });
+  vm.runInContext(['_canRefundMoney', '_computeSaleReturnPlan', 'saveSaleReturn', '_addSaleReturn', '_canCancelSaleReturn', '_saleReturnProblem', '_restoreReturnedSale', 'cancelSaleReturn', '_saleReturnRowHtml']
+    .map(name => extractFn(appSrc, name)).join('\n'), ctx);
+  return { ctx, db, queue, toasts, stock, view: v => JSON.parse(JSON.stringify(v)),
+    giveBack: async (id, n, how) => { qty = n; mode = how; await ctx.saveSaleReturn(id); return db.sale_returns.at(-1); } };
+}
+
+test('cancelling a partial return puts quantity, amount, note and the refund back; doing it twice changes nothing', async () => {
+  for (const how of ['credit', 'exchange', 'refund']) {
+    const { ctx, db, view, giveBack } = returnsApp();
+    const before = view(db);
+    const entry = await giveBack(1, 2, how);
+    assert.deepEqual([db.packages[0].quantity, db.packages[0].total_amount, db.payments.length], [1, 300, how === 'refund' ? 3 : 2]);
+    assert.match(db.packages[0].note, /مرجوعی 2 عدد/);
+    await ctx.cancelSaleReturn(entry.id);
+    const after = view(db);
+    assert.deepEqual(after.packages, [{ ...before.packages[0], cancelled_returns: [entry.id] }]);
+    assert.deepEqual([after.payments, after.reminders], [before.payments, before.reminders]);
+    assert.ok(after.sale_returns[0].cancelled_at);
+    assert.match(ctx.asked, how === 'refund' ? /استرداد 800/ : /به حساب مشتری برمی‌گردد/);
+    await ctx.cancelSaleReturn(entry.id);
+    assert.deepEqual(view(db), after);
+  }
+});
+
+test('cancelling a full return brings the sale back under a new number with its receipts, reminder, stock and earlier returns', async () => {
+  const { ctx, db, view, queue, stock, toasts, giveBack } = returnsApp();
+  const before = view(db);
+  const first = await giveBack(1, 1, 'credit');
+  const second = await giveBack(1, 2, 'refund');
+  assert.deepEqual([db.packages.length, second.full, second.amount, db.payments.at(-1).amount], [0, true, 700, -700]);
+  await ctx.cancelSaleReturn(first.id); // تا کل فروش برنگشته، مرجوعی قبلی جایی برای برگشت ندارد
+  assert.match(toasts.at(-1)[1], /اول همان مرجوعی را لغو کنید/);
+  await ctx.cancelSaleReturn(second.id);
+  const back = db.packages[0];
+  assert.notEqual(back.id, 1);
+  assert.deepEqual([back.quantity, back.total_amount, back.initial_cost, back.created_at, back.sale_group_id], [2, 700, 50, before.packages[0].created_at, 'g1']);
+  assert.deepEqual(view(db.payments), [{ ...before.payments[0], package_id: back.id, updated_at: db.payments[0].updated_at }, before.payments[1]]);
+  assert.deepEqual(db.reminders.map(row => [row.package_id, row.amount]), [[8, undefined], [back.id, 400]]);
+  assert.deepEqual(view(stock.at(-1).slice(0, 3)), ['package', back.id, [{ type_id: 5, qty: -2 }]]);
+  assert.equal(stock.at(-1)[3].refCreatedAt, before.packages[0].created_at);
+  assert.deepEqual(view(queue).map(row => row[0]).sort(), ['packages', 'payments', 'reminders']);
+  await ctx.cancelSaleReturn(first.id);
+  assert.deepEqual([back.quantity, back.total_amount, back.note], [3, 1100, before.packages[0].note]);
+});
+
+test('a return cancelled on another device is not restored twice, and blocked cases change nothing', async () => {
+  const other = returnsApp();
+  const entry = await other.giveBack(1, 3, 'credit');
+  other.db.packages.push({ id: 77, student_id: 9, type_id: 5, quantity: 3, total_amount: 1100, cancelled_returns: [entry.id] });
+  await other.ctx.cancelSaleReturn(entry.id);
+  assert.equal(other.db.packages.length, 1);
+  assert.ok(entry.cancelled_at);
+
+  for (const [spoil, text] of [[db => { db.packages[0].type_id = 6; }, /عوض شده/], [db => { db.packages[0].invoice_id = 'x'; }, /فاکتور/], [db => { db.packages = []; }, /حذف شده/], [db => { db.students = []; }, /مشتری/]]) {
+    const { ctx, db, view, toasts, giveBack } = returnsApp();
+    const row = await giveBack(1, 1, 'credit');
+    spoil(db);
+    const before = view(db);
+    await ctx.cancelSaleReturn(row.id);
+    assert.match(toasts.at(-1)[1], text);
+    assert.deepEqual(view(db), before);
+  }
+  const no = returnsApp({ confirm: false });
+  const kept = await no.giveBack(1, 1, 'credit');
+  await no.ctx.cancelSaleReturn(kept.id);
+  assert.equal(kept.cancelled_at, undefined);
+  // سند این بخش هنوز به دستگاه نرسیده: مرجوعی مثل قبل ثبت می‌شود ولی سندی که همگام نمی‌شود ساخته نمی‌شود
+  const offline = returnsApp();
+  offline.ctx.ready = false;
+  await offline.giveBack(1, 1, 'credit');
+  assert.deepEqual([offline.db.packages[0].quantity, offline.db.sale_returns.length], [2, 0]);
+});
+
+test('staff may cancel returns without money; refunds stay with the owner on the button and in the action', async () => {
+  const { ctx, db, giveBack } = returnsApp({ staff: true });
+  const row = await giveBack(1, 1, 'credit');
+  const has = item => ctx._saleReturnRowHtml(item).includes(`cancelSaleReturn('${row.id}')`);
+  assert.deepEqual([has(row), has({ ...row, mode: 'refund' }), has({ ...row, cancelled_at: '2026-12-29T10:00:00Z' })], [true, false, false]);
+  row.mode = 'refund';
+  await ctx.cancelSaleReturn(row.id);
+  assert.deepEqual([db.packages[0].quantity, row.cancelled_at], [2, undefined]);
+  const { teamWritableCollections, teamCanReadCollection } = require('../utils/teamTodoMerge');
+  assert.ok(teamWritableCollections(['payments']).includes('sale_returns'));
+  assert.ok(!teamWritableCollections(['families', 'students', 'dashboard']).includes('sale_returns'));
+  assert.deepEqual([teamCanReadCollection(['payments'], 'sale_returns'), teamCanReadCollection(['sessions'], 'sale_returns')], [true, false]);
+  assert.match(appSrc, /'assets','sale_returns'\]\.forEach/); // پیش‌فرض، همگام‌سازی و ادغام
+  assert.equal(appSrc.match(/'sale_returns','goals','goal_achievements'/g).length, 2);
 });

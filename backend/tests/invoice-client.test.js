@@ -352,9 +352,11 @@ test('reminder balances follow the invoice or its own sale and leave renewals an
 
 test('the sales header works without the invoice module and only then drops the view switch', () => {
   for (const enabled of [false, true]) {
-    const context = setup(finance, ['salesHeaderHtml'], { _invoiceText: (_fa, en) => en, _moduleEnabled: () => enabled,
+    const context = setup(finance, ['salesHeaderHtml'], { _invoiceText: (_fa, en) => en, _moduleEnabled: () => enabled, _teamPerm: () => true,
       financeListHeaderHtml: options => options });
     const header = context.salesHeaderHtml('sales');
+    assert.match(header.tools, /openSaleReturns\(\)/);
+    assert.doesNotMatch(context.salesHeaderHtml('invoices').tools, /openSaleReturns/);
     assert.equal(/role="tablist"/.test(header.lead), enabled);
     // Recording buttons sit beside the tabs, so the list header does not repeat them.
     assert.equal(header.add, undefined);
