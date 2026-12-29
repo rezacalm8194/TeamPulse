@@ -55,6 +55,10 @@ const AI_ERRORS = {
   no_invoice_lines: 'هیچ ردیف کالایی خوانده نشد. عکس را نزدیک‌تر و روشن‌تر بگیر.',
   not_a_cheque: 'در این عکس یا متن، چک یا رسید صیاد دیده نشد.',
   no_cheque_data: 'مشخصات چک خوانده نشد. عکس روشن‌تر یا متن کامل‌تر بفرست.',
+  not_a_receipt: 'این عکس شبیه فیش واریزی یا رسید پرداخت نیست.',
+  no_receipt_data: 'اطلاعات فیش خوانده نشد. عکس روشن‌تر و کامل‌تر بفرست.',
+  not_a_price_list: 'این عکس شبیه لیست قیمت یا جدول کالا و خدمات نیست.',
+  no_catalog_items: 'قلم خوانایی در این عکس پیدا نشد.',
   too_many_jobs: 'چند عکس هم‌زمان در حال خواندن است. تا تمام شدنشان صبر کن.',
   job_not_found: 'نتیجه پیدا نشد؛ شاید سرور تازه راه‌اندازی شده. دوباره امتحان کن.',
   image_wait: 'خواندن عکس خیلی طول کشید. دوباره امتحان کن یا عکس کوچک‌تری بگیر.',
@@ -2340,9 +2344,9 @@ function _invoicePhotoStart(message = '') {
 function _invoicePhotoErrorText(body, status) {
   // مدیر سایت علت دقیق را می‌بیند تا مدل یا اعتبار را درست کند.
   if (_auth.isAdmin()) return status === 413 ? AI_ERRORS.image_too_large : _aiErrorText(body, status);
-  const own = ['image_wait', 'too_many_jobs', 'job_not_found', 'invalid_image', 'image_too_large', 'not_an_invoice', 'no_invoice_lines', 'ai_bad_answer', 'ai_not_allowed', 'daily_limit', 'provider_timeout', 'too_many_ai_requests'];
+  const own = ['image_wait', 'too_many_jobs', 'job_not_found', 'invalid_image', 'image_too_large', 'not_an_invoice', 'no_invoice_lines', 'not_a_receipt', 'no_receipt_data', 'not_a_cheque', 'no_cheque_data', 'not_a_price_list', 'no_catalog_items', 'ai_bad_answer', 'ai_not_allowed', 'daily_limit', 'provider_timeout', 'too_many_ai_requests'];
   return own.includes(body?.error) ? AI_ERRORS[body.error]
-    : status === 413 ? AI_ERRORS.image_too_large : 'عکس خوانده نشد. کمی بعد امتحان کن یا فاکتور را دستی وارد کن.';
+    : status === 413 ? AI_ERRORS.image_too_large : 'عکس خوانده نشد. کمی بعد امتحان کن یا دستی وارد کن.';
 }
 
 async function readInvoicePhoto() {
@@ -2385,6 +2389,40 @@ async function openInvoiceFromPhoto({ url, invoice, unit }) {
   _invoicePhoto = { url, invoice, unit: '', box };
   await _fillInvoiceFromPhoto(unit);
   _persistOpenInvDraft();
+  return true;
+}
+
+// عکس فاکتور خرید که در دستیار هوشمند خوانده شده: اگر فرم خرید ورود از عکس داشته باشد از همان استفاده می‌کند، وگرنه اقلام و تاریخ را مستقیم در فرم خرید پر می‌کند.
+async function openPurchaseFromPhoto({ url, invoice, unit }) {
+  if (!invoice?.lines?.length) return false;
+  await _tpEnsureChunk('app-suppliers.js');
+  if (typeof _fillPurchaseFromPhoto === 'function') {
+    await openSupplierPurchaseModal(null, null, { items: [{ name: '', qty: 1, unit_price: 0 }] });
+    const box = document.getElementById('sp-photo');
+    if (!box) return false;
+    box.hidden = false;
+    _invoicePhoto = { url, invoice, unit: '', box, kind: 'purchase' };
+    await _fillPurchaseFromPhoto(unit);
+    if (typeof _persistOpenPurDraft === 'function') _persistOpenPurDraft();
+    return true;
+  }
+  const mainCur = typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان';
+  const divisor = unit === 'rial' && mainCur === 'تومان' ? 10 : unit === 'toman' && mainCur === 'ریال' ? 0.1 : 1;
+  const products = typeof _invoicePhotoProducts === 'function' ? _invoicePhotoProducts() : () => null;
+  const items = invoice.lines.map(line => {
+    const type = products(line.name);
+    const netUnit = line.unit_price === null ? 0 : (line.unit_price - (line.quantity ? (line.discount || 0) / line.quantity : 0)) / divisor;
+    return {
+      ...(type ? { type_id: type.id, name: type.label } : { name: line.name || '', unit: line.unit || '' }),
+      qty: line.quantity ?? 1,
+      unit_price: Math.max(0, Math.round(netUnit)),
+    };
+  });
+  await openSupplierPurchaseModal(null, null, { items });
+  const date = typeof _invoicePhotoDate === 'function' ? _invoicePhotoDate(invoice.date) : '';
+  if (date && typeof writeCalendarDateField === 'function') writeCalendarDateField('sp-date', date);
+  const number = document.getElementById('sp-invoice');
+  if (number && !number.value.trim() && invoice.number) number.value = invoice.number;
   return true;
 }
 
@@ -3575,6 +3613,29 @@ async function pickCatalogImageForImport(button) {
     `✓ ${fa(result.body.items.length)} قلم از عکس استخراج شد${rialToToman ? ' (مبالغ ریالی به تومان تبدیل شد)' : ''}. پیش‌نمایش پایین را بررسی کن و «اعمال تغییرات» را بزن.`,
     'var(--green)'
   );
+}
+
+// عکس لیست قیمت که در دستیار هوشمند خوانده شده: مودال ورود گروهی کالا باز و پیش‌نمایش پر می‌شود.
+async function openCatalogFromPhoto({ items, unit }) {
+  if (!Array.isArray(items) || !items.length) return false;
+  await _tpEnsureChunk('app-finance.js');
+  openServicesBulkImport();
+  const mainCur = typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان';
+  const rialToToman = unit === 'rial' && mainCur === 'تومان';
+  const tomanToRial = unit === 'toman' && mainCur === 'ریال';
+  const rows = [['نام', 'قیمت', 'واحد', 'نوع', 'کد']];
+  for (const it of items) {
+    const rawP = Number(it.price || 0);
+    const price = rialToToman && rawP > 0 ? Math.round(rawP / 10) : tomanToRial && rawP > 0 ? Math.round(rawP * 10) : rawP;
+    const kindFa = it.kind === 'service' ? 'خدمت' : (it.kind === 'product' ? 'کالا' : '');
+    rows.push([it.name || '', price || '', it.unit || '', kindFa, it.sku || '']);
+  }
+  PKG_TYPES = await window.api.packageTypes.getAll();
+  _svcImportRaw = [];
+  _svcImportMap = null;
+  _svcImportRows = _svcImportFromRows(rows);
+  renderServicesImportPreview('عکس لیست قیمت (دستیار هوشمند)');
+  return true;
 }
 
 // ── ۲) مشاور هوشمند قیمت‌گذاری و سودآوری کاتالوگ (AI — کاملاً بدون نام مشتری/تأمین‌کننده) ──
