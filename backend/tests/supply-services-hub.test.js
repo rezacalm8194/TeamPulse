@@ -95,8 +95,8 @@ test('suppliersTabsHtml renders clean main tabs and nests buys/payments under su
 });
 
 test('nav label, Excel import kind column, and CSS styles are wired cleanly', () => {
-  assert.match(appHtml, /data-page="suppliers"[^>]*title="تأمین و خدمات"[\s\S]*<span>تأمین و خدمات<\/span>/);
-  assert.match(appJs, /suppliers:\s*'تأمین و خدمات'/);
+  assert.match(appHtml, /data-page="suppliers"[^>]*title="کالا و خدمات"[\s\S]*<span>کالا و خدمات<\/span>/);
+  assert.match(appJs, /suppliers:\s*'کالا و خدمات'/);
   assert.match(appJs, /page !== 'suppliers' && WORKSPACE_MODULES\.some/);
   assert.match(financeJs, /kind:\s*find\(|\['kind', c => \/\(\^نوع/);
   assert.match(financeJs, /saveServiceProductKind/);

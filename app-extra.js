@@ -3554,7 +3554,7 @@ async function _renderSupplierDebtsTab() {
   updateTopbarActions('');
   const actions = _expensesPageActionsHtml(
     canPay ? ['+ پرداخت به تأمین‌کننده', '_openSupplierPaymentFromFinance(null, false)'] : null,
-    [['🏭 تأمین و خدمات', '_openSuppliersPageFromFinance()']],
+    [['📦 کالا و خدمات', '_openSuppliersPageFromFinance()']],
   );
 
   const allSuppliers = typeof _suppliersForFinance === 'function' ? _suppliersForFinance({ includeArchived: true }) : [];

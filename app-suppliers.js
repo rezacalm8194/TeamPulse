@@ -99,7 +99,7 @@ function suppliersTabsHtml(tab) {
     </div>`;
   }
   return `<div class="payments-toolbar account-tabs-toolbar sup-main-tabs tp-page-head-bar">
-    <div class="payments-segmented" role="tablist" aria-label="تأمین و خدمات">
+    <div class="payments-segmented" role="tablist" aria-label="کالا و خدمات">
       ${btns}
     </div>
     ${suppliersPageActionsHtml(tab)}
