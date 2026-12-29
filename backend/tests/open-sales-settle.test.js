@@ -50,7 +50,7 @@ test('a walk-in sale without payment asks once, and each settle answer records t
     assert.equal(calls.dialogs.length, 1);
     assert.equal(calls.dialogs[0].message, 'برای مشتری گذری پرداختی وارد نشده — آیا الان تسویه شد؟');
     assert.match(calls.dialogs[0].title, /1050 تومان/);
-    assert.deepEqual(calls.dialogs[0].buttons.map(b => b.label), ['✓ تسویه با کارت‌خوان', '✓ تسویه با کارت‌به‌کارت', 'ثبت بدون دریافت (نسیه)']);
+    assert.deepEqual(calls.dialogs[0].buttons.map(b => b.label), ['✓ تسویه با کارت‌به‌کارت', '✓ تسویه با کارت‌خوان', 'ثبت بدون دریافت (نسیه)']);
     assert.deepEqual([calls.sales[0].current_payment, calls.sales[0].payment_method, calls.sales[0].payment_account_id], [1050, method, `${method}/تومان`]);
   }
 });
@@ -241,7 +241,7 @@ test('«بلاتکلیف» marks only sales with no receipt, no cheque and no du
   assert.deepEqual(packages.filter(row => ctx._saleLeft(row)?.undecided).map(row => row.id), [1, 9]);
   assert.equal(ctx._saleRowMatches({ saleGroupRows: packages.slice(6) }, 'undecided'), false);
   const html = ctx.saleStateHtml(packages[0], ctx._saleLeft(packages[0]));
-  assert.match(html, /sale-undecided[\s\S]*بلاتکلیف[\s\S]*openSaleReceipt\(1\)[\s\S]*settleOpenSale\('s1','کارت‌خوان'\)/);
+  assert.match(html, /sale-undecided[\s\S]*بلاتکلیف[\s\S]*openSaleReceipt\(1\)[\s\S]*settleOpenSale\('s1','(?:کارت‌به‌کارت|کارت‌خوان|نقدی)'\)/);
   const due = ctx.saleStateHtml(packages[1], ctx._saleLeft(packages[1]));
   assert.doesNotMatch(due, /بلاتکلیف/);
   assert.match(due, /settleOpenSale\('s2'/);
@@ -249,15 +249,28 @@ test('«بلاتکلیف» marks only sales with no receipt, no cheque and no du
   assert.doesNotMatch(ctx.saleStateHtml(packages[0], ctx._saleLeft(packages[0])), /settleOpenSale/);
 });
 
-test('from the sales list the date is confirmed first, and refusing records nothing', async () => {
-  const no = register({ packages: [sale(1, { start_date: '1405/08/02' })] }, { confirm: false });
-  await no.ctx.settleOpenSale('s1', POS);
-  assert.match(no.of('confirm')[0][1], /1405\/08\/02/);
+test('from the sales list the date is confirmed first with method choices, and refusing records nothing', async () => {
+  const no = register({ packages: [sale(1, { start_date: '1405/08/02' })] }, { answer: null });
+  await no.ctx.settleOpenSale('s1', C2C);
+  assert.match(no.of('dialog')[0][1].message, /1405\/08\/02/);
   assert.equal(no.of('receipt').length, 0);
-  const yes = register({ packages: [sale(1, { start_date: '1405/08/02' })] });
-  await yes.ctx.settleOpenSale('s1', POS);
+  const yes = register({ packages: [sale(1, { start_date: '1405/08/02' })] }, { answer: C2C });
+  await yes.ctx.settleOpenSale('s1', C2C);
   assert.equal(yes.of('receipt')[0][1].date, '1405/08/02');
+  assert.equal(yes.of('receipt')[0][1].method, C2C);
   assert.equal(yes.of('register').length, 0);
+});
+
+test('_preferredReceiptMethod adapts to recent payments and financial accounts', () => {
+  const run = (_db) => {
+    const ctx = vm.createContext({ _db });
+    vm.runInContext(fn(app, '_preferredReceiptMethod'), ctx);
+    return ctx._preferredReceiptMethod();
+  };
+  assert.equal(run({ payments: [], financial_accounts: [{ id: 1, type: 'bank' }] }), C2C);
+  assert.equal(run({ payments: [], financial_accounts: [{ id: 1, type: 'pos' }] }), POS);
+  assert.equal(run({ payments: [{ amount: 100, method: C2C }, { amount: 200, method: C2C }, { amount: 50, method: POS }], financial_accounts: [{ id: 1, type: 'pos' }] }), C2C);
+  assert.equal(run({ payments: [{ amount: 100, method: 'نقدی' }, { amount: 200, method: 'نقدی' }], financial_accounts: [] }), 'نقدی');
 });
 
 // ── سرور: سررسید فاکتور قطعی ──
