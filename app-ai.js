@@ -3989,7 +3989,7 @@ function _buildCatalogAdvisorPayload() {
     const key = String(pkg.type_id ?? '');
     if (!key) continue;
     const prev = salesMap.get(key) || { count: 0, total: 0 };
-    prev.count += 1;
+    if (!pkg.sale_return) prev.count += 1;
     prev.total += Number(pkg.total_amount || 0);
     salesMap.set(key, prev);
   }

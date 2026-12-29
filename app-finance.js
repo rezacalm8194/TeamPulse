@@ -3848,7 +3848,7 @@ function salesSummaryFigures(has = null) {
   };
   for (const row of _db.packages || []) {
     const total = (Number(row.total_amount) || 0) + (Number(row.initial_cost) || 0);
-    if (total && inMonth(row.start_date)) { add(figures.sales, row.currency, total); figures.rows.sales++; }
+    if (total && inMonth(row.start_date)) { add(figures.sales, row.currency, total); if (!row.sale_return) figures.rows.sales++; }
   }
   for (const row of _db.payments || []) {
     if (Number(row.amount) && _receiptState(row) === 'settled' && inMonth(row.date_jalali)) { add(figures.receipts, row.currency, Number(row.amount)); figures.rows.receipts++; }
@@ -3993,6 +3993,18 @@ function _computeDailyRegisterReport(range = 'today', refJalali = null) {
     addItemStat(label, _packageQuantity(p), Number(p.total_amount || 0), p.type_id);
   }
 
+  // مرجوعی فاکتورها به تاریخ مرجوعی از فروش و سود همین بازه کم می‌شود؛ فاکتور روز فروش عوض نمی‌شود.
+  let returnsTotal = 0;
+  let returnsCount = 0;
+  const seenReturns = new Set();
+  for (const p of _db.packages || []) {
+    if (!p?.sale_return || !isMain(p.currency) || !scope.match(p.start_date)) continue;
+    returnsTotal -= Math.round(Number(p.total_amount || 0));
+    if (!seenReturns.has(p.invoice_return_id)) { seenReturns.add(p.invoice_return_id); returnsCount += 1; }
+    addItemStat(ptById.get(String(p.type_id))?.label || p.type_label, _packageQuantity(p), Number(p.total_amount || 0), p.type_id);
+  }
+  salesTotal -= returnsTotal;
+
   // 2) دریافتی‌ها و تفکیک روش پرداخت
   const payments = (_db.payments || []).filter(p => p && isMain(p.currency) && scope.match(p.date_jalali || p.date));
   let receivedTotal = 0;
@@ -4047,7 +4059,7 @@ function _computeDailyRegisterReport(range = 'today', refJalali = null) {
     .map(([label, amount]) => ({ label, amount, pct: receivedTotal > 0 ? Math.round((amount / receivedTotal) * 100) : 0 }))
     .sort((a, b) => b.amount - a.amount || methodOrder.indexOf(a.label) - methodOrder.indexOf(b.label));
   const accounts = [...accountTotals.entries()].map(([name, amount]) => ({ name, amount })).sort((a, b) => b.amount - a.amount);
-  const topItems = [...itemStats.values()].sort((a, b) => b.total - a.total || b.qty - a.qty).slice(0, 5);
+  const topItems = [...itemStats.values()].filter(it => it.qty > 0).sort((a, b) => b.total - a.total || b.qty - a.qty).slice(0, 5);
 
   const netRegister = receivedTotal - refundTotal - expenseTotal;
   const creditOrUnpaid = Math.max(0, salesTotal - receivedTotal);
@@ -4062,6 +4074,8 @@ function _computeDailyRegisterReport(range = 'today', refJalali = null) {
     cur: mainCur,
     salesTotal,
     salesCount,
+    returnsTotal,
+    returnsCount,
     receivedTotal,
     refundTotal,
     pendingChequeTotal,
@@ -4089,6 +4103,7 @@ function _dailyRegisterPlainText(r) {
     `بازه: ${r.label} (${r.dateSub})`,
     '──────────',
     `فروش کل (${fa(r.salesCount)} سفارش): ${fmt(r.salesTotal)} ${r.cur}`,
+    r.returnsTotal > 0 ? `مرجوعی فاکتور (${fa(r.returnsCount)} مورد، از فروش کم شده): ${fmt(r.returnsTotal)} ${r.cur}` : '',
     `وصولی نقد و کارت: ${fmt(r.receivedTotal)} ${r.cur}`,
     r.pendingChequeTotal > 0 ? `چک دریافتی در جریان (${fa(r.pendingChequeCount)} فقره): ${fmt(r.pendingChequeTotal)} ${r.cur}` : '',
     r.refundTotal > 0 ? `استرداد مرجوعی: ${fmt(r.refundTotal)} ${r.cur}` : '',
@@ -4117,6 +4132,7 @@ h1{font-size:14px;text-align:center;margin:0 0 2px}.sub{text-align:center;font-s
 <div class="sub">${e(r.label)} · ${e(r.dateSub)}</div>
 <div class="sec">
   <div class="row"><span>فروش کل (${fa(r.salesCount)} سفارش):</span><strong>${fmt(r.salesTotal)} ${e(r.cur)}</strong></div>
+  ${r.returnsTotal > 0 ? `<div class="row"><span>مرجوعی فاکتور (${fa(r.returnsCount)}، کم شده):</span><span>${fmt(r.returnsTotal)} ${e(r.cur)}</span></div>` : ''}
   <div class="row"><span>وصولی نقد و کارت:</span><strong>${fmt(r.receivedTotal)} ${e(r.cur)}</strong></div>
   ${r.pendingChequeTotal > 0 ? `<div class="row"><span>چک در جریان (${fa(r.pendingChequeCount)}):</span><span>${fmt(r.pendingChequeTotal)} ${e(r.cur)}</span></div>` : ''}
   ${r.refundTotal > 0 ? `<div class="row"><span>استرداد مرجوعی:</span><span>−${fmt(r.refundTotal)} ${e(r.cur)}</span></div>` : ''}
@@ -4143,7 +4159,7 @@ function _openSaleKey(sale) {
 function _openSaleMembers(key) {
   const id = String(key).slice(1);
   const rows = _db.packages || [];
-  if (String(key)[0] === 'i') return rows.filter(row => String(row.invoice_id || '') === id);
+  if (String(key)[0] === 'i') return rows.filter(row => String(row.invoice_id || '') === id && !row.sale_return);
   const lead = rows.find(row => String(row.id) === id && !row.invoice_id);
   if (!lead?.sale_group_id) return lead ? [lead] : [];
   return rows.filter(row => !row.invoice_id && row.sale_group_id === lead.sale_group_id && String(row.student_id) === String(lead.student_id) &&
@@ -4183,7 +4199,7 @@ function _dailyRegisterOpenSales(scope) {
   const seen = new Set();
   const rows = [];
   for (const sale of _db.packages || []) {
-    if (!sale || sale.opening_balance || !scope.match(sale.start_date || sale.date_jalali || sale.date)) continue;
+    if (!sale || sale.opening_balance || sale.sale_return || !scope.match(sale.start_date || sale.date_jalali || sale.date)) continue;
     const key = _openSaleKey(sale);
     if (!key || seen.has(key)) continue;
     const state = _openSaleState(key);
@@ -4448,7 +4464,7 @@ async function openDailyRegisterModal(range = 'today') {
       <span class="dreg-date-badge">${escapeHtml(r.dateSub)}</span>
     </div>
     <div class="dreg-kpi-grid">
-      <div class="dreg-kpi"><span>فروش کل</span><strong>${fmt(r.salesTotal)} <small>${escapeHtml(r.cur)}</small></strong><em>${fa(r.salesCount)} سفارش</em></div>
+      <div class="dreg-kpi"><span>فروش کل</span><strong>${fmt(r.salesTotal)} <small>${escapeHtml(r.cur)}</small></strong><em>${fa(r.salesCount)} سفارش${r.returnsTotal > 0 ? ` · پس از کسر ${fmt(r.returnsTotal)} مرجوعی` : ''}</em></div>
       <div class="dreg-kpi is-green"><span>وصولی نقد و کارت</span><strong>${fmt(r.receivedTotal)} <small>${escapeHtml(r.cur)}</small></strong><em>دریافتی قطعی</em></div>
       <div class="dreg-kpi is-amber"><span>چک در جریان / نسیه</span><strong>${fmt(r.pendingChequeTotal || r.creditOrUnpaid)} <small>${escapeHtml(r.cur)}</small></strong><em>${r.pendingChequeCount ? `${fa(r.pendingChequeCount)} چک در جریان` : 'مانده فروش این بازه'}</em></div>
       <div class="dreg-kpi ${r.netRegister >= 0 ? 'is-net' : 'is-red'}"><span>خالص دخل صندوق</span><strong>${fmt(r.netRegister)} <small>${escapeHtml(r.cur)}</small></strong><em>${r.expenseTotal || r.refundTotal ? `پس از کسر ${fmt(r.expenseTotal + r.refundTotal)}` : 'بدون هزینه/استرداد'}</em></div>
@@ -4920,7 +4936,7 @@ function _invoiceListRows(invoices, payments, todayKey) {
       ...(byInvoice.get(String(invoice.id)) || []),
     ]);
     const coverage = _invoiceCoverage(invoice, receipts);
-    const remaining = Math.max(0, Number(invoice.total_amount || 0) - coverage.settled);
+    const remaining = Math.max(0, Number(invoice.total_amount || 0) - coverage.settled - (coverage.returned || 0));
     const due = jalaliKey(invoice.due_date_jalali);
     const state = !remaining ? 'settled'
       : !coverage.uncovered ? 'cheque'
@@ -5196,6 +5212,10 @@ function _paymentsHistoryShowAccountColumn(payments) {
 
 function _paymentHistoryPackageCell(p) {
   const pkgId = p?.package_id;
+  if (p?.invoice_return_id && _moduleEnabled('invoices') && /^[\w-]+$/.test(p.invoice_id)) {
+    const invoice = (_db.invoices || []).find(row => row.id === p.invoice_id);
+    return `<button type="button" class="invoice-open" onclick="openInvoiceDetail('${p.invoice_id}')">↩ ${_invoiceText('عودت وجه', 'Refund')} · ${invoice ? _invoiceNumber(invoice.number) : _invoiceText('فاکتور', 'Invoice')}</button>`;
+  }
   if (!pkgId && p?.allocations?.length && _moduleEnabled('invoices')) {
     const { shares, unallocated } = paymentAllocationParts(p);
     const invoices = new Map((_db.invoices || []).map(row => [String(row.id), row]));
@@ -5298,7 +5318,7 @@ function _groupPurchasesHistory(rows, allRows = rows) {
       if (seenInv.has(row.invoice_id)) return [];
       seenInv.add(row.invoice_id);
       const invoiceRows = invMembers.get(row.invoice_id);
-      return [{ ...row, invoiceRows, initial_cost: 0,
+      return [{ ...(invoiceRows.find(item => !item.sale_return) || row), invoiceRows, initial_cost: 0,
         total_amount: invoiceRows.reduce((total, item) => total + Number(item.total_amount || 0), 0) }];
     }
     if (row.sale_group_id) {
@@ -6331,6 +6351,12 @@ function reminderBalances(reminders, packages, payments) {
     if (!payment.cheque || Number(payment.cheque.status) === 1) sum.settled += Number(payment.amount) || 0;
     else if (Number(payment.cheque.status) === 0) sum.pending += Number(payment.cheque.amount) || 0;
   }
+  for (const row of packages) {
+    if (!row.sale_return || !(Number(row.invoice_credit) > 0)) continue;
+    const key = 'i' + row.invoice_id;
+    if (!received.has(key)) received.set(key, { settled: 0, pending: 0 });
+    received.get(key).settled += Number(row.invoice_credit);
+  }
   const result = new Map();
   const left = new Map();
   for (const reminder of [...reminders].sort((a, b) => jalaliKey(a.due_date_jalali) - jalaliKey(b.due_date_jalali))) {
@@ -7259,6 +7285,8 @@ function _partyTxPayWord(view) {
 }
 
 function _partyTxKindLabel(view, it) {
+  if (it.isReturn) return 'مرجوعی';
+  if (it.isRefund) return 'عودت وجه';
   if (it.kind === 'purchase') return view?.mode === 'supplier' ? 'خرید' : 'خرید';
   return _partyTxPayWord(view);
 }
@@ -7271,6 +7299,7 @@ function _partyTxCellText(view, it, key, cols) {
     case 'member': return it.memberName || '—';
     case 'kind': return _partyTxKindLabel(view, it);
     case 'item': {
+      if (it.isReturn && cols.includes('kind')) return _partyTxPublicDesc(it).replace(/^مرجوعی: /, ''); // ستون «نوع» خودش مرجوعی می‌گوید
       if (it.kind === 'purchase') return _partyTxPublicDesc(it) || '—';
       const base = it.payLabel || (view?.mode === 'supplier' ? 'پرداخت' : `${_partyTxPayWord(view)} وجه`);
       const extra = cols.includes('method') ? '' : it.methodText;
@@ -7283,8 +7312,9 @@ function _partyTxCellText(view, it, key, cols) {
       const v = it.kind === 'purchase' ? money(it.debit, it.currency) : money(it.credit, it.currency);
       return it.kind === 'payment' && !cols.includes('kind') ? `${v} (${_partyTxKindLabel(view, it)})` : v;
     }
-    case 'debit': return it.debit ? money(it.debit, it.currency) : '—';
-    case 'credit': return it.credit ? money(it.credit, it.currency) : '—';
+    // مرجوعی کالا در ستون بستانکار و عودت وجه در ستون بدهکار، نه عدد منفی در ستون مقابل
+    case 'debit': return it.isRefund ? money(-it.credit, it.currency) : it.debit && !it.isReturn ? money(it.debit, it.currency) : '—';
+    case 'credit': return it.isReturn ? money(-it.debit, it.currency) : it.credit && !it.isRefund ? money(it.credit, it.currency) : '—';
     case 'method': return it.kind === 'payment' ? (it.methodText || '—') : '—';
     case 'due': return it.kind === 'purchase' ? (DateService.disp(it.due) || it.due || '—') : '—';
     case 'running': return it.affectsBalance ? _partyTxBalanceText(view, it.running) : '—';
@@ -7297,7 +7327,7 @@ function _partyTxCellClass(it, key) {
   if (key === 'amount') return it.kind === 'purchase' ? 'tx-debit' : 'tx-credit';
   if (key === 'debit') return 'tx-debit';
   if (key === 'credit') return 'tx-credit';
-  if (key === 'kind') return `tx-kind ${it.kind === 'purchase' ? 'buy' : 'pay'}`;
+  if (key === 'kind') return `tx-kind ${(it.kind === 'purchase') !== !!(it.isReturn || it.isRefund) ? 'buy' : 'pay'}`;
   if (key === 'internal') return 'tx-internal-note-cell';
   if (key === 'running' || key === 'qty' || key === 'date' || key === 'due') return 'tx-nowrap';
   return '';
@@ -7559,7 +7589,7 @@ function _buildPartyTxItems(payload) {
     } else {
       const q = Number(p.quantity || 0);
       const up = Number(p.unit_price || 0);
-      if (q && up) qtyText = `${fa(q)} × ${money(up, currency)}`;
+      if (q && up) qtyText = `${fa(p.sale_return ? -q : q)} × ${money(up, currency)}`;
     }
     items.push({
       kind: 'purchase',
@@ -7567,7 +7597,8 @@ function _buildPartyTxItems(payload) {
       created_at: p.created_at || '',
       id: p.id,
       memberName: `${p.member?.name || p.name || ''} ${p.member?.lname || p.lname || ''}`.trim(),
-      title: p.type_label || (supplierMode ? 'خرید از تامین‌کننده' : 'خرید'),
+      ...(p.sale_return ? { isReturn: true } : {}),
+      title: p.sale_return ? `${p.type_label} (${_invoiceNumber(p.invoice_number)})` : p.type_label || (supplierMode ? 'خرید از تامین‌کننده' : 'خرید'),
       publicNote: supplierMode ? '' : String(p.public_note || '').trim(),
       note: p.note || '',
       invoiceNo: supplierMode ? String(p.invoice_no || '').trim() : '',
@@ -7592,7 +7623,8 @@ function _buildPartyTxItems(payload) {
       memberName: `${p.member?.name || p.name || ''} ${p.member?.lname || p.lname || ''}`.trim(),
       title: [payLabel, methodText].filter(Boolean).join(' · ')
         || (supplierMode ? 'پرداخت به تامین‌کننده' : 'دریافت'),
-      payLabel,
+      ...(p.invoice_return_id ? { isRefund: true } : {}),
+      payLabel: p.invoice_return_id ? 'عودت وجه مرجوعی' : payLabel,
       methodText,
       publicNote: '',
       note: p.note || '',
@@ -9674,6 +9706,12 @@ function _managerDeckSales(ref, previousStart, currentStart, currency) {
     row.sales += net;
     add(row, pkg, net, _packageQuantity(pkg));
   }
+  for (const back of _db.packages || []) {
+    const row = back?.sale_return && back.invoice_id && main(back) ? period(back.start_date) : null;
+    if (!row) continue;
+    row.sales += Number(back.total_amount || 0);
+    add(row, back, Number(back.total_amount || 0), _packageQuantity(back));
+  }
   for (const row of [current, previous]) {
     const base = row.missing ? row.pricedSales : row.sales;
     row.margin = base > 0 && row.priced ? 100 * (base - row.cost) / base : null;
@@ -9713,6 +9751,13 @@ function _managerDeckAging(ref, currency) {
     const key = pkg.invoice_id ? 'i' + pkg.invoice_id : 'p' + pkg.id;
     if (links.has(String(pkg.id))) continue;
     links.set(String(pkg.id), key);
+    if (pkg.sale_return) {
+      if (!main(pkg) || age(pkg.start_date) < 0) continue;
+      const sale = sales.get(key), own = sale ? Number(pkg.invoice_credit) || 0 : 0;
+      if (sale) sale.left -= own;
+      group(pkg.student_id).credit += -(Number(pkg.total_amount) || 0) - own;
+      continue;
+    }
     if (!pkg.invoice_id) addSale(key, pkg, Number(pkg.total_amount || 0) + Number(pkg.initial_cost || 0),
       _packagePaymentDueDate(pkg) || pkg.start_date || pkg.date_jalali || pkg.date);
   }

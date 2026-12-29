@@ -1085,6 +1085,9 @@ function _cashForecast(days = 30, { excludeExpenseId, draftCheque, draftPurchase
       }
     }
   }
+  for (const row of _db.packages || []) { // مرجوعیِ کم‌شده از مانده، دیگر دریافتنی نیست
+    if (row?.sale_return && isMain(row) && Number(row.invoice_credit) > 0) addCredit(settledByInvoice, String(row.invoice_id), Number(row.invoice_credit));
+  }
   const reservedByCustomer = new Map();
   const splitReservedByCustomer = new Map();
   const receiptCustomerByPackage = new Map();
@@ -1991,7 +1994,8 @@ function _computeProfitLossReport(period = 'this_month', {
     const d = pkg.start_date || pkg.date_jalali || '';
     if (!_plInPeriod(d, period, refMonth)) continue;
     const gross = Number(pkg.total_amount || 0) + Number(pkg.initial_cost || 0);
-    if (gross > 0) { bookedSales += gross; salesCount++; }
+    if (pkg.sale_return) bookedSales += gross; // مرجوعی منفی است
+    else if (gross > 0) { bookedSales += gross; salesCount++; }
   }
 
   // ۲. درآمد نقدی دریافت‌شده (فقط دریافت‌های وصول‌شده؛ چک‌های در جریان/برگشتی حذف می‌شوند)
@@ -2297,7 +2301,7 @@ function _rpSalesLines(has) {
     if (!p || !_rpMain(p)) continue;
     const date = p.start_date || p.date_jalali || '';
     const gross = Number(p.total_amount || 0) + Number(p.initial_cost || 0);
-    if (!(gross > 0) || !has(date)) continue;
+    if (!(gross > 0 || p.sale_return) || !has(date)) continue;
     const prior = p.opening_balance ? gross : Math.max(0, Number(p.initial_cost || 0));
     const pt = _resolvePackageType(p.type_id);
     const item = pt?.label || (p.invoice_id && p.type_label) || 'بدون نام کالا';
@@ -2305,8 +2309,8 @@ function _rpSalesLines(has) {
     const inv = p.invoice_id ? invById.get(String(p.invoice_id)) : null;
     const profileId = inv?.profile_id && inv.profile_id !== 'default' ? String(inv.profile_id) : (p.invoice_id ? 'default' : 'single');
     const profileLabel = inv?.profile_label || (p.invoice_id ? 'فاکتور پیش‌فرض' : 'فروش تکی');
-    const base = { date, item, pt, customer, customerId: p.student_id, profileId, profileLabel };
-    if (gross - prior > 0) lines.push({ ...base, itemKey: pt ? `t${pt.id}` : `n${item}`, amount: gross - prior, qty: _packageQuantity(p) });
+    const base = { date, item, pt, customer, customerId: p.student_id, profileId, profileLabel, ...(p.sale_return ? { back: true } : {}) };
+    if (gross - prior > 0 || p.sale_return) lines.push({ ...base, itemKey: pt ? `t${pt.id}` : `n${item}`, amount: gross - prior, qty: _packageQuantity(p) });
     if (prior > 0) lines.push({ ...base, item: RP_PRIOR, amount: prior, qty: 0, prior: true });
   }
   return lines;
@@ -2319,9 +2323,9 @@ function _rpSales(range) {
   const byItem = _rp.salesBy !== 'customer';
   const total = sum(lines), prior = sum(every) - total;
   const groups = _rpGroups(lines.map(l => byItem
-    ? { ...l, key: l.itemKey, group: l.item, text: l.customer }
-    : { ...l, key: String(l.customerId ?? ''), group: l.customer, studentId: l.customerId, text: l.item }))
-    .map(g => ({ ...g, meta: `${fa(g.lines.length)} فروش${byItem && g.qty !== g.lines.length ? ` · تعداد ${fa(g.qty)}` : ''} · ${fa(total ? Math.round(g.amount / total * 100) : 0)}٪` }));
+    ? { ...l, key: l.itemKey, group: l.item, text: l.back ? `${l.customer} · مرجوعی` : l.customer }
+    : { ...l, key: String(l.customerId ?? ''), group: l.customer, studentId: l.customerId, text: l.back ? `${l.item} · مرجوعی` : l.item }))
+    .map(g => ({ ...g, meta: `${fa(g.lines.filter(l => !l.back).length)} فروش${byItem && g.qty !== g.lines.length ? ` · تعداد ${fa(g.qty)}` : ''} · ${fa(total ? Math.round(g.amount / total * 100) : 0)}٪` }));
   const sections = [{ title: byItem ? 'بر اساس کالا و خدمت' : 'بر اساس مشتری', groups }];
   if (lines.some(l => l.profileId && l.profileId !== 'default' && l.profileId !== 'single')) {
     const profileGroups = _rpGroups(lines.map(l => ({
@@ -2329,7 +2333,7 @@ function _rpSales(range) {
     }))).map(g => ({ ...g, meta: `${fa(g.lines.length)} فروش · ${fa(total ? Math.round(g.amount / total * 100) : 0)}٪` }));
     sections.push({ title: 'بر اساس پروفایل فاکتور', groups: profileGroups });
   }
-  return { id: 'sales', icon: '🛒', title: 'فروش', scope: range.label, value: total, tone: 'is-accent', sub: lines.length ? `${fa(lines.length)} فروش` : 'در این بازه فروشی ثبت نشده',
+  return { id: 'sales', icon: '🛒', title: 'فروش', scope: range.label, value: total, tone: 'is-accent', sub: lines.length ? `${fa(lines.filter(l => !l.back).length)} فروش` : 'در این بازه فروشی ثبت نشده',
     previous: range.before ? sum(_rpSalesLines(range.before).filter(l => !l.prior)) : null,
     notes: [prior ? `${RP_PRIOR} (${fmt(prior)}) فروش این دوره نیست و جدا مانده؛ در «سود و زیان» داخل «فروش ثبت‌شده» حساب می‌شود.` : ''],
     switcher: true, sections };
@@ -2426,7 +2430,7 @@ function _rpProfit(range) {
       if (!unit) { unpriced.push({ ...base, text: l.customer }); continue; }
       if (unit.later) later++;
       const cost = Math.round(unit.price * l.qty);
-      priced.push({ ...base, cost, amount: l.amount - cost, text: `${l.customer} · فروش ${fmt(l.amount)} · خرید ${fmt(cost)}` });
+      priced.push({ ...base, cost, amount: l.amount - cost, text: `${l.customer} · ${l.back ? 'مرجوعی' : 'فروش'} ${fmt(Math.abs(l.amount))} · خرید ${fmt(Math.abs(cost))}` });
     }
     return { priced, unpriced, later };
   };
@@ -2466,7 +2470,7 @@ function _rpStock() {
   const summary = _stockSummary(tracked, prices);
   const lastSale = new Map();
   for (const p of _db.packages || []) {
-    const pt = p.opening_balance ? null : _resolvePackageType(p.type_id);
+    const pt = p.opening_balance || p.sale_return ? null : _resolvePackageType(p.type_id);
     const day = pt ? _rpDay(p.start_date || p.date_jalali) : null;
     if (day !== null && day <= 0 && day > (lastSale.get(String(pt.id)) ?? -Infinity)) lastSale.set(String(pt.id), day);
   }
@@ -2798,7 +2802,7 @@ function _rpAccountantSheets({ range, list }) {
   const inRange = (rows, field) => (rows || []).filter(r => r && range.has(field(r) || '')).sort((a, b) => _jalaliKey(field(a)) - _jalaliKey(field(b)));
   const saleDate = p => p.start_date || p.date_jalali, paidDate = p => p.date_jalali || p.date, day = r => r.date_jalali;
   const chequeText = c => (c ? CHEQUE_STATUS[Number(c.status) || 0] || '' : '');
-  const sales = inRange(_db.packages, saleDate).filter(p => Number(p.total_amount || 0) + Number(p.initial_cost || 0) > 0);
+  const sales = inRange(_db.packages, saleDate).filter(p => p.sale_return || Number(p.total_amount || 0) + Number(p.initial_cost || 0) > 0);
   const purchases = inRange(_db.purchases, day).filter(p => p.status !== 'cancelled');
   const cheques = [...(_db.payments || []).filter(p => p?.cheque).map(p => ['دریافتی', who(p.student_id), p]),
     ...(_db.expenses || []).filter(e => e?.cheque).map(e => ['پرداختی', who(e.supplier_id), e])]
@@ -2814,7 +2818,7 @@ function _rpAccountantSheets({ range, list }) {
       [], ['این فایل ریز ثبت‌های تیم‌پالس است و جای دفتر رسمی یا اظهارنامه را نمی‌گیرد.']]],
     ['فروش', [['تاریخ', 'شماره فاکتور', 'مشتری', 'کالا یا خدمت', 'تعداد', 'مبلغ فروش', 'بدهی قبلی', 'ارز', 'سررسید'],
       ...sales.map(p => { const opening = Number(p.initial_cost || 0) + (p.opening_balance ? Number(p.total_amount || 0) : 0);
-        return [date(saleDate(p)), p.invoice_number ?? '', who(p.student_id), p.opening_balance ? RP_PRIOR : _resolvePackageType(p.type_id)?.label || p.type_label || '', _packageQuantity(p), p.opening_balance ? 0 : Number(p.total_amount || 0), opening, p.currency || main, date(p.payment_due_date)]; })]],
+        return [date(saleDate(p)), p.invoice_number ?? '', who(p.student_id), p.opening_balance ? RP_PRIOR : p.sale_return ? p.type_label : _resolvePackageType(p.type_id)?.label || p.type_label || '', _packageQuantity(p), p.opening_balance ? 0 : Number(p.total_amount || 0), opening, p.currency || main, date(p.payment_due_date)]; })]],
     ['دریافت', [['تاریخ', 'مشتری', 'مبلغ', 'ارز', 'روش', 'حساب', 'وضعیت چک', 'یادداشت'],
       ...inRange(_db.payments, paidDate).map(p => [date(paidDate(p)), who(p.student_id), Number(p.amount || 0), p.currency || main, p.method || p.payment_method || '', account(p.account_id), chequeText(p.cheque), p.note || ''])]],
     ['هزینه و پرداخت', [['تاریخ', 'دسته', 'شرح', 'طرف حساب', 'مبلغ', 'ارز', 'روش', 'حساب', 'وضعیت چک'],

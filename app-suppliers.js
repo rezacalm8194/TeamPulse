@@ -544,6 +544,7 @@ function _salesPaceMap(packages, purchases, today, dayOf) {
     const day = dayOf(pkg.start_date);
     if (day == null || day > today) continue;
     const entry = row(String(pkg.type_id));
+    if (pkg.sale_return) { if (today - day < 90) entry.qty90 += Number(pkg.quantity) || 0; continue; }
     seen(entry, day);
     entry.count += 1;
     if (entry.lastDays == null || today - day < entry.lastDays) entry.lastDays = today - day;
@@ -555,7 +556,8 @@ function _salesPaceMap(packages, purchases, today, dayOf) {
     if (day == null || day > today) continue;
     for (const item of Array.isArray(buy.items) ? buy.items : []) if (item?.type_id != null && item.type_id !== '') seen(row(String(item.type_id)), day);
   }
-  for (const entry of out.values()) entry.daily = entry.qty90 / Math.min(90, Math.max(14, today - entry.firstDay + 1));
+  for (const entry of out.values()) entry.qty90 = Math.max(0, entry.qty90);
+  for (const entry of out.values()) entry.daily = entry.firstDay == null ? 0 : entry.qty90 / Math.min(90, Math.max(14, today - entry.firstDay + 1));
   return out;
 }
 
@@ -669,7 +671,7 @@ function openCatalogBuyers(typeId) {
   if (!pt) return;
   const buyers = new Map();
   for (const pkg of _db.packages || []) {
-    if (!pkg || pkg.deleted_at || pkg.voided || pkg.status === 'void' || pkg.student_id == null || String(pkg.type_id) !== String(typeId)) continue;
+    if (!pkg || pkg.deleted_at || pkg.voided || pkg.status === 'void' || pkg.sale_return || pkg.student_id == null || String(pkg.type_id) !== String(typeId)) continue;
     const row = buyers.get(String(pkg.student_id)) || { id: pkg.student_id, count: 0, last: '' };
     row.count += 1;
     if (String(pkg.start_date || '') > row.last) row.last = String(pkg.start_date);
@@ -1823,6 +1825,12 @@ async function _renderSuppliersCatalogTab(search) {
     const inMain = _moneyCurrency(pkg.currency) === mainCur;
     const amount = inMain ? Number(pkg.total_amount || 0) : 0;
     const day = _jalaliDayNum(pkg.start_date);
+    if (pkg.sale_return) { // مرجوعی از تعداد و مبلغ فروش کم می‌شود ولی خودش فروش یا «آخرین فروش» نیست
+      const back = Number(pkg.quantity) || 0;
+      Object.assign(prev, { qty: prev.qty + back, total: prev.total + amount, qty90: prev.qty90 + (day != null && day <= todayNum && todayNum - day < 90 ? back : 0) });
+      salesStats.set(key, prev);
+      continue;
+    }
     const quantity = Number(pkg.quantity) > 0 ? Number(pkg.quantity) : 1;
     prev.count += 1;
     prev.qty += quantity;
@@ -4168,6 +4176,7 @@ function openStockKardexModal(typeId) {
     .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
   const refLabel = m => m.ref_type === 'purchase' ? `خرید #${fa(m.ref_id)}`
     : m.ref_type === 'invoice' ? 'فاکتور فروش'
+    : m.ref_type === 'invoice_return' ? 'مرجوعی فاکتور'
       : m.ref_type === 'package' ? `فروش #${fa(m.ref_id)}` : '';
   const rows = moves.map(m => `<tr class="${m.delta < 0 ? 'is-out' : 'is-in'}">
       <td>${escapeHtml(typeof _invoiceDisplayDate === 'function' ? _invoiceDisplayDate(m.date_jalali) : (m.date_jalali || ''))}</td>
@@ -5817,6 +5826,13 @@ function _computeCatalogInsights({ types = [], packages = [], purchases = [], co
     const day = dayOf(sale.start_date);
     if (day != null && day > today) continue;
     const ago = day == null ? null : today - day;
+    if (sale.sale_return) {
+      if (!days || (ago != null && ago < days)) {
+        row.qty += Number(sale.quantity) || 0;
+        if (inMain(sale)) { row.revenue += Number(sale.total_amount) || 0; row.pricedQty += Number(sale.quantity) || 0; }
+      }
+      continue;
+    }
     row.ever = true;
     if (ago != null && (row.lastDays == null || ago < row.lastDays)) row.lastDays = ago;
     if (days && (ago == null || ago >= days)) continue;

@@ -19,7 +19,7 @@ function todayJalali() {
 }
 
 function linesFromPackage(row) {
-  if (!row || row.invoice_id || row.type_id == null || row.type_id === '') return [];
+  if (!row || row.invoice_id || row.sale_return || row.type_id == null || row.type_id === '') return [];
   const qty = Number(row.quantity);
   return [{ type_id: row.type_id, qty: -(qty > 0 ? qty : 1) }];
 }
@@ -68,10 +68,10 @@ function syncStockForRef(stock, refType, refId, lines, opts = {}) {
     const move = {
       id: 'sm' + now.getTime().toString(36) + randomBytes(4).toString('hex'),
       type_id: type.id, delta, qty_after: qtyAfter,
-      reason: had && !target ? 'void_return' : 'sale',
+      reason: opts.reason || (had && !target ? 'void_return' : 'sale'),
       ref_type: refType, ref_id: refId,
       date_jalali: opts.date_jalali || todayJalali(),
-      note: !target ? 'حذف فروش توسط همکار' : had ? 'ویرایش فروش توسط همکار' : 'فروش ثبت‌شده توسط همکار',
+      note: opts.note || (!target ? 'حذف فروش توسط همکار' : had ? 'ویرایش فروش توسط همکار' : 'فروش ثبت‌شده توسط همکار'),
       created_at: now.toISOString(),
     };
     // عمداً updated_at نمی‌گیرد؛ وگرنه ویرایشی که مدیر پیش از این فروش روی کالا کرده و هنوز
@@ -138,10 +138,18 @@ function reconcileOwnerStock(previousData, data, loadStock) {
   return fixed;
 }
 
+// مرجوعی فاکتور سند انبار خودش را دارد، پس کالایی هم که پیگیری‌اش بعد از فروش روشن شده درست برمی‌گردد.
+// برخلاف فروش، مرجوعی مدیر را هم سرور ثبت می‌کند (همان تراکنش فاکتور) و برنامه دوباره ثبت نمی‌کند.
+function recordInvoiceReturn(data, invoice, entry) {
+  return syncStockForRef(data, 'invoice_return', entry.id, entry.lines.map(row => ({ type_id: row.type_id, qty: row.quantity })), {
+    date_jalali: entry.date_jalali, refCreatedAt: entry.created_at, reason: 'void_return', note: 'مرجوعی فاکتور ' + invoice.number,
+  });
+}
+
 function recordTeamInvoice(data, invoice) {
   return syncStockForRef(data, 'invoice', invoice.id, linesFromInvoice(invoice), {
     date_jalali: invoice.date_jalali, refCreatedAt: invoice.finalized_at || invoice.created_at,
   });
 }
 
-module.exports = { syncStockForRef, recordTeamSales, reconcileOwnerStock, recordTeamInvoice, linesFromPackage, linesFromInvoice };
+module.exports = { syncStockForRef, recordTeamSales, reconcileOwnerStock, recordTeamInvoice, recordInvoiceReturn, linesFromPackage, linesFromInvoice };

@@ -27,6 +27,34 @@ function paymentInvoiceShare(payment, invoice) {
   return paymentAllocationParts(payment).shares.find(row => row.invoice_id === String(invoice.id))?.amount || 0;
 }
 
+/* مرجوعی فاکتور قطعی: فاکتور و قلم‌هایش عوض نمی‌شوند؛ هر مرجوعی یک سند در invoice.returns است. سرور و برنامه از همین محاسبه استفاده می‌کنند. */
+function invoiceReturnState(invoice) {
+  const lines = (invoice?.lines || []).map(line => ({ sold: Math.round((Number(line.quantity) || 0) * 1000), returned: 0, amount: 0 }));
+  for (const entry of invoice?.returns || []) {
+    for (const row of entry.lines || []) {
+      const line = lines[row.line];
+      if (!line) continue;
+      line.returned += Math.round((Number(row.quantity) || 0) * 1000);
+      line.amount += Number(row.amount) || 0;
+    }
+  }
+  return lines.map(line => ({ quantity: line.sold / 1000, returned: line.returned / 1000,
+    remaining: Math.max(0, line.sold - line.returned) / 1000, amount: line.amount }));
+}
+
+// مبلغ از خالص قلم (پس از همه تخفیف‌ها) و به شکل تجمعی حساب می‌شود تا جمع چند مرجوعی دقیقاً همان مبلغ فروش شود.
+function invoiceReturnAmount(line, state, quantity) {
+  const sold = BigInt(Math.round((Number(line?.quantity) || 0) * 1000));
+  if (sold <= 0n) return 0;
+  const back = BigInt(Math.round(state.returned * 1000) + Math.round(quantity * 1000));
+  return Number((BigInt(Number(line.net) || 0) * back + sold / 2n) / sold) - state.amount;
+}
+
+// بخشی از مرجوعی‌ها که از مانده خود فاکتور کم شده؛ اعتبار و عودت وجه در آن نیست.
+function invoiceReturnedCredit(invoice) {
+  return (invoice?.returns || []).reduce((sum, entry) => sum + (Number(entry.deducted) || 0), 0);
+}
+
 function detachPaymentInvoice(payment, invoice) {
   if (payment.package_id != null && payment.package_id !== '') {
     if ((invoice.package_ids || []).some(id => String(id) === String(payment.package_id))) {
@@ -705,7 +733,7 @@ function findSlowMovingProducts({
 
   const salesByProduct = new Map();
   for (const pkg of Array.isArray(packages) ? packages : []) {
-    if (!pkg || pkg.type_id == null || pkg.type_id === '') continue;
+    if (!pkg || pkg.sale_return || pkg.type_id == null || pkg.type_id === '') continue;
     const pid = resolvePid(pkg);
     if (!pid || !lastBuyByProduct.has(pid)) continue;
     const saleDay = dayOf(pkg.start_date);
@@ -807,7 +835,7 @@ function planBudgetPurchase({
   const resolve = row => (typeof resolveProductIdFn === 'function' && resolveProductIdFn(row))
     || (row?.type_id != null && row.type_id !== '' ? String(row.type_id) : idByName.get(normKey(row?.name)) || '');
   const inMain = row => (String(row?.currency || '').trim() || mainCurrency) === mainCurrency;
-  const qtyOf = row => (Number(row?.quantity) > 0 ? Number(row.quantity) : 1);
+  const qtyOf = row => (row?.sale_return || Number(row?.quantity) > 0 ? Number(row.quantity) : 1);
 
   const buys = new Map();
   for (const purchase of purchases || []) {
@@ -872,6 +900,15 @@ function planBudgetPurchase({
     if (!daily.has(id)) daily.set(id, []);
     daily.get(id).push({ day, qty: qtyOf(sale) });
     if (!buys.get(id)?.mine) continue;
+    if (sale.sale_return) { // کالای برگشته از تعداد فروش کم می‌شود ولی خودش «فروش» نیست
+      const sold = sales.get(id);
+      if (sold && today - day < windowDays) {
+        const qty = Math.min(sold.qty, -qtyOf(sale));
+        sold.qty -= qty;
+        if (inMain(sale)) { sold.amount = Math.max(0, sold.amount + Number(sale.total_amount)); sold.pricedQty = Math.max(0, sold.pricedQty - qty); }
+      }
+      continue;
+    }
     const entry = sales.get(id) || { firstDay: day, lastDay: day, qty: 0, count: 0, amount: 0, pricedQty: 0 };
     entry.firstDay = Math.min(entry.firstDay, day);
     entry.lastDay = Math.max(entry.lastDay, day);
@@ -886,7 +923,7 @@ function planBudgetPurchase({
     sales.set(id, entry);
   }
 
-  const recorded = (id, from, to) => (daily.get(id) || []).reduce((sum, row) => sum + (row.day >= from && row.day <= to ? row.qty : 0), 0);
+  const recorded = (id, from, to) => Math.max(0, (daily.get(id) || []).reduce((sum, row) => sum + (row.day >= from && row.day <= to ? row.qty : 0), 0));
   const imported = (id, from, to) => (history.get(id) || []).reduce((sum, row) => {
     const days = Math.min(to, row.end) - Math.max(from, row.start) + 1;
     return days > 0 ? sum + (row.qty * days) / (row.end - row.start + 1) : sum;
@@ -1423,6 +1460,9 @@ if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     paymentAllocationParts,
     paymentInvoiceShare,
+    invoiceReturnState,
+    invoiceReturnAmount,
+    invoiceReturnedCredit,
     detachPaymentInvoice,
     sanitizeFinancePolicy,
     stripFinancePolicyForStaff,

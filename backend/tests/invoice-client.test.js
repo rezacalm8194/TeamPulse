@@ -66,7 +66,7 @@ test('quote headings include Quote and receipt breakdown ignores returned cheque
     { package_id: 2, cheque: { status: 0, amount: 45 } }, { package_id: 2, cheque: { status: 2, amount: 80 } },
     { package_id: 3, amount: 900 }, { package_id: 2, currency: 'GBP', amount: 200 },
   ]);
-  assert.deepEqual(plain(coverage), { settled: 55, pending: 45, uncovered: 50, excess: 0 });
+  assert.deepEqual(plain(coverage), { settled: 55, pending: 45, returned: 0, uncovered: 50, excess: 0 });
   context.openInvoiceReceipt('a');
   assert.deepEqual(context.selected, [9, 1, 'USD', 0]);
 });
