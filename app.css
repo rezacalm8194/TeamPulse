@@ -10484,6 +10484,20 @@ body:has(#tp-scan-overlay) #tp-dialog-root { z-index: 100600; }
 .np-fast-actions:has(> [hidden]:only-child) { display: none; }
 .np-voice-toggle[hidden] { display: none !important; }
 .np-filter-bar .np-barcode-cta { inline-size: auto; flex: 0 0 auto; white-space: nowrap; padding-block: .46rem; padding-inline: .75rem; }
+.np-letter-filter {
+  display: flex; align-items: center; gap: 4px;
+  overflow-x: auto; scrollbar-width: none;
+  margin-block-end: 4px; padding-block: 1px;
+}
+.np-letter-filter::-webkit-scrollbar { display: none; }
+.np-letter-chip {
+  flex: 0 0 auto; min-inline-size: 26px; block-size: 24px;
+  padding-inline: 7px; border-radius: 999px;
+  border: 1px solid var(--border2); background: var(--bg3); color: var(--text2);
+  font: 600 11.5px var(--font); line-height: 1; cursor: pointer;
+}
+.np-letter-chip:hover { border-color: var(--accent2); color: var(--text); }
+.np-letter-chip.active { background: var(--accent); border-color: var(--accent); color: #fff; }
 .np-barcode-cta, .np-voice-toggle { inline-size: 100%; justify-content: center; border: 1px solid var(--border2); background: var(--bg3); color: var(--text2); font-weight: 600; padding-block: .48rem; padding-inline: .7rem; border-radius: 9px; }
 .np-barcode-cta:hover, .np-voice-toggle:hover { border-color: var(--accent2); color: var(--text); background: var(--bg4); }
 .np-barcode-cta.is-featured { border-color: rgba(124, 106, 247, .48); background: rgba(124, 106, 247, .09); color: var(--text); }
