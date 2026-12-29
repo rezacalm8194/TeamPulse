@@ -226,6 +226,7 @@ ensureVersionSnapshotSchema(db);
 ensureDocumentStoreSchema(db);
 ensureTodoStoreSchema(db);
 const { protectInvoiceRows, restoreInvoiceRows, transactInvoice } = require('../utils/invoices');
+const { keepOwnerRefunds } = require('../utils/teamRefundGuard');
 
 ensureBusinessStoreSchema(db);
 
@@ -855,6 +856,7 @@ async function persistWorkspaceDocumentLocked(req, res, {
       resurrectPresent,
       isRestore,
     });
+    if (grant) keepOwnerRefunds(previousData, data);
     protectInvoiceRows(invoiceContext, data);
     if (data && typeof data === 'object') {
       delete data._deletedTodoIds;

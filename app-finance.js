@@ -197,11 +197,17 @@ async function saveEditPackage(id, studentId) {
   else { allStudents = await window.api.students.getAll(); await openStudentDetail(studentId); }
 }
 
+// استردادی که مدیر ثبت کرده؛ سرور هم ویرایش یا حذف آن را از همکار نمی‌پذیرد (teamRefundGuard.js).
+function _isLockedRefund(payment) {
+  return Number(payment?.amount) < 0 && !_canRefundMoney();
+}
+
 async function deletePackage(id) {
   if ((_db.packages || []).some(row => String(row.id) === String(id) && row.invoice_id)) return;
   if (!await _ensureFinancePartsFreshForDecision()) return;
   const studentIdOfPackage = (_db.packages || []).find(p => String(p.id) === String(id))?.student_id;
   const relatedPayments = (_db.payments || []).filter(p => String(p.package_id) === String(id));
+  if (relatedPayments.some(_isLockedRefund)) return showToast('این فروش استرداد وجه دارد؛ حذفش فقط با مدیر است', 'error');
   let deletePayments = false;
   if (relatedPayments.length) {
     const payTotal = relatedPayments.reduce((sum, p) => sum + Number(p.amount || 0), 0);
@@ -903,6 +909,7 @@ async function openEditPayment(id, split = false) {
   const payments = await window.api.payments.getAll();
   const p = payments.find(x => x.id === id);
   if (!p) return;
+  if (_isLockedRefund(p)) return showToast('ویرایش استرداد وجه فقط با مدیر است', 'error');
   if (p.cheque?.handed_off) return openChequeHandoff(id);
   const packages = await window.api.packages.getByStudent(p.student_id);
   const pkgOptions = paymentPackageOptionsHtml(packages, { includeNew: false, selectedId: p.package_id || null });
@@ -1003,6 +1010,7 @@ async function deletePayment(id, context) {
   // No confirm: the delete can be undone for a few seconds instead.
   const payments = await window.api.payments.getAll();
   const p = payments.find(x => x.id === id);
+  if (_isLockedRefund(p)) return showToast('حذف استرداد وجه فقط با مدیر است', 'error');
   if (p?.cheque?.handed_off || p?.cheque?.handoff_status) { showToast('این دریافت به سابقه واگذاری چک متصل است', 'error'); return; }
   const rerender = async () => {
     if (context === 'payments') await renderPayments();
