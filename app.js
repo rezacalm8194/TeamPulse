@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp397fc57ded';
+const TP_ASSET_V = 'tp3ed69cbe98';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpe78a4bf9ce','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tpdf09bf9fa4','app-finance.js':'tpe3b711df4a','app-guide.js':'tpb51d304e00','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp7f47a017e1','app-todos.js':'tp8b2fe30293','app.css':'tpd5ad7691c3','i18n-en.js':'tpd9a54f2f41','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpe78a4bf9ce','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tpdf09bf9fa4','app-finance.js':'tpe3b711df4a','app-guide.js':'tpb51d304e00','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp7f47a017e1','app-todos.js':'tp8b2fe30293','app.css':'tp9bf7846a98','i18n-en.js':'tpd9a54f2f41','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -46802,6 +46802,7 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
           <button type="button" class="btn btn-ghost btn-sm" onclick="setInvoiceInitialShare(1)">${t('تسویه کامل', 'Full')}</button>
           <button type="button" class="btn btn-ghost btn-sm" onclick="setInvoiceInitialShare(0.5)">${t('۵۰٪', '50%')}</button>
           <button type="button" class="btn btn-ghost btn-sm" onclick="setInvoiceInitialShare(0)">${t('۰', '0')}</button>
+          <span class="tp-field-hint invoice-pay-hint" id="invoice-pay-hint">${t('با وارد کردن مبلغ، انتخاب روش دریافت و حساب مالی باز می‌شود', 'Enter an amount to choose receipt method and account')}</span>
         </div>
         <span class="tp-money-words" id="invoice-initial-words" hidden></span>
       </div>
@@ -47342,12 +47343,12 @@ function toggleInvoiceDiscountMode(btn) {
     const pct = Number.isSafeInteger(gross) && gross > 0 && Number.isSafeInteger(curAmt) && curAmt > 0
       ? Math.min(100, Math.round((curAmt * 1000) / gross) / 10) : 0;
     btn.dataset.discountMode = 'percent';
-    btn.textContent = '%';
+    if (!btn.querySelector?.('.is-pct')) btn.textContent = '%';
     if (input) { input.inputMode = 'decimal'; input.value = pct ? _invoiceQuantityInput(pct) : '0'; }
   } else {
     const curAmt = _invoiceLineDiscountAmount(item, gross);
     btn.dataset.discountMode = 'amount';
-    btn.textContent = _invoiceText('مبلغ', 'Amt');
+    if (!btn.querySelector?.('.is-amt')) btn.textContent = _invoiceText('مبلغ', 'Amt');
     if (input) { input.inputMode = 'numeric'; input.value = fmt(Number.isSafeInteger(curAmt) && curAmt > 0 ? curAmt : 0); }
   }
   refreshInvoiceTotals();
@@ -47373,7 +47374,7 @@ function addInvoiceLine(line = {}) {
   const field = (name, label, value) => `<label class="form-label">${label}
     <input class="form-input" data-invoice-line="${name}" type="text" inputmode="${name === 'quantity' ? 'decimal' : 'numeric'}" onblur="formatInvoiceInput(this)" value="${escapeHtml(String(value))}">
   </label>`;
-  const discountField = `<label class="form-label"><span class="invoice-disc-label"><span>${t('تخفیف', 'Discount')}</span><button type="button" class="invoice-disc-mode" data-discount-mode="amount" onclick="toggleInvoiceDiscountMode(this)" title="${t('تغییر بین مبلغ و درصد', 'Switch amount / percent')}">${t('مبلغ', 'Amt')}</button></span>
+  const discountField = `<label class="form-label"><span class="invoice-disc-label"><span>${t('تخفیف', 'Discount')}</span><button type="button" class="invoice-disc-mode" data-discount-mode="amount" onclick="toggleInvoiceDiscountMode(this)" title="${t('تغییر بین مبلغ و درصد', 'Switch amount / percent')}"><span class="is-amt">${t('مبلغ', 'Amt')}</span><span class="is-pct">٪</span></button></span>
     <input class="form-input" data-invoice-line="discount" type="text" inputmode="numeric" onblur="formatInvoiceInput(this)" value="${escapeHtml(String(line.discount ?? 0))}">
     <span class="invoice-disc-hint" hidden></span>
   </label>`;
@@ -47388,7 +47389,8 @@ function addInvoiceLine(line = {}) {
   });
   item.innerHTML = `
     <div class="invoice-line-row">
-    <div class="form-group">
+    <div class="form-group invoice-line-prod">
+      <span class="invoice-line-num" aria-hidden="true">${fa(container.children.length + 1)}</span>
       ${_invoiceLookup('invoice-product-' + crypto.randomUUID(), 'product', line.type_id,
         !_teamAccessSession() ? `<button type="button" class="btn btn-ghost btn-sm invoice-quick-add" onclick="quickInvoiceCatalog(this,'product')">+ ${t('جدید', 'New')}</button>` : '')}
     </div>
@@ -47497,6 +47499,8 @@ function refreshInvoiceTotals() {
   let lineDiscount = 0;
   let valid = Number.isSafeInteger(draft.discount) && draft.discount >= 0;
   draft.lines.forEach((row, i) => {
+    const numEl = fieldsets[i]?.querySelector?.('.invoice-line-num');
+    if (numEl) numEl.textContent = fa(i + 1);
     const gross = invoiceLineGross(row.quantity, row.unit_price, row.unit);
     valid = valid && Number.isSafeInteger(gross) &&
       Number.isSafeInteger(row.unit_price) && row.unit_price >= 0 && Number.isSafeInteger(row.discount) &&
@@ -47536,6 +47540,8 @@ function refreshInvoiceTotals() {
   valid = valid && Number.isSafeInteger(subtotal) && draft.discount <= subtotal - lineDiscount;
   const totalAmount = subtotal - lineDiscount - draft.discount;
   const initPay = Number.isSafeInteger(draft.initial_payment) && draft.initial_payment > 0 ? draft.initial_payment : 0;
+  const payHintEl = document.getElementById('invoice-pay-hint');
+  if (payHintEl) payHintEl.hidden = initPay > 0;
   const remainSuffix = valid && initPay > 0
     ? (initPay >= totalAmount
       ? ` · ${_invoiceText('تسویه کامل ✓', 'Paid in full ✓')}`
