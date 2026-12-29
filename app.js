@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp4f3d4cbd12';
+const TP_ASSET_V = 'tpd6e4647d08';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpfbe18a666f','app-allocations.js':'tp339563950f','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tp7c5339f7be','app-finance.js':'tp8f2e8b9dc9','app-guide.js':'tpf6bc863a5b','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp568e283e28','app-suppliers.js':'tp70d54f4a91','app-todos.js':'tp8b2fe30293','app.css':'tp62fe2bfa01','i18n-en.js':'tpd9a54f2f41','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpfbe18a666f','app-allocations.js':'tp339563950f','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tp7c5339f7be','app-finance.js':'tp8f2e8b9dc9','app-guide.js':'tpf6bc863a5b','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp568e283e28','app-suppliers.js':'tp70d54f4a91','app-todos.js':'tp8b2fe30293','app.css':'tpe4b2796ab7','i18n-en.js':'tpd9a54f2f41','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -15004,6 +15004,7 @@ function _homeHeroActionsHtml() {
   const canExp = typeof _teamCan !== 'function' || _teamCan('expenses');
   if (canTodo) btns.push(`<button type="button" class="home-qa-pill is-todo" onclick="openAddTodo()"><span>✅</span><b>+ کار جدید</b></button>`);
   if (canSess) btns.push(`<button type="button" class="home-qa-pill is-sess" onclick="_homeQuickSession()"><span>📅</span><b>+ جلسه</b></button>`);
+  if (canPay) btns.push(`<button type="button" class="home-qa-pill is-sale" onclick="openNewPurchase()"><span>🛒</span><b>+ فروش</b></button>`);
   if (canPay) btns.push(`<button type="button" class="home-qa-pill is-pay" onclick="openGeneralPaymentModal()"><span>💳</span><b>+ دریافت</b></button>`);
   if (canExp) btns.push(`<button type="button" class="home-qa-pill is-exp" onclick="openExpenseForm()"><span>💸</span><b>+ هزینه</b></button>`);
   return btns.length ? `<div class="home-hero-actions" aria-label="ثبت سریع">${btns.join('')}</div>` : '';
@@ -15094,10 +15095,19 @@ async function renderHome() {
   const displayDate = typeof DateService !== 'undefined' && DateService.disp ? DateService.disp(today) : today;
   const greeting = (_sbUser?.name || '').trim() ? `سلام ${escapeHtml(_sbUser.name)}` : 'سلام';
   const empty = text => `<div class="home-empty">${text}</div>`;
-  // عادت‌ها: انجام‌شده‌ها محو می‌شوند و جای‌شان را انجام‌نشده‌های بعدی می‌گیرند.
-  // مرتب‌سازی: بدون زمان‌ اول؟ نه — همان ترتیب قبلی، فقط انجام‌نشده‌ها اول.
-  const undoneHabits = dueHabits.filter(h => !doneHabitIds.has(String(h.id)));
+  // عادت‌ها: انجام‌نشده‌ها به ترتیب ساعت (از صبح به شب؛ بدون ساعت‌ها در ادامه).
+  const _habitTimeKey = t => {
+    const m = /^(\d{1,2}):(\d{2})/.exec(enDigits(String(t || '')).trim());
+    return m ? Number(m[1]) * 60 + Number(m[2]) : 9999;
+  };
+  const undoneHabits = dueHabits
+    .filter(h => !doneHabitIds.has(String(h.id)))
+    .sort((a, b) => _habitTimeKey(a.time) - _habitTimeKey(b.time));
   const doneHabitsCount = dueHabits.length - undoneHabits.length;
+  const habitPct = dueHabits.length ? Math.min(100, Math.round((doneHabitsCount / dueHabits.length) * 100)) : 0;
+  const habitProgressHtml = dueHabits.length
+    ? `<div class="home-habit-prog" aria-hidden="true"><i style="width:${habitPct}%"></i></div>`
+    : '';
   const habitRows = undoneHabits.slice(0, 6).map(h => {
     return `<div class="home-row">
       <button type="button" class="home-check" aria-label="ثبت انجام عادت ${escapeHtml(h.title)}" aria-pressed="false" onclick="_homeToggleHabit(${Number(h.id)})"></button>
@@ -15155,7 +15165,7 @@ async function renderHome() {
     ${_homeOverdueOnly.slice(0, 6).map(_homeTodoRowHtml).join('')}
     ${_homeOverdueOnly.length > 6 ? `<button type="button" class="home-more-link" onclick="_homeNavigate('todolist')">همه‌ی معوق‌ها در فهرست کارها ←</button>` : ''}
   </details>` : '';
-  const todoRows = (_homeTodayRows || (_homeOverdueFold ? empty('کار دیگری برای امروز نمانده.') : '')) + _homeOverdueFold;
+  const todoRows = _homeOverdueFold + (_homeTodayRows || (_homeOverdueFold ? empty('کار دیگری برای امروز نمانده.') : ''));
   const staffTodoRows = staffTodosSorted.slice(0, 6).map(t => {
     const k = _jalaliKey(_todoScheduledDate(t));
     const overdue = k > 0 && k < todayKey;
@@ -15186,15 +15196,15 @@ async function renderHome() {
     : homeTodoScope === '135'
       ? (todo135Rows || empty('کاری در قانون ۱-۳-۵ امروز نیست.'))
       : (todoRows || empty('کار بازی برای امروز نیست.'));
-  // کارهای امروز/عقب‌افتاده‌ی وصل به مشتری‌ها (همان قانون بُرد جلسات) زیر جلسات امروز (۱۴۰۵/۰۹/۱۷).
+  // کارهای امروز/عقب‌افتاده‌ی وصل به مشتری‌ها زیر جلسات امروز (۳ مورد اول برای تعادل ارتفاع کارت‌ها).
   const { meetings: custTodos, autoCount: custAutoCount } = _homeTodayMeetings();
-  const custTodoRows = custTodos.slice(0, 6).map(({ t, sid, overdue }) => {
+  const custTodoRows = custTodos.slice(0, 3).map(({ t, sid, overdue }) => {
     const who = escapeHtml(_homeStudentName(sid));
     return `<div class="home-row ${overdue ? 'is-overdue' : ''}">
     <button type="button" class="home-check" aria-label="تکمیل کار ${escapeHtml(t.title || '')}" aria-pressed="false" onclick="_homeToggleTodo(${JSON.stringify(String(t.id)).replace(/"/g, '&quot;')})"></button>
     <span class="home-row-title"><button type="button" class="home-cust-link" onclick="_homeGotoCustomer(event,${Number(sid)})" title="رفتن به ستون ${who} در امور مشتریان">👥 ${who}</button> ${(() => { const tt = _tpTaskTitleWithoutCustomer(t.title, sid); return tt ? `<span style="color:var(--text3)">· ${escapeHtml(tt)}</span>` : ''; })()}</span>
     ${overdue ? `<span class="home-row-meta" style="color:var(--red)">معوق</span>` : (t.time ? `<span class="home-row-meta">${escapeHtml(t.time)}</span>` : '')}
-  </div>`; }).join('') + (custTodos.length > 6 ? `<button type="button" class="home-more-link" onclick="_homeGotoSessions()">+${_homeFa(custTodos.length - 6)} کار دیگر در امور مشتریان</button>` : '');
+  </div>`; }).join('') + (custTodos.length > 3 ? `<button type="button" class="home-more-link" onclick="_homeGotoSessions()">+${_homeFa(custTodos.length - 3)} کار دیگر در امور مشتریان ←</button>` : '');
   const sessionRows = sessions.slice(0, 6).map(s => {
     const who = escapeHtml(_homeStudentName(s.student_id));
     const title = s.title ? ` <span style="color:var(--text3)">· ${escapeHtml(s.title)}</span>` : '';
@@ -15230,13 +15240,13 @@ async function renderHome() {
         <div style="cursor:pointer" onclick="_homeGotoSessions()" title="رفتن به جلسات امروز"><strong>${_homeFa(sessions.length)}</strong><span>جلسات برگزارشده امروز</span></div>
         <div style="cursor:pointer" onclick="_homeNavigate('todolist')" title="رفتن به فهرست کارها"><strong>${_homeFa(doneTodayTodos)} از ${_homeFa(totalTodayTodos)}</strong><span>کار انجام‌شده امروز</span></div>
         <div style="cursor:pointer" onclick="_homeNavigate('habits')" title="رفتن به عادت‌ها"><strong>${_homeFa(doneHabitsCount)} از ${_homeFa(dueHabits.length)}</strong><span>عادت انجام‌شده امروز</span></div>
-        <div style="cursor:pointer" onclick="_homeNavigate('payments','reminders')" title="رفتن به یادآوری‌ها"><strong>${_homeFa(pendingPayReminders.length)}</strong><span>یادآوری پرداخت</span></div>
+        <div${pendingPayReminders.length ? ' class="is-alert"' : ''} style="cursor:pointer" onclick="_homeNavigate('payments','reminders')" title="رفتن به یادآوری‌ها"><strong>${_homeFa(pendingPayReminders.length)}</strong><span>یادآوری پرداخت</span></div>
       </div>
     </header>
     <div class="home-grid">
       <section class="home-card home-shared-card" id="home-shared-card"${_tpSharedHomeCardInner() ? '' : ' style="display:none"'}>${_tpSharedHomeCardInner()}</section>
       <section class="home-card"><div class="home-card-head"><h3 style="cursor:pointer" onclick="_homeGotoSessions()" title="رفتن به امور مشتریان / جلسات">جلسات امروز</h3><button class="btn btn-primary btn-sm" onclick="_homeQuickSession()">+ ثبت جلسه جدید</button></div>${sessionRows || (custTodoRows ? '' : empty('امروز جلسه‌ای نداری.'))}${custTodoRows ? `<div class="home-subhead">برنامه‌ی امروز در فهرست کارها</div>${custTodoRows}` : ''}${custAutoCount && (typeof _teamCanSeeFinanceAmounts !== 'function' || _teamCanSeeFinanceAmounts()) ? `<button type="button" class="home-more-link home-fin-link" onclick="_homeNavigate('payments','reminders')" title="یادآورهای خودکار سررسید پرداخت و تجدید پکیج (امروز و گذشته)">💰 ${_homeFa(custAutoCount)} سررسید و تمدید پرداخت ←</button>` : ''}</section>
-      <section class="home-card"><div class="home-card-head"><h3>عادت‌های امروز${dueHabits.length ? ` (${_homeFa(doneHabitsCount)} از ${_homeFa(dueHabits.length)})` : ''}</h3><button class="home-link" onclick="_homeNavigate('habits')">همه عادت‌ها</button></div>${habitRows || empty(habitEmpty || 'عادت سررسیدشده‌ای برای امروز نیست.')}</section>
+      <section class="home-card"><div class="home-card-head"><h3>عادت‌های امروز${dueHabits.length ? ` (${_homeFa(doneHabitsCount)} از ${_homeFa(dueHabits.length)})` : ''}</h3><button class="home-link" onclick="_homeNavigate('habits')">همه عادت‌ها</button></div>${habitProgressHtml}${habitRows || empty(habitEmpty || 'عادت سررسیدشده‌ای برای امروز نیست.')}</section>
       <section class="home-card">${homeTodoHead}${homeTodoBody}</section>
       <section class="home-card"><div class="home-card-head"><h3>اهداف مهم</h3><button class="home-link" onclick="_homeNavigate('goals')">همه اهداف</button></div>${goalRows || empty('هدف فعالی برای نمایش نیست.')}</section>
       <section class="home-card"><div class="home-card-head"><h3>یادآوری پرداخت (${_homeFa(pendingPayReminders.length)})</h3><button class="home-link" onclick="_homeNavigate('payments','reminders')">همه یادآوری‌ها</button></div>${reminderRows || empty('یادآوری پرداختی نیست.')}</section>
