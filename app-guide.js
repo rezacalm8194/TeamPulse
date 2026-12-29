@@ -387,10 +387,10 @@ const TP_GUIDE = [
     desc: 'همه قلم‌ها را یک‌جا بگو تا به فاکتور اضافه شوند.',
     steps: ['فاکتور جدید باز کن و دکمه صدا را بزن.', 'کالا، تعداد و قیمت را پشت هم بگو.', 'ردیف‌های علامت‌دار را پیش از قطعی کردن بررسی کن.'],
     go: { page: 'payments', tab: 'purchases', find: 'فاکتورها', in: '#content' } },
-  { id: 'ai-invoice-photo', group: 'ai', icon: '📷', title: 'فاکتور از روی عکس', page: 'payments', mod: 'invoices', ai: 'image', keys: 'هوش مصنوعی عکس فاکتور دوربین گالری خواندن اسکن کاغذ دست‌نویس چسباندن دستیار',
-    desc: 'عکس فاکتور کاغذی را در همین گفتگو بفرست تا خوانده شود و فرم فاکتور پر شود.',
-    steps: ['در کادر پایین همین صفحه، دکمه دوربین کنار میکروفون را بزن و «گرفتن عکس با دوربین» یا «انتخاب عکس از دستگاه/گالری» را انتخاب کن.', 'پیش‌نمایش عکس را ببین و دکمه ارسال را بزن؛ نوشتن متن لازم نیست.', 'خلاصه را بخوان. اگر واحد پول معلوم نبود، «تومان» یا «ریال» را انتخاب کن.', '«باز کردن در فرم فاکتور» را بزن، ردیف‌های علامت‌دار را با کاغذ مقایسه کن و خودت ثبت کن.'],
-    tips: ['روی کامپیوتر می‌توانی عکس را با Ctrl+V بچسبانی یا روی صفحه گفتگو بکشی.', 'داخل خود فرم فاکتور هم «📷 ورود از عکس» همین کار را می‌کند.', 'عکس ذخیره نمی‌شود، ولی برای خواندن به سرویس هوش مصنوعی می‌رود؛ شماره کارت و اطلاعات خصوصی را از عکس ببُر.', 'در فاکتور دست‌نویس احتمال اشتباه بیشتر است؛ همه ردیف‌ها را مرور کن.', 'هیچ فاکتوری خودکار ثبت یا قطعی نمی‌شود.'] },
+  { id: 'ai-invoice-photo', group: 'ai', icon: '📷', title: 'فاکتور، فیش، چک و لیست کالا از روی عکس', page: 'payments', mod: 'invoices', ai: 'image', keys: 'هوش مصنوعی عکس فاکتور خرید فروش فیش واریزی کارت به کارت رسید چک لیست قیمت کالا دوربین گالری خواندن اسکن کاغذ دست‌نویس چسباندن دستیار',
+    desc: 'عکس فاکتور، فیش واریزی، چک یا لیست قیمت را در همین گفتگو بفرست تا خوانده شود و فرم مربوطه پر شود.',
+    steps: ['در کادر پایین همین صفحه، دکمه دوربین کنار میکروفون را بزن و «گرفتن عکس با دوربین» یا «انتخاب عکس از دستگاه/گالری» را انتخاب کن.', 'روی پیش‌نمایش عکس، نوع آن را انتخاب کن: فاکتور، فیش واریزی، چک یا لیست کالا، و دکمه ارسال را بزن.', 'خلاصه را بخوان. اگر واحد پول معلوم نبود، «تومان» یا «ریال» را انتخاب کن.', 'دکمه فرم دلخواه را بزن (مثلاً «باز کردن در فرم فاکتور»، «ثبت به عنوان فاکتور خرید»، «باز کردن در فرم دریافت وجه» یا «ثبت به عنوان هزینه»)، بررسی کن و خودت ثبت کن.'],
+    tips: ['روی کامپیوتر می‌توانی عکس یا اسکرین‌شات واریزی را با Ctrl+V بچسبانی یا روی صفحه گفتگو بکشی.', 'از روی کارت فاکتور می‌توانی هم فرم فاکتور فروش و هم فرم خرید از تأمین‌کننده را باز کنی.', 'عکس ذخیره نمی‌شود، ولی برای خواندن به سرویس هوش مصنوعی می‌رود؛ شماره کارت و اطلاعات خصوصی را از عکس ببُر.', 'هیچ فاکتور، پرداخت، چک یا کالایی خودکار ثبت نمی‌شود؛ ثبت نهایی در فرم با خود توست.'] },
   { id: 'ai-purchase-photo', group: 'ai', icon: '🛍', title: 'خرید از تأمین‌کننده با عکس فاکتور', page: 'suppliers', mod: 'suppliers', ai: 'image', keys: 'هوش مصنوعی عکس فاکتور خرید تامین کننده فروشنده دوربین خواندن بار رسید',
     desc: 'از فاکتوری که تأمین‌کننده داده عکس بگیر تا اقلام خرید در فرم پر شود.',
     steps: ['در تب «🏭 تأمین‌کنندگان» از ردیف او فرم خرید را باز کن.', '«📷 ورود از عکس فاکتور» را بزن، عکس را انتخاب کن و «خواندن عکس» را بزن.', 'تأمین‌کننده، تعداد و قیمت‌ها را با کاغذ مقایسه کن و برای هر ردیف علامت‌دار «درست است» را بزن.', 'فرم را خودت ذخیره کن؛ بدهی و موجودی فقط بعد از ذخیره عوض می‌شود.'],
@@ -629,7 +629,7 @@ async function renderGuidePage() {
     <div id="tp-guide-chat" class="tp-guide-chat" role="log" aria-live="polite"></div>
       <div class="tp-guide-ask">
         <div class="tp-guide-photo" id="tp-guide-photo" hidden></div>
-        <div class="tp-voice-field"><textarea id="tp-guide-q" class="form-textarea" data-voice rows="1" maxlength="1500" aria-label="سؤال، دستور یا جستجو در راهنما" oninput="tpGuideQuery(this.value)" onkeydown="tpGuideKey(event)">${escapeHtml(_tpGuideState.query)}</textarea><button type="button" class="btn btn-ghost" id="tp-guide-attach" onclick="tpGuidePhotoMenu()" title="افزودن عکس فاکتور" aria-label="افزودن عکس فاکتور" aria-haspopup="menu" aria-controls="tp-guide-attach-menu" aria-expanded="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h3l1.6-2.5h6.8L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z M12 16.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></button></div>
+        <div class="tp-voice-field"><textarea id="tp-guide-q" class="form-textarea" data-voice rows="1" maxlength="1500" aria-label="سؤال، دستور یا جستجو در راهنما" oninput="tpGuideQuery(this.value)" onkeydown="tpGuideKey(event)">${escapeHtml(_tpGuideState.query)}</textarea><button type="button" class="btn btn-ghost" id="tp-guide-attach" onclick="tpGuidePhotoMenu()" title="افزودن عکس (فاکتور، فیش، چک، لیست کالا)" aria-label="افزودن عکس (فاکتور، فیش، چک، لیست کالا)" aria-haspopup="menu" aria-controls="tp-guide-attach-menu" aria-expanded="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h3l1.6-2.5h6.8L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z M12 16.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></button></div>
         <div class="tp-guide-attach-menu" id="tp-guide-attach-menu" role="menu" aria-label="افزودن عکس فاکتور" hidden>
           <button type="button" role="menuitem" onclick="tpGuidePhotoPick(true)"><span aria-hidden="true">📷</span>گرفتن عکس با دوربین</button>
           <button type="button" role="menuitem" onclick="tpGuidePhotoPick(false)"><span aria-hidden="true">🖼</span>انتخاب عکس از دستگاه/گالری</button>
@@ -1123,17 +1123,25 @@ function tpGuideOpen(id) {
   document.getElementById('tp-guide-' + id)?.scrollIntoView({ block: 'center' });
 }
 
-// ── عکس فاکتور در نوار چت ──
-// عکس با همان سرویس «ورود از عکس» فرم فاکتور خوانده می‌شود (app-ai.js) و فقط فرم پیش‌نویس را پر می‌کند.
-// خود عکس در گفتگو نوشته نمی‌شود؛ تا کارت باز است فقط در حافظه همین صفحه می‌ماند تا در فرم دیده شود.
-const _TP_PHOTO_LABEL = '📷 عکس فاکتور';
+// ── عکس در نوار چت دستیار هوشمند (فاکتور فروش/خرید، فیش واریزی، چک، لیست کالا) ──
+// عکس با سرویس‌های خواندن عکس (app-ai.js) خوانده می‌شود و فقط فرم پیش‌نویس را پر می‌کند.
+// خود عکس در گفتگو ذخیره نمی‌شود؛ تا کارت باز است فقط در حافظه همین صفحه می‌ماند.
+const _TP_PHOTO_KINDS = [
+  { id: 'invoice', icon: '🧾', label: 'فاکتور', chatLabel: '📷 عکس فاکتور', wait: 'در حال خواندن عکس فاکتور…', hint: 'برای فاکتور بلند یکی دو دقیقه طول می‌کشد.', ok: () => !_tpActBlock('create_invoice') || !_tpActBlock('record_supplier_buy') },
+  { id: 'receipt', icon: '💳', label: 'فیش واریزی', chatLabel: '📷 عکس فیش واریزی', wait: 'در حال خواندن عکس فیش واریزی…', hint: 'چند ثانیه طول می‌کشد.', ok: () => !_tpActBlock('record_payment') || !_tpActBlock('record_expense') || !_tpActBlock('record_supplier_payment') },
+  { id: 'cheque', icon: '📑', label: 'چک', chatLabel: '📷 عکس چک', wait: 'در حال خواندن عکس چک…', hint: 'چند ثانیه طول می‌کشد.', ok: () => !_tpActBlock('record_cheque') },
+  { id: 'catalog', icon: '📦', label: 'لیست کالا', chatLabel: '📷 عکس لیست کالا', wait: 'در حال خواندن عکس لیست قیمت…', hint: 'برای فهرست بلند یکی دو دقیقه طول می‌کشد.', ok: () => _moduleEnabled('suppliers') && !_isTeamGuest() && !_teamAccessSession() },
+];
 const _tpGuidePhotoUrls = new WeakMap();
 
-function _tpGuidePhotoOn() { return _tpGuideAi.image && !_tpActBlock('create_invoice'); }
+function _tpGuidePhotoKinds() { return _TP_PHOTO_KINDS.filter(item => item.ok()); }
+function _tpGuidePhotoKindMeta(id) { return _TP_PHOTO_KINDS.find(item => item.id === id) || _TP_PHOTO_KINDS[0]; }
+function _tpGuidePhotoOn() { return _tpGuideAi.image && _tpGuidePhotoKinds().length > 0; }
 function _tpGuidePhoto() { _tpGuideTurns(); return _tpGuideChat.photo || null; }
 
 function _tpGuidePaintPhoto() {
   const photo = _tpGuidePhoto();
+  const kinds = _tpGuidePhotoKinds();
   const button = document.getElementById('tp-guide-attach');
   if (button) button.hidden = !_tpGuidePhotoOn();
   const send = document.getElementById('tp-guide-send');
@@ -1141,9 +1149,25 @@ function _tpGuidePaintPhoto() {
   const box = document.getElementById('tp-guide-photo');
   if (!box) return;
   box.hidden = !photo;
-  box.innerHTML = !photo ? '' : `${photo.url ? `<img src="${photo.url}" alt="عکس فاکتور ضمیمه‌شده">` : '<span class="tp-guide-photo-wait" aria-hidden="true">⏳</span>'}
-    <p role="status">${photo.url ? '<b>عکس فاکتور آماده فرستادن است</b>عکس ذخیره نمی‌شود؛ اگر اطلاعات خصوصی دارد ببُر.' : 'در حال آماده کردن عکس…'}</p>
+  if (!photo) { box.innerHTML = ''; return; }
+  if (!kinds.some(item => item.id === photo.kind)) photo.kind = kinds[0]?.id || 'invoice';
+  const meta = _tpGuidePhotoKindMeta(photo.kind);
+  const chips = kinds.length > 1
+    ? `<div class="tp-guide-photo-kinds" role="group" aria-label="نوع عکس">${kinds.map(item =>
+      `<button type="button" class="tp-photo-kind${item.id === photo.kind ? ' is-on' : ''}" aria-pressed="${item.id === photo.kind}" onclick="tpGuidePhotoKind('${item.id}')">${item.icon} ${item.label}</button>`).join('')}</div>`
+    : '';
+  box.innerHTML = `${photo.url ? `<img src="${photo.url}" alt="عکس ضمیمه‌شده">` : '<span class="tp-guide-photo-wait" aria-hidden="true">⏳</span>'}
+    <div class="tp-guide-photo-body">
+      <p role="status">${photo.url ? `<b>عکس ${meta.label} آماده فرستادن است</b>عکس ذخیره نمی‌شود؛ اگر اطلاعات خصوصی دارد ببُر.` : 'در حال آماده کردن عکس…'}</p>
+      ${chips}
+    </div>
     <button type="button" class="tp-guide-photo-x" onclick="tpGuidePhotoRemove()" title="حذف عکس" aria-label="حذف عکس">×</button>`;
+}
+function tpGuidePhotoKind(kind) {
+  const photo = _tpGuidePhoto();
+  if (!photo || !_tpGuidePhotoKinds().some(item => item.id === kind)) return;
+  photo.kind = kind;
+  _tpGuidePaintPhoto();
 }
 function tpGuidePhotoRemove() {
   _tpGuideTurns();
@@ -1177,10 +1201,11 @@ async function tpGuidePhotoPick(camera) {
 }
 async function _tpGuideAttach(file) {
   if (!_tpGuidePhotoOn()) return;
-  if (file.type && !file.type.startsWith('image/')) { showToast('فقط عکس فاکتور را می‌توانی بفرستی.', 'warning'); return; }
+  if (file.type && !file.type.startsWith('image/')) { showToast('فقط عکس می‌توانی بفرستی.', 'warning'); return; }
   _tpGuideTurns();
   const chat = _tpGuideChat;
-  const photo = chat.photo = { url: '' };
+  const defaultKind = _tpGuidePhotoKinds()[0]?.id || 'invoice';
+  const photo = chat.photo = { url: '', kind: chat.photo?.kind || defaultKind };
   _tpGuidePaintPhoto();
   try {
     await _tpEnsureChunk('app-ai.js');
@@ -1229,16 +1254,23 @@ async function _tpGuideAskPhoto(again) {
   const photo = again ? null : _tpGuidePhoto();
   const chat = _tpGuideChat;
   const url = again ? _tpGuidePhotoUrls.get(again) : photo?.url;
+  const kind = again ? (again.photo?.kind || 'invoice') : (photo?.kind || _tpGuidePhotoKinds()[0]?.id || 'invoice');
   const waiting = () => _tpGuideTurns().some(turn => turn.state === 'wait');
   if (!url) { showToast('عکس هنوز آماده نشده است.', 'warning'); return; }
   if (waiting()) { showToast('صبر کن جواب قبلی تمام شود.', 'warning'); return; }
-  const block = _tpActBlock('create_invoice');
-  if (block) { showToast(block, 'error'); return; }
+  const kindMeta = _tpGuidePhotoKindMeta(kind);
+  if (!kindMeta.ok()) { showToast('به این بخش دسترسی نداری.', 'error'); return; }
   if (!(await _aiConsent())) return;
   if (waiting() || _tpGuideChat !== chat || (again ? !chat.turns.includes(again) : chat.photo !== photo)) return;
   const input = document.getElementById('tp-guide-q');
   const text = again ? again.photo.text : String(input?.value || '').trim();
-  const turn = { q: _TP_PHOTO_LABEL + (text ? '\n' + text : ''), a: '', topics: [], state: 'wait', photo: { text, started: Date.now(), invoice: null, unit: '' } };
+  const turn = {
+    q: kindMeta.chatLabel + (text ? '\n' + text : ''),
+    a: '',
+    topics: [],
+    state: 'wait',
+    photo: { kind, text, started: Date.now(), invoice: null, receipt: null, cheque: null, catalog: null, unit: '' },
+  };
   _tpGuidePhotoUrls.set(turn, url);
   if (again) chat.turns.splice(chat.turns.indexOf(again), 1);
   chat.turns.push(turn);
@@ -1259,11 +1291,27 @@ async function _tpGuideAskPhoto(again) {
   }, 1000);
   try {
     await _tpEnsureChunk('app-ai.js');
-    const { ok, status, body } = await _aiJob('/invoice-photo', { image: url }, live);
+    const endpoint = kind === 'receipt' ? '/receipt-photo'
+      : kind === 'cheque' ? '/cheque-from-image'
+        : kind === 'catalog' ? '/catalog-from-image' : '/invoice-photo';
+    const payload = kind === 'receipt' || kind === 'cheque' ? { image: url, currency: _mainCurrency() } : { image: url };
+    const { ok, status, body } = await _aiJob(endpoint, payload, live);
     if (!live()) return;
-    if (ok && body?.invoice) {
+    if (kind === 'invoice' && ok && body?.invoice) {
       turn.photo.invoice = body.invoice;
       turn.photo.unit = body.invoice.currency === 'unknown' ? '' : body.invoice.currency;
+      turn.state = 'photo';
+    } else if (kind === 'receipt' && ok && body?.receipt) {
+      turn.photo.receipt = body.receipt;
+      turn.photo.unit = body.receipt.amount_unit === 'unknown' ? '' : body.receipt.amount_unit;
+      turn.state = 'photo';
+    } else if (kind === 'cheque' && ok && body && (body.amount_raw || body.sayad_id || body.due_date)) {
+      turn.photo.cheque = body;
+      turn.photo.unit = body.amount_unit === 'unknown' ? '' : body.amount_unit;
+      turn.state = 'photo';
+    } else if (kind === 'catalog' && ok && Array.isArray(body?.items) && body.items.length) {
+      turn.photo.catalog = body;
+      turn.photo.unit = body.currency === 'unknown' ? '' : body.currency;
       turn.state = 'photo';
     } else {
       turn.error = _invoicePhotoErrorText(body, status);
@@ -1276,17 +1324,37 @@ async function _tpGuideAskPhoto(again) {
     turn.state = 'error';
   } finally { clearInterval(clock); }
   _tpGuidePaintChat(true);
-  // کارت بلند از بالایش دیده شود: خریدار و واحد پول.
   if (turn.state === 'photo') document.getElementById('tp-guide-chat')?.lastElementChild?.scrollIntoView({ block: 'start' });
 }
 
 function _tpPhotoWaitHtml(turn, i) {
-  return `<span class="tp-guide-wait">در حال خواندن عکس فاکتور… <span id="tp-guide-photo-time" aria-hidden="true">${_tpGuidePhotoTime(turn)}</span></span>
-    <p class="tp-guide-note">برای فاکتور بلند یکی دو دقیقه طول می‌کشد.</p>
+  const meta = _tpGuidePhotoKindMeta(turn.photo?.kind);
+  return `<span class="tp-guide-wait">${meta.wait} <span id="tp-guide-photo-time" aria-hidden="true">${_tpGuidePhotoTime(turn)}</span></span>
+    <p class="tp-guide-note">${meta.hint}</p>
     <div class="tp-guide-acts"><button type="button" class="btn btn-ghost btn-sm" data-tp-onclick="tpGuidePhotoCancel(${i})">لغو</button></div>`;
 }
+function _tpPhotoUnitButtonsHtml(i, unit, unknown, gapLabel = 'واحد پول روی عکس معلوم نیست؛ انتخاب کن.') {
+  const word = unit === 'rial' ? 'ریال' : unit === 'toman' ? 'تومان' : '';
+  if (!unknown) return word;
+  return `<div class="tp-photo-unit" role="group" aria-label="واحد پول عکس">${[['toman', 'تومان'], ['rial', 'ریال']].map(([key, label], n) =>
+    `<button type="button" class="btn ${unit === key ? 'btn-primary' : 'btn-ghost'} btn-sm"${n ? '' : ` id="tp-photo-unit-${i}"`} aria-pressed="${unit === key}" data-tp-onclick="tpGuidePhotoUnit(${i},'${key}')">${label}</button>`).join('')}</div>
+    ${unit ? '' : `<span class="tp-act-gap">${gapLabel}</span>`}`;
+}
+function _tpPhotoConvert(value, unit) {
+  const main = _mainCurrency();
+  if (!value || !unit) return null;
+  if (unit === 'rial' && main === 'تومان') return Math.round(value / 10);
+  if (unit === 'toman' && main === 'ریال') return Math.round(value * 10);
+  if ((unit === 'toman' && main === 'تومان') || (unit === 'rial' && main === 'ریال')) return Math.round(value);
+  return null;
+}
+
 function _tpPhotoCardHtml(turn, i) {
-  const { invoice, unit, opened, text } = turn.photo;
+  const kind = turn.photo?.kind || 'invoice';
+  if (kind === 'receipt') return _tpReceiptPhotoCardHtml(turn, i);
+  if (kind === 'cheque') return _tpChequePhotoCardHtml(turn, i);
+  if (kind === 'catalog') return _tpCatalogPhotoCardHtml(turn, i);
+  const { invoice, unit, opened, openedPurchase, text } = turn.photo;
   const word = unit === 'rial' ? 'ریال' : unit === 'toman' ? 'تومان' : '';
   const money = value => fmt(Math.round(value)) + (word ? ' ' + word : '');
   const main = _mainCurrency();
@@ -1312,19 +1380,19 @@ function _tpPhotoCardHtml(turn, i) {
     checks.length > 6 && `${fa(checks.length - 6)} ردیف دیگر هم باید بررسی شود؛ در فرم علامت دارند.`,
   ].filter(Boolean);
 
-  const units = invoice.currency === 'unknown'
-    ? `<div class="tp-photo-unit" role="group" aria-label="واحد پول عکس">${[['toman', 'تومان'], ['rial', 'ریال']].map(([key, label], n) =>
-      `<button type="button" class="btn ${unit === key ? 'btn-primary' : 'btn-ghost'} btn-sm"${n ? '' : ` id="tp-photo-unit-${i}"`} aria-pressed="${unit === key}" data-tp-onclick="tpGuidePhotoUnit(${i},'${key}')">${label}</button>`).join('')}</div>
-      ${unit ? '' : gap('واحد پول روی عکس معلوم نیست؛ انتخاب کن.')}` : word;
+  const canSale = !_tpActBlock('create_invoice');
+  const canBuy = !_tpActBlock('record_supplier_buy');
+  const anyOpened = opened || openedPurchase;
 
   return `<section class="tp-act" aria-label="خلاصه فاکتور خوانده‌شده از عکس">
     <h3>🧾 فاکتور از روی عکس</h3>
     <dl>
       ${row('خریدار', invoice.customer ? `<b>${escapeHtml(invoice.customer)}</b>` : gap('خوانده نشد'))}
+      ${invoice.seller ? row('فروشنده', `<b>${escapeHtml(invoice.seller)}</b>`) : ''}
       ${row('تاریخ', date ? faDigits([date.year, date.month, date.day].filter(Boolean).join('/')) : gap('خوانده نشد؛ در فرم بررسی کن'))}
       ${invoice.number ? row('شماره فاکتور', escapeHtml(faDigits(invoice.number))) : ''}
       ${row('تعداد اقلام', fa(lines.length) + ' قلم')}
-      ${row('واحد پول', units)}
+      ${row('واحد پول', _tpPhotoUnitButtonsHtml(i, unit, invoice.currency === 'unknown'))}
       ${row('جمع کل', invoice.total === null ? `${gap('خوانده نشد')}<small>جمع ردیف‌ها: ${money(invoice.computed)}</small>` : `<b>${money(invoice.total)}</b>${converted(invoice.total)}`)}
     </dl>
     <ul class="tp-ask-rows" aria-label="اقلام فاکتور">${shown.map((line, n) => `<li><i>${fa(n + 1)}</i><span><b>${line.issues.length ? '⚠ ' : ''}${escapeHtml(name(line))}</b>
@@ -1332,24 +1400,132 @@ function _tpPhotoCardHtml(turn, i) {
     ${lines.length > shown.length ? `<p class="tp-guide-note">و ${fa(lines.length - shown.length)} قلم دیگر که در فرم می‌بینی.</p>` : ''}
     ${warns.length ? `<ul class="tp-act-warn" role="status">${warns.map(line => `<li>${escapeHtml(line)}</li>`).join('')}</ul>` : ''}
     ${text ? '<p class="tp-guide-note">فقط عکس خوانده شد؛ متنی که کنارش نوشتی به فرم نمی‌رود.</p>' : ''}
-    <p class="tp-guide-note">${opened ? 'فرم باز شد. اگر ثبتش کرده‌ای، دوباره ثبت نکن.' : 'هنوز چیزی ثبت نشده است؛ ثبت نهایی در فرم با خود توست.'}</p>
+    <p class="tp-guide-note">${anyOpened ? 'فرم باز شد. اگر ثبتش کرده‌ای، دوباره ثبت نکن.' : 'هنوز چیزی ثبت نشده است؛ ثبت نهایی در فرم با خود توست.'}</p>
     <div class="tp-act-btns">
-      <button type="button" class="btn btn-primary" data-tp-onclick="tpGuidePhotoOpen(${i})">${opened ? 'باز کردن دوباره در فرم فاکتور' : 'باز کردن در فرم فاکتور'}</button>
+      ${canSale ? `<button type="button" class="btn btn-primary" data-tp-onclick="tpGuidePhotoOpen(${i})">${opened ? 'باز کردن دوباره در فرم فاکتور' : 'باز کردن در فرم فاکتور'}</button>` : ''}
+      ${canBuy ? `<button type="button" class="btn ${canSale ? 'btn-ghost' : 'btn-primary'}" data-tp-onclick="tpGuidePhotoOpenPurchase(${i})">${openedPurchase ? 'باز کردن دوباره در فرم خرید' : 'ثبت به عنوان فاکتور خرید'}</button>` : ''}
+      <button type="button" class="btn btn-ghost" data-tp-onclick="tpGuidePhotoCancel(${i})">${anyOpened ? 'بستن کارت' : 'انصراف'}</button>
+    </div>
+  </section>`;
+}
+
+function _tpReceiptPhotoCardHtml(turn, i) {
+  const { receipt, unit, opened, text } = turn.photo;
+  const word = unit === 'rial' ? 'ریال' : unit === 'toman' ? 'تومان' : '';
+  const main = _mainCurrency();
+  const converted = _tpPhotoConvert(receipt.amount_raw, unit);
+  const showConverted = converted !== null && ((unit === 'rial' && main === 'تومان') || (unit === 'toman' && main === 'ریال'));
+  const gap = label => `<span class="tp-act-gap">${label}</span>`;
+  const row = (label, value) => `<div><dt>${label}</dt><dd>${value}</dd></div>`;
+  const canPay = !_tpActBlock('record_payment');
+  const canExp = !_tpActBlock('record_expense');
+  const canSup = !_tpActBlock('record_supplier_payment');
+  const payerHit = receipt.payer_name ? _tpActFindCustomer('record_payment', receipt.payer_name) : null;
+  const payerMatch = payerHit?.status === 'one' ? `<small>تطبیق با فهرست: ${escapeHtml(payerHit.rows[0].text)}</small>` : '';
+  const warns = [...(receipt.notes || [])];
+  if (receipt.confidence === 'low') warns.unshift('خوانایی عکس کم بود؛ مبلغ و تاریخ را با فیش مقایسه کن.');
+  if (!receipt.date) warns.push('تاریخ فیش خوانده نشد؛ در فرم بررسی کن.');
+  if (receipt.amount_raw && !unit) warns.push('واحد مبلغ روی فیش معلوم نیست؛ ریال یا تومان را انتخاب کن.');
+  return `<section class="tp-act" aria-label="خلاصه فیش واریزی خوانده‌شده از عکس">
+    <h3>💳 فیش واریزی از روی عکس</h3>
+    <dl>
+      ${row('مبلغ', receipt.amount_raw ? `<b>${fmt(receipt.amount_raw)}${word ? ' ' + word : ''}</b>${showConverted ? `<small>در فرم: ${fmt(converted)} ${escapeHtml(main)}</small>` : ''}` : gap('خوانده نشد'))}
+      ${receipt.amount_raw ? row('واحد پول', _tpPhotoUnitButtonsHtml(i, unit, receipt.amount_unit === 'unknown')) : ''}
+      ${row('تاریخ', receipt.date ? escapeHtml(faDigits(receipt.date + (receipt.time ? ' · ' + receipt.time : ''))) : gap('خوانده نشد'))}
+      ${receipt.method ? row('روش', escapeHtml(receipt.method)) : ''}
+      ${receipt.payer_name ? row('واریزکننده', `<b>${escapeHtml(receipt.payer_name)}</b>${payerMatch}`) : ''}
+      ${receipt.receiver_name ? row('گیرنده', escapeHtml(receipt.receiver_name)) : ''}
+      ${receipt.bank ? row('بانک', escapeHtml(receipt.bank)) : ''}
+      ${receipt.tracking_code ? row('شماره پیگیری', `<bdi dir="ltr">${escapeHtml(faDigits(receipt.tracking_code))}</bdi>`) : ''}
+      ${receipt.note ? row('شرح', escapeHtml(receipt.note)) : ''}
+    </dl>
+    ${warns.length ? `<ul class="tp-act-warn" role="status">${warns.map(line => `<li>${escapeHtml(line)}</li>`).join('')}</ul>` : ''}
+    ${text ? '<p class="tp-guide-note">فقط عکس خوانده شد؛ متنی که کنارش نوشتی به فرم نمی‌رود.</p>' : ''}
+    <p class="tp-guide-note">${opened ? 'فرم باز شد. اگر ثبتش کرده‌ای، دوباره ثبت نکن.' : 'هنوز چیزی ثبت نشده است؛ نوع ثبت را انتخاب کن تا فرم پیش‌پر شود.'}</p>
+    <div class="tp-act-btns">
+      ${canPay ? `<button type="button" class="btn ${receipt.direction_hint === 'out' && canExp ? 'btn-ghost' : 'btn-primary'}" data-tp-onclick="tpGuidePhotoOpenReceipt(${i},'payment')">باز کردن در فرم دریافت وجه</button>` : ''}
+      ${canExp ? `<button type="button" class="btn ${receipt.direction_hint === 'out' || !canPay ? 'btn-primary' : 'btn-ghost'}" data-tp-onclick="tpGuidePhotoOpenReceipt(${i},'expense')">ثبت به عنوان هزینه</button>` : ''}
+      ${canSup ? `<button type="button" class="btn btn-ghost" data-tp-onclick="tpGuidePhotoOpenReceipt(${i},'supplier')">پرداخت به تأمین‌کننده</button>` : ''}
       <button type="button" class="btn btn-ghost" data-tp-onclick="tpGuidePhotoCancel(${i})">${opened ? 'بستن کارت' : 'انصراف'}</button>
     </div>
   </section>`;
 }
+
+function _tpChequePhotoCardHtml(turn, i) {
+  const { cheque, unit, opened, text } = turn.photo;
+  const word = unit === 'rial' ? 'ریال' : unit === 'toman' ? 'تومان' : '';
+  const main = _mainCurrency();
+  const converted = _tpPhotoConvert(cheque.amount_raw, unit);
+  const showConverted = converted !== null && ((unit === 'rial' && main === 'تومان') || (unit === 'toman' && main === 'ریال'));
+  const gap = label => `<span class="tp-act-gap">${label}</span>`;
+  const row = (label, value) => `<div><dt>${label}</dt><dd>${value}</dd></div>`;
+  const canOut = typeof canSeeChequeSuppliers === 'function' ? canSeeChequeSuppliers() : !_tpActBlock('record_supplier_payment');
+  const warns = [...(cheque.notes || [])];
+  if (cheque.confidence === 'low') warns.unshift('خوانایی کم بود؛ همه فیلدها را با برگه چک مقایسه کن.');
+  if (!cheque.sayad_id) warns.push('شناسه صیادی ۱۶ رقمی خوانده نشد؛ دستی وارد کن.');
+  if (!cheque.due_date) warns.push('تاریخ سررسید خوانده نشد؛ دستی وارد کن.');
+  return `<section class="tp-act" aria-label="خلاصه چک خوانده‌شده از عکس">
+    <h3>📑 چک از روی عکس</h3>
+    <dl>
+      ${row('شناسه صیادی', cheque.sayad_id ? `<bdi dir="ltr">${escapeHtml(cheque.sayad_id)}</bdi>` : gap('خوانده نشد'))}
+      ${row('مبلغ', cheque.amount_raw ? `<b>${fmt(cheque.amount_raw)}${word ? ' ' + word : ''}</b>${showConverted ? `<small>در فرم: ${fmt(converted)} ${escapeHtml(main)}</small>` : ''}` : gap('خوانده نشد'))}
+      ${cheque.amount_raw ? row('واحد پول', _tpPhotoUnitButtonsHtml(i, unit, cheque.amount_unit === 'unknown')) : ''}
+      ${row('سررسید', cheque.due_date ? escapeHtml(faDigits(cheque.due_date)) : gap('خوانده نشد'))}
+      ${cheque.bank ? row('بانک', escapeHtml(cheque.bank)) : ''}
+      ${cheque.serial ? row('سری و سریال', `<bdi dir="ltr">${escapeHtml(cheque.serial)}</bdi>`) : ''}
+      ${cheque.party_name ? row('نام روی چک', `<b>${escapeHtml(cheque.party_name)}</b>`) : ''}
+    </dl>
+    ${warns.length ? `<ul class="tp-act-warn" role="status">${warns.map(line => `<li>${escapeHtml(line)}</li>`).join('')}</ul>` : ''}
+    ${text ? '<p class="tp-guide-note">فقط عکس خوانده شد؛ متنی که کنارش نوشتی به فرم نمی‌رود.</p>' : ''}
+    <p class="tp-guide-note">${opened ? 'فرم چک باز شد. اگر ثبتش کرده‌ای، دوباره ثبت نکن.' : 'هنوز چیزی ثبت نشده است؛ ثبت نهایی در فرم با خود توست.'}</p>
+    <div class="tp-act-btns">
+      <button type="button" class="btn ${cheque.direction_hint === 'out' && canOut ? 'btn-ghost' : 'btn-primary'}" data-tp-onclick="tpGuidePhotoOpenCheque(${i},'in')">ادامه در فرم چک دریافتی</button>
+      ${canOut ? `<button type="button" class="btn ${cheque.direction_hint === 'out' ? 'btn-primary' : 'btn-ghost'}" data-tp-onclick="tpGuidePhotoOpenCheque(${i},'out')">ادامه در فرم چک پرداختی</button>` : ''}
+      <button type="button" class="btn btn-ghost" data-tp-onclick="tpGuidePhotoCancel(${i})">${opened ? 'بستن کارت' : 'انصراف'}</button>
+    </div>
+  </section>`;
+}
+
+function _tpCatalogPhotoCardHtml(turn, i) {
+  const { catalog, unit, opened, text } = turn.photo;
+  const items = catalog?.items || [];
+  const word = unit === 'rial' ? 'ریال' : unit === 'toman' ? 'تومان' : '';
+  const shown = items.slice(0, 6);
+  const row = (label, value) => `<div><dt>${label}</dt><dd>${value}</dd></div>`;
+  return `<section class="tp-act" aria-label="خلاصه لیست قیمت خوانده‌شده از عکس">
+    <h3>📦 لیست کالا از روی عکس</h3>
+    <dl>
+      ${row('تعداد اقلام', fa(items.length) + ' قلم')}
+      ${row('واحد پول', _tpPhotoUnitButtonsHtml(i, unit, catalog.currency === 'unknown'))}
+    </dl>
+    <ul class="tp-ask-rows" aria-label="اقلام لیست قیمت">${shown.map((item, n) => `<li><i>${fa(n + 1)}</i><span><b>${escapeHtml(item.name)}</b>
+      <small>${[item.unit, item.sku].filter(Boolean).map(escapeHtml).join(' · ')}</small></span><em>${item.price ? fmt(Math.round(item.price)) + (word ? ' ' + word : '') : '—'}</em></li>`).join('')}</ul>
+    ${items.length > shown.length ? `<p class="tp-guide-note">و ${fa(items.length - shown.length)} قلم دیگر که در پیش‌نمایش ورود کالا می‌بینی.</p>` : ''}
+    ${text ? '<p class="tp-guide-note">فقط عکس خوانده شد؛ متنی که کنارش نوشتی به فرم نمی‌رود.</p>' : ''}
+    <p class="tp-guide-note">${opened ? 'پیش‌نمایش ورود کالا باز شد. تغییرات فقط با دکمه «اعمال تغییرات» ذخیره می‌شوند.' : 'هنوز چیزی به فهرست کالا اضافه نشده است.'}</p>
+    <div class="tp-act-btns">
+      <button type="button" class="btn btn-primary" data-tp-onclick="tpGuidePhotoOpenCatalog(${i})">${opened ? 'باز کردن دوباره در پیش‌نمایش کالاها' : 'باز کردن در پیش‌نمایش ورود کالاها'}</button>
+      <button type="button" class="btn btn-ghost" data-tp-onclick="tpGuidePhotoCancel(${i})">${opened ? 'بستن کارت' : 'انصراف'}</button>
+    </div>
+  </section>`;
+}
+
 function _tpPhotoTurn(index) { const turn = _tpGuideTurns()[index]; return turn?.state === 'photo' ? turn : null; }
 function tpGuidePhotoUnit(index, unit) {
   const photo = _tpPhotoTurn(index)?.photo;
-  if (!photo || photo.invoice.currency !== 'unknown' || !['toman', 'rial'].includes(unit)) return;
+  if (!photo || !['toman', 'rial'].includes(unit)) return;
+  const unknown = photo.kind === 'receipt' ? photo.receipt?.amount_unit === 'unknown'
+    : photo.kind === 'cheque' ? photo.cheque?.amount_unit === 'unknown'
+      : photo.kind === 'catalog' ? photo.catalog?.currency === 'unknown'
+        : photo.invoice?.currency === 'unknown';
+  if (!unknown) return;
   photo.unit = unit;
   _tpGuidePaintChat();
 }
 function tpGuidePhotoCancel(index) {
   const turn = _tpGuideTurns()[index];
   if (!turn?.photo || !['wait', 'photo'].includes(turn.state)) return;
-  turn.a = turn.photo.opened ? 'کارت بسته شد.' : 'لغو شد؛ چیزی ثبت نشد.';
+  turn.a = (turn.photo.opened || turn.photo.openedPurchase) ? 'کارت بسته شد.' : 'لغو شد؛ چیزی ثبت نشد.';
   turn.state = 'info';
   turn.photo = null;
   _tpGuidePhotoUrls.delete(turn);
@@ -1376,6 +1552,153 @@ async function tpGuidePhotoOpen(index) {
   } catch (error) {
     console.warn('guide photo', error);
     showToast('فرم باز نشد؛ اتصال اینترنت را بررسی کن و دوباره بزن.', 'error');
+  } finally { photo.busy = false; _tpGuidePaintChat(); }
+}
+
+async function tpGuidePhotoOpenPurchase(index) {
+  const turn = _tpPhotoTurn(index);
+  const photo = turn?.photo;
+  if (!photo || photo.busy) return;
+  const block = _tpActBlock('record_supplier_buy');
+  if (block) { showToast(block, 'error'); return; }
+  if (!photo.unit) {
+    showToast('اول بگو مبلغ‌های عکس تومان است یا ریال.', 'warning');
+    document.getElementById('tp-photo-unit-' + index)?.focus();
+    return;
+  }
+  photo.busy = true;
+  tpGuideStopTalk();
+  tpGuideStopSpeak();
+  try {
+    await _tpEnsureChunk('app-ai.js');
+    if (!await openPurchaseFromPhoto({ url: _tpGuidePhotoUrls.get(turn), invoice: photo.invoice, unit: photo.unit })) throw new Error('purchase form');
+    photo.openedPurchase = true;
+  } catch (error) {
+    console.warn('guide photo purchase', error);
+    showToast('فرم خرید باز نشد؛ اتصال اینترنت را بررسی کن و دوباره بزن.', 'error');
+  } finally { photo.busy = false; _tpGuidePaintChat(); }
+}
+
+async function tpGuidePhotoOpenReceipt(index, target) {
+  const turn = _tpPhotoTurn(index);
+  const photo = turn?.photo;
+  const receipt = photo?.receipt;
+  if (!receipt || photo.busy) return;
+  const actionName = target === 'expense' ? 'record_expense' : target === 'supplier' ? 'record_supplier_payment' : 'record_payment';
+  const block = _tpActBlock(actionName);
+  if (block) { showToast(block, 'error'); return; }
+  if (receipt.amount_raw && !photo.unit) {
+    showToast('اول بگو مبلغ فیش تومان است یا ریال.', 'warning');
+    document.getElementById('tp-photo-unit-' + index)?.focus();
+    return;
+  }
+  photo.busy = true;
+  tpGuideStopTalk();
+  tpGuideStopSpeak();
+  try {
+    const currency = _mainCurrency();
+    const amount = _tpPhotoConvert(receipt.amount_raw, photo.unit) || 0;
+    const date = receipt.date || '';
+    const noteParts = [
+      receipt.note,
+      receipt.tracking_code ? `پیگیری: ${faDigits(receipt.tracking_code)}` : '',
+      receipt.bank ? `بانک ${receipt.bank}` : '',
+      target === 'expense' && receipt.receiver_name ? `به: ${receipt.receiver_name}` : '',
+    ].filter(Boolean);
+    const note = noteParts.join(' · ');
+    if (target === 'expense') {
+      const expMethod = receipt.method === 'کارت‌به‌کارت' || receipt.method === 'کارت‌خوان' ? 'کارت' : receipt.method || undefined;
+      await _TP_ACT_OPEN.record_expense({
+        f: { title: receipt.note || (receipt.receiver_name ? `پرداخت به ${receipt.receiver_name}` : 'پرداخت بانکی') + (receipt.tracking_code ? ` (${faDigits(receipt.tracking_code)})` : ''), amount, method: expMethod },
+        currency,
+        date,
+      });
+    } else if (target === 'supplier') {
+      const supHit = receipt.receiver_name ? _tpActFindSupplier(receipt.receiver_name) : null;
+      const supplierId = supHit?.status === 'one' ? supHit.rows[0].id : null;
+      const supMethod = receipt.method === 'کارت‌به‌کارت' || receipt.method === 'کارت‌خوان' ? 'کارت' : receipt.method || '';
+      await _TP_ACT_OPEN.record_supplier_payment({
+        f: { amount, method: supMethod, note },
+        customerId: supplierId,
+        currency,
+        date,
+      });
+    } else {
+      const custHit = receipt.payer_name ? _tpActFindCustomer('record_payment', receipt.payer_name) : null;
+      const customerId = custHit?.status === 'one' ? custHit.rows[0].id : null;
+      const recMethod = receipt.method === 'انتقال بانکی' ? 'کارت‌به‌کارت' : receipt.method || '';
+      await _TP_ACT_OPEN.record_payment({
+        f: { customer_name: receipt.payer_name || '', amount, method: recMethod, note },
+        customerId,
+        currency,
+        date,
+      });
+    }
+    photo.opened = true;
+  } catch (error) {
+    console.warn('guide photo receipt', error);
+    showToast('فرم باز نشد؛ دوباره امتحان کن.', 'error');
+  } finally { photo.busy = false; _tpGuidePaintChat(); }
+}
+
+async function tpGuidePhotoOpenCheque(index, direction) {
+  const turn = _tpPhotoTurn(index);
+  const photo = turn?.photo;
+  const cheque = photo?.cheque;
+  if (!cheque || photo.busy) return;
+  const block = _tpActBlock('record_cheque');
+  if (block) { showToast(block, 'error'); return; }
+  if (direction === 'out' && typeof canSeeChequeSuppliers === 'function' && !canSeeChequeSuppliers()) {
+    showToast('به ثبت چک پرداختی دسترسی نداری.', 'error');
+    return;
+  }
+  if (cheque.amount_raw && !photo.unit && _mainCurrency() === 'تومان') {
+    showToast('اول واحد مبلغ (ریال یا تومان) را انتخاب کن.', 'warning');
+    document.getElementById('tp-photo-unit-' + index)?.focus();
+    return;
+  }
+  photo.busy = true;
+  tpGuideStopTalk();
+  tpGuideStopSpeak();
+  try {
+    await _tpEnsureChunk('app-ai.js');
+    const currency = _mainCurrency();
+    const data = { ...cheque, amount_unit: photo.unit || cheque.amount_unit };
+    const prefill = _chequeCapturePrefill(data, currency);
+    if (direction === 'out') {
+      await _tpEnsureChunk('app-suppliers.js');
+      await openSupplierPaymentModal(null, null, true, prefill);
+    } else {
+      await openGeneralPaymentModal(true, prefill);
+    }
+    photo.opened = true;
+  } catch (error) {
+    console.warn('guide photo cheque', error);
+    showToast('فرم چک باز نشد؛ دوباره امتحان کن.', 'error');
+  } finally { photo.busy = false; _tpGuidePaintChat(); }
+}
+
+async function tpGuidePhotoOpenCatalog(index) {
+  const turn = _tpPhotoTurn(index);
+  const photo = turn?.photo;
+  const catalog = photo?.catalog;
+  if (!catalog?.items?.length || photo.busy) return;
+  if (!_moduleEnabled('suppliers') || _isTeamGuest() || _teamAccessSession()) { showToast('به ورود گروهی کالاها دسترسی نداری.', 'error'); return; }
+  if (!photo.unit) {
+    showToast('اول بگو قیمت‌های عکس تومان است یا ریال.', 'warning');
+    document.getElementById('tp-photo-unit-' + index)?.focus();
+    return;
+  }
+  photo.busy = true;
+  tpGuideStopTalk();
+  tpGuideStopSpeak();
+  try {
+    await _tpEnsureChunk('app-ai.js');
+    if (!await openCatalogFromPhoto({ items: catalog.items, unit: photo.unit })) throw new Error('catalog modal');
+    photo.opened = true;
+  } catch (error) {
+    console.warn('guide photo catalog', error);
+    showToast('پیش‌نمایش ورود کالا باز نشد؛ دوباره امتحان کن.', 'error');
   } finally { photo.busy = false; _tpGuidePaintChat(); }
 }
 

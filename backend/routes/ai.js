@@ -23,6 +23,7 @@ const { customerReview } = require('../utils/aiCustomerReview');
 const { evalReview } = require('../utils/aiEvalReview');
 const { catalogFromImage, catalogAdvisor } = require('../utils/aiCatalogTools');
 const { chequeFromImage, chequeFromText, chequeAdvisor } = require('../utils/aiChequeTools');
+const { receiptPhoto } = require('../utils/aiReceiptPhoto');
 
 const ai = createAiService(db);
 const jobs = createAiJobs();
@@ -77,6 +78,7 @@ router.post('/transcribe', auth, handle(req => transcribe(ai, req.user, req.body
 router.post('/admin/invoice-test', handle(req => jobs.start(req.user.id, invoicePhotoTest(ai, req.user, req.body || {}))));
 router.post('/admin/voice-test', handle(req => voiceTest(ai, req.user, req.body || {})));
 router.post('/invoice-photo', auth, handle(req => jobs.start(req.user.id, invoicePhoto(ai, req.user, req.body))));
+router.post('/receipt-photo', auth, handle(req => jobs.start(req.user.id, receiptPhoto(ai, req.user, req.body))));
 router.post('/invoice-voice', auth, handle(req => invoiceVoice(ai, req.user, req.body)));
 router.post('/expense-voice', auth, handle(req => expenseVoice(ai, req.user, req.body)));
 router.post('/invoice-template', auth, handle(req => jobs.start(req.user.id, invoiceTemplateFromPhoto(ai, req.user, req.body))));
