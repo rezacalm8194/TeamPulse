@@ -2305,8 +2305,14 @@ body.modal-keyboard-open .settings-pane .modal-actions { position: static !impor
   background: transparent;
 }
 .np-svc-amount-wrap {
-  flex: 0 0 96px; width: 96px;
+  flex: 0 0 126px; inline-size: 126px;
   display: flex; flex-direction: column;
+}
+.np-svc-words {
+  font-size: 10px; color: var(--text3); margin-block-start: 2px; line-height: 1.35;
+}
+.np-live-words {
+  font-size: 10.5px; color: var(--text3); font-weight: 500; margin-inline-start: 4px;
 }
 .np-svc-qty {
   flex: 0 0 48px; width: 48px;
@@ -8492,6 +8498,10 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
 .invoice-disc-hint[hidden] { display: none; }
 .tp-money-words { display: block; font-size: 11px; color: var(--text2); margin-block-start: 4px; line-height: 1.5; }
 .tp-money-words[hidden] { display: none; }
+.sup-cat-words { font-size: 10px; color: var(--text3); font-weight: 500; }
+.sup-cat-words-block { display: block; margin-block-start: 2px; line-height: 1.35; }
+.sup-cat-field-words { font-size: 10px; color: var(--text3); margin-block-start: 2px; line-height: 1.35; }
+.sup-cat-partner-wrap { display: flex; flex-direction: column; }
 .tp-after-balance { display: block; font-size: 11.5px; color: var(--accent2); margin-block-start: 3px; font-weight: 600; line-height: 1.5; }
 .tp-after-balance.is-settled { color: var(--green); }
 .tp-after-balance.is-over { color: var(--amber); }
