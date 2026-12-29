@@ -64,10 +64,10 @@ test('suppliersTabsHtml renders clean main tabs and nests buys/payments under su
 
   const htmlOn = ctx.suppliersTabsHtml('catalog');
   assert.match(htmlOn, /کالا و خدمات/);
-  assert.match(htmlOn, /tp-mobile-fab.*کالا \/ خدمت جدید/);
+  assert.match(htmlOn, /sup-new-item-btn.*کالا \/ خدمت جدید/);
   ctx._teamAccessSession = () => ({});
   ctx._teamCanWriteOwnerStudents = () => false;
-  assert.doesNotMatch(ctx.suppliersTabsHtml('catalog'), /tp-mobile-fab/);
+  assert.doesNotMatch(ctx.suppliersTabsHtml('catalog'), /sup-new-item-btn/);
   assert.doesNotMatch(ctx.suppliersTabsHtml('suppliers'), /tp-mobile-fab/);
   ctx._teamAccessSession = () => null;
   ctx._teamCanWriteOwnerStudents = () => true;

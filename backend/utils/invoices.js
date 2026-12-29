@@ -592,6 +592,32 @@ function transactInvoice(db, storageKey, actorId, action, input, { recordStock =
       const { etag } = writeWorkspaceDocument(db, storageKey, data);
       return { invoice: existing, etag };
     }
+    // سررسید فاکتور قطعی فقط وقتی خالی است پر می‌شود («نسیه است» در بستن صندوق)؛ باقی فاکتور عوض نمی‌شود.
+    if (action === 'set-due') {
+      if (existing?.status !== 'final') invalid('invoice_not_final', 409);
+      const due = invoiceDate(input.due_date_jalali, true);
+      if (existing.due_date_jalali === due) return { invoice: existing };
+      if (existing.due_date_jalali) invalid('invoice_due_already_set', 409);
+      if (due < existing.date_jalali) invalid('invalid_invoice_date');
+      const packages = (data.packages || []).filter(row => sameId(row.invoice_id, existing.id));
+      for (const row of packages) Object.assign(row, { payment_due_date: due, updated_at: now });
+      const paid = invoiceReceipts(data, existing).reduce((sum, row) => {
+        if (row.cheque && Number(row.cheque.status) !== 1) return sum;
+        return sum + paymentInvoiceShare(row, existing);
+      }, 0);
+      data.reminders ||= [];
+      const reminder = { id: nextRowId(data, 'reminders'), invoice_id: existing.id, student_id: existing.student_id,
+        title: 'فاکتور ' + existing.number, kind: 'payment', amount: existing.total_amount, currency: existing.currency,
+        due_date: due, due_date_jalali: due, done: paid >= existing.total_amount, updated_at: now };
+      data.reminders.push(reminder);
+      Object.assign(existing, { due_date_jalali: due, reminder_id: reminder.id, updated_at: now });
+      const options = { authoritative: true };
+      upsertRows(db, storageKey, 'packages', packages, options);
+      upsertRows(db, storageKey, 'reminders', [reminder], options);
+      upsertRows(db, storageKey, 'invoices', [existing], options);
+      const { etag } = writeWorkspaceDocument(db, storageKey, data);
+      return { invoice: existing, etag, nextIds: data._nextId };
+    }
     if (action === 'delete') {
       if (!existing) return { deleted: true, id: input.id };
       const options = { authoritative: true };

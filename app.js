@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp73ef03687f';
+const TP_ASSET_V = 'tp37ba2855a3';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp825418941a','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tpdf09bf9fa4','app-finance.js':'tpabe02a3c0c','app-guide.js':'tp9a0737f1fb','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp9e4be8e610','app-todos.js':'tp8b2fe30293','app.css':'tp8a6cb8043f','i18n-en.js':'tpd9a54f2f41','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp6d4e5fa41a','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tpdf09bf9fa4','app-finance.js':'tp2d8ba2c3dc','app-guide.js':'tp52acb29e22','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp5c247ef561','app-todos.js':'tp8b2fe30293','app.css':'tp13542cb4e4','i18n-en.js':'tpd9a54f2f41','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -7090,7 +7090,7 @@ window.api = {
       _enqueueDurableBusinessDelta('packages', newPackage, 'upsert');
       _stockSyncRef('package', pkgId, _stockLinesFromPackage(newPackage), { reason: 'sale', date_jalali: startDate, refCreatedAt: newPackage.created_at });
       if(p.current_payment>0){
-        const payRow={id:_nextId('payments'),package_id:pkgId,student_id:p.student_id,amount:p.current_payment,currency:qty.currency,date_jalali:p.date||'',method:'کارت',note:'پرداخت هنگام ثبت',created_at:new Date().toISOString(),updated_at:new Date().toISOString()};
+        const payRow={id:_nextId('payments'),package_id:pkgId,student_id:p.student_id,amount:p.current_payment,currency:qty.currency,date_jalali:p.date||'',method:p.payment_method||'کارت',...(p.payment_account_id?{account_id:p.payment_account_id}:{}),note:'پرداخت هنگام ثبت',created_at:new Date().toISOString(),updated_at:new Date().toISOString()};
         _db.payments.push(payRow);
         _enqueueDurableBusinessDelta('payments', payRow, 'upsert');
       }
@@ -16950,7 +16950,8 @@ function openStudentsToolsSheet() {
         return `<button type="button" class="finance-tool" data-stu-tool="${index}"><span class="finance-tool-ic">${icon}</span><span class="finance-tool-text"><b>${escapeHtml(label)}</b><small>${escapeHtml(description)}</small></span></button>`;
       }).join('')}</div>
     </section>`).join('');
-  overlay.innerHTML = `<div class="bottom-sheet" role="dialog" aria-modal="true" aria-label="ابزارهای پرونده‌ها"><div class="bottom-sheet-handle"></div><div class="bs-title">ابزارهای ${_entityWord(true)}</div>${grid}</div>`;
+  overlay.innerHTML = `<div class="bottom-sheet" role="dialog" aria-modal="true" aria-label="ابزارهای پرونده‌ها"><div class="bottom-sheet-handle"></div><div class="bs-head"><div class="bs-title">ابزارهای ${_entityWord(true)}</div><button type="button" class="bs-close" aria-label="بستن" title="بستن">×</button></div>${grid}</div>`;
+  overlay.querySelector('.bs-close')?.addEventListener('click', () => overlay.remove());
   overlay.addEventListener('click', e => { if (e.target === overlay) overlay.remove(); });
   document.body.appendChild(overlay);
   overlay.querySelectorAll('[data-stu-tool]').forEach(btn => {
@@ -18788,6 +18789,21 @@ async function openInvoiceFromSale() {
   }
 }
 
+// فروش مشتری گذری بدون پرداخت معمولاً یعنی کارت کشیده شده ولی دریافتش ثبت نشده؛ پیش از ذخیره یک بار پرسیده می‌شود.
+// خروجی: روش پرداخت، «credit» (نسیه)، یا null وقتی پنجره بسته شد و باید به فرم برگشت.
+function _askWalkInSettlement(amountText) {
+  return _tpDialog({
+    title: `مانده این فروش: ${amountText}`,
+    message: 'برای مشتری گذری پرداختی وارد نشده — آیا الان تسویه شد؟',
+    buttons: [
+      { label: '✓ تسویه با کارت‌خوان', value: 'کارت‌خوان', primary: true },
+      { label: '✓ تسویه با کارت‌به‌کارت', value: 'کارت‌به‌کارت' },
+      { label: 'ثبت بدون دریافت (نسیه)', value: 'credit' },
+    ],
+    extraClass: 'tp-dialog-menu',
+  });
+}
+
 async function saveNewPurchase(studentId, reminderId = 0, openChequeAfter = false, printReceiptAfter = false) {
   if (window._savingNewPurchase) return;
   const resolvedStudentId = Number(studentId || document.getElementById('np-student-id')?.value || 0);
@@ -18826,7 +18842,7 @@ async function saveNewPurchase(studentId, reminderId = 0, openChequeAfter = fals
   }
   const payCurrency = _moneyCurrency(document.getElementById('np-pay-currency')?.value);
   const lineTotals = services.map(x => _moneyCurrency(x.currency) === payCurrency ? x.total_amount : 0);
-  const payments = _splitPurchasePayments(lineTotals, document.getElementById('np-current')?.value);
+  let payments = _splitPurchasePayments(lineTotals, document.getElementById('np-current')?.value);
   const initial = +(document.getElementById('np-initial')?.value || 0);
   const staffId = document.getElementById('np-staff')?.value || null;
   const note = document.getElementById('np-note')?.value || '';
@@ -18839,6 +18855,19 @@ async function saveNewPurchase(studentId, reminderId = 0, openChequeAfter = fals
   }
   const tomanIdx = services.findIndex(x => _isTomanCurrency(x.currency));
   const initialIdx = tomanIdx >= 0 ? tomanIdx : 0;
+  let payMethod = '';
+  const customer = [...(allStudents || []), ...(_db?.students || [])].find(row => Number(row?.id) === studentId);
+  const lineDues = services.map((svc, i) => (Number(svc.total_amount) || 0) + (i === initialIdx ? initial : 0));
+  if (!openChequeAfter && _isAnonymousStudent(customer) && !payments.some(sum => sum > 0) && lineDues.some(sum => sum > 0)) {
+    const dueByCurrency = new Map();
+    services.forEach((svc, i) => dueByCurrency.set(_moneyCurrency(svc.currency), (dueByCurrency.get(_moneyCurrency(svc.currency)) || 0) + lineDues[i]));
+    const answer = await _askWalkInSettlement([...dueByCurrency].filter(([, sum]) => sum > 0).map(([cur, sum]) => `${fmt(sum)} ${cur}`).join(' + '));
+    if (!answer) return; // پنجره بسته شد: فرم دست‌نخورده می‌ماند و چیزی ذخیره نمی‌شود
+    if (answer !== 'credit') {
+      payMethod = answer;
+      payments = lineDues; // هر قلم کامل و به ارز خودش تسویه می‌شود
+    }
+  }
   const saleNote = document.getElementById('np-sale-note')?.value || '';
   const wantReceipt = !!printReceiptAfter || !!document.getElementById('np-auto-print-receipt')?.checked;
   let reminderPkgId = 0, firstPkgId = null;
@@ -18857,6 +18886,7 @@ async function saveNewPurchase(studentId, reminderId = 0, openChequeAfter = fals
       total_amount: svc.total_amount,
       initial_cost: i === initialIdx ? initial : 0,
       current_payment: payments[i] || 0,
+      ...(payMethod ? { payment_method: payMethod, payment_account_id: _pickDefaultFinancialAccountId(payMethod, _moneyCurrency(svc.currency)) || null } : {}),
       repeat_months,
       note,
       public_note: publicNote,
@@ -30778,7 +30808,8 @@ function openFinanceTools() {
       ).join('')}</div>
     </div>`;
   }).join('');
-  overlay.innerHTML=`<div class="bottom-sheet" role="dialog" aria-modal="true" aria-label="ابزارهای مالی"><div class="bottom-sheet-handle"></div><div class="bs-title">ابزارهای مالی</div>${groups}</div>`;
+  overlay.innerHTML=`<div class="bottom-sheet" role="dialog" aria-modal="true" aria-label="ابزارهای مالی"><div class="bottom-sheet-handle"></div><div class="bs-head"><div class="bs-title">ابزارهای مالی</div><button type="button" class="bs-close" aria-label="بستن" title="بستن">×</button></div>${groups}</div>`;
+  overlay.querySelector('.bs-close')?.addEventListener('click', () => overlay.remove());
   overlay.addEventListener('click',e=>{if(e.target===overlay)overlay.remove();});
   document.body.appendChild(overlay);
   overlay.querySelectorAll('.finance-tool').forEach(btn=>{
@@ -48324,6 +48355,7 @@ function _invoiceError(error) {
   const t = _invoiceText;
   return ({
     offline: t('اتصال لازم است. می‌توانید پیش‌نویس را ذخیره کنید.', 'Connect to continue. You can save a draft.'),
+    invoice_due_already_set: t('این فاکتور از قبل سررسید دارد.', 'This invoice already has a due date.'),
     forbidden: t('دسترسی ندارید.', 'Access denied.'),
     invalid_invoice_date: t('تاریخ فروش یا سررسید نامعتبر است.', 'Check the sale and due dates.'),
     invalid_invoice_account: t('حساب دریافت باید هم‌ارز فاکتور باشد.', 'Select a receipt account in the invoice currency.'),

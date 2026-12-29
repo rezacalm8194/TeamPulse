@@ -132,9 +132,9 @@ function suppliersPageActionsHtml(tab) {
     return `<button class="btn btn-primary tp-mobile-fab" type="button" onclick="openAddSupplierStudent()">+ تأمین‌کننده جدید</button>`;
   }
   if (tab !== 'catalog' && tab !== 'stock') return '';
-  return `<div class="tp-page-actions">
+  return `<div class="tp-page-actions sup-catalog-actions">
     <button class="btn btn-ghost tp-scan-btn" type="button" onclick="_suppliersScanBarcode()" title="اسکن بارکد" aria-label="اسکن بارکد">📷</button>
-    ${tab === 'catalog' && !_teamAccessSession() ? '<button class="btn btn-primary sup-new-item-btn tp-mobile-fab" type="button" onclick="_supFocusNewCatalogItem()">+ کالا / خدمت جدید</button>' : ''}
+    ${tab === 'catalog' && !_teamAccessSession() ? '<button class="btn btn-primary sup-new-item-btn" type="button" onclick="_supFocusNewCatalogItem()">+ کالا / خدمت جدید</button>' : ''}
   </div>`;
 }
 
@@ -1923,9 +1923,13 @@ async function _renderSuppliersCatalogTab(search) {
       }</div>`
     : '';
 
-  const splitHint = (serviceCount || productCount)
-    ? `${fa(serviceCount)} خدمت · ${fa(productCount)} کالا`
-    : 'نوع خدمت/کالا اختیاری است';
+  const untypedCount = Math.max(0, PKG_TYPES.length - serviceCount - productCount);
+  const splitParts = [
+    serviceCount ? `${fa(serviceCount)} خدمت` : '',
+    productCount ? `${fa(productCount)} کالا` : '',
+    untypedCount ? `${fa(untypedCount)} بدون نوع` : '',
+  ].filter(Boolean);
+  const splitHint = splitParts.length ? splitParts.join(' · ') : 'نوع خدمت/کالا اختیاری است';
 
   const kpiHtml = `<div class="sup-cat-kpis">
     <button type="button" class="sup-cat-kpi${activeFilter === 'all' ? ' is-active' : ''}" onclick="_setSuppliersCatalogFilter('all')">
@@ -2215,7 +2219,7 @@ async function _renderSuppliersCatalogTab(search) {
             <option value="__none__"${activeCategory === '__none__' ? ' selected' : ''}>بدون دسته</option>
           </select>` : ''}
           <select class="form-select sup-cat-sort" aria-label="مرتب‌سازی کالاها و خدمات" onchange="_setSuppliersCatalogSort(this.value)">${sortOpts}</select>
-          <button type="button" class="btn btn-ghost btn-sm sup-cat-bulk-btn" onclick="openBulkPriceUpdateModal()">⚡ تغییر گروهی قیمت</button>
+          <button type="button" class="btn btn-ghost btn-sm sup-cat-bulk-btn" onclick="openBulkPriceUpdateModal()">⚡ تغییر قیمت</button>
           <div class="sup-tools-menu" id="sup-cat-tools-menu">
             <button type="button" class="btn btn-ghost btn-sm sup-tools-trigger" aria-haspopup="true" aria-expanded="false" onclick="_toggleSupCatToolsMenu(event)">⋯ ابزارها ▾</button>
             <div class="sup-tools-popover" role="menu" hidden>

@@ -63,15 +63,29 @@ async function openEditPackage(id) {
   const left = state ? Math.max(0, Number(state.left) || 0) : null;
   const pending = state ? Math.max(0, Number(state.pending) || 0) : 0;
   const paid = left != null ? Math.max(0, gross - left) : null;
+  const linkedPayments = (_db?.payments || [])
+    .filter(pay => pay && !pay.deleted_at && !pay.voided && Number(pay.package_id) === Number(p.id) && Number(pay.amount) > 0 && (!pay.cheque || Number(pay.cheque.status) === 1))
+    .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+  const lastPay = linkedPayments[0] || null;
+  const settledDateText = lastPay?.date ? (typeof DateService !== 'undefined' && DateService.disp ? DateService.disp(lastPay.date) : faDigits(lastPay.date)) : '';
+  const canEditPay = !!lastPay && (typeof _teamPerm !== 'function' || _teamPerm('payments'));
+  const editPayBtn = canEditPay
+    ? `<button type="button" class="btn btn-ghost btn-sm ep-edit-pay-btn" onclick="openEditPayment(${Number(lastPay.id)})">✏️ ویرایش تاریخ دریافت</button>`
+    : '';
   const statusBarHtml = state
     ? `<div class="form-group full cheque-sale-breakdown">
         <span>جمع فروش: <strong>${_moneyLabel(gross, cur)}</strong></span>
         ${paid > 0 ? `<span class="is-cash">دریافت‌شده: <strong>${_moneyLabel(paid, cur)}</strong></span>` : ''}
         ${pending > 0 ? `<span>چک در جریان: <strong>${_moneyLabel(pending, cur)}</strong></span>` : ''}
         ${left > 0
-          ? `<span class="is-left">مانده: <strong>${_moneyLabel(left, cur)}</strong></span>`
-          : `<span class="is-cash"><strong>✓ تسویه‌شده</strong></span>`}
+          ? `<span class="is-left">مانده: <strong>${_moneyLabel(left, cur)}</strong></span>${settledDateText ? `<span>آخرین دریافت: <strong>${escapeHtml(settledDateText)}</strong></span>` : ''}`
+          : `<span class="is-cash"><strong>✓ تسویه‌شده${settledDateText ? ` در ${escapeHtml(settledDateText)}` : ''}</strong></span>`}
+        ${editPayBtn}
       </div>` : '';
+  const isSettledWithoutDue = left === 0 && !p.payment_due_date && !p.defer_until_due && !Number(p.repeat_months);
+  const dueFieldHtml = `<div class="form-group${isSettledWithoutDue ? ' full' : ''}">
+        ${calendarDateFieldHtml('ep-payment-due', p.payment_due_date || '', 'سررسید پرداخت', false)}
+      </div>`;
   const hasAdvanced = !!(p.staff_id || Number(p.initial_cost) > 0 || Number(p.repeat_months) > 0 || p.defer_until_due || String(p.public_note || '').trim() || String(p.note || '').trim());
   const canPay = left > 0 && (typeof _teamPerm !== 'function' || _teamPerm('payments'));
   openModal(`✏️ ویرایش فروش — ${escapeHtml(p.name)} ${escapeHtml(p.lname)}`, `
@@ -92,15 +106,14 @@ async function openEditPackage(id) {
           <select class="form-select tp-currency-compact" id="ep-currency" aria-label="واحد پول">${currencyOptions(cur)}</select>
         </div>
       </div>
-      <div class="form-group">
+      <div class="form-group${isSettledWithoutDue ? ' full' : ''}">
         ${calendarDateFieldHtml('ep-start', p.start_date||'', 'تاریخ فروش')}
       </div>
-      <div class="form-group">
-        ${calendarDateFieldHtml('ep-payment-due', p.payment_due_date || '', 'سررسید پرداخت', false)}
-      </div>
+      ${isSettledWithoutDue ? '' : dueFieldHtml}
       <details class="form-group full np-adv-fields" ${hasAdvanced ? 'open' : ''}>
-        <summary class="np-adv-summary">گزینه‌های بیشتر و یادداشت‌ها (مجری، تکرار، بدهی قبلی، یادداشت)</summary>
+        <summary class="np-adv-summary">گزینه‌های بیشتر و یادداشت‌ها (مجری، تکرار، بدهی قبلی، یادداشت${isSettledWithoutDue ? '، سررسید' : ''})</summary>
         <div class="form-grid np-adv-grid">
+          ${isSettledWithoutDue ? dueFieldHtml : ''}
           <div class="form-group">
             <label class="form-label" for="ep-staff">مجری خدمت / پرسنل</label>
             <select class="form-select" id="ep-staff">${purchaseStaffOptionsHtml(p.type_id, p.staff_id || '')}</select>
@@ -3434,7 +3447,13 @@ async function openGeneralPaymentModal(chequeOnly = false, prefill = null) {
     ? 'فروش ثبت شد و این چک به همان فروش وصل می‌شود. شناسه صیادی و سررسید را وارد کن (یا با عکس چک / ویس پر کن).'
     : prefill && !prefill.student_id ? 'فرم از روی چک پر شد و هنوز ثبت نشده است. طرف حساب، مبلغ و سررسید را بررسی کن.' : '';
   const photoShortcut = !chequeOnly
-    ? `<button type="button" class="btn btn-ghost btn-sm tp-receipt-photo-btn" id="gp-receipt-photo-btn" hidden onclick="pickReceiptPhotoForModal('gp')">📷 از عکس فیش</button>` : '';
+    ? `<details class="tp-receipt-photo-menu" id="gp-receipt-photo-menu" hidden>
+        <summary class="btn btn-ghost btn-sm tp-receipt-photo-btn" id="gp-receipt-photo-btn">📷 از عکس فیش</summary>
+        <div class="tp-receipt-photo-drop" role="menu">
+          <button type="button" role="menuitem" class="btn btn-ghost btn-sm" onclick="pickReceiptPhotoForModal('gp', true)">📷 گرفتن عکس با دوربین</button>
+          <button type="button" role="menuitem" class="btn btn-ghost btn-sm" onclick="pickReceiptPhotoForModal('gp', false)">🖼 انتخاب از گالری / فایل</button>
+        </div>
+      </details>` : '';
   const smsShortcut = !chequeOnly && (typeof _teamCan !== 'function' || _teamCan('payments') || _teamCan('dashboard'))
     ? `<button type="button" class="btn btn-ghost btn-sm tp-receipt-sms-btn" onclick="openBankSms()">📩 از پیامک بانک</button>` : '';
   const quickShortcuts = (photoShortcut || smsShortcut)
@@ -3842,12 +3861,23 @@ function salesSummaryFigures(has = null) {
   return figures;
 }
 
+function _salesSummaryActiveTarget() {
+  const tab = typeof _paymentsTab !== 'undefined' ? _paymentsTab : '';
+  const range = window._paymentsHistoryView?.range || 'all';
+  if (tab === 'purchases' && window._saleFilter === 'open') return 'debt';
+  if (tab === 'purchases' && range === 'this_month') return 'sales';
+  if (tab === 'payments' && range === 'this_month') return 'receipts';
+  return '';
+}
+
 function salesSummaryInnerHtml(figures) {
   const t = _invoiceText;
   const main = _mainCurrency();
+  const active = typeof _salesSummaryActiveTarget === 'function' ? _salesSummaryActiveTarget() : '';
   const cell = (target, label, sums, cls) => {
     const other = sums ? [...sums].filter(([currency]) => currency !== main).map(([currency, sum]) => _moneyLabel(sum, currency)).join(' + ') : '';
-    return `<button type="button" class="sales-summary-item ${cls}" onclick="openSalesSummary('${target}')">
+    const on = active === target ? ' is-active' : '';
+    return `<button type="button" class="sales-summary-item ${cls}${on}" aria-pressed="${active === target}" onclick="openSalesSummary('${target}')">
       <span>${label}</span><strong>${sums ? `${fmt(sums.get(main) || 0)} <small>${_curShort()}</small>` : '…'}</strong>${other ? `<small>+ ${other}</small>` : ''}</button>`;
   };
   return cell('sales', t('فروش این ماه', 'Sales this month'), figures?.sales, '') +
@@ -3889,7 +3919,7 @@ function _dailyRegisterDatePredicate(range, refJalali = null) {
   }
   if (range === 'month') {
     const prefix = `${ty}/${String(tm).padStart(2, '0')}`;
-    return { label: 'این ماه', sub: prefix, match: d => String(d || '').startsWith(prefix) };
+    return { label: 'این ماه', sub: prefix, match: d => Math.floor(_jalaliKey(d) / 100) === Math.floor(todayKey / 100) }; // تاریخ ذخیره‌شده رقم فارسی دارد
   }
   return { label: 'امروز', sub: todayStr, match: d => _jalaliKey(d) === todayKey };
 }
@@ -4098,14 +4128,291 @@ ${r.topItems.length ? `<div class="sec"><h2>پرفروش‌ترین‌ها</h2>$
 </body></html>`;
 }
 
+// ── «فروش‌های باز» در بستن صندوق و تسویه سریع از فهرست فروش‌ها ──
+// کلید هر ردیف: s + شناسه فروش (اقلام یک سبد با هم) یا i + شناسه فاکتور.
+const _OPEN_SALE_METHODS = ['کارت‌خوان', 'کارت‌به‌کارت', 'نقدی'];
+const _OPEN_SALE_PARTS = ['students', 'packages', 'payments', 'invoices', 'reminders'];
+let _openSaleBusy = false;
+let _openSaleToast = null;
+
+function _openSaleKey(sale) {
+  if (!sale?.invoice_id) return `s${Number(sale?.id)}`;
+  return /^[\w-]+$/.test(sale.invoice_id) ? `i${sale.invoice_id}` : '';
+}
+
+function _openSaleMembers(key) {
+  const id = String(key).slice(1);
+  const rows = _db.packages || [];
+  if (String(key)[0] === 'i') return rows.filter(row => String(row.invoice_id || '') === id);
+  const lead = rows.find(row => String(row.id) === id && !row.invoice_id);
+  if (!lead?.sale_group_id) return lead ? [lead] : [];
+  return rows.filter(row => !row.invoice_id && row.sale_group_id === lead.sale_group_id && String(row.student_id) === String(lead.student_id) &&
+    _moneyCurrency(row.currency) === _moneyCurrency(lead.currency));
+}
+
+// مانده یک فروش یا فاکتور پس از کسر چک در جریان، و سهم هر قلم از دریافت. اگر چیزی نمانده باشد null.
+function _openSaleState(key) {
+  const members = _openSaleMembers(key);
+  const states = members.map(_saleLeft);
+  const known = states.filter(Boolean);
+  if (!known.length) return null;
+  const round = amount => Math.round(amount * 100) / 100;
+  const lead = members[0];
+  const invoice = lead.invoice_id ? (_db.invoices || []).find(row => String(row.id) === String(lead.invoice_id)) : null;
+  const left = known.reduce((sum, state) => sum + state.left, 0);
+  // چک یک فاکتور چندقلمی به خود فاکتور وصل است، نه به یک قلم.
+  const pending = invoice ? _invoiceCoverage(invoice).pending : known.reduce((sum, state) => sum + state.pending, 0);
+  const need = round(left - pending);
+  if (!(need > 0)) return null;
+  const parts = [];
+  if (lead.invoice_id) parts.push({ package_id: lead.id, amount: need });
+  else {
+    let rest = need;
+    members.forEach((sale, i) => {
+      const amount = states[i] ? round(Math.min(rest, Math.max(0, states[i].left - states[i].pending))) : 0;
+      if (amount > 0) { parts.push({ package_id: sale.id, amount }); rest = round(rest - amount); }
+    });
+  }
+  const due = String(invoice?.due_date_jalali || members.map(_packagePaymentDueDate).find(Boolean) || '');
+  return { key: String(key), members, states, invoice, invoiceId: lead.invoice_id || '', student_id: lead.student_id, currency: _moneyCurrency(lead.currency),
+    need, pending: round(pending), due, date: String(lead.start_date || lead.date_jalali || lead.date || ''), parts };
+}
+
+// همه فروش‌ها و فاکتورهای باز یک بازه؛ اول آن‌هایی که سررسید هم ندارند. «مانده اول دوره» فروش آن روز نیست.
+function _dailyRegisterOpenSales(scope) {
+  const seen = new Set();
+  const rows = [];
+  for (const sale of _db.packages || []) {
+    if (!sale || sale.opening_balance || !scope.match(sale.start_date || sale.date_jalali || sale.date)) continue;
+    const key = _openSaleKey(sale);
+    if (!key || seen.has(key)) continue;
+    const state = _openSaleState(key);
+    (state?.members || [sale]).forEach(row => seen.add(_openSaleKey(row)));
+    if (state) rows.push(state);
+  }
+  rows.sort((a, b) => !!a.due - !!b.due || b.need - a.need);
+  const totals = new Map();
+  rows.forEach(row => totals.set(row.currency, (totals.get(row.currency) || 0) + row.need));
+  return { rows, undecided: rows.filter(row => !row.due).length,
+    total: [...totals].sort(([a], [b]) => (b === _mainCurrency()) - (a === _mainCurrency())).map(([currency, sum]) => _moneyLabel(sum, currency)).join(' + ') };
+}
+
+function _openSaleCustomer(state) {
+  const customer = (_db.students || []).find(row => String(row.id) === String(state.student_id));
+  return [customer?.name, customer?.lname].filter(Boolean).join(' ') || 'مشتری';
+}
+
+function _openSaleItemName(sale) {
+  return sale.type_name || sale.type_label || (_db.package_types || []).find(row => String(row.id) === String(sale.type_id))?.label || 'کالا/خدمت';
+}
+
+function _openSaleTitle(state) {
+  const names = state.members.map(_openSaleItemName);
+  const items = names.slice(0, 2).join('، ') + (names.length > 2 ? ` و ${fa(names.length - 2)} قلم دیگر` : '');
+  return state.invoiceId ? `${_invoiceNumber(state.invoice?.number ?? state.members[0].invoice_number)} · ${items}` : items;
+}
+
+function _openSaleRowHtml(state) {
+  const invoicesOn = !state.invoiceId || _moduleEnabled('invoices');
+  const settle = _OPEN_SALE_METHODS.map(method =>
+    `<button type="button" class="btn btn-ghost btn-sm dreg-open-pay" onclick="settleOpenSale('${state.key}','${method}','register')">✓ ${method}</button>`).join('');
+  return `<div class="dreg-open-row${state.due ? ' has-due' : ''}">
+    <div class="dreg-open-head">
+      <div class="dreg-open-who"><strong>${escapeHtml(_openSaleCustomer(state))}</strong><small>${escapeHtml(_openSaleTitle(state))} · ${escapeHtml(DateService.disp(state.date) || '')}</small></div>
+      <div class="dreg-open-left"><strong>${_moneyLabel(state.need, state.currency)}</strong>${
+        state.due ? `<small>نسیه · سررسید ${escapeHtml(DateService.disp(state.due))}</small>` : '<span class="sale-undecided">بلاتکلیف</span>'}${
+        state.pending > 0 ? `<small>+ چک در جریان ${_moneyLabel(state.pending, state.currency)}</small>` : ''}</div>
+    </div>
+    <div class="dreg-open-actions">
+      <span class="dreg-open-group" role="group" aria-label="تسویه کامل مانده">${settle}</span>
+      ${!state.due && invoicesOn ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openOpenSaleDue('${state.key}')">نسیه است</button>` : ''}
+      ${invoicesOn ? `<button type="button" class="btn btn-ghost btn-sm" onclick="returnOpenSale('${state.key}')">↩ مرجوع / ابطال</button>` : ''}
+    </div>
+  </div>`;
+}
+
+function _dailyRegisterOpenHtml(open) {
+  if (!open.rows.length) return '';
+  const first = open.rows.slice(0, 30);
+  const more = open.rows.slice(30);
+  return `<div class="detail-section dreg-open" id="dreg-open">
+    <h3>⚠️ فروش‌ها و فاکتورهای باز این روز (نیازمند تعیین تکلیف)</h3>
+    <div class="dreg-open-sum"><span>${fa(open.rows.length)} مورد${open.undecided < open.rows.length ? ` · ${fa(open.undecided)} بلاتکلیف` : ''}</span><span>جمع مانده <strong>${open.total}</strong></span></div>
+    <p class="tp-field-hint">اگر مشتری کارت کشیده یا نقد داده، روش را بزن؛ دریافت کامل به تاریخ همان فروش ثبت می‌شود.</p>
+    ${first.map(_openSaleRowHtml).join('')}
+    ${more.length ? `<details class="dreg-open-more"><summary>نمایش ${fa(more.length)} مورد دیگر</summary>${more.map(_openSaleRowHtml).join('')}</details>` : ''}
+  </div>`;
+}
+
+function _canSettleOpenSales() {
+  if (_teamPerm('payments')) return true;
+  showToast('دسترسی ثبت دریافت ندارید', 'error');
+  return false;
+}
+
+// مانده باید از همه فروش‌ها و دریافت‌ها حساب شود تا پولی دو بار ثبت نشود؛ نسخه کامل روی دستگاه بدون اینترنت هم کافی است.
+async function _openSaleDataReady() {
+  try { await _ensureCompleteBusinessParts(_OPEN_SALE_PARTS); } catch (e) {}
+  if (_OPEN_SALE_PARTS.every(key => _businessPartCompleteAndFresh(key)) || _tpLocalPartsWhole(_OPEN_SALE_PARTS)) return true;
+  await tpAlert('فروش‌ها و دریافت‌ها هنوز کامل بارگذاری نشده؛ اتصال را بررسی کن و دوباره امتحان کن.');
+  return false;
+}
+
+// صفحه پشت پنجره و خود گزارش با عددهای تازه. اگر کاربر گزارش را بسته باشد دوباره باز نمی‌شود.
+async function _refreshAfterOpenSale(from, force = false) {
+  if (currentPage === 'payments') await renderPayments(currentStudentAccountSearch());
+  else if (from === 'register') await renderPage();
+  if (from !== 'register' || !(force || document.getElementById('dreg-report'))) return;
+  const top = document.querySelector('#modals .modal-body')?.scrollTop || 0;
+  await openDailyRegisterModal(_dailyRegisterRange);
+  const body = document.querySelector('#modals .modal-body');
+  if (body && !force) body.scrollTop = top;
+}
+
+async function settleOpenSale(key, method, from = 'list') {
+  if (_openSaleBusy || !_OPEN_SALE_METHODS.includes(method) || !_canSettleOpenSales()) return;
+  _openSaleBusy = true;
+  try {
+    if (!await _openSaleDataReady()) return;
+    const state = _openSaleState(key);
+    if (!state) {
+      showToast('این فروش دیگر مانده‌ای ندارد', 'info');
+      return await _refreshAfterOpenSale(from);
+    }
+    const today = formatJalali(...todayJalali());
+    const date = _jalaliKey(state.date) && _jalaliKey(state.date) <= _jalaliKey(today) ? state.date : today;
+    const amount = `${fmt(state.need)} ${state.currency}`;
+    // در فهرست، فروش می‌تواند قدیمی باشد؛ تاریخ دریافت پیش از ثبت گفته می‌شود.
+    if (from === 'list' && !await tpConfirm(`دریافت کامل ${amount} از «${_openSaleCustomer(state)}» با ${method}، به تاریخ همان فروش (${DateService.disp(date)}) ثبت شود؟ اگر پول امروز رسیده، «دریافت» را بزن.`,
+      { danger: false, okText: 'ثبت دریافت' })) return;
+    const accountId = _pickDefaultFinancialAccountId(method, state.currency) || null;
+    const reminders = (_db.reminders || []).filter(row => String(row.student_id) === String(state.student_id)).map(row => ({ row, before: { ...row } }));
+    const dues = state.members.map(row => ({ row, before: row.payment_due_date }));
+    const ids = [];
+    for (const part of state.parts) {
+      const saved = await window.api.payments.add({ student_id: state.student_id, package_id: part.package_id, amount: part.amount,
+        currency: state.currency, date, method, account_id: accountId, note: from === 'register' ? 'تسویه سریع در بستن صندوق' : 'تسویه سریع از فهرست فروش' });
+      if (saved?.id != null) ids.push(saved.id);
+    }
+    await _refreshAfterOpenSale(from);
+    const unlinked = !accountId && (_db.financial_accounts || []).length ? ' (بدون حساب مالی)' : '';
+    _openSaleToast?.remove(); // چند تسویه پشت هم نباید دکمه‌های پایین صفحه را بپوشاند
+    _openSaleToast = _tpShowActionToast(`${amount} با ${method} ثبت شد ✓${unlinked}`, 'بازگردانی', () => _undoOpenSaleReceipts({ ids, reminders, dues, from }));
+  } finally {
+    _openSaleBusy = false;
+  }
+}
+
+// دریافت‌ها حذف می‌شوند و یادآوری‌ای که با همین دریافت بسته یا جلو رفته بود به حال قبل برمی‌گردد.
+async function _undoOpenSaleReceipts({ ids, reminders, dues, from }) {
+  for (const id of ids) await window.api.payments.delete(id);
+  const now = new Date().toISOString();
+  for (const { row, before } of dues) {
+    if (row.payment_due_date === before) continue;
+    Object.assign(row, { payment_due_date: before, updated_at: now });
+    if (!row.invoice_id) _enqueueDurableBusinessDelta('packages', row, 'upsert');
+  }
+  for (const { row, before } of reminders) {
+    if (row.done === before.done && row.due_date_jalali === before.due_date_jalali) continue;
+    Object.assign(row, { done: before.done, due_date_jalali: before.due_date_jalali, notified_levels: before.notified_levels || [], updated_at: now });
+    _enqueueDurableBusinessDelta('reminders', row, 'upsert');
+  }
+  _save(true, { urgent: true });
+  showToast('دریافت برگردانده شد', 'success');
+  await _refreshAfterOpenSale(from);
+}
+
+async function openOpenSaleDue(key) {
+  if (!_canSettleOpenSales()) return;
+  const state = _openSaleState(key);
+  if (!state) return _refreshAfterOpenSale('register');
+  const today = formatJalali(...todayJalali());
+  const [week, month] = [7, 30].map(days => _invoiceDueFromDate(today, days));
+  const choice = await _tpDialog({
+    title: 'نسیه است — سررسید پرداخت',
+    message: `${_openSaleCustomer(state)} · مانده ${fmt(state.need)} ${state.currency}`,
+    buttons: [
+      { label: `۷ روز دیگر (${DateService.disp(week)})`, value: week, primary: true },
+      { label: `۳۰ روز دیگر (${DateService.disp(month)})`, value: month },
+      { label: 'انتخاب تاریخ…', value: 'pick' },
+      { label: 'انصراف', value: 'cancel' },
+    ],
+    extraClass: 'tp-dialog-menu',
+  });
+  if (!choice || choice === 'cancel') return;
+  if (choice !== 'pick') return saveOpenSaleDue(key, choice);
+  openModal('سررسید پرداخت', `<p class="tp-field-hint">${escapeHtml(_openSaleCustomer(state))} · ${escapeHtml(_openSaleTitle(state))}</p>
+    <div class="form-group">${calendarDateFieldHtml('open-sale-due', week, 'سررسید پرداخت', false)}</div>`, [
+    { label: 'ثبت سررسید', cls: 'btn-primary', action: `saveOpenSaleDue('${state.key}')` },
+    { label: 'بازگشت', cls: 'btn-ghost', action: `openDailyRegisterModal('${_dailyRegisterRange}')` },
+  ]);
+  initDatePickers();
+}
+
+async function saveOpenSaleDue(key, date = '') {
+  if (_openSaleBusy || !_canSettleOpenSales()) return;
+  const due = String(date || readCalendarDateField('open-sale-due') || '').trim();
+  _openSaleBusy = true;
+  try {
+    if (!await _openSaleDataReady()) return;
+    const state = _openSaleState(key);
+    if (!state || state.due) {
+      showToast(state ? 'این فروش از قبل سررسید دارد' : 'این فروش دیگر مانده‌ای ندارد', 'info');
+      return await _refreshAfterOpenSale('register', true);
+    }
+    if (!_jalaliKey(due) || _jalaliKey(due) < _jalaliKey(state.date)) return showToast('سررسید باید یک تاریخ معتبر و بعد از تاریخ فروش باشد', 'error');
+    if (state.invoiceId) {
+      // فاکتور قطعی روی سرور قفل است؛ فقط خود سرور می‌تواند سررسیدِ خالی را پر کند.
+      try {
+        await _syncToServer();
+        const result = await _requestInvoiceAction('set-due', { id: state.invoiceId, due_date_jalali: due });
+        await _acceptInvoiceAction(result);
+        for (const row of _openSaleMembers(key)) row.payment_due_date = result.invoice.due_date_jalali;
+        _save(false, { scheduleServerSync: false });
+      } catch (error) {
+        return showToast(error.message === 'offline' ? 'برای ثبت سررسید فاکتور قطعی، اتصال اینترنت لازم است' : _invoiceError(error), 'error');
+      }
+    } else {
+      for (const [i, sale] of state.members.entries()) {
+        if (!(state.states[i]?.left > 0)) continue;
+        await window.api.packages.update({ id: sale.id, total_amount: sale.total_amount, ...(sale.unit_price != null ? { unit_price: sale.unit_price } : {}), payment_due_date: due });
+      }
+    }
+    showToast(`نسیه با سررسید ${DateService.disp(due)} ثبت شد ✓`, 'success');
+    await _refreshAfterOpenSale('register', true);
+  } finally {
+    _openSaleBusy = false;
+  }
+}
+
+async function returnOpenSale(key) {
+  if (!_canSettleOpenSales()) return;
+  const state = _openSaleState(key);
+  if (!state) return _refreshAfterOpenSale('register');
+  let saleId = state.members[0].id;
+  if (!state.invoiceId && state.members.length > 1) {
+    const choice = await _tpDialog({ title: 'کدام قلم مرجوع شده؟', extraClass: 'tp-dialog-menu', buttons: [
+      ...state.members.map(row => ({ label: `${_openSaleItemName(row)} × ${fa(_packageQuantity(row))}`, value: String(row.id) })),
+      { label: 'انصراف', value: 'cancel' }] });
+    if (!choice || choice === 'cancel') return;
+    saleId = Number(choice);
+  }
+  const range = _dailyRegisterRange;
+  window._tpPendingModalBack = { label: 'بازگشت به بستن صندوق', fn: () => openDailyRegisterModal(range) };
+  if (state.invoiceId) await openInvoiceDetail(state.invoiceId);
+  else openSaleReturnModal(saleId);
+}
+
 async function openDailyRegisterModal(range = 'today') {
   if (typeof _teamPerm === 'function' && !_teamPerm('payments') && !_teamPerm('dashboard')) {
     showToast('دسترسی گزارش صندوق ندارید', 'error');
     return;
   }
   _dailyRegisterRange = ['today', 'yesterday', 'week', 'month'].includes(range) ? range : 'today';
-  await _ensureCompleteBusinessParts(['packages', 'payments', 'expenses', 'invoices', 'purchases']);
+  const canSettle = typeof _teamPerm !== 'function' || _teamPerm('payments');
+  await _ensureCompleteBusinessParts(['packages', 'payments', 'expenses', 'invoices', 'purchases', ...(canSettle ? ['students'] : [])]);
   const r = _computeDailyRegisterReport(_dailyRegisterRange);
+  const openSalesHtml = canSettle ? _dailyRegisterOpenHtml(_dailyRegisterOpenSales(_dailyRegisterDatePredicate(_dailyRegisterRange))) : '';
   _dailyRegisterLastReport = r;
   const canSeeProfit = typeof _canViewFinanceMargin === 'function' ? _canViewFinanceMargin() : (typeof _teamCanSeeFinanceAmounts !== 'function' || _teamCanSeeFinanceAmounts());
   const profitCardHtml = canSeeProfit && r.hasProfitData
@@ -4136,7 +4443,7 @@ async function openDailyRegisterModal(range = 'today') {
     : '<div class="tp-field-hint">هنوز فروشی در این بازه ثبت نشده است.</div>';
 
   openModal('🧾 بستن صندوق و گزارش روزانه', `
-    <div class="dreg-top-bar">
+    <div class="dreg-top-bar" id="dreg-report">
       <div class="chip-bar" role="group" aria-label="بازه گزارش صندوق">${chips}</div>
       <span class="dreg-date-badge">${escapeHtml(r.dateSub)}</span>
     </div>
@@ -4147,6 +4454,7 @@ async function openDailyRegisterModal(range = 'today') {
       <div class="dreg-kpi ${r.netRegister >= 0 ? 'is-net' : 'is-red'}"><span>خالص دخل صندوق</span><strong>${fmt(r.netRegister)} <small>${escapeHtml(r.cur)}</small></strong><em>${r.expenseTotal || r.refundTotal ? `پس از کسر ${fmt(r.expenseTotal + r.refundTotal)}` : 'بدون هزینه/استرداد'}</em></div>
       ${profitCardHtml}
     </div>
+    ${openSalesHtml}
     <div class="detail-section">
       <h3>💳 تفکیک روش دریافت</h3>
       <div class="dreg-mix-list">${methodsHtml}</div>
@@ -4188,8 +4496,9 @@ function printDailyRegisterReport() {
 function salesSummaryHtml(tab) {
   if (tab === 'families' || !_teamPerm('payments')) return '';
   const last = window._salesSummary;
+  const active = typeof _salesSummaryActiveTarget === 'function' ? _salesSummaryActiveTarget() : '';
   return `<div class="sales-summary" id="sales-summary" role="group" aria-label="${_invoiceText('خلاصه فروش و دریافت', 'Sales summary')}">${
-    last && last.workspace === window._activeDBKey ? last.html : salesSummaryInnerHtml(null)}</div>`;
+    last && last.workspace === window._activeDBKey && last.active === active ? last.html : salesSummaryInnerHtml(last && last.workspace === window._activeDBKey ? last.figures : null)}</div>`;
 }
 
 // Runs after the list is on screen. No figure is shown until all of its rows are on this device.
@@ -4201,8 +4510,10 @@ async function _fillSalesSummary() {
     const box = document.getElementById('sales-summary');
     if (!box || workspace !== window._activeDBKey) return;
     _fillSaleStates();
-    const html = salesSummaryInnerHtml(salesSummaryFigures());
-    window._salesSummary = { workspace, html };
+    const figures = salesSummaryFigures();
+    const active = typeof _salesSummaryActiveTarget === 'function' ? _salesSummaryActiveTarget() : '';
+    const html = salesSummaryInnerHtml(figures);
+    window._salesSummary = { workspace, active, figures, html };
     if (box.innerHTML !== html) box.innerHTML = html;
   };
   const fresh = () => keys.every(key => _businessPartCompleteAndFresh(key));
@@ -4213,16 +4524,18 @@ async function _fillSalesSummary() {
 }
 
 // «تسویه» or what is left, on each single sale. Filled with the summary, once the receipts are here.
-function saleStateHtml(sale, { left, pending, late }) {
+function saleStateHtml(sale, { left, pending, late, undecided }) {
   const t = _invoiceText;
   if (left <= 0) return `<span class="invoice-state invoice-state-settled">${t('تسویه', 'Paid')}</span>`;
   if (pending >= left) return `<span class="invoice-state invoice-state-cheque">${t('چک در جریان', 'Pending cheque')}</span>`;
-  return `<button type="button" class="sale-receive${late ? ' is-late' : ''}" onclick="openSaleReceipt(${Number(sale.id)})">
-    <span>${t('مانده', 'Left')} ${_moneyLabel(left - pending, sale.currency)}</span><b>${t('دریافت', 'Receive')}</b></button>${pending > 0
+  const key = _teamPerm('payments') ? _openSaleKey(sale) : '';
+  return `${undecided ? `<span class="sale-undecided" title="${t('نه دریافتی دارد، نه چک، نه سررسید', 'No receipt, cheque or due date')}">${t('بلاتکلیف', 'Undecided')}</span> ` : ''}<button type="button" class="sale-receive${late ? ' is-late' : ''}" onclick="openSaleReceipt(${Number(sale.id)})">
+    <span>${t('مانده', 'Left')} ${_moneyLabel(left - pending, sale.currency)}</span><b>${t('دریافت', 'Receive')}</b></button>${key
+      ? ` <button type="button" class="sale-quick-settle" onclick="settleOpenSale('${key}','کارت‌خوان')">${t('✓ تسویه کارت‌خوان', '✓ Paid by POS')}</button>` : ''}${pending > 0
       ? ` <small class="receipt-pending">+ ${t('چک در جریان', 'pending cheque')} ${_moneyLabel(pending, sale.currency)}</small>` : ''}`;
 }
 
-// What is left on a sale: { left, pending cheques, late }. Null when it owes nothing by nature: no
+// What is left on a sale: { left, pending cheques, late, undecided }. Undecided: nothing received, no cheque and no due date. Null when it owes nothing by nature: no
 // price, charged from a later date, or no customer. Each customer is worked out once per currency
 // and kept until the sales or receipts change (_studentRelMaps is rebuilt then), a minute at most.
 function _saleLeft(sale) {
@@ -4242,11 +4555,14 @@ function _saleLeft(sale) {
     const customer = cache.customers.get(String(sale.student_id));
     for (const { p, left } of customer ? _saleBalances(customer, currency) : []) {
       const due = _jalaliKey(_packagePaymentDueDate(p));
-      states.set(String(p.id), { left, pending: 0, late: left > 0 && due > 0 && due < cache.today });
+      states.set(String(p.id), { left, pending: 0, late: left > 0 && due > 0 && due < cache.today,
+        undecided: left > 0 && !due && !p.invoice_id && !p.opening_balance && left >= (Number(p.total_amount) || 0) + (Number(p.initial_cost) || 0) });
     }
     for (const payment of _rowsForStudent('payments', sale.student_id)) {
       const state = states.get(String(payment.package_id ?? ''));
-      if (state && _receiptState(payment) === 'pending' && _moneyCurrency(payment.currency) === currency) state.pending += Number(payment.cheque.amount) || 0;
+      if (!state || _moneyCurrency(payment.currency) !== currency) continue;
+      if (_receiptState(payment) === 'pending') state.pending += Number(payment.cheque.amount) || 0;
+      if (_receiptState(payment) === 'pending' || Number(payment.amount) > 0) state.undecided = false;
     }
     cache.done.set(key, states);
   }
@@ -4257,12 +4573,14 @@ function _saleLeft(sale) {
 const _saleFilters = {
   open: state => state.left > 0,
   overdue: state => state.late && state.left > state.pending,
+  undecided: state => state.undecided,
   settled: state => state.left <= 0,
 };
 function _saleRowMatches(row, filter) {
   const states = (row.invoiceRows || row.saleGroupRows || [row]).map(_saleLeft).filter(Boolean);
   if (!states.length) return false;
-  return filter === 'settled' ? states.every(_saleFilters.settled) : states.some(_saleFilters[filter]);
+  // A basket with a receipt or cheque on any of its lines is not undecided.
+  return filter === 'settled' || filter === 'undecided' ? states.every(_saleFilters[filter]) : states.some(_saleFilters[filter]);
 }
 
 function _setSaleFilter(filter) {
@@ -4276,7 +4594,7 @@ function saleFilterChipsHtml(rows) {
   const active = _saleFilters[window._saleFilter] ? window._saleFilter : 'all';
   const counts = { all: rows.length };
   for (const key of Object.keys(_saleFilters)) counts[key] = rows.filter(row => _saleRowMatches(row, key)).length;
-  const labels = { all: t('همه', 'All'), open: t('تسویه‌نشده', 'Open'), overdue: t('سررسید گذشته', 'Overdue'), settled: t('تسویه', 'Paid') };
+  const labels = { all: t('همه', 'All'), open: t('تسویه‌نشده', 'Open'), undecided: t('بلاتکلیف', 'Undecided'), overdue: t('سررسید گذشته', 'Overdue'), settled: t('تسویه', 'Paid') };
   return Object.keys(labels).filter(key => key === 'all' || key === active || counts[key]).map(key =>
     `<button type="button" class="chip ${key === active ? 'active' : ''}" aria-pressed="${key === active}" onclick="_setSaleFilter('${key}')">${labels[key]} ${fmt(counts[key])}</button>`).join('');
 }
@@ -4319,8 +4637,8 @@ function _fillSaleStates() {
       const combined = {
         left: states.reduce((a, s) => a + (Number(s.left) || 0), 0),
         pending: states.reduce((a, s) => a + (Number(s.pending) || 0), 0),
-        overdue: states.some(s => s.overdue),
-        due: states.find(s => s.overdue)?.due || states.find(s => s.due)?.due || '',
+        late: states.some(s => s.late),
+        undecided: states.every(s => s.undecided),
       };
       const lead = members.find((_, idx) => states[idx]?.left > 0) || members[0];
       put(slot, saleStateHtml(lead, combined));
@@ -4342,13 +4660,11 @@ function openSaleReceipt(id) {
 function openSalesSummary(target) {
   document.querySelectorAll('#tp-page-search input, #content .income-inline-search input').forEach(input => { input.value = ''; });
   if (target === 'debt') {
-    // Other customer filters would leave part of the total out of the list.
-    stuCatFilter = '';
-    stuLevelFilter = '';
-    stuQuietDays = 0;
-    stuChip = 'debt';
-    stuSort = 'debt';
-    _paymentsTab = 'families';
+    // به جای انتقال به مدیریت مالی، همین‌جا فروش‌های تسویه‌نشده نمایش داده می‌شوند.
+    _paymentsTab = 'purchases';
+    _incomeQuickFilters.purchases = null;
+    window._saleFilter = 'open';
+    window._paymentsHistoryView = { ...(window._paymentsHistoryView || {}), studentId: '', range: 'all' };
   } else {
     _paymentsTab = target === 'sales' ? 'purchases' : 'payments';
     _incomeQuickFilters[_paymentsTab] = null;
@@ -9694,10 +10010,12 @@ function _assetStale(asset, today = _todayJalaliStr()) {
   return day === null || _jalaliDayNum(today) - day > NW_STALE_DAYS;
 }
 function _canSeeNetWorth() { return _teamCan('assets') && _canViewFinanceMargin() && _teamCanSeeFinanceAmounts(); }
+function _canSeePersonalAssets() { return typeof _isTeamGuest !== 'function' || !_isTeamGuest(); }
 
 // هیچ پولی دو بار شمرده نمی‌شود: مانده مشتری تا وصول چک کم نمی‌شود، پس چک در جریان از طلب همان مشتری کم و فقط در ردیف چک می‌آید؛
 // چک پرداختی هم به همین شکل از بدهی همان تأمین‌کننده کم می‌شود.
 function _computeNetWorth(scope = 'business', today = _todayJalaliStr()) {
+  if (!_canSeePersonalAssets()) scope = 'business';
   const main = _mainCurrency();
   const auto = scope !== 'personal';
   const add = (map, currency, amount) => {
@@ -9919,10 +10237,13 @@ async function _nwLoad() {
 
 function _paintNetWorth(state = 'fresh') {
   if (currentPage !== 'assets' || !_canSeeNetWorth()) return;
+  const allowPersonal = _canSeePersonalAssets();
+  if (!allowPersonal && _nwView.scope !== 'business') _nwView.scope = 'business';
   const report = _computeNetWorth(_nwView.scope);
   Object.assign(_nwView, { report, workspace: window._activeDBKey, state });
+  const scopes = allowPersonal ? NW_SCOPES : NW_SCOPES.slice(0, 1);
   setContent(`<div class="nw">
-    <div class="nw-top"><div class="payments-segmented" role="group" aria-label="نمای دارایی‌ها">${NW_SCOPES.map(([key, label]) =>
+    <div class="nw-top"><div class="payments-segmented" role="group" aria-label="نمای دارایی‌ها">${scopes.map(([key, label]) =>
       `<button type="button" class="${key === _nwView.scope ? 'active' : ''}" aria-pressed="${key === _nwView.scope}" onclick="setNetWorthScope('${key}')">${label}</button>`).join('')}</div>
       <div class="nw-tools"><button type="button" class="btn btn-ghost btn-sm" onclick="copyNetWorth()">📋 کپی خلاصه</button>
         <button type="button" class="btn btn-ghost btn-sm" onclick="printNetWorth()">🖨️ چاپ / PDF</button></div></div>
@@ -9950,6 +10271,7 @@ async function renderNetWorth() {
 }
 function setNetWorthScope(scope) {
   if (!NW_SCOPES.some(([key]) => key === scope)) return;
+  if (!_canSeePersonalAssets() && scope !== 'business') return;
   _nwView.scope = scope;
   _paintNetWorth(_nwView.state);
 }
@@ -9975,14 +10297,16 @@ function _assetAmountHtml(value, currency) {
 }
 function openAssetForm(id = '') {
   if (!_assetReady()) return;
-  const asset = id ? _assetById(id) : { scope: _nwView.scope === 'personal' ? 'personal' : 'business' };
-  if (!asset) return;
+  const allowPersonal = _canSeePersonalAssets();
+  const asset = id ? _assetById(id) : { scope: allowPersonal && _nwView.scope === 'personal' ? 'personal' : 'business' };
+  if (!asset || (!allowPersonal && _assetScope(asset) === 'personal')) return;
   const currency = _moneyCurrency(asset.currency);
   const options = (list, selected) => list.map(([key, label]) => `<option value="${key}"${key === selected ? ' selected' : ''}>${label}</option>`).join('');
+  const scopeEntries = allowPersonal ? Object.entries(ASSET_SCOPES) : [['business', ASSET_SCOPES.business]];
   openModal(id ? '✏️ ویرایش دارایی' : '💎 افزودن دارایی', `<div class="form-grid">
     <div class="form-group full"><label class="form-label" for="asset-title">نام دارایی *</label><input class="form-input" id="asset-title" maxlength="120" value="${escapeAttr(asset.title || '')}" placeholder="مثلاً: دستگاه قهوه‌ساز"></div>
     <div class="form-group"><label class="form-label" for="asset-category">دسته</label><select class="form-select" id="asset-category">${options(Object.entries(ASSET_CATEGORIES).map(([key, [, label]]) => [key, label]), ASSET_CATEGORIES[asset.category] ? asset.category : id ? 'other' : 'equipment')}</select></div>
-    <div class="form-group"><label class="form-label" for="asset-scope">مربوط به</label><select class="form-select" id="asset-scope">${options(Object.entries(ASSET_SCOPES), _assetScope(asset))}</select></div>
+    <div class="form-group"><label class="form-label" for="asset-scope">مربوط به</label><select class="form-select" id="asset-scope">${options(scopeEntries, _assetScope(asset))}</select></div>
     <div class="form-group"><label class="form-label" for="asset-amount">ارزش تقریبی *</label>${_assetAmountHtml(asset.amount, currency)}</div>
     <div class="form-group"><label class="form-label" for="asset-currency">واحد پول</label><select class="form-select" id="asset-currency" onchange="_assetWords()">${currencyOptions(currency)}</select></div>
     <div class="form-group full">${calendarDateFieldHtml('asset-date', asset.valued_at || '', 'تاریخ ارزیابی')}</div>
@@ -9993,7 +10317,7 @@ function openAssetForm(id = '') {
 }
 function openAssetPrice(id) {
   const asset = _assetById(id);
-  if (!asset || !_assetReady()) return;
+  if (!asset || !_assetReady() || (!_canSeePersonalAssets() && _assetScope(asset) === 'personal')) return;
   const currency = _moneyCurrency(asset.currency);
   openModal('به‌روزرسانی قیمت', `<p class="nw-note">${escapeHtml(asset.title || '')} · ارزش قبلی ${escapeHtml(_nwMoney(asset.amount, currency))}</p><div class="form-grid">
     <div class="form-group"><label class="form-label" for="asset-amount">ارزش امروز (${escapeHtml(currency)}) *</label>${_assetAmountHtml(asset.amount, currency)}</div>
@@ -10024,11 +10348,14 @@ function _storeAsset(row) {
 }
 function saveAsset(id = '', priceOnly = false) {
   if (!_assetReady()) return;
+  const allowPersonal = _canSeePersonalAssets();
   const old = id ? _assetById(id) : null;
   if (id && !old) { closeModal(); showToast('این دارایی روی دستگاه دیگری حذف شده است.', 'error'); return _paintNetWorth(_nwView.state); }
+  if (!allowPersonal && old && _assetScope(old) === 'personal') { closeModal(); return; }
   const value = key => document.getElementById('asset-' + key)?.value || '';
+  const scopeVal = allowPersonal ? value('scope') : 'business';
   const row = _assetRow(old, { amount: _receiptAmountNumber(value('amount')), valued_at: readCalendarDateField('asset-date'),
-    ...(priceOnly ? {} : { title: value('title'), category: value('category'), scope: value('scope'), currency: value('currency'), note: value('note') }) });
+    ...(priceOnly ? {} : { title: value('title'), category: value('category'), scope: scopeVal, currency: value('currency'), note: value('note') }) });
   if (typeof row === 'string') { showToast(row, 'error'); return; }
   _storeAsset(row);
   closeModal();
@@ -10039,7 +10366,7 @@ function saveAsset(id = '', priceOnly = false) {
 }
 async function deleteAsset(id) {
   const asset = _assetById(id);
-  if (!asset || !_assetReady() || !await tpConfirm(`«${asset.title || 'دارایی'}» حذف شود؟`)) return;
+  if (!asset || !_assetReady() || (!_canSeePersonalAssets() && _assetScope(asset) === 'personal') || !await tpConfirm(`«${asset.title || 'دارایی'}» حذف شود؟`)) return;
   return _tpUndoableDelete({ label: 'دارایی حذف شد', collections: ['assets'], refresh: () => _paintNetWorth(_nwView.state), run() {
     _recordDeletedItems('assets', id);
     _db.assets = _db.assets.filter(row => String(row?.id) !== String(id));

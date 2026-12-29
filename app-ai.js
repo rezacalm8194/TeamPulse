@@ -2391,40 +2391,83 @@ function _invoicePhotoDivisor(unit) {
 }
 
 // ── خواندن عکس فیش واریزی در فرم «دریافت جدید» ──
-async function _showReceiptPhotoButton(prefix = 'gp') {
-  const btn = document.getElementById(prefix + '-receipt-photo-btn');
-  if (!btn) return;
+function _savePhotoToDevice(file, namePrefix = 'receipt') {
   try {
-    const response = await _apiFetch('/api/ai/status');
-    if (!response.ok || !btn.isConnected) return;
-    const status = await response.json();
-    if (btn.isConnected && status.image === true) btn.hidden = false;
+    if (!file) return;
+    const ext = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg';
+    const d = new Date();
+    const pad = n => String(n).padStart(2, '0');
+    const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+    const url = URL.createObjectURL(file);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${namePrefix}-${stamp}.${ext}`;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 1500);
   } catch (_) {}
 }
 
-async function pickReceiptPhotoForModal(prefix = 'gp') {
+async function _showReceiptPhotoButton(prefix = 'gp') {
+  const menu = document.getElementById(prefix + '-receipt-photo-menu');
   const btn = document.getElementById(prefix + '-receipt-photo-btn');
-  if (!btn || btn.disabled) return;
+  const target = menu || btn;
+  if (!target) return;
   try {
-    const [file] = await _choosePhotos(false);
+    const response = await _apiFetch('/api/ai/status');
+    if (!response.ok || !target.isConnected) return;
+    const status = await response.json();
+    if (target.isConnected && status.image === true) {
+      target.hidden = false;
+      const overlay = target.closest('.modal-overlay');
+      if (overlay && !overlay.dataset.receiptPasteBound) {
+        overlay.dataset.receiptPasteBound = '1';
+        overlay.addEventListener('paste', event => {
+          if (!target.isConnected || target.hidden) return;
+          const file = [...(event.clipboardData?.files || [])].find(f => !f.type || f.type.startsWith('image/'));
+          if (!file) return;
+          const text = event.clipboardData.getData('text/plain').trim();
+          if (text && text !== file.name) return;
+          event.preventDefault();
+          void _readReceiptPhotoFileForModal(prefix, file, false);
+        });
+      }
+    }
+  } catch (_) {}
+}
+
+async function pickReceiptPhotoForModal(prefix = 'gp', camera = false) {
+  document.getElementById(prefix + '-receipt-photo-menu')?.removeAttribute?.('open');
+  const btn = document.getElementById(prefix + '-receipt-photo-btn');
+  if (!btn || btn.dataset.busy === '1') return;
+  try {
+    const [file] = await _choosePhotos(false, !!camera);
     if (!file || !btn.isConnected) return;
-    if (!(await _aiConsent()) || !btn.isConnected) return;
-    const prevText = btn.textContent;
-    btn.disabled = true;
-    btn.textContent = '⏳ در حال خواندن فیش…';
+    await _readReceiptPhotoFileForModal(prefix, file, !!camera);
+  } catch (err) {
+    showToast(err?.message || 'عکس فیش انتخاب نشد.', 'error');
+  }
+}
+
+async function _readReceiptPhotoFileForModal(prefix, file, saveToDevice = false) {
+  const btn = document.getElementById(prefix + '-receipt-photo-btn');
+  if (!btn || btn.dataset.busy === '1') return;
+  if (!(await _aiConsent()) || !btn.isConnected) return;
+  if (saveToDevice) _savePhotoToDevice(file, 'receipt');
+  const prevText = btn.textContent;
+  btn.dataset.busy = '1';
+  btn.textContent = '⏳ در حال خواندن فیش…';
+  try {
     let image;
     try {
       image = await _shrinkPhoto(file);
     } catch (err) {
       showToast(err?.message || AI_ERRORS.invalid_image, 'error');
       return;
-    } finally {
-      if (!image && btn.isConnected) { btn.disabled = false; btn.textContent = prevText; }
     }
     const { ok, status, body } = await _aiJob('/receipt-photo', { image, currency: _mainCurrency() }, () => btn.isConnected);
     if (!btn.isConnected) return;
-    btn.disabled = false;
-    btn.textContent = prevText;
     const receipt = body?.receipt;
     if (!ok || !receipt) {
       showToast(_invoicePhotoErrorText(body, status), 'error');
@@ -2468,10 +2511,12 @@ async function pickReceiptPhotoForModal(prefix = 'gp') {
     }
     if (typeof _updateReceiptAmountPreview === 'function') _updateReceiptAmountPreview(prefix);
     const warn = receipt.amount_unit === 'unknown' ? ' (واحد ریال/تومان را بررسی کن)' : '';
-    showToast(`اطلاعات فیش در فرم پر شد${warn} — بررسی کن و ثبت بزن.`, 'info');
+    const savedNote = saveToDevice ? ' · عکس در دستگاه ذخیره شد' : '';
+    showToast(`اطلاعات فیش در فرم پر شد${warn}${savedNote} — بررسی کن و ثبت بزن.`, 'info');
   } catch (err) {
-    if (btn?.isConnected) { btn.disabled = false; btn.textContent = '📷 از عکس فیش'; }
     showToast(err?.message || 'عکس فیش خوانده نشد.', 'error');
+  } finally {
+    if (btn?.isConnected) { delete btn.dataset.busy; btn.textContent = prevText; }
   }
 }
 
