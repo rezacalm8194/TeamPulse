@@ -63,15 +63,29 @@ async function openEditPackage(id) {
   const left = state ? Math.max(0, Number(state.left) || 0) : null;
   const pending = state ? Math.max(0, Number(state.pending) || 0) : 0;
   const paid = left != null ? Math.max(0, gross - left) : null;
+  const linkedPayments = (_db?.payments || [])
+    .filter(pay => pay && !pay.deleted_at && !pay.voided && Number(pay.package_id) === Number(p.id) && Number(pay.amount) > 0 && (!pay.cheque || Number(pay.cheque.status) === 1))
+    .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+  const lastPay = linkedPayments[0] || null;
+  const settledDateText = lastPay?.date ? (typeof DateService !== 'undefined' && DateService.disp ? DateService.disp(lastPay.date) : faDigits(lastPay.date)) : '';
+  const canEditPay = !!lastPay && (typeof _teamPerm !== 'function' || _teamPerm('payments'));
+  const editPayBtn = canEditPay
+    ? `<button type="button" class="btn btn-ghost btn-sm ep-edit-pay-btn" onclick="openEditPayment(${Number(lastPay.id)})">✏️ ویرایش تاریخ دریافت</button>`
+    : '';
   const statusBarHtml = state
     ? `<div class="form-group full cheque-sale-breakdown">
         <span>جمع فروش: <strong>${_moneyLabel(gross, cur)}</strong></span>
         ${paid > 0 ? `<span class="is-cash">دریافت‌شده: <strong>${_moneyLabel(paid, cur)}</strong></span>` : ''}
         ${pending > 0 ? `<span>چک در جریان: <strong>${_moneyLabel(pending, cur)}</strong></span>` : ''}
         ${left > 0
-          ? `<span class="is-left">مانده: <strong>${_moneyLabel(left, cur)}</strong></span>`
-          : `<span class="is-cash"><strong>✓ تسویه‌شده</strong></span>`}
+          ? `<span class="is-left">مانده: <strong>${_moneyLabel(left, cur)}</strong></span>${settledDateText ? `<span>آخرین دریافت: <strong>${escapeHtml(settledDateText)}</strong></span>` : ''}`
+          : `<span class="is-cash"><strong>✓ تسویه‌شده${settledDateText ? ` در ${escapeHtml(settledDateText)}` : ''}</strong></span>`}
+        ${editPayBtn}
       </div>` : '';
+  const isSettledWithoutDue = left === 0 && !p.payment_due_date && !p.defer_until_due && !Number(p.repeat_months);
+  const dueFieldHtml = `<div class="form-group${isSettledWithoutDue ? ' full' : ''}">
+        ${calendarDateFieldHtml('ep-payment-due', p.payment_due_date || '', 'سررسید پرداخت', false)}
+      </div>`;
   const hasAdvanced = !!(p.staff_id || Number(p.initial_cost) > 0 || Number(p.repeat_months) > 0 || p.defer_until_due || String(p.public_note || '').trim() || String(p.note || '').trim());
   const canPay = left > 0 && (typeof _teamPerm !== 'function' || _teamPerm('payments'));
   openModal(`✏️ ویرایش فروش — ${escapeHtml(p.name)} ${escapeHtml(p.lname)}`, `
@@ -92,15 +106,14 @@ async function openEditPackage(id) {
           <select class="form-select tp-currency-compact" id="ep-currency" aria-label="واحد پول">${currencyOptions(cur)}</select>
         </div>
       </div>
-      <div class="form-group">
+      <div class="form-group${isSettledWithoutDue ? ' full' : ''}">
         ${calendarDateFieldHtml('ep-start', p.start_date||'', 'تاریخ فروش')}
       </div>
-      <div class="form-group">
-        ${calendarDateFieldHtml('ep-payment-due', p.payment_due_date || '', 'سررسید پرداخت', false)}
-      </div>
+      ${isSettledWithoutDue ? '' : dueFieldHtml}
       <details class="form-group full np-adv-fields" ${hasAdvanced ? 'open' : ''}>
-        <summary class="np-adv-summary">گزینه‌های بیشتر و یادداشت‌ها (مجری، تکرار، بدهی قبلی، یادداشت)</summary>
+        <summary class="np-adv-summary">گزینه‌های بیشتر و یادداشت‌ها (مجری، تکرار، بدهی قبلی، یادداشت${isSettledWithoutDue ? '، سررسید' : ''})</summary>
         <div class="form-grid np-adv-grid">
+          ${isSettledWithoutDue ? dueFieldHtml : ''}
           <div class="form-group">
             <label class="form-label" for="ep-staff">مجری خدمت / پرسنل</label>
             <select class="form-select" id="ep-staff">${purchaseStaffOptionsHtml(p.type_id, p.staff_id || '')}</select>
