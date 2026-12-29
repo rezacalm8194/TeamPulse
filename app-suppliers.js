@@ -2444,7 +2444,7 @@ function _refreshSupplierPurchaseItems() {
     }
     const last = own.get(String(type.id)) || any.get(String(type.id));
     // Fill the price only while it is empty or still the one filled here.
-    if (!Number(price.value) || price.value === price.dataset.autoPrice) {
+    if (!row.dataset.photo && (!Number(price.value) || price.value === price.dataset.autoPrice)) {
       price.value = last ? String(last.price) : '';
       price.dataset.autoPrice = price.value;
       price.dispatchEvent(new Event('input'));
@@ -2458,6 +2458,34 @@ function _refreshSupplierPurchaseItems() {
       sale && Number(price.value) > sale ? '⚠️ ' + t('خرید گران‌تر از قیمت فروش', 'Costs more than its sale price') : '',
     ].filter(Boolean).join(' · ');
   });
+}
+
+// ردیف خوانده‌شده از عکس که باید با کاغذ مقایسه شود. اینجاست تا پیش‌نویس برگشته هم بدون app-ai.js علامت داشته باشد.
+function _markPurchasePhotoRow(row, texts) {
+  row.classList.add('sp-photo-check');
+  const note = document.createElement('div');
+  note.className = 'invoice-photo-note';
+  note.innerHTML = `<span>⚠ ${texts.map(text => `<span>${escapeHtml(text)}</span>`).join(' ')}</span>
+    <button type="button" class="btn btn-ghost btn-sm" onclick="confirmPurchasePhotoRow(this)">درست است</button>`;
+  row.prepend(note);
+}
+function confirmPurchasePhotoRow(button) {
+  const row = button.closest('.sp-item-row');
+  const missing = !row.querySelector('[data-invoice-lookup]').value.trim() ? row.querySelector('[data-invoice-lookup]')
+    : !(Number(row.querySelector('.sp-item-qty').value) > 0) ? row.querySelector('.sp-item-qty')
+      : row.querySelector('.sp-item-price').value === '' ? row.querySelector('.sp-item-price') : null;
+  if (missing) { showToast('اول نام، تعداد و قیمت این ردیف را کامل کن', 'warning'); missing.focus(); return; }
+  row.classList.remove('sp-photo-check');
+  row.querySelector('.invoice-photo-note').remove();
+  if (typeof _renderPurchasePhotoPanel === 'function') _renderPurchasePhotoPanel();
+}
+// دکمه فقط وقتی دیده می‌شود که مدیر سایت برای «خواندن عکس» مدلی روشن کرده باشد.
+async function _showPurchasePhotoButton() {
+  const box = document.getElementById('sp-photo');
+  try {
+    const response = await _apiFetch('/api/ai/status');
+    if (response.ok && (await response.json()).image === true && box?.isConnected) box.hidden = false;
+  } catch (_) { /* بدون هوش مصنوعی هم فرم کامل کار می‌کند */ }
 }
 
 function _onSupplierPurchaseProduct(input, explicit) {
@@ -2509,6 +2537,7 @@ function _removeSupplierPurchaseItemRow(idx) {
   if (row) row.remove();
   [...document.querySelectorAll('#sp-items .sp-item-row')].forEach((el, i) => { el.dataset.spItem = String(i); });
   _recalcSupplierPurchaseTotal();
+  if (typeof _renderPurchasePhotoPanel === 'function') _renderPurchasePhotoPanel();
 }
 
 function onSupplierPurchaseSupplierChange() {
@@ -2520,6 +2549,7 @@ function onSupplierPurchaseSupplierChange() {
     dueEl.value = _dueDateFromPaymentTerms(supplier.payment_terms, dateVal) || '';
   }
   _refreshSupplierPurchaseItems();
+  if (typeof _renderPurchasePhotoPanel === 'function') _renderPurchasePhotoPanel();
 }
 
 function _supplierPurchaseOptionsForPayment(supplierId, selectedPurchaseId) {
@@ -2572,7 +2602,9 @@ function _capturePurDraft() {
       const input = row.querySelector('[data-invoice-lookup]');
       const price = row.querySelector('.sp-item-price');
       return { type_id: input.dataset.selected || '', text: input.value, qty: row.querySelector('.sp-item-qty').value, price: price.value,
-        auto: price.dataset.autoPrice ?? null, savedType: row.dataset.type, savedName: row.dataset.name, savedUnit: row.dataset.unit };
+        auto: price.dataset.autoPrice ?? null, savedType: row.dataset.type, savedName: row.dataset.name, savedUnit: row.dataset.unit,
+        // ردیف عکس که هنوز «درست است» نخورده، بعد از برگشت هم باید تأیید بخواهد
+        ...(row.dataset.photo ? { photo: true, check: [...row.querySelectorAll('.invoice-photo-note span span')].map(span => span.textContent) } : {}) };
     }),
   };
 }
@@ -2640,6 +2672,7 @@ function _applyPurDraft(overlay, saved) {
   const set = (id, value) => { const field = document.getElementById(id); if (field && value != null) field.value = value; };
   const supplier = document.getElementById('sp-supplier');
   if ([...supplier.options].some(option => option.value === data.supplier)) supplier.value = data.supplier;
+  supplier.dataset.chosen = '1';
   writeCalendarDateField('sp-date', data.date);
   for (const [id, key] of [['sp-due', 'due'], ['sp-invoice', 'invoice'], ['sp-note', 'note'], ['sp-voice-text', 'voiceText']]) set(id, data[key]);
   const pay = document.getElementById('sp-pay-now');
@@ -2653,6 +2686,8 @@ function _applyPurDraft(overlay, saved) {
     rows[i].querySelector('[data-invoice-lookup]').value = item.text;
     rows[i].querySelector('.sp-item-qty').value = item.qty;
     rows[i].querySelector('.sp-item-price').value = item.price;
+    if (item.photo) rows[i].dataset.photo = '1';
+    if (item.check?.length) _markPurchasePhotoRow(rows[i], item.check);
   });
   _refreshSupplierPurchaseItems();
   // قیمت همان عددی می‌ماند که کاربر دیده؛ ولی قیمت خودکار با عوض کردن کالا دوباره به‌روز می‌شود
@@ -2838,6 +2873,7 @@ async function openSupplierPurchaseModal(supplierId, purchaseId, preset = null) 
 
   openModal(editing ? '✏️ ویرایش خرید از تامین‌کننده' : '🛍 خرید از تامین‌کننده', `
     <div class="form-grid purchase-compact">
+      ${editing ? '' : `<div class="form-group full" id="sp-photo" hidden><button type="button" class="btn btn-ghost btn-sm" onclick="pickInvoicePhoto('purchase')">📷 ورود از عکس فاکتور</button></div>`}
       ${spVoiceHtml}
       <div class="form-group full">
         <label class="form-label">تامین‌کننده *</label>
@@ -2889,6 +2925,11 @@ async function openSupplierPurchaseModal(supplierId, purchaseId, preset = null) 
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
   ]);
   initDatePickers();
+  const supplierSelect = document.getElementById('sp-supplier');
+  // بدون انتخاب کاربر، فرم نفر اول فهرست را نشان می‌دهد؛ فقط در آن حالت فروشنده عکس خودکار انتخاب می‌شود.
+  if (supplierId) supplierSelect.dataset.chosen = '1';
+  supplierSelect.addEventListener('change', () => { supplierSelect.dataset.chosen = '1'; });
+  if (!editing) void _showPurchasePhotoButton();
   const box = document.getElementById('sp-items');
   _bindInvoiceLookups(box);
   // Also runs after free typing and after an exact name links itself.
@@ -3129,6 +3170,11 @@ async function saveSupplierPurchase(purchaseId) {
   }
   const dateJalali = readCalendarDateField('sp-date');
   if (!dateJalali) { showToast('تاریخ خرید را وارد کنید', 'error'); return; }
+  const unchecked = document.querySelector('#sp-items .sp-photo-check');
+  if (unchecked) {
+    unchecked.scrollIntoView({ block: 'center' });
+    showToast('اول ردیف‌های علامت‌دار عکس را با کاغذ مقایسه کن و «درست است» را بزن', 'warning'); return;
+  }
   const items = _readSupplierPurchaseItems();
   const totalManual = +(document.getElementById('sp-total')?.value || 0);
   const draft = { items, total_amount: totalManual };
