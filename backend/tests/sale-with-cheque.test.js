@@ -30,7 +30,7 @@ function saleForm({ services, cash = '', initial = '', date = '1405/10/03', stud
   const fields = { 'np-student-id': student, 'np-current': cash, 'np-initial': initial, 'np-pay-currency': 'تومان' };
   let id = 40;
   const ctx = vm.createContext({
-    ...base(), log, currentPage: page, _paymentsTab: 'purchases', _studentsTab: 'students', allStudents: [],
+    ...base(), log, currentPage: page, _paymentsTab: 'purchases', _studentsTab: 'students', allStudents: [], _db: { students: [{ id: 7, name: 'سارا', lname: 'نمونه' }] },
     document: { getElementById: key => key in fields ? { value: fields[key], focus() {} } : null },
     window: { api: {
       packages: { add: async row => { if (fail) throw new Error(fail); log.push(['sale', row.total_amount, row.current_payment]); return { ok: true, id: ++id }; } },
@@ -45,7 +45,7 @@ function saleForm({ services, cash = '', initial = '', date = '1405/10/03', stud
     renderPage: async () => log.push(['render', 'page']),
     openGeneralPaymentModal: async (...args) => log.push(['cheque', ...plain(args)]),
   });
-  load(ctx, app, ['_splitPurchasePayments', '_saleChequePrefill', 'saveNewPurchase']);
+  load(ctx, app, ['_splitPurchasePayments', '_saleChequePrefill', '_isWalkInStudent', '_isAnonymousStudent', 'saveNewPurchase']);
   const cheque = () => log.find(row => row[0] === 'cheque');
   return { ctx, log, cheque };
 }

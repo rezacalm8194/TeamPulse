@@ -1085,6 +1085,9 @@ function _cashForecast(days = 30, { excludeExpenseId, draftCheque, draftPurchase
       }
     }
   }
+  for (const row of _db.packages || []) { // مرجوعیِ کم‌شده از مانده، دیگر دریافتنی نیست
+    if (row?.sale_return && isMain(row) && Number(row.invoice_credit) > 0) addCredit(settledByInvoice, String(row.invoice_id), Number(row.invoice_credit));
+  }
   const reservedByCustomer = new Map();
   const splitReservedByCustomer = new Map();
   const receiptCustomerByPackage = new Map();
@@ -1991,12 +1994,16 @@ function _computeProfitLossReport(period = 'this_month', {
     const d = pkg.start_date || pkg.date_jalali || '';
     if (!_plInPeriod(d, period, refMonth)) continue;
     const gross = Number(pkg.total_amount || 0) + Number(pkg.initial_cost || 0);
-    if (gross > 0) { bookedSales += gross; salesCount++; }
+    if (pkg.sale_return) bookedSales += gross; // مرجوعی منفی است
+    else if (gross > 0) { bookedSales += gross; salesCount++; }
   }
 
   // ۲. درآمد نقدی دریافت‌شده (فقط دریافت‌های وصول‌شده؛ چک‌های در جریان/برگشتی حذف می‌شوند)
-  let cashReceived = 0;
+  // دریافت منفی یعنی پولی که به مشتری پس داده شده؛ تعداد و مبلغش جدا می‌ماند و از دریافت نقدی کم می‌شود.
+  let grossReceived = 0;
   let receiptsCount = 0;
+  let refunds = 0;
+  let refundsCount = 0;
   for (let i = 0; i < payments.length; i++) {
     const p = payments[i];
     if (!p || !isMainCur(p.currency)) continue;
@@ -2004,8 +2011,10 @@ function _computeProfitLossReport(period = 'this_month', {
     const d = p.date_jalali || p.date || '';
     if (!_plInPeriod(d, period, refMonth)) continue;
     const amt = Number(p.amount || 0);
-    if (amt > 0) { cashReceived += amt; receiptsCount++; }
+    if (amt > 0) { grossReceived += amt; receiptsCount++; }
+    else if (amt < 0) { refunds -= amt; refundsCount++; }
   }
+  const cashReceived = grossReceived - refunds;
 
   // ۳. هزینه‌ها به تفکیک حقوق، عملیاتی (به تفکیک دسته) و تعدیل مغایرت
   let payrollExpenses = 0;
@@ -2043,13 +2052,16 @@ function _computeProfitLossReport(period = 'this_month', {
   const accrualNetProfit = bookedSales - totalExpenses;
   const cashMargin = cashReceived > 0 ? Math.round((cashNetProfit / cashReceived) * 100) : 0;
   const accrualMargin = bookedSales > 0 ? Math.round((accrualNetProfit / bookedSales) * 100) : 0;
-  const collectionRate = bookedSales > 0 ? Math.round((cashReceived / bookedSales) * 100) : 0;
+  const collectionRate = bookedSales > 0 ? Math.max(0, Math.round((cashReceived / bookedSales) * 100)) : 0;
 
   return {
     period,
     periodLabel: _plPeriodLabel(period, refMonth),
     bookedSales,
     salesCount,
+    grossReceived,
+    refunds,
+    refundsCount,
     cashReceived,
     receiptsCount,
     collectionRate,
@@ -2065,6 +2077,8 @@ function _computeProfitLossReport(period = 'this_month', {
     accrualMargin,
   };
 }
+
+const _plMoney = value => `${value < 0 ? '−' : ''}${fmt(Math.abs(value))}`;
 
 function openProfitLossReport(period = null) {
   const p = period || window._plPeriod || 'this_month';
@@ -2089,7 +2103,8 @@ function openProfitLossReport(period = null) {
       <div class="pl-summary-grid">
         <div class="pl-kpi is-green">
           <span>درآمد نقدی (${fa(rep.receiptsCount)} دریافت)</span>
-          <strong>${fmt(rep.cashReceived)} <small>${cur}</small></strong>
+          <strong>${_plMoney(rep.cashReceived)} <small>${cur}</small></strong>
+          ${rep.refunds > 0 ? `<small>پس از کسر ${fmt(rep.refunds)} عودت وجه</small>` : ''}
           <small>فروش ثبت‌شده: ${fmt(rep.bookedSales)} ${cur}${rep.bookedSales > 0 ? ` · وصولی ${fa(rep.collectionRate)}٪` : ''}</small>
         </div>
         <div class="pl-kpi is-red">
@@ -2106,7 +2121,9 @@ function openProfitLossReport(period = null) {
 
       <div class="pl-section">
         <div class="pl-section-title">۱) درآمدها — ${escapeHtml(rep.periodLabel)}</div>
-        <div class="pl-row"><span>درآمد نقدی دریافت‌شده (وصولی واقعی)</span><b class="is-green">${fmt(rep.cashReceived)} ${cur}</b></div>
+        ${rep.refunds > 0 ? `<div class="pl-row"><span>دریافت از مشتری</span><b>${fmt(rep.grossReceived)} ${cur}</b></div>
+        <div class="pl-row"><span>عودت وجه به مشتری (${fa(rep.refundsCount)} مورد)</span><b class="is-red">−${fmt(rep.refunds)} ${cur}</b></div>` : ''}
+        <div class="pl-row"><span>درآمد نقدی دریافت‌شده (وصولی واقعی)</span><b class="${rep.cashReceived < 0 ? 'is-red' : 'is-green'}">${_plMoney(rep.cashReceived)} ${cur}</b></div>
         <div class="pl-row"><span>فروش ثبت‌شده (فاکتور و پکیج)</span><b>${fmt(rep.bookedSales)} ${cur}</b></div>
       </div>
 
@@ -2159,7 +2176,9 @@ function printProfitLossReport() {
     <table>
       <thead><tr><th>شرح ردیف</th><th>توضیح / سهم</th><th style="text-align:left">مبلغ</th></tr></thead>
       <tbody>
-        <tr><td>درآمد نقدی دریافت‌شده (وصولی واقعی)</td><td>${fa(rep.receiptsCount)} دریافت</td><td style="text-align:left" class="pos">${fmt(rep.cashReceived)} ${cur}</td></tr>
+        ${rep.refunds > 0 ? `<tr><td>دریافت از مشتری</td><td>${fa(rep.receiptsCount)} دریافت</td><td style="text-align:left">${fmt(rep.grossReceived)} ${cur}</td></tr>
+        <tr><td>عودت وجه به مشتری</td><td>${fa(rep.refundsCount)} مورد</td><td style="text-align:left" class="neg">−${fmt(rep.refunds)} ${cur}</td></tr>` : ''}
+        <tr><td>درآمد نقدی دریافت‌شده (وصولی واقعی)</td><td>${rep.refunds > 0 ? 'پس از عودت وجه' : `${fa(rep.receiptsCount)} دریافت`}</td><td style="text-align:left" class="${rep.cashReceived < 0 ? 'neg' : 'pos'}">${_plMoney(rep.cashReceived)} ${cur}</td></tr>
         <tr><td>فروش ثبت‌شده (فاکتور و پکیج)</td><td>${fa(rep.salesCount)} فروش · وصولی ${fa(rep.collectionRate)}٪</td><td style="text-align:left">${fmt(rep.bookedSales)} ${cur}</td></tr>
         <tr><td>حقوق و دستمزد پرسنل</td><td>${rep.totalExpenses > 0 ? fa(Math.round((rep.payrollExpenses / rep.totalExpenses) * 100)) + '٪' : '—'}</td><td style="text-align:left" class="neg">${fmt(rep.payrollExpenses)} ${cur}</td></tr>
         ${opsRows}
@@ -2177,7 +2196,9 @@ function exportProfitLossCsv() {
   const rep = window._lastProfitLossReport || _computeProfitLossReport(window._plPeriod || 'this_month');
   const rows = [
     ['بخش', 'شرح', 'تعداد / سهم', 'مبلغ'],
-    ['درآمد', 'درآمد نقدی دریافت‌شده', `${rep.receiptsCount} دریافت`, rep.cashReceived],
+    ...(rep.refunds > 0 ? [['درآمد', 'دریافت از مشتری', `${rep.receiptsCount} دریافت`, rep.grossReceived],
+      ['درآمد', 'عودت وجه به مشتری', `${rep.refundsCount} مورد`, -rep.refunds]] : []),
+    ['درآمد', 'درآمد نقدی دریافت‌شده', rep.refunds > 0 ? 'پس از عودت وجه' : `${rep.receiptsCount} دریافت`, rep.cashReceived],
     ['درآمد', 'فروش ثبت‌شده', `${rep.salesCount} فروش`, rep.bookedSales],
     ['هزینه', 'حقوق و دستمزد پرسنل', rep.totalExpenses > 0 ? `${Math.round((rep.payrollExpenses / rep.totalExpenses) * 100)}%` : '0%', rep.payrollExpenses],
     ...rep.operatingBreakdown.map(r => ['هزینه عملیاتی', r.category, `${r.share}%`, r.amount]),
@@ -2297,7 +2318,7 @@ function _rpSalesLines(has) {
     if (!p || !_rpMain(p)) continue;
     const date = p.start_date || p.date_jalali || '';
     const gross = Number(p.total_amount || 0) + Number(p.initial_cost || 0);
-    if (!(gross > 0) || !has(date)) continue;
+    if (!(gross > 0 || p.sale_return) || !has(date)) continue;
     const prior = p.opening_balance ? gross : Math.max(0, Number(p.initial_cost || 0));
     const pt = _resolvePackageType(p.type_id);
     const item = pt?.label || (p.invoice_id && p.type_label) || 'بدون نام کالا';
@@ -2305,8 +2326,8 @@ function _rpSalesLines(has) {
     const inv = p.invoice_id ? invById.get(String(p.invoice_id)) : null;
     const profileId = inv?.profile_id && inv.profile_id !== 'default' ? String(inv.profile_id) : (p.invoice_id ? 'default' : 'single');
     const profileLabel = inv?.profile_label || (p.invoice_id ? 'فاکتور پیش‌فرض' : 'فروش تکی');
-    const base = { date, item, pt, customer, customerId: p.student_id, profileId, profileLabel };
-    if (gross - prior > 0) lines.push({ ...base, itemKey: pt ? `t${pt.id}` : `n${item}`, amount: gross - prior, qty: _packageQuantity(p) });
+    const base = { date, item, pt, customer, customerId: p.student_id, profileId, profileLabel, ...(p.sale_return ? { back: true } : {}) };
+    if (gross - prior > 0 || p.sale_return) lines.push({ ...base, itemKey: pt ? `t${pt.id}` : `n${item}`, amount: gross - prior, qty: _packageQuantity(p) });
     if (prior > 0) lines.push({ ...base, item: RP_PRIOR, amount: prior, qty: 0, prior: true });
   }
   return lines;
@@ -2319,9 +2340,9 @@ function _rpSales(range) {
   const byItem = _rp.salesBy !== 'customer';
   const total = sum(lines), prior = sum(every) - total;
   const groups = _rpGroups(lines.map(l => byItem
-    ? { ...l, key: l.itemKey, group: l.item, text: l.customer }
-    : { ...l, key: String(l.customerId ?? ''), group: l.customer, studentId: l.customerId, text: l.item }))
-    .map(g => ({ ...g, meta: `${fa(g.lines.length)} فروش${byItem && g.qty !== g.lines.length ? ` · تعداد ${fa(g.qty)}` : ''} · ${fa(total ? Math.round(g.amount / total * 100) : 0)}٪` }));
+    ? { ...l, key: l.itemKey, group: l.item, text: l.back ? `${l.customer} · مرجوعی` : l.customer }
+    : { ...l, key: String(l.customerId ?? ''), group: l.customer, studentId: l.customerId, text: l.back ? `${l.item} · مرجوعی` : l.item }))
+    .map(g => ({ ...g, meta: `${fa(g.lines.filter(l => !l.back).length)} فروش${byItem && g.qty !== g.lines.length ? ` · تعداد ${fa(g.qty)}` : ''} · ${fa(total ? Math.round(g.amount / total * 100) : 0)}٪` }));
   const sections = [{ title: byItem ? 'بر اساس کالا و خدمت' : 'بر اساس مشتری', groups }];
   if (lines.some(l => l.profileId && l.profileId !== 'default' && l.profileId !== 'single')) {
     const profileGroups = _rpGroups(lines.map(l => ({
@@ -2329,7 +2350,7 @@ function _rpSales(range) {
     }))).map(g => ({ ...g, meta: `${fa(g.lines.length)} فروش · ${fa(total ? Math.round(g.amount / total * 100) : 0)}٪` }));
     sections.push({ title: 'بر اساس پروفایل فاکتور', groups: profileGroups });
   }
-  return { id: 'sales', icon: '🛒', title: 'فروش', scope: range.label, value: total, tone: 'is-accent', sub: lines.length ? `${fa(lines.length)} فروش` : 'در این بازه فروشی ثبت نشده',
+  return { id: 'sales', icon: '🛒', title: 'فروش', scope: range.label, value: total, tone: 'is-accent', sub: lines.length ? `${fa(lines.filter(l => !l.back).length)} فروش` : 'در این بازه فروشی ثبت نشده',
     previous: range.before ? sum(_rpSalesLines(range.before).filter(l => !l.prior)) : null,
     notes: [prior ? `${RP_PRIOR} (${fmt(prior)}) فروش این دوره نیست و جدا مانده؛ در «سود و زیان» داخل «فروش ثبت‌شده» حساب می‌شود.` : ''],
     switcher: true, sections };
@@ -2337,13 +2358,19 @@ function _rpSales(range) {
 
 function _rpCashLines(has) {
   const people = new Map((_db.students || []).map(s => [String(s.id), s]));
-  const inside = (_db.payments || []).filter(p => p && _rpMain(p) && !(p.cheque && Number(p.cheque.status) !== 1) && Number(p.amount) > 0 && has(p.date_jalali || p.date || ''))
+  const settled = (_db.payments || []).filter(p => p && _rpMain(p) && !(p.cheque && Number(p.cheque.status) !== 1) && has(p.date_jalali || p.date || ''));
+  const inside = settled.filter(p => Number(p.amount) > 0)
     .map(p => ({ key: String(p.student_id ?? ''), group: _rpName(people.get(String(p.student_id))) || 'بدون مشتری', studentId: p.student_id,
       date: p.date_jalali || p.date || '', amount: Number(p.amount), text: p.note || 'دریافت', accountId: String(p.account_id || '') }));
   const outside = (_db.expenses || []).filter(e => e && _rpMain(e) && Number(e.amount) > 0 && has(e.date_jalali || '')).map(e => {
     const group = e.source === 'staff_payment' || e.category === 'حقوق و دستمزد' ? 'حقوق و دستمزد' : e.source === 'reconcile' ? 'تعدیل مغایرت حساب' : String(e.category || '').trim() || 'سایر';
     return { key: group, group, date: e.date_jalali || '', amount: Number(e.amount), text: e.title || e.description || e.note || group, accountId: String(e.account_id || '') };
   });
+  // دریافت منفی = پولی که به مشتری پس داده شده؛ مثل بستن صندوق و سود و زیان، پول خارج‌شده است.
+  for (const p of settled.filter(p => Number(p.amount) < 0)) {
+    outside.push({ key: 'عودت وجه به مشتری', group: 'عودت وجه به مشتری', refund: true, date: p.date_jalali || p.date || '', amount: -Number(p.amount),
+      text: [_rpName(people.get(String(p.student_id))), p.note].filter(Boolean).join(' · ') || 'عودت وجه', accountId: String(p.account_id || '') });
+  }
   return { inside, outside };
 }
 
@@ -2426,7 +2453,7 @@ function _rpProfit(range) {
       if (!unit) { unpriced.push({ ...base, text: l.customer }); continue; }
       if (unit.later) later++;
       const cost = Math.round(unit.price * l.qty);
-      priced.push({ ...base, cost, amount: l.amount - cost, text: `${l.customer} · فروش ${fmt(l.amount)} · خرید ${fmt(cost)}` });
+      priced.push({ ...base, cost, amount: l.amount - cost, text: `${l.customer} · ${l.back ? 'مرجوعی' : 'فروش'} ${fmt(Math.abs(l.amount))} · خرید ${fmt(Math.abs(cost))}` });
     }
     return { priced, unpriced, later };
   };
@@ -2466,7 +2493,7 @@ function _rpStock() {
   const summary = _stockSummary(tracked, prices);
   const lastSale = new Map();
   for (const p of _db.packages || []) {
-    const pt = p.opening_balance ? null : _resolvePackageType(p.type_id);
+    const pt = p.opening_balance || p.sale_return ? null : _resolvePackageType(p.type_id);
     const day = pt ? _rpDay(p.start_date || p.date_jalali) : null;
     if (day !== null && day <= 0 && day > (lastSale.get(String(pt.id)) ?? -Infinity)) lastSale.set(String(pt.id), day);
   }
@@ -2798,23 +2825,24 @@ function _rpAccountantSheets({ range, list }) {
   const inRange = (rows, field) => (rows || []).filter(r => r && range.has(field(r) || '')).sort((a, b) => _jalaliKey(field(a)) - _jalaliKey(field(b)));
   const saleDate = p => p.start_date || p.date_jalali, paidDate = p => p.date_jalali || p.date, day = r => r.date_jalali;
   const chequeText = c => (c ? CHEQUE_STATUS[Number(c.status) || 0] || '' : '');
-  const sales = inRange(_db.packages, saleDate).filter(p => Number(p.total_amount || 0) + Number(p.initial_cost || 0) > 0);
+  const sales = inRange(_db.packages, saleDate).filter(p => p.sale_return || Number(p.total_amount || 0) + Number(p.initial_cost || 0) > 0);
   const purchases = inRange(_db.purchases, day).filter(p => p.status !== 'cancelled');
   const cheques = [...(_db.payments || []).filter(p => p?.cheque).map(p => ['دریافتی', who(p.student_id), p]),
     ...(_db.expenses || []).filter(e => e?.cheque).map(e => ['پرداختی', who(e.supplier_id), e])]
     .filter(([, , r]) => Number(r.cheque.status) === 0 || range.has(r.cheque.due || '') || range.has(paidDate(r) || ''));
   const report = id => list.find(r => r.id === id);
   const cash = _rpCashLines(range.has), total = rows => rows.reduce((n, r) => n + Number(r.amount || 0), 0);
+  const refunds = cash.outside.filter(l => l.refund), spent = cash.outside.filter(l => !l.refund);
   const prior = _rpSalesLines(range.has).filter(l => l.prior);
   return [
     ['خلاصه', [['بازه', range.label], ['تاریخ تهیه', DateService.disp(_formatJalali(..._todayJalali()))], ['ارز جمع‌ها', main], [],
-      ['شرح', 'مبلغ'], ['فروش', report('sales').value], [RP_PRIOR, total(prior)], ['دریافت‌شده (بدون چک وصول‌نشده)', total(cash.inside)], ['هزینه و پرداخت', total(cash.outside)],
-      ..._rpGroups(cash.outside).map(g => [`— ${g.label}`, g.amount]), ['خالص دریافت و پرداخت', report('cash').value],
+      ['شرح', 'مبلغ'], ['فروش', report('sales').value], [RP_PRIOR, total(prior)], ['دریافت‌شده (بدون چک وصول‌نشده)', total(cash.inside)], ...(refunds.length ? [['عودت وجه به مشتری', total(refunds)]] : []), ['هزینه و پرداخت', total(spent)],
+      ..._rpGroups(spent).map(g => [`— ${g.label}`, g.amount]), ['خالص دریافت و پرداخت', report('cash').value],
       ['بدهی مشتری‌ها تا امروز', report('aging').value], ['بدهی ما به تأمین‌کنندگان تا امروز', _suppliersForFinance({ includeArchived: true }).reduce((n, s) => n + Math.max(0, s.balance), 0)],
       [], ['این فایل ریز ثبت‌های تیم‌پالس است و جای دفتر رسمی یا اظهارنامه را نمی‌گیرد.']]],
     ['فروش', [['تاریخ', 'شماره فاکتور', 'مشتری', 'کالا یا خدمت', 'تعداد', 'مبلغ فروش', 'بدهی قبلی', 'ارز', 'سررسید'],
       ...sales.map(p => { const opening = Number(p.initial_cost || 0) + (p.opening_balance ? Number(p.total_amount || 0) : 0);
-        return [date(saleDate(p)), p.invoice_number ?? '', who(p.student_id), p.opening_balance ? RP_PRIOR : _resolvePackageType(p.type_id)?.label || p.type_label || '', _packageQuantity(p), p.opening_balance ? 0 : Number(p.total_amount || 0), opening, p.currency || main, date(p.payment_due_date)]; })]],
+        return [date(saleDate(p)), p.invoice_number ?? '', who(p.student_id), p.opening_balance ? RP_PRIOR : p.sale_return ? p.type_label : _resolvePackageType(p.type_id)?.label || p.type_label || '', _packageQuantity(p), p.opening_balance ? 0 : Number(p.total_amount || 0), opening, p.currency || main, date(p.payment_due_date)]; })]],
     ['دریافت', [['تاریخ', 'مشتری', 'مبلغ', 'ارز', 'روش', 'حساب', 'وضعیت چک', 'یادداشت'],
       ...inRange(_db.payments, paidDate).map(p => [date(paidDate(p)), who(p.student_id), Number(p.amount || 0), p.currency || main, p.method || p.payment_method || '', account(p.account_id), chequeText(p.cheque), p.note || ''])]],
     ['هزینه و پرداخت', [['تاریخ', 'دسته', 'شرح', 'طرف حساب', 'مبلغ', 'ارز', 'روش', 'حساب', 'وضعیت چک'],
@@ -2874,7 +2902,7 @@ function copyProfitLossSummary() {
   const cur = _curLabel();
   const lines = [
     `📊 گزارش سود و زیان (${rep.periodLabel})`,
-    `• درآمد نقدی: ${fmt(rep.cashReceived)} ${cur} (${fa(rep.receiptsCount)} دریافت)`,
+    `• درآمد نقدی: ${_plMoney(rep.cashReceived)} ${cur} (${fa(rep.receiptsCount)} دریافت${rep.refunds > 0 ? ` · پس از کسر ${fmt(rep.refunds)} عودت وجه` : ''})`,
     `• فروش ثبت‌شده: ${fmt(rep.bookedSales)} ${cur}`,
     `• جمع کل هزینه‌ها: ${fmt(rep.totalExpenses)} ${cur} (حقوق: ${fmt(rep.payrollExpenses)} · عملیاتی: ${fmt(rep.operatingExpenses)})`,
     `• سود/زیان خالص نقدی: ${rep.cashNetProfit >= 0 ? '+' : '−'}${fmt(Math.abs(rep.cashNetProfit))} ${cur} (حاشیه سود: ${fa(rep.cashMargin)}٪)`,

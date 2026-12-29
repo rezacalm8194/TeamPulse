@@ -143,7 +143,7 @@ test('pending Sayadi cheque on multi-line invoice creates ONE allocated cheque w
   vm.runInContext(extractFn(financeSource, 'reminderBalances'), sb);
 
   const cov = JSON.parse(JSON.stringify(sb._invoiceCoverage(invoice, data.payments)));
-  assert.deepEqual(cov, { settled: 0, pending: 2000000, uncovered: 0, excess: 0 });
+  assert.deepEqual(cov, { settled: 0, pending: 2000000, returned: 0, uncovered: 0, excess: 0 });
 
   const remMap = sb.reminderBalances(data.reminders, data.packages, data.payments);
   const invBal = JSON.parse(JSON.stringify(remMap.get(String(invRem.id))));

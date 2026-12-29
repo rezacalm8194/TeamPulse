@@ -107,6 +107,16 @@ test('_computeDailyRegisterReport accurately computes sales, payment mix, refund
   assert.match(html, /کمربند ایمنی/);
 });
 
+test('the month range also matches dates stored with Persian digits', () => {
+  const ctx = vm.createContext({
+    formatJalali: (y, m, d) => `${y}/${String(m).padStart(2, '0')}/${String(d).padStart(2, '0')}`,
+    _jalaliKey: d => Number(String(d || '').replace(/[۰-۹]/g, x => '۰۱۲۳۴۵۶۷۸۹'.indexOf(x)).replace(/\D/g, '') || 0),
+  });
+  vm.runInContext(extractFn(financeSrc, '_dailyRegisterDatePredicate'), ctx);
+  const { match } = ctx._dailyRegisterDatePredicate('month', [1405, 10, 8]);
+  assert.deepEqual(['۱۴۰۵/۱۰/۰۳', '1405/10/30', '۱۴۰۵/۰۹/۳۰', '1404/10/03', ''].map(match), [true, true, false, false, false]);
+});
+
 test('daily register entry points, lazy loader, and responsive CSS are wired', () => {
   assert.match(appSrc, /'openDailyRegisterModal'/);
   assert.match(appSrc, /صندوق امروز/);

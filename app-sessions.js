@@ -312,6 +312,7 @@ function _sessDebtBreakdown(raw,s){
   const toman=c=>typeof _isTomanCurrency!=='function'||_isTomanCurrency(c);
   const pk=(s.packages||[]).filter(p=>Number(p.due_total)>0).map(p=>({id:String(p.id),label:p.type_label||'خدمت',invoiceId:p.invoice_id,k:_jalaliKey(p.start_date||p.date_jalali||'')||0,rem:Number(p.due_total)||0}));
   let pool=Number(s.wallet)||0, spread=false;
+  (s.packages||[]).forEach(p=>{if(p.sale_return)pool-=Number(p.due_total)||0;}); // مرجوعی منفی است و از بدهی کم می‌کند
   ((typeof _rowsForStudent==='function'?_rowsForStudent('payments',raw.id):[])||[]).filter(p=>toman(p.currency)).forEach(p=>{
     const t=p.package_id!=null?pk.find(x=>x.id===String(p.package_id)):null;
     if (t) {

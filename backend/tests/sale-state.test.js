@@ -18,11 +18,11 @@ function load(db) {
     _rowsForStudent: (part, id) => db[part].filter(row => String(row.student_id) === String(id)),
     _jalaliKey: key, fmt: String, window: {}, _studentRelMaps: () => context._db, _formatJalali: () => '1405/10/10', _todayJalali: () => [],
     _invoiceText: fa => fa, _moneyLabel: (amount, currency) => `${amount} ${currency || 'تومان'}`, _invoiceNumber: String,
-    opened: [], openAddPayment: (...args) => context.opened.push(args),
+    _teamPerm: () => true, opened: [], openAddPayment: (...args) => context.opened.push(args),
   });
   vm.runInContext(read('app-allocations.js') + ['_packagePaymentDueDate', '_packageDefersUntilDue', '_packageChargeDate', '_isPackageChargeable',
     '_saleBalances', 'uniquePaymentPackageOptions', 'paymentPackageOptionsHtml', '_customerOwes'].map(name => fn(app, name)).join('') +
-    ['_receiptState', 'saleStateHtml', '_saleLeft', '_saleRowMatches', 'saleFilterChipsHtml', 'saleOpenSumsHtml', 'openSaleReceipt'].map(name => fn(finance, name)).join('') +
+    ['_openSaleKey', '_receiptState', 'saleStateHtml', '_saleLeft', '_saleRowMatches', 'saleFilterChipsHtml', 'saleOpenSumsHtml', 'openSaleReceipt'].map(name => fn(finance, name)).join('') +
     finance.match(/\nconst _saleFilters = \{[\s\S]*?\n\};/)[0], context);
   return context;
 }
