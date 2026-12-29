@@ -27,8 +27,10 @@ const {
   looksLikeDestructiveCollectionOverwrite,
   patchLooksDestructive,
   hasExplicitSelectiveReplace,
-  settleSelectiveImportRestore,
+  settleRestoredVersion,
+  reviveRestoredRows,
   withoutStaleDeletes,
+  dropRevivedTombstones,
 } = require('../utils/deletedItems');
 const { settleWallets } = require('../utils/walletLedger');
 const { recordTeamSales, reconcileOwnerStock } = require('../utils/stockLedger');
@@ -755,6 +757,8 @@ async function persistWorkspaceDocumentLocked(req, res, {
   if (data) {
     delete data._restored_at;
     data._workspaceId = workspace.workspaceId;
+    // نشانه حذف مربوط به پیش از بازگشت نسخه، باید پیش از ادغام کارها کنار برود.
+    dropRevivedTombstones(data._deletedItems, previousData?._restoredItems);
   }
 
   let todoChanges = [];
@@ -844,9 +848,12 @@ async function persistWorkspaceDocumentLocked(req, res, {
       data._todoTombstones = mergeTodoTombstones(previousData, [...nextTodoIds], removedTodoIds);
     }
     protectInvoiceRows(invoiceContext, data);
+    // برگرداندن نسخه همین دستگاه یا وارد کردن فایل پشتیبان، از مسیر ذخیره عادی می‌آید.
+    if (isRestore && !grant) reviveRestoredRows(previousData, data);
     data = mergeAndApplyDeletedItems(previousData, data, {
       inferRemovals: !grant,
       resurrectPresent,
+      isRestore,
     });
     protectInvoiceRows(invoiceContext, data);
     if (data && typeof data === 'object') {
@@ -1674,7 +1681,7 @@ router.post('/:accountId/versions/:versionId/restore', auth, async (req, res) =>
       saveCurrentVersionSnapshot(storageKey, currentMeta, { force: true });
       const currentData = loadWorkspaceDocument(db, storageKey)?.data;
       restoreInvoiceRows(db, storageKey, currentData, restored, true);
-      settleSelectiveImportRestore(currentData, restored);
+      settleRestoredVersion(currentData, restored);
       savedEtag = (await writeWorkspaceDocumentAsync(db, storageKey, restored, {
         replaceAll: true,
         replaceTodoCollection: true,

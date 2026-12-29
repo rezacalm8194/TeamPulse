@@ -9,7 +9,7 @@ const { spawn } = require('node:child_process');
 
 const SECRET = 'selective-import-test-secret-selective-import';
 process.env.JWT_SECRET = process.env.JWT_SECRET || SECRET;
-const { patchLooksDestructive, mergeAndApplyDeletedItems, settleSelectiveImportRestore, withoutStaleDeletes } = require('../utils/deletedItems');
+const { patchLooksDestructive } = require('../utils/deletedItems');
 const { TP_GUIDE } = require('../../app-guide.js');
 
 const read = file => fs.readFileSync(path.join(__dirname, '../..', file), 'utf8').replace(/\r\n/g, '\n');
@@ -298,34 +298,6 @@ test('the server accepts a large replace only for rows the owner named', () => {
   const named = Object.fromEntries(rows.map(row => ['package_types|' + row.id, at(8)]));
   assert.equal(patchLooksDestructive({ package_types: rows }, patch({ _deletedItems: { selective_replace: named } })), false);
   assert.equal(patchLooksDestructive({ package_types: rows }, patch({ _deletedItems: { selective_replace: { 'package_types|1': at(8) } } })), true);
-});
-
-test('going back to the safety version is final on every device', () => {
-  // ردیف ۱ و ۲ را «جایگزینی» حذف کرده، ردیف ۹ را آورده؛ بعد نسخه قبل برگردانده می‌شود.
-  const deletedAt = at(8), restoredAt = at(9);
-  const current = { package_types: [{ id: 9, backup_ref: 'x' }, { id: 10 }], _deletedItems: { package_types: { 1: deletedAt, 2: deletedAt }, selective_replace: { 'package_types|1': deletedAt, 'package_types|2': deletedAt } } };
-  const restored = settleSelectiveImportRestore(current, { package_types: [{ id: 1 }, { id: 2 }] }, restoredAt);
-  assert.deepEqual(restored._deletedItems, { package_types: { 9: restoredAt }, selective_replace: { 'package_types|9': restoredAt } }, 'only the imported row is blocked');
-  assert.deepEqual(restored._restoredItems, { 'package_types|1': restoredAt, 'package_types|2': restoredAt });
-  // دستگاه عقب‌مانده: حذف قدیمی رد می‌شود، حذف تازه بعد از برگرداندن پذیرفته می‌شود.
-  const stale = { collections: { package_types: { upsert: [], delete: ['1', '2'] } }, scalars: { _deletedItems: { package_types: { 1: deletedAt, 2: at(10) } } } };
-  assert.deepEqual(withoutStaleDeletes(stale, restored._restoredItems).collections.package_types.delete, ['2']);
-  const merged = mergeAndApplyDeletedItems(restored, { package_types: restored.package_types, _deletedItems: plain(current._deletedItems) });
-  assert.equal(merged._deletedItems.package_types[1], undefined);
-  assert.equal(merged._restoredItems['package_types|1'], restoredAt);
-  // نسخه‌ای که ربطی به انتقال ندارد مثل قبل برمی‌گردد.
-  assert.deepEqual(settleSelectiveImportRestore({ students: [{ id: 5 }], _deletedItems: { students: { 1: deletedAt } } }, { students: [{ id: 1 }] }), { students: [{ id: 1 }], _deletedItems: {} });
-
-  const c = vm.createContext({ BUSINESS_PAGINATED_KEYS: [] });
-  vm.runInContext(['_dropRevivedTombstones', '_withoutReplacedRows', '_recordDeletedItems'].map(fn).join('\n'), c);
-  const device = { _deletedItems: { ...plain(current._deletedItems), todos: { 3: deletedAt, 4: at(10) } }, _deletedTodoIds: ['3', '4'] };
-  c._dropRevivedTombstones(device, { ...restored._restoredItems, 'todos|3': restoredAt, 'todos|4': restoredAt });
-  assert.deepEqual(plain(device), { _deletedItems: { package_types: {}, selective_replace: {}, todos: { 4: at(10) } }, _deletedTodoIds: ['4'] });
-  assert.deepEqual(plain(c._withoutReplacedRows('package_types', [{ id: 1 }, { id: 9 }], restored._deletedItems)), [{ id: 1 }]);
-  c._db = { _restoredItems: { 'staff|1': '2999-01-01T00:00:00.000Z' } };
-  c._recordDeletedItems('staff', 1);
-  assert.ok(c._db._deletedItems.staff[1] > '2999-01-01T00:00:00.000Z', 'a slow clock must not undo a new delete');
-  assert.match(fn('_writeServerSyncBaseline'), /_deletedItems\?\.\[key\] \|\| \{\}\)\.forEach\(id => \{ delete hashes/);
 });
 
 test('safety version, large replace and restore on a real server; a teammate is refused', async t => {

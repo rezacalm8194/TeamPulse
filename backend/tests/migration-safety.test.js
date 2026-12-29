@@ -25,7 +25,7 @@ function load() {
     _pkgTypePrice: v => Number(v) || 0, _svcImportUnit: () => ({ unit: '', unit_label: '' }),
   });
   vm.runInContext([
-    ...['_normalizeCatalogSku', '_normalizeCatalogBarcode', '_catalogCodeIndex', '_stockParseQty', '_packQty', '_applyPkgTypePack', '_stockParseQty', '_importCellText', '_importIsTotalRow', '_importCleanName', '_importIsFooterRow', '_partyImportReportRole', '_partyImportMergeDups', '_importMoneyHint', '_importPickTable', '_partyImportHeaderMap', '_partyImportRole',
+    ...['_normalizeCatalogSku', '_normalizeCatalogBarcode', '_catalogCodeIndex', '_stockParseQty', '_packQty', '_applyPkgTypePack', '_stockParseQty', '_importCellText', '_importIsTotalRow', '_importCleanName', '_importIsFooterRow', '_partyImportReportRole', '_partyImportMergeDups', '_importMoneyHint', '_importPickTable', '_partyPhoneHead', '_partyImportPhone', '_partyImportHeaderMap', '_partyImportRole',
       '_partyRoles', '_newStudentRow', '_idAllocator', '_partyImportGuess', '_partyImportMoney', '_partyImportSide', '_partyImportAmount', '_partyImportFromRows', '_partyImportTotals'].map(n => fn(app, n)),
     ...['_svcImportNumber', '_svcImportHeadText', '_svcImportHeaderMap', '_svcImportHeaderIndex', '_svcImportCode', '_svcImportFromRows', '_svcImportMergeDups', '_importSourceOf', '_importNamesAlike', '_svcImportSecondSource', '_applyImportOpeningStock', '_svcImportGuessMoney', '_catalogUndoFields', '_catalogUndoPatch', '_partyImportBusyIds', '_partyImportCommit', '_partyImportUndo', '_svcImportClassify'].map(n => fn(finance, n)),
     ...['_financeImportChequeOffsets', '_financeImportBuildChequeRecords', '_financeImportHandoffExpense', '_financeImportCommit', '_financeImportUndo', '_financeImportTouched',
@@ -412,4 +412,49 @@ test('the unit the user picks is never changed by opening a file', () => {
   const ctx = { window: { _tpMigWizardOpen: true, _tpMigMoney: 'toman' }, _partyImportFile: { money: '' }, _partyImportRefresh() {} };
   vm.runInNewContext([fn(finance, '_partyImportSetMoney'), fn(finance, '_importLastMoney')].join('\n') + "; _partyImportSetMoney('rial'); window.last = _importLastMoney();", ctx);
   assert.equal(ctx.window.last, 'rial');
+});
+
+const HESAB_PARTY = ['کد', 'نوع ', 'نام', 'نام خانوادگی', 'شماره ملی', 'تلفن', 'تلفن 2', 'موبایل', 'credit', 'debit', 'مانده حساب'];
+const hesabRow = (name, lname, nid, tel, bal, extra = {}) => [1, 'شخص حقيقي', name, lname, nid, tel, extra.tel2 || '', extra.mobile || '', 0, 0, bal];
+
+test('Hesabpardaz people: national ID is not a phone, and the mobile comes from any phone column', () => {
+  const c = load();
+  assert.equal(c._partyImportHeaderMap(['نام', 'شماره ملی', 'شماره کارت', 'شماره حساب']).phone, -1);
+  assert.equal(c._partyImportHeaderMap(['نام', 'شماره', 'مانده']).phone, 1);
+  const rows = plain(c._partyImportFromRows([HESAB_PARTY, hesabRow('آقا تبار رضا', '.', 2063907986, 9359701063, 0), hesabRow('ب', '', 5, 66482772, 0, { mobile: 9119090756 }),
+    hesabRow('ج', '', 5, 1144405056, 0), hesabRow('د', '', 5, '09113063376 حات', 0), hesabRow('ه', '', 2051238601, '', 0)]));
+  assert.deepEqual(rows.map(r => r.phone), ['09359701063', '09119090756', '01144405056', '09113063376', '']);
+});
+
+test('a negative balance is turned round only when the user says so, and is marked until then', () => {
+  const c = load();
+  const raw = [HESAB_PARTY, hesabRow('الف', '', '', '', -1000), hesabRow('ب', '', '', '', 400), hesabRow('ج', '', '', '', 0)];
+  const run = negative => plain(c._partyImportFromRows(raw, { negative })).map(r => [r.debit, r.credit, !!r.signed]);
+  assert.deepEqual(run(), [[0, 1000, true], [400, 0, false], [0, 0, false]]);
+  assert.deepEqual(run('credit'), run());
+  assert.deepEqual(run('debit'), [[1000, 0, true], [0, 400, false], [0, 0, false]]);
+  const told = plain(c._partyImportFromRows([['نام', 'مانده', 'تشخیص'], ['الف', -1000, 'بد']], { negative: 'debit' }))[0];
+  assert.deepEqual([told.debit, told.credit, told.signed], [1000, 0, undefined], 'ستون تشخیص بر علامت مقدم است');
+  const apply = fn(finance, 'applyPartyImport');
+  assert.ok(apply.indexOf('_partyImportNeedsSign()') > 0 && apply.indexOf('_partyImportNeedsSign()') < apply.indexOf('_partyImportCommit('));
+});
+
+test('the sign question blocks saving, and the own export of TeamPulse answers it by itself', () => {
+  const c = load();
+  const start = finance.indexOf('function _partyImportNegative('), end = finance.indexOf('function _partyImportSetNegative(');
+  vm.runInContext('var _partyImportFile = {}, _partyImportRaw = [], _partyImportRows = [];' + finance.slice(start, end).replace('const _partyImportNeedsSign', 'var _partyImportNeedsSign'), c);
+  const read = raw => { c._partyImportRaw = raw; c._partyImportFile = {}; c._partyImportRows = c._partyImportFromRows(raw, { negative: c._partyImportNegative() }); return c._partyImportNeedsSign(); };
+  assert.equal(read([HESAB_PARTY, hesabRow('الف', '', '', '', -1000)]), true);
+  c._partyImportFile.negative = 'debit';
+  assert.equal(c._partyImportNeedsSign(), false);
+  assert.equal(read([HESAB_PARTY, hesabRow('الف', '', '', '', 1000)]), false);
+  assert.equal(read([['نام', 'مانده حساب (تومان، مثبت = بدهکار)'], ['الف', -1000]]), false);
+  assert.deepEqual([c._partyImportRows[0].debit, c._partyImportRows[0].credit], [0, 1000]);
+});
+
+test('one phone on two names keeps two accounts; the same name twice is still one person', () => {
+  const c = load();
+  const run = list => plain(c._partyImportMergeDups(c._partyImportFromRows([['نام', 'موبایل', 'مانده', 'تشخیص'], ...list]))).filter(r => r.status === 'new').map(r => [r.name, r.debit]);
+  assert.deepEqual(run([['فلاح (پروژه ۱)', '09120000001', 100, 'بد'], ['فلاح (پروژه ۲)', '09120000001', 50, 'بد']]), [['فلاح (پروژه ۱)', 100], ['فلاح (پروژه ۲)', 50]]);
+  assert.deepEqual(run([['علی رضایی', '09120000001', 100, 'بد'], ['رضایی علی', '09120000001', 50, 'بد']]), [['علی رضایی', 150]]);
 });

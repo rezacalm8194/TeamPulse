@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpe11b48c130';
+const TP_ASSET_V = 'tp320aab204b';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp8e8c947f52','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tpdf09bf9fa4','app-finance.js':'tp267c526358','app-guide.js':'tp3efd3e5c0a','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp9e4be8e610','app-todos.js':'tp8b2fe30293','app.css':'tpd21521bbab','i18n-en.js':'tpd9a54f2f41','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp8e8c947f52','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tpdf09bf9fa4','app-finance.js':'tp39a146e4a0','app-guide.js':'tp3efd3e5c0a','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp9e4be8e610','app-todos.js':'tp8b2fe30293','app.css':'tpaf96e79258','i18n-en.js':'tpd9a54f2f41','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -2297,14 +2297,29 @@ function _importPickTable(sheets, detect, only = null) {
 }
 
 // ورود اشخاص (مشتری / تأمین‌کننده) با مانده اول دوره
+// «شماره ملی»، «شماره کارت» یا «شماره حساب» تلفن نیست.
+function _partyPhoneHead(c) {
+  return /(موبایل|همراه|تلفن|شماره|mobile|phone|tel)/.test(c) && !/(ملی|کارت|حساب|شبا|اقتصادی|ثبت|چک|فاکتور|سند|پرونده|اشتراک|عضویت|سریال|ردیف|national|card|account|iban)/.test(c);
+}
+// در بعضی برنامه‌ها موبایل در ستون «تلفن» نشسته و صفر اولش افتاده؛ اول موبایل از هر ستون تلفن، وگرنه خط ثابت.
+function _partyImportPhone(values) {
+  const list = (values || []).map(v => String(v ?? '').replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).trim()).filter(Boolean);
+  for (const v of list) {
+    const m = v.replace(/[\s\-_.]/g, '').match(/(?:^|\D)(?:0098|\+?98|0)?(9\d{9})(?!\d)/);
+    if (m) return '0' + m[1];
+  }
+  const first = list[0] || '';
+  return /^[1-8]\d{9}$/.test(first) ? '0' + first : first.slice(0, 30);
+}
+
 function _partyImportHeaderMap(row) {
   const cells = (row || []).map(c => String(c == null ? '' : c).replace(/\s+/g, ' ').replace(/ي/g, 'ی').replace(/ك/g, 'ک').trim().toLowerCase());
   const rules = [
     ['side', c => /^(تشخیص|ماهیت|بد ?[/\\و-] ?بس|وضعیت مانده|وضعیت حساب|نوع مانده)/.test(c)],
-    ['debit', c => /(بدهکار|debit|debtor)/.test(c)],
+    ['debit', c => /(بدهکار|debit|debtor)/.test(c) && !/مثبت/.test(c)], // «مانده حساب (مثبت = بدهکار)» خروجی خود تیم‌پالس است
     ['credit', c => /(بستانکار|credit|creditor)/.test(c)],
     ['balance', c => /^(مانده|بالانس|balance)/.test(c)],
-    ['phone', c => /(موبایل|همراه|تلفن|شماره|mobile|phone|tel)/.test(c)],
+    ['phone', _partyPhoneHead],
     ['role', c => /(نقش|نوع شخص|نوع طرف|^نوع$|^گروه|role|type)/.test(c)],
     ['lname', c => /(نام خانوادگی|نام‌خانوادگی|فامیل|last ?name|surname)/.test(c) && !/^نام و /.test(c)], // «نام و نام خانوادگی» نام کامل است
     ['name', c => /^(نام|طرف حساب|شخص|عنوان|شرح حساب|تفصیلی|حساب تفصیلی|name|full ?name|party|customer|مشتری)/.test(c)],
@@ -2318,9 +2333,11 @@ function _partyImportHeaderMap(row) {
   // در سپیدار «نوع» یعنی حقیقی/حقوقی و مشتری یا تأمین‌کننده در «جزئیات» است.
   const detail = cells.findIndex(c => /^جزئیات/.test(c));
   if (detail >= 0 && (map.role < 0 || cells[map.role] === 'نوع')) map.role = detail;
+  const mobile = map.phone >= 0 ? cells.findIndex(c => /(موبایل|همراه|mobile)/.test(c) && _partyPhoneHead(c)) : -1;
+  if (mobile >= 0) map.phone = mobile;
   // اگر گزارش هم «گردش بدهکار» و هم «مانده بدهکار» دارد، مانده درست است.
   [['debit', /بدهکار/], ['credit', /بستانکار/]].forEach(([key, test]) => {
-    const i = cells.findIndex(c => /^مانده/.test(c) && test.test(c));
+    const i = cells.findIndex(c => /^مانده/.test(c) && test.test(c) && !/مثبت/.test(c));
     if (i >= 0) map[key] = i;
   });
   return map.name >= 0 ? map : null;
@@ -2427,28 +2444,39 @@ function _partyImportFromRows(rows, opts = {}) {
   const secondByName = new Map();
   if (opts.second) for (const s of opts.existing || []) if (s && !s.archived && /^pimp2-/.test(String(s.import_batch || '')) === (opts.second.slot !== '1')) secondByName.set(nameKey([s.name, s.lname].filter(Boolean).join(' ')), s);
   const cell = (r, i) => (i >= 0 && i < r.length ? r[i] : '');
+  // ستون‌های دیگر تلفن، برای ردیفی که ستون اصلی‌اش موبایل ندارد.
+  const used = Object.values(map);
+  const heads = detected ? clean[0].map(c => _importCellText(c).toLowerCase()) : [];
+  const phoneCols = map.phone >= 0 ? [map.phone, ...heads.flatMap((c, i) => (!used.includes(i) && _partyPhoneHead(c) ? [i] : []))] : [];
+  // یک شماره برای دو نام (دو پروژه یک نفر، یا دو نفر): هر نام حساب خودش را دارد و مانده‌ها قاطی نمی‌شود.
+  const wordsKey = r => _importCellText([cell(r, map.name), cell(r, map.lname)].join(' ')).toLowerCase().split(/[\s.\-_،,]+/).filter(Boolean).sort().join(' ');
+  const phoneNames = new Map();
+  body.forEach(r => { const k = phoneKey(_partyImportPhone(phoneCols.map(i => cell(r, i)))); if (k.length >= 7) phoneNames.set(k, (phoneNames.get(k) || new Set()).add(wordsKey(r))); });
   const seen = new Set();
   const unit = Number(opts.unit) > 0 ? Number(opts.unit) : (opts.rial ? 10 : 1);
   return body.map((r, idx) => {
     const name = _importCleanName(cell(r, map.name)).slice(0, 80);
     const lname = _importCleanName(cell(r, map.lname)).slice(0, 80);
-    const phone = String(cell(r, map.phone) ?? '').trim().slice(0, 30);
+    const phone = _partyImportPhone(phoneCols.map(i => cell(r, i)));
     const money = key => _partyImportMoney(cell(r, map[key] ?? -1));
     const parsed = [money('debit'), money('credit'), money('balance')];
     let debit = Math.max(0, Math.round(parsed[0].n / unit));
     let credit = Math.max(0, Math.round(parsed[1].n / unit));
     const bal = Math.round(parsed[2].n / unit);
+    let signed = false;
     const side = _partyImportSide(cell(r, map.side ?? -1)) || parsed[2].side;
     if (bal && side) {
       debit = side === 'debit' ? Math.abs(bal) : 0;
       credit = side === 'credit' ? Math.abs(bal) : 0;
     } else if (bal && !debit && !credit) {
-      if (bal > 0) debit = bal; else credit = -bal;
+      // معنی علامت در هر برنامه فرق دارد: در حساب‌پرداز منفی یعنی بدهکار. opts.negative را کاربر می‌گوید.
+      signed = bal < 0;
+      if ((bal > 0) !== (opts.negative === 'debit')) debit = Math.abs(bal); else credit = Math.abs(bal);
     }
     const amountWarn = parsed.some(x => x.bad);
     const net = debit - credit;
     const full = [name, lname].filter(Boolean).join(' ');
-    const pk = phoneKey(phone);
+    const pk = (phoneNames.get(phoneKey(phone))?.size || 0) > 1 ? '' : phoneKey(phone);
     const found = (pk.length >= 7 && byPhone.get(pk)) || byName.get(nameKey(full)) || null;
     // دو نرم‌افزار: کسی که قبلاً از همین نرم‌افزار ساخته شده اول است؛ وگرنه کاربر می‌تواند هم‌نام را جدا کند.
     const mine = opts.second && found ? secondByName.get(nameKey(full)) || null : null;
@@ -2462,7 +2490,7 @@ function _partyImportFromRows(rows, opts = {}) {
     else if (seen.has(key)) status = 'dup';
     else if (ex) status = 'exists';
     if (name) seen.add(key);
-    return { row: idx + 1, name, lname, phone, role, roleFrom: from, debit: net > 0 ? net : 0, credit: net < 0 ? -net : 0, amountWarn, status, key, existingId: ex ? ex.id : null, ...(opts.second && found && !mine ? { linked: true, apart } : {}) };
+    return { row: idx + 1, name, lname, phone, role, roleFrom: from, debit: net > 0 ? net : 0, credit: net < 0 ? -net : 0, amountWarn, ...(signed ? { signed } : {}), status, key, existingId: ex ? ex.id : null, ...(opts.second && found && !mine ? { linked: true, apart } : {}) };
   });
 }
 
@@ -3917,24 +3945,92 @@ function _serverPageTotalForKey(key) {
 }
 // «انتقال انتخابی» در حالت جایگزینی ردیف‌های حذف‌شده را تک‌تک نام می‌برد؛ دستگاه دیگر هم باید همان‌ها را کنار بگذارد،
 // حتی وقتی بیشتر فهرست حذف شده و محافظ «فهرست ناقص» جلویش را می‌گرفت.
+// ردیف‌هایی که بازگردانی یا جایگزینی کنار گذاشته، همراه خبر ردیف‌های برگشته اعمال می‌شود؛ وگرنه فهرست قبلی و برگشته با هم دیده می‌شود.
+function _learnReplacedRows(data, named) {
+  if (!data || !named || typeof named !== 'object') return;
+  const deleted = data._deletedItems = data._deletedItems && typeof data._deletedItems === 'object' ? data._deletedItems : {};
+  Object.entries(named).forEach(([name, at]) => {
+    if (String(data._restoredItems?.[name] || '') >= String(at)) return;
+    const cut = name.indexOf('|'), key = name.slice(0, cut), id = name.slice(cut + 1);
+    (deleted.selective_replace ||= {})[name] ||= at;
+    (deleted[key] ||= {})[id] ||= at;
+  });
+}
 function _withoutReplacedRows(key, list, deletedItems) {
   const named = deletedItems?.selective_replace;
   if (!Array.isArray(list) || !named || typeof named !== 'object') return list;
   return list.filter(item => item?.id == null || !Object.hasOwn(named, key + '|' + item.id));
 }
-// نسخه پیش از «جایگزینی» برگردانده شده و سرور ردیف‌های برگشته را نام می‌برد: نشانه حذف قدیمی همین دستگاه کنار می‌رود،
+// نسخه قبلی برگردانده شده و سرور ردیف‌های برگشته را نام می‌برد: نشانه حذف قدیمی همین دستگاه کنار می‌رود،
 // وگرنه همان ردیف‌ها دوباره از سرور حذف می‌شدند. حذفی که کاربر بعد از برگرداندن انجام داده می‌ماند.
 function _dropRevivedTombstones(data, revived) {
   if (!data || !revived || typeof revived !== 'object') return;
-  const deleted = data._deletedItems || {}, todos = new Set();
+  const deleted = data._deletedItems || {}, todos = new Set(), found = new Map(), news = new Map(), known = { ...data._restoredItems };
   Object.entries(revived).forEach(([name, at]) => {
     const cut = name.indexOf('|'), key = name.slice(0, cut), id = name.slice(cut + 1);
+    if (!(known[name] >= at)) { known[name] = at; news.set(key, [...(news.get(key) || []), id]); }
     if (String(deleted[key]?.[id] || '') > at) return;
-    if (deleted[key]) delete deleted[key][id];
+    if (deleted[key] && Object.hasOwn(deleted[key], id)) { found.set(key, [...(found.get(key) || []), id]); delete deleted[key][id]; }
     if (deleted.selective_replace) delete deleted.selective_replace[name];
     if (key === 'todos') todos.add(id);
   });
   if (todos.size && Array.isArray(data._deletedTodoIds)) data._deletedTodoIds = data._deletedTodoIds.filter(id => !todos.has(String(id)));
+  if (news.size) { data._restoredItems = known; _forgetRevivedBaseline(news); }
+  if (found.size) _refetchRevivedRows(found.keys());
+}
+// ردیف برگشته‌ای که این دستگاه هنوز ندارد نباید «روی سرور هست و اینجا حذف شده» حساب شود؛ وگرنه دوباره حذفش را می‌فرستاد.
+function _forgetRevivedBaseline(found) {
+  const forget = hashes => found.forEach((ids, key) => {
+    const have = new Set((_db?.[key] || []).map(row => String(row?.id)));
+    ids.forEach(id => { if (!have.has(id) && !_db?._deletedItems?.[key]?.[id] && hashes?.collections?.[key]) delete hashes.collections[key][id]; });
+  });
+  forget(_readServerSyncHashes());
+  try {
+    const name = _serverSyncBaselineKey(), record = JSON.parse(localStorage.getItem(name) || 'null');
+    if (record?.hashes) { forget(record.hashes); localStorage.setItem(name, JSON.stringify(record)); }
+  } catch (e) {}
+}
+// سرور حذف ردیف برگشته را فقط با زمان حذف قبول می‌کند، ولی بعضی بخش‌ها (مثل جلسه و پرداخت) زمان حذف ثبت نمی‌کنند.
+function _stampRevivedDeletes(data, hashes) {
+  const queued = new Set(_readDurableBusinessDeltaQueue().filter(row => row?.operation === 'delete').map(row => row.collection + '|' + row.id));
+  const ids = new Map(), blocked = new Map();
+  Object.keys(_db?._restoredItems || {}).forEach(name => {
+    const cut = name.indexOf('|'), key = name.slice(0, cut), id = name.slice(cut + 1);
+    if (key === 'todos' || !hashes?.collections?.[key]?.[id] || _db._deletedItems?.[key]?.[id] || !Array.isArray(data?.[key])) return;
+    if (!ids.has(key)) {
+      ids.set(key, new Set(data[key].map(row => String(row?.id))));
+      blocked.set(key, !_tpPartLoaded(key) || _collectionSyncDeleteBlocked(key, data[key], hashes.collections[key]));
+    }
+    if (ids.get(key).has(id) || (blocked.get(key) && !queued.has(name))) return;
+    _recordDeletedItems(key, id);
+    data._deletedItems = _db._deletedItems;
+  });
+}
+// ردیف‌های برگشته شاید پیش از این خبر رسیده و با نشانه قدیمی کنار گذاشته شده باشند؛ همان بخش‌ها یک بار کامل دوباره گرفته می‌شوند.
+function _refetchRevivedRows(keys) {
+  const waiting = window._tpRevivedKeys || (window._tpRevivedKeys = new Set());
+  [...keys].forEach(key => { if (_tpPartLoaded(key)) waiting.add(key); });
+  if (!waiting.size || window._tpRevivedTimer) return;
+  window._tpRevivedTimer = setTimeout(async () => {
+    window._tpRevivedTimer = 0;
+    if (window._initialServerLoadPending) return _refetchRevivedRows([]);
+    const now = [...waiting], db = _db;
+    waiting.clear();
+    try {
+      const rows = now.filter(key => BUSINESS_PAGINATED_KEYS.includes(key));
+      const parts = now.filter(key => key !== 'todos' && !rows.includes(key));
+      // دریافت کاملی که از قبل در جریان است باید تمام شود، وگرنه شروع دوباره وسط آن نیمه‌کاره می‌ماند.
+      await Promise.all(rows.map(key => window._tpCompleteWalkInflight?.[key]));
+      await Promise.all(rows.map(key => _businessPagingState(key).loading));
+      rows.forEach(key => { delete window._tpCompleteWalkEtag[key]; Object.assign(_businessPagingState(key), { done: false, cursor: null, fetchedPartHash: null, seenIds: new Set() }); });
+      await _ensureCompleteBusinessParts(rows);
+      const partsDone = !parts.length || await _ensureDocumentParts(parts, { force: true });
+      const done = partsDone && rows.every(_businessPartCompleteAndFresh) && (!now.includes('todos') || await _reloadCompleteTodosFromServer());
+      // اینترنت وسط کار قطع شد یا حساب عوض شد.
+      if (!done && db === _db && _sbUser) { now.forEach(key => waiting.add(key)); setTimeout(() => _refetchRevivedRows([]), 15000); }
+      if (typeof _canAutoRefresh === 'function' && _canAutoRefresh()) renderPage();
+    } catch (e) { console.warn('[TeamPulse] restored rows refetch failed:', e.message); }
+  }, 1000);
 }
 function _tombstoneStripWouldTruncate(list, tombstones) {
   if (!Array.isArray(list) || list.length < 20) return false;
@@ -4817,6 +4913,7 @@ function _buildServerSyncPatch(data) {
     if (!Object.keys(collections).length) return null;
     return { collections, scalars, changedItems: 1, baselineItems: 0 };
   }
+  if (_db?._restoredItems) _stampRevivedDeletes(data, hashes);
   const seenKeys = new Set();
   Object.keys(data || {}).forEach(key => {
     if (_SYNC_SKIP_KEYS.has(key)) return;
@@ -7479,6 +7576,8 @@ window.api = {
           window._serverDataEtag = payload.etag || null;
           _writeServerSyncBaseline(_db, window._serverDataEtag);
           _clearServerSyncPending(_db._lastSaved || Date.now());
+          // صفحه بلافاصله دوباره باز می‌شود؛ اگر نسخه برگشته هنوز روی دستگاه نوشته نشده باشد، داده قبلی بالا می‌آید و دوباره فرستاده می‌شود.
+          await _writePendingIndexedDBSnapshot(String(key));
           return {ok:true};
         } catch(e) { return {ok:false,error:'ارتباط با سرور برقرار نشد'}; }
       }
@@ -11316,7 +11415,7 @@ function _markServerDocumentHydrated(etag) {
   if (etag) window._serverDataEtag = etag;
   window._serverHydratedEtag = window._serverDataEtag || etag || null;
 }
-async function _ensureDocumentParts(keys) {
+async function _ensureDocumentParts(keys, { force = false } = {}) {
   if (window._initialServerLoadPending) return true;
   const requested = [...new Set(keys || [])];
   const todoPaging = _todoPagingState(false);
@@ -11335,7 +11434,7 @@ async function _ensureDocumentParts(keys) {
   window._tpSessionFetchedParts = window._tpSessionFetchedParts || new Set();
   const needed = requested.filter(key => {
     if (key === 'todos' || BUSINESS_PAGINATED_KEYS.includes(key)) return false;
-    if (!_tpPartLoaded(key)) return true;
+    if (force || !_tpPartLoaded(key)) return true;
     // Knowledge items created on another device must be pulled even when this
     // device still thinks the cached instructions part is already loaded.
     if (_KNOWLEDGE_SESSION_REFRESH_KEYS.has(key) && !window._tpSessionFetchedParts.has(key)) return true;
@@ -11350,6 +11449,8 @@ async function _ensureDocumentParts(keys) {
     if (!res.ok) return false;
     const payload = await res.json();
     if (!payload?.data) return false;
+    _dropRevivedTombstones(_db, payload.data._restoredItems);
+    _learnReplacedRows(_db, payload.data._deletedItems?.selective_replace);
     const partsWereFullyLoaded = !window._tpLoadedParts;
     needed.forEach(key => {
       if (!Object.prototype.hasOwnProperty.call(payload.data, key)) return;
@@ -17625,14 +17726,16 @@ function newPurchaseServicePickerHtml(preset = {}) {
       <button type="button" class="np-kind-chip" data-kind="product" onclick="setNewPurchaseKindFilter('product')">📦 کالاها (${fa(productCount)})</button>
       ${serviceCount ? `<button type="button" class="np-kind-chip" data-kind="service" onclick="setNewPurchaseKindFilter('service')">✨ خدمات (${fa(serviceCount)})</button>` : ''}
     </div>` : '';
+  const barcodeBtnHtml = typeof openBarcodeScannerModal === 'function'
+    ? `<button type="button" class="btn btn-ghost btn-sm np-barcode-cta${productCount > 0 ? ' is-featured' : ''}" onclick="scanNewPurchaseBarcode()" title="اسکن بارکد کالا">📷 بارکد</button>`
+    : '';
   const fastActionsHtml = `
     <div class="np-fast-actions">
-      ${typeof openBarcodeScannerModal === 'function' ? `<button type="button" class="btn btn-ghost btn-sm np-barcode-cta${productCount > 0 ? ' is-featured' : ''}" onclick="scanNewPurchaseBarcode()">📷 اسکن بارکد کالا</button>` : ''}
       <button type="button" class="btn btn-ghost btn-sm np-voice-toggle" id="np-quick-toggle" aria-expanded="false" onclick="toggleNewPurchaseQuickBox()">🎤 افزودن کالا/خدمت با ویس</button>
     </div>
     <div class="np-quick-box" id="np-quick-box" hidden>
       <label class="form-label">⚡ افزودن سریع چند کالا یا خدمت با ویس یا متن</label>
-      <textarea class="form-textarea" id="np-quick" rows="3" oninput="onNewPurchaseQuickInput()" placeholder="هر خط یک کالا یا خدمت — مثلاً:&#10;طراحی سایت&#10;۲ عدد هدفون ۹۹۰ هزار ${_curLabel()}"></textarea>
+      <textarea class="form-textarea" id="np-quick" rows="2" oninput="onNewPurchaseQuickInput()" placeholder="هر خط یک کالا یا خدمت — مثلاً:&#10;طراحی سایت&#10;۲ عدد هدفون ۹۹۰ هزار ${_curLabel()}"></textarea>
       <div id="np-quick-preview" class="np-quick-preview"><div style="font-size:11px;color:var(--text3)">نام کالا یا خدمت را بنویس یا بگو؛ قیمت از کاتالوگ می‌آید مگر مبلغ را بنویسی.</div></div>
     </div>`;
   return `
@@ -17645,6 +17748,7 @@ function newPurchaseServicePickerHtml(preset = {}) {
       ${kindFilterHtml}
       <div class="np-filter-bar">
         <input class="form-input" id="np-svc-filter" placeholder="جستجو با نام، کد کالا یا بارکد..." oninput="filterNewPurchaseServices()" onkeydown="onNewPurchaseFilterKeydown(event)">
+        ${barcodeBtnHtml}
       </div>
       <div class="np-svc-list" id="np-svc-list">${rows || '<div class="np-svc-empty">هنوز کالا یا خدمتی در کاتالوگ نیست</div>'}</div>
       ${large ? `<small class="np-svc-more" id="np-svc-more">${_npMoreText(types.length - shown.length)}</small>` : ''}
@@ -17978,6 +18082,18 @@ function updateNewPurchaseSummary() {
       ? `<span class="np-cart-words">${escapeHtml(_numToPersianWords(Math.round(mainTotal)))} ${escapeHtml(state.payCurrency)}</span>` : '';
     const remainCls = state.remain > 0 ? ' is-debt' : ' is-paid';
     el.innerHTML = `${chipsHtml}<div class="np-sum-bar"><span class="np-sum-stat"><small>${fa(state.count)} ${unitWord} (${fa(state.units)} عدد)</small><b>جمع: ${totals}</b></span><span class="np-sum-stat"><small>پرداخت الان</small><b>${fmt(state.paid)} ${escapeHtml(state.payCurrency)}</b></span><span class="np-sum-stat np-sum-remain${remainCls}"><small>مانده</small><b>${fmt(state.remain)} ${escapeHtml(state.payCurrency)}</b></span></div>${wordsText}`;
+  }
+  const liveEl = document.getElementById('np-pay-live');
+  if (liveEl) {
+    if (!state.count) {
+      liveEl.hidden = true;
+      liveEl.innerHTML = '';
+    } else {
+      const totals = [...state.byCur].map(([cur, amount]) => `${fmt(amount)} ${escapeHtml(cur)}`).join(' + ');
+      const remainCls = state.remain > 0 ? ' is-debt' : ' is-paid';
+      liveEl.hidden = false;
+      liveEl.innerHTML = `<span>جمع کل: <b>${totals}</b></span><span class="np-pay-live-remain${remainCls}">مانده: <b>${fmt(state.remain)} ${escapeHtml(state.payCurrency)}</b></span>`;
+    }
   }
   _syncNewPurchaseProductMode(allProducts, state);
   if (typeof _refreshNewPurchaseStockHints === 'function') _refreshNewPurchaseStockHints();
@@ -18357,7 +18473,7 @@ async function openNewPurchase(studentId, preset = {}) {
       <div class="invoice-voice-panel" hidden>
         ${typeof _voiceGuideBannerHtml === 'function' ? _voiceGuideBannerHtml('invoice') : ''}
         <div class="voice-form-field invoice-voice-box">
-          <textarea class="form-textarea" data-voice data-voice-hint="invoice" maxlength="2000" rows="3" aria-label="شرح فروش با صدا" placeholder="مثلاً: برای آقای رضایی، ۲ تا سایت ۱۰ میلیونی، نصفشو الان داد، بقیه‌اش چکیه — یا: مشتری گذری، ۳ تا تعمیرات ۲ تومنی، تسویه کامل، فاکتور هم صادر کن"></textarea>
+          <textarea class="form-textarea" data-voice data-voice-hint="invoice" maxlength="2000" rows="2" aria-label="شرح فروش با صدا" placeholder="مثلاً: برای آقای رضایی، ۲ تا سایت ۱۰ میلیونی، نصفشو الان داد، بقیه‌اش چکیه — یا: مشتری گذری، ۳ تا تعمیرات ۲ تومنی، تسویه کامل، فاکتور هم صادر کن"></textarea>
           <button data-voice-apply type="button" class="btn btn-primary btn-sm" onclick="applySaleVoice(this)">پر کردن فرم فروش</button>
         </div>
         <span role="status" class="np-ai-voice-status"></span>
@@ -18372,6 +18488,7 @@ async function openNewPurchase(studentId, preset = {}) {
           <span class="np-step-badge">۳</span>
           <label class="form-label np-step-title" title="بین اقلام همان واحد پول تقسیم می‌شود.">پرداخت الآن (نقد/کارت) و زمان‌بندی</label>
         </div>
+        <div class="np-pay-live" id="np-pay-live" hidden></div>
         <div class="form-group full np-pay-now">
           <div class="np-pay-now-row">
             <input class="form-input amount-input" id="np-current" type="text" inputmode="decimal" data-num placeholder="مبلغ پرداختی الان (۰)" value="${current || ''}" oninput="_onNewPurchasePaidInput()">
@@ -36358,36 +36475,111 @@ function _tpDetectOpenMobileForm() {
   }
   return null;
 }
+function _tpDraftHasValue(raw) {
+  const s = String(raw ?? '').replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[\s,٬،]/g, '');
+  if (!s) return false;
+  if (/^\d+(?:\.\d+)?$/.test(s)) return Number(s) > 0;
+  return true;
+}
+function _tpMobileDraftSummary(info, fields, saleItems) {
+  const toFa = typeof fa === 'function' ? fa : String;
+  if (info.form === 'sale') {
+    const customer = String(fields['np-student-search']?.value || '').trim();
+    const extraNew = fields['np-new-toggle']?.checked && String(fields['np-new-service-label']?.value || '').trim() ? 1 : 0;
+    const count = saleItems.length + extraNew;
+    const parts = [
+      customer ? `برای ${customer}` : '',
+      count > 0 ? `${toFa(count)} قلم` : '',
+    ].filter(Boolean);
+    return parts.join(' · ');
+  }
+  if (info.form === 'payment') {
+    const customer = String(fields['gp-student-search']?.value || '').trim();
+    return customer ? `برای ${customer}` : '';
+  }
+  return '';
+}
+function _tpMobileDraftIsMeaningful(info, fields, saleItems) {
+  const hasVal = raw => {
+    const s = String(raw ?? '').replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[\s,٬،]/g, '');
+    if (!s) return false;
+    if (/^\d+(?:\.\d+)?$/.test(s)) return Number(s) > 0;
+    return true;
+  };
+  if (info.form === 'sale') {
+    if (saleItems.length > 0) return true;
+    if (fields['np-new-toggle']?.checked && (String(fields['np-new-service-label']?.value || '').trim() || hasVal(fields['np-new-service-amount']?.value))) return true;
+    return hasVal(fields['np-current']?.value)
+      || hasVal(fields['np-paid']?.value)
+      || hasVal(fields['np-initial']?.value)
+      || !!String(fields['np-note']?.value || '').trim()
+      || !!String(fields['np-public-note']?.value || '').trim()
+      || !!String(fields['np-sale-note']?.value || '').trim()
+      || !!String(fields['np-quick']?.value || '').trim();
+  }
+  if (info.form === 'payment') {
+    return hasVal(fields['gp-amount']?.value)
+      || !!String(fields['gp-note']?.value || '').trim()
+      || !!String(fields['gp-cheque-sayad']?.value || '').trim()
+      || !!String(fields['gp-cheque-bank']?.value || '').trim()
+      || !!String(fields['gp-cheque-due']?.value || '').trim();
+  }
+  if (info.form === 'expense') {
+    return hasVal(fields['expense-amount']?.value)
+      || !!String(fields['expense-description']?.value || '').trim()
+      || !!String(fields['expense-title']?.value || '').trim()
+      || !!String(fields['expense-note']?.value || '').trim();
+  }
+  return false;
+}
 function _persistOpenMobileFormDraft() {
   try {
     const info = _tpDetectOpenMobileForm();
     if (!info) return;
     const fields = {};
-    let hasContent = false;
-    const ignoreIds = new Set(['np-date', 'gp-date', 'expense-date', 'gp-currency', 'expense-currency']);
     info.overlay.querySelectorAll('input[id], textarea[id], select[id]').forEach(el => {
       if (!el.id || el.type === 'file' || el.type === 'password') return;
       if (el.type === 'checkbox' || el.type === 'radio') {
         fields[el.id] = { checked: !!el.checked };
         return;
       }
-      const val = String(el.value ?? '');
-      fields[el.id] = { value: val };
-      if (!ignoreIds.has(el.id) && val.trim() && val.trim() !== '0') hasContent = true;
+      fields[el.id] = { value: String(el.value ?? '') };
     });
     const saleItems = [];
     if (info.form === 'sale') {
-      info.overlay.querySelectorAll('.np-type-row.selected, .np-type-row.is-selected, .np-type-item.selected').forEach(row => {
-        const id = row.dataset.id || row.dataset.typeId || '';
-        const qtyEl = row.querySelector('input[data-qty], .np-qty-input, input[type="number"]');
-        const priceEl = row.querySelector('input[data-price], .np-price-input, .amount-input');
+      info.overlay.querySelectorAll('#np-svc-list .np-svc-row').forEach(row => {
+        const cb = row.querySelector('.np-svc-cb');
+        if (!cb?.checked) return;
+        const id = row.dataset.typeId || cb.value || '';
+        const qtyEl = row.querySelector('.np-svc-qty');
+        const priceEl = row.querySelector('.np-svc-amount');
+        const curEl = row.querySelector('.np-svc-currency');
         if (id) {
-          saleItems.push({ id: String(id), qty: qtyEl ? String(qtyEl.value || '1') : '1', price: priceEl ? String(priceEl.value || '') : '' });
-          hasContent = true;
+          saleItems.push({
+            id: String(id),
+            qty: qtyEl ? String(qtyEl.value || '1') : '1',
+            price: priceEl ? String(priceEl.value || '') : '',
+            currency: curEl ? String(curEl.value || '') : '',
+          });
         }
       });
     }
-    if (!hasContent) return;
+    const hasVal = raw => {
+      const s = String(raw ?? '').replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[\s,٬،]/g, '');
+      if (!s) return false;
+      if (/^\d+(?:\.\d+)?$/.test(s)) return Number(s) > 0;
+      return true;
+    };
+    const meaningful = typeof _tpMobileDraftIsMeaningful === 'function'
+      ? _tpMobileDraftIsMeaningful(info, fields, saleItems)
+      : (info.form === 'sale'
+        ? saleItems.length > 0 || hasVal(fields['np-current']?.value) || hasVal(fields['np-paid']?.value) || hasVal(fields['np-initial']?.value) || !!String(fields['np-note']?.value || '').trim() || !!String(fields['np-public-note']?.value || '').trim()
+        : hasVal(fields['gp-amount']?.value) || hasVal(fields['expense-amount']?.value) || !!String(fields['gp-note']?.value || fields['expense-description']?.value || '').trim());
+    // انتخاب صرفِ نام مشتری یا باز کردن فرم بدون کالا/مبلغ/یادداشت پیش‌نویس نمی‌سازد.
+    if (!meaningful) {
+      if (typeof _clearOpenMobileFormDraft === 'function') _clearOpenMobileFormDraft();
+      return;
+    }
     const active = document.activeElement;
     const focus = active && info.overlay.contains(active) && active.id
       ? [active.id, typeof active.selectionStart === 'number' ? active.selectionStart : null, typeof active.selectionEnd === 'number' ? active.selectionEnd : null]
@@ -36396,6 +36588,7 @@ function _persistOpenMobileFormDraft() {
     const payload = {
       form: info.form,
       title: info.title,
+      summary: typeof _tpMobileDraftSummary === 'function' ? _tpMobileDraftSummary(info, fields, saleItems) : '',
       chequeOnly: !!info.chequeOnly,
       fields,
       saleItems,
@@ -36464,14 +36657,24 @@ async function _tpRestoreMobileFormDraft() {
     }
     if (draft.form === 'sale' && Array.isArray(draft.saleItems) && draft.saleItems.length) {
       for (const item of draft.saleItems) {
-        const row = overlay.querySelector(`.np-type-row[data-id="${CSS.escape(item.id)}"], .np-type-item[data-id="${CSS.escape(item.id)}"]`);
+        const row = typeof _npRow === 'function'
+          ? _npRow(item.id)
+          : overlay.querySelector(`#np-svc-list .np-svc-row[data-type-id="${CSS.escape(item.id)}"]`);
         if (!row) continue;
-        if (!row.classList.contains('selected') && !row.classList.contains('is-selected')) row.click();
-        const qtyEl = row.querySelector('input[data-qty], .np-qty-input, input[type="number"]');
+        const cb = row.querySelector('.np-svc-cb');
+        if (cb && !cb.checked) {
+          cb.checked = true;
+          if (typeof onNewPurchaseServiceToggle === 'function') onNewPurchaseServiceToggle(cb);
+          else cb.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        const qtyEl = row.querySelector('.np-svc-qty');
         if (qtyEl && item.qty) { qtyEl.value = item.qty; qtyEl.dispatchEvent(new Event('input', { bubbles: true })); }
-        const priceEl = row.querySelector('input[data-price], .np-price-input, .amount-input');
+        const priceEl = row.querySelector('.np-svc-amount');
         if (priceEl && item.price) { priceEl.value = item.price; priceEl.dispatchEvent(new Event('input', { bubbles: true })); }
+        const curEl = row.querySelector('.np-svc-currency');
+        if (curEl && item.currency) { curEl.value = item.currency; curEl.dispatchEvent(new Event('change', { bubbles: true })); }
       }
+      if (typeof updateNewPurchaseSummary === 'function') updateNewPurchaseSummary();
     }
     const body = overlay.querySelector('.modal-body');
     if (body && draft.scroll > 0) body.scrollTop = draft.scroll;
@@ -36498,7 +36701,8 @@ function _tpShowPendingFormDraftBanner() {
   const bar = document.createElement('div');
   bar.id = 'tp-mobile-draft-banner';
   bar.style.cssText = 'position:fixed;inset-inline:12px;bottom:74px;z-index:9500;max-width:460px;margin-inline:auto;background:var(--bg2);border:1px solid var(--accent);border-radius:14px;padding:10px 14px;box-shadow:0 8px 28px rgba(0,0,0,.38);display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px';
-  bar.innerHTML = `<span style="line-height:1.5">📝 فرم ناتمام <b>${escapeHtml(draft.title || 'قبلی')}</b> ذخیره شده</span>
+  const detail = draft.summary ? ` <small style="color:var(--text2)">(${escapeHtml(draft.summary)})</small>` : '';
+  bar.innerHTML = `<span style="line-height:1.5">📝 فرم ناتمام <b>${escapeHtml(draft.title || 'قبلی')}</b>${detail} ذخیره شده</span>
     <span style="display:flex;gap:6px;flex-shrink:0">
       <button type="button" class="btn btn-primary btn-sm" onclick="_tpRestoreMobileFormDraft()">ادامه فرم</button>
       <button type="button" class="btn btn-ghost btn-sm" onclick="_clearOpenMobileFormDraft()">حذف</button>
@@ -44258,15 +44462,20 @@ function _voiceGuideBannerHtml(context) {
       <button type="button" class="tp-voice-guide-link" onclick="openVoiceSetupGuideModal('${ctx}')">ویرایش راهنما</button>
     </div>`;
   }
+  if (r.dismissed) return '';
   return `<div class="tp-voice-guide-chip is-todo">
     <span>💡 برای تشخیص دقیق‌تر اسم کالاها، دسته‌ها و مبلغ‌ها، اول راهنمای واژگان کسب‌وکارت را در ۱ دقیقه تنظیم کن</span>
-    <button type="button" class="tp-voice-guide-link" onclick="openVoiceSetupGuideModal('${ctx}')">تنظیم سریع ←</button>
+    <span class="tp-voice-guide-chip-acts">
+      <button type="button" class="tp-voice-guide-link" onclick="openVoiceSetupGuideModal('${ctx}')">تنظیم سریع ←</button>
+      <button type="button" class="tp-voice-guide-close" aria-label="بستن" title="بستن" onclick="_dismissVoiceGuideBanner(this)">×</button>
+    </span>
   </div>`;
 }
 
-function _dismissVoiceGuideBanner() {
+function _dismissVoiceGuideBanner(btn) {
   try { localStorage.setItem('tp_voice_guide_dismissed:' + (_sbUser?.id || ''), '1'); } catch (_) {}
   document.getElementById('tp-voice-guide-banner')?.remove();
+  btn?.closest?.('.tp-voice-guide-chip')?.remove();
 }
 
 // نقطه‌ی Feature Flag: هر موتور جدیدی اضافه شد، فقط همین‌جا سوییچ کن
@@ -46735,6 +46944,7 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
           <button type="button" class="btn btn-ghost btn-sm" onclick="setInvoiceInitialShare(1)">${t('تسویه کامل', 'Full')}</button>
           <button type="button" class="btn btn-ghost btn-sm" onclick="setInvoiceInitialShare(0.5)">${t('۵۰٪', '50%')}</button>
           <button type="button" class="btn btn-ghost btn-sm" onclick="setInvoiceInitialShare(0)">${t('۰', '0')}</button>
+          <span class="tp-field-hint invoice-pay-hint" id="invoice-pay-hint">${t('با وارد کردن مبلغ، انتخاب روش دریافت و حساب مالی باز می‌شود', 'Enter an amount to choose receipt method and account')}</span>
         </div>
         <span class="tp-money-words" id="invoice-initial-words" hidden></span>
       </div>
@@ -47275,12 +47485,12 @@ function toggleInvoiceDiscountMode(btn) {
     const pct = Number.isSafeInteger(gross) && gross > 0 && Number.isSafeInteger(curAmt) && curAmt > 0
       ? Math.min(100, Math.round((curAmt * 1000) / gross) / 10) : 0;
     btn.dataset.discountMode = 'percent';
-    btn.textContent = '%';
+    if (!btn.querySelector?.('.is-pct')) btn.textContent = '%';
     if (input) { input.inputMode = 'decimal'; input.value = pct ? _invoiceQuantityInput(pct) : '0'; }
   } else {
     const curAmt = _invoiceLineDiscountAmount(item, gross);
     btn.dataset.discountMode = 'amount';
-    btn.textContent = _invoiceText('مبلغ', 'Amt');
+    if (!btn.querySelector?.('.is-amt')) btn.textContent = _invoiceText('مبلغ', 'Amt');
     if (input) { input.inputMode = 'numeric'; input.value = fmt(Number.isSafeInteger(curAmt) && curAmt > 0 ? curAmt : 0); }
   }
   refreshInvoiceTotals();
@@ -47306,7 +47516,7 @@ function addInvoiceLine(line = {}) {
   const field = (name, label, value) => `<label class="form-label">${label}
     <input class="form-input" data-invoice-line="${name}" type="text" inputmode="${name === 'quantity' ? 'decimal' : 'numeric'}" onblur="formatInvoiceInput(this)" value="${escapeHtml(String(value))}">
   </label>`;
-  const discountField = `<label class="form-label"><span class="invoice-disc-label"><span>${t('تخفیف', 'Discount')}</span><button type="button" class="invoice-disc-mode" data-discount-mode="amount" onclick="toggleInvoiceDiscountMode(this)" title="${t('تغییر بین مبلغ و درصد', 'Switch amount / percent')}">${t('مبلغ', 'Amt')}</button></span>
+  const discountField = `<label class="form-label"><span class="invoice-disc-label"><span>${t('تخفیف', 'Discount')}</span><button type="button" class="invoice-disc-mode" data-discount-mode="amount" onclick="toggleInvoiceDiscountMode(this)" title="${t('تغییر بین مبلغ و درصد', 'Switch amount / percent')}"><span class="is-amt">${t('مبلغ', 'Amt')}</span><span class="is-pct">٪</span></button></span>
     <input class="form-input" data-invoice-line="discount" type="text" inputmode="numeric" onblur="formatInvoiceInput(this)" value="${escapeHtml(String(line.discount ?? 0))}">
     <span class="invoice-disc-hint" hidden></span>
   </label>`;
@@ -47321,7 +47531,8 @@ function addInvoiceLine(line = {}) {
   });
   item.innerHTML = `
     <div class="invoice-line-row">
-    <div class="form-group">
+    <div class="form-group invoice-line-prod">
+      <span class="invoice-line-num" aria-hidden="true">${fa(container.children.length + 1)}</span>
       ${_invoiceLookup('invoice-product-' + crypto.randomUUID(), 'product', line.type_id,
         !_teamAccessSession() ? `<button type="button" class="btn btn-ghost btn-sm invoice-quick-add" onclick="quickInvoiceCatalog(this,'product')">+ ${t('جدید', 'New')}</button>` : '')}
     </div>
@@ -47430,6 +47641,8 @@ function refreshInvoiceTotals() {
   let lineDiscount = 0;
   let valid = Number.isSafeInteger(draft.discount) && draft.discount >= 0;
   draft.lines.forEach((row, i) => {
+    const numEl = fieldsets[i]?.querySelector?.('.invoice-line-num');
+    if (numEl) numEl.textContent = fa(i + 1);
     const gross = invoiceLineGross(row.quantity, row.unit_price, row.unit);
     valid = valid && Number.isSafeInteger(gross) &&
       Number.isSafeInteger(row.unit_price) && row.unit_price >= 0 && Number.isSafeInteger(row.discount) &&
@@ -47469,6 +47682,8 @@ function refreshInvoiceTotals() {
   valid = valid && Number.isSafeInteger(subtotal) && draft.discount <= subtotal - lineDiscount;
   const totalAmount = subtotal - lineDiscount - draft.discount;
   const initPay = Number.isSafeInteger(draft.initial_payment) && draft.initial_payment > 0 ? draft.initial_payment : 0;
+  const payHintEl = document.getElementById('invoice-pay-hint');
+  if (payHintEl) payHintEl.hidden = initPay > 0;
   const remainSuffix = valid && initPay > 0
     ? (initPay >= totalAmount
       ? ` · ${_invoiceText('تسویه کامل ✓', 'Paid in full ✓')}`

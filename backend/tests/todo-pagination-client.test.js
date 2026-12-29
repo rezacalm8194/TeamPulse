@@ -157,7 +157,7 @@ test('boot only loads the first active todo page and classifies overdue from sch
   assert.match(app, /function _todoIsOverdue\(/);
   assert.match(todos, /const isOverdue = _todoIsOverdue\(t\)/);
   assert.doesNotMatch(app, /_isTodoOverdue/);
-  const ensure = app.match(/async function _ensureDocumentParts\(keys\) \{[\s\S]*?\n\}/)?.[0] || '';
+  const ensure = app.match(/async function _ensureDocumentParts\(keys[^)]*\) \{[\s\S]*?\n\}/)?.[0] || '';
   assert.doesNotMatch(ensure, /while\s*\(/);
   assert.match(ensure, /void _loadTodoStats\(\)/);
   assert.match(ensure, /_todoActiveTab === 'completed'/);

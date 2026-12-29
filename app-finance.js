@@ -1900,21 +1900,25 @@ function _svcImportHeaderMap(row) {
   const cells = Array.from(row || [], _svcImportHeadText);
   // ردیفی که عدد دارد داده است، نه سرستون (مثل «کوچینگ | 75000000 | واحد | خدمت»)؛ مگر عنوان روشنی مثل «نام کالا» داشته باشد.
   if (cells.some(c => /^[\d.,٬٫]*\d[\d.,٬٫]*$/.test(c)) && !cells.some(c => /^(نام|عنوان|شرح|name|title)( |$)/.test(c))) return null;
+  // «جمع بهای تمام شده» یا «مبلغ کل» قیمت یک دانه نیست.
+  const total = c => /^(جمع|مجموع|ارزش|total)|(قیمت|مبلغ|بهای?) کل/.test(c);
   const rules = [
     // «تعداد بسته» یعنی چند جعبه داریم، نه هر جعبه چند تاست؛ عمداً شناخته نمی‌شود.
     ['pack_qty', c => (/(تعداد|مقدار|عدد).*( در | هر | داخل ).*(بسته|جعبه|کارتن|باکس)/.test(c) || /(pack[ _]?(qty|size)|(per|in) (pack|box|carton))/.test(c)) && !/(موجودی|قیمت|مبلغ)/.test(c)],
     ['min_stock', c => /(حداقل موجودی|نقطه سفارش|min_?stock|reorder)/.test(c)],
     ['stock', c => /(موجودی|^stock|^qty$|^quantity$|on ?hand)/.test(c) && !/(ارزش|مبلغ|ریال|قیمت|value)/.test(c)],
-    ['buy_price', c => /(قیمت خرید|فی خرید|مبلغ خرید|بهای تمام|آخرین خرید|buy_?price|cost)/.test(c)],
+    ['buy_price', c => /(قیمت خرید|فی خرید|مبلغ خرید|بهای تمام|آخرین خرید|buy_?price|cost)/.test(c) && !total(c)],
     ['partner_price', c => /(قیمت همکار|نرخ همکار|قیمت عمده|فی عمده|فی همکار|همکاری|partner_?price|wholesale)/.test(c)],
     ['barcode', c => /(بارکد|barcode|ean|upc)/.test(c)],
     ['sku', c => /(کد|شناسه|sku|code)/.test(c) && !/(گروه|دسته|بارکد|barcode|انبار|مالیات)/.test(c)],
     ['subcategory', c => /(گروه فرعی|زیر ?گروه|زیر ?دسته|sub[ _]?(category|group))/.test(c) && !/^کد/.test(c)],
     ['category', c => /(دسته|گروه|category|group)/.test(c) && !/^کد/.test(c)],
-    ['price', c => /(^فی|قیمت|مبلغ|price|amount)/.test(c) && !/(خرید|مرجع|cost|buy|همکار|عمده|partner|wholesale)/.test(c)],
+    ['price', c => /(^فی|قیمت|مبلغ|price|amount)/.test(c) && !/(خرید|مرجع|cost|buy|همکار|عمده|partner|wholesale)/.test(c) && !total(c)],
     ['unit', c => /(واحد|unit)/.test(c)],
     ['kind', c => /(^نوع|kind|^type)/.test(c)],
-    ['name', c => /^(نام|عنوان|شرح|خدمت|محصول|کالا|name|title|product|service|description)/.test(c)],
+    // در حساب‌پرداز «نام انبار» پیش از «نام کالا» می‌آید؛ قبلاً نام همه کالاها «مرکزی» می‌شد.
+    ['name', c => /^(نام|عنوان|شرح|خدمت|محصول|کالا|name|title|product|service|description)/.test(c)
+      && !/(انبار|گروه|دسته|شعبه|فروشگاه|واحد|مشتری|طرف حساب|ت[اأ]مین|کاربر|سازنده|برند|warehouse|store|brand|supplier|customer)/.test(c)],
   ];
   const map = { name: -1, price: -1, partner_price: -1, unit: -1, kind: -1, sku: -1, barcode: -1, category: -1, subcategory: -1, stock: -1, min_stock: -1, buy_price: -1, pack_qty: -1 };
   cells.forEach((c, i) => {
@@ -1928,8 +1932,8 @@ function _svcImportHeaderMap(row) {
     const best = stocks.find(([c]) => /(پایان|فعلی|نهایی|جاری)/.test(c)) || stocks.find(([c]) => !/(اول|ابتدا)/.test(c));
     if (best) map.stock = best[1];
   }
-  // «کد کالا» بر «کد فنی» و «بارکد» بر «بارکد 2» مقدم است، هر جای فایل که باشد.
-  [['sku', /^کد( کالا| محصول| جنس)?$/], ['barcode', /^بارکد( کالا| ?1)?$/]].forEach(([key, test]) => {
+  // «نام کالا» بر «نام لاتین»، «کد کالا» بر «کد فنی» و «بارکد» بر «بارکد 2» مقدم است، هر جای فایل که باشد.
+  [['name', /^((نام|عنوان|شرح)( (کالا|محصول|جنس|خدمت|خدمات).*)?|(product|item)? ?name|title)$/], ['sku', /^کد( کالا| محصول| جنس)?$/], ['barcode', /^بارکد( کالا| ?1)?$/]].forEach(([key, test]) => {
     const i = map[key] >= 0 && !test.test(cells[map[key]]) ? cells.findIndex(c => test.test(c)) : -1;
     if (i >= 0) map[key] = i;
   });
@@ -2221,6 +2225,13 @@ function _svcImportFills(r) {
 function _svcImportFillText(fills) {
   const parts = [['barcode', 'بارکد'], ['sku', 'کد'], ['pack', 'تعداد در بسته']].filter(([k]) => fills.some(f => f?.[k])).map(([, text]) => text);
   return parts.length > 1 ? parts.slice(0, -1).join('، ') + ' و ' + parts.at(-1) : parts[0] || '';
+}
+
+// وقتی ستون نام اشتباه وصل شده (نام انبار، گروه یا شعبه)، صدها ردیف یک نام دارند.
+function _svcImportSameNameHtml(rows) {
+  const keys = (rows || []).map(r => r.nameKey).filter(Boolean);
+  if (keys.length < 20 || new Set(keys).size > keys.length * 0.2) return '';
+  return `<div class="svc-imp-warn-banner svc-same-name">⚠️ <strong>نام بیشتر ردیف‌ها یکی است؛ مثلاً «${escapeHtml(rows.find(r => r.nameKey)?.label || '')}».</strong> احتمالاً ستون «نام کالا / خدمت» اشتباه وصل شده. پیش از ثبت، در بالای همین صفحه ستون درست را انتخاب کن.</div>`;
 }
 
 function _svcImportBadCodesHtml(rows) {
@@ -2646,6 +2657,7 @@ function renderServicesImportPreview(source) {
       ${c.invalid ? ` · ${fa(c.invalid)} بدون نام` : ''}
       ${stockCount ? ` · <b>📦 ${fa(stockCount)} موجودی اول دوره</b>` : ''}
     </div>
+    ${_svcImportSameNameHtml(rows)}
     ${warnBanner}
     ${_svcImportBadCodesHtml(rows)}
     ${otherBarcode ? `<div class="import-check">🏷️ ${fa(otherBarcode)} کالا در تیم‌پالس بارکد دیگری دارد و همان می‌ماند. برای جایگزینی، «به‌روزرسانی موارد موجود» و «بارکد» را تیک بزن.</div>` : ''}
@@ -8959,11 +8971,36 @@ function _partyImportFileOptionsHtml() {
   return _importFileOptionsHtml(_partyImportFile, 'party', row && { name: [row.name, row.lname].filter(Boolean).join(' ') || '—', value: row.debit || row.credit });
 }
 
+// معنی عدد منفی: خروجی خود تیم‌پالس آن را در عنوان ستون نوشته؛ در بقیه فایل‌ها کاربر می‌گوید.
+function _partyImportNegative() {
+  if (_partyImportFile?.negative) return _partyImportFile.negative;
+  return (_partyImportRaw[0] || []).some(c => /مثبت ?= ?بدهکار/.test(_importCellText(c))) ? 'credit' : '';
+}
+const _partyImportNeedsSign = () => !_partyImportNegative() && _partyImportRows.some(r => r.signed);
+function _partyImportSetNegative(value) {
+  if (!_partyImportFile) return;
+  _partyImportFile.negative = value;
+  _partyImportRefresh();
+}
+function _partyImportSignHtml() {
+  const rows = _partyImportRows.filter(r => r.signed);
+  if (!rows.length) return '';
+  const value = _partyImportNegative();
+  const chip = (key, label) => `<button type="button" class="chip${value === key ? ' active' : ''}" aria-pressed="${value === key}" onclick="_partyImportSetNegative('${key}')">${label}</button>`;
+  const top = rows.reduce((a, b) => (b.debit + b.credit > a.debit + a.credit ? b : a));
+  const name = escapeHtml([top.name, top.lname].filter(Boolean).join(' ') || '—');
+  return `<div class="import-file-opts"><div class="import-money import-sign${value ? '' : ' is-missing'}" role="group" aria-label="معنی عدد منفی">
+      <b>در این فایل، عدد منفی یعنی چه؟</b>
+      ${chip('debit', 'به ما بدهکار است')}${chip('credit', 'از ما طلبکار است')}
+      <small>${value ? `مثلاً «${name}» ${value === 'debit' ? 'به ما بدهکار' : 'از ما طلبکار'} ثبت می‌شود. درست است؟`
+        : `مانده ${fa(rows.length)} نفر منفی است؛ مثلاً «${name}». از فروشگاه بپرس او بدهکار است یا طلبکار. تا انتخاب نکنی، ثبت نمی‌شود.`}</small></div></div>`;
+}
+
 function _partyImportRefresh() {
   const defaultRole = document.getElementById('party-import-role')?.value || '';
   const partyDiv = typeof _rialTomanDivisor === 'function' ? _rialTomanDivisor(_partyImportFile?.money) : (_partyImportFile?.money === 'rial' && _mainCurrency() === 'تومان' ? 10 : 1);
   _partyImportRows = _partyImportMergeDups(_partyImportFromRows(_partyImportRaw, { map: _partyImportMap || undefined, defaultRole, guess: true, existing: _db.students || [],
-    source: _partyImportFile?.source, unit: partyDiv,
+    source: _partyImportFile?.source, unit: partyDiv, negative: _partyImportNegative(),
     second: _importSource('party') ? { apart: _importList.party.apart, slot: _importSource('party') } : null }));
   _importApplyPicked('party');
   renderPartyImportPreview();
@@ -9017,14 +9054,14 @@ function renderPartyImportPreview() {
       : r.status === 'dup' ? `<span class="tag svc-imp-skip">${r.mergedInto ? `با ردیف ${fa(r.mergedInto)} جمع شد` : 'تکراری در فایل'}</span>` : '<span class="tag svc-imp-bad">بدون نام</span>';
   const prior = _importSource('party') ? _partyPriorBalances(_importSource('party')) : new Map();
   const side = n => (n ? `${fmt(Math.abs(n))} ${n > 0 ? 'بدهکار' : 'بستانکار'}` : 'بدون مانده');
-  box.innerHTML = `${_importSourceHtml('party')}${_partyImportFileOptionsHtml()}${_importMappingHtml(_importColumnHeaders(_partyImportRaw, detected), map, PARTY_IMPORT_FIELDS, '_partyImportSetMap')}
+  box.innerHTML = `${_importSourceHtml('party')}${_partyImportFileOptionsHtml()}${_partyImportSignHtml()}${_importMappingHtml(_importColumnHeaders(_partyImportRaw, detected), map, PARTY_IMPORT_FIELDS, '_partyImportSetMap')}
     <div class="pi-totals">
       <div><span>اشخاص</span><strong>${fa(t.count)}</strong><small id="party-import-people">${_partyImportPeopleText(t)}</small><small>${fa(t.newCount)} جدید · ${fa(t.existing)} موجود${t.skipped ? ` · ${fa(t.skipped)} رد` : ''}</small></div>
       <div class="is-debit"><span>جمع بدهکاران</span><strong>${fmt(t.debit)}</strong><small>${fa(t.debtors)} نفر به ما بدهکارند</small></div>
       <div class="is-credit"><span>جمع بستانکاران</span><strong>${fmt(t.credit)}</strong><small>${fa(t.creditors)} نفر طلبکارند</small></div>
       <div><span>خالص</span><strong>${fmt(Math.abs(t.net))}</strong><small>${t.net >= 0 ? 'به نفع ما' : 'به نفع اشخاص'} · ${escapeHtml(_curLabel())}</small></div>
     </div>
-    ${_importFooterCheck(_partyImportFile, map.balance, rows.reduce((n, r) => (r.status === 'new' || r.status === 'exists' ? n + r.debit - r.credit : n), 0), typeof _rialTomanDivisor === 'function' ? _rialTomanDivisor(_partyImportFile?.money) : (_partyImportFile?.money === 'rial' && _mainCurrency() === 'تومان' ? 10 : 1))}
+    ${_importFooterCheck(_partyImportFile, map.balance, rows.reduce((n, r) => (r.status === 'new' || r.status === 'exists' ? n + r.debit - r.credit : n), 0) * (_partyImportNegative() === 'debit' ? -1 : 1), typeof _rialTomanDivisor === 'function' ? _rialTomanDivisor(_partyImportFile?.money) : (_partyImportFile?.money === 'rial' && _mainCurrency() === 'تومان' ? 10 : 1))}
     ${t.unread ? `<div class="svc-imp-warn-banner">⚠️ <strong>مبلغ ${fa(t.unread)} ردیف</strong> خوانده نشد و مانده‌شان ثبت نمی‌شود. عدد را در فایل درست کن یا ستون دیگری انتخاب کن.</div>` : ''}
     ${_importListHtml('party')}`;
   _importList.party.head = '<tr><th class="import-sel-col"><input type="checkbox" class="import-sel-all" aria-label="انتخاب همه ردیف‌های این صفحه" onchange="_importToggleSelectAll(\'party\',this.checked)"></th><th>ردیف</th><th>نام</th><th>نقش</th><th>موبایل</th><th>بدهکار</th><th>بستانکار</th><th>وضعیت</th></tr>';
@@ -9162,6 +9199,11 @@ async function applyPartyImport() {
   if ((typeof _isIranianCurrency === 'function' ? _isIranianCurrency() : _mainCurrency() === 'تومان') && !_partyImportFile?.money && (t.debit || t.credit)) {
     showToast('اول مشخص کن مبلغ‌های فایل ریال است یا تومان', 'error');
     document.querySelector('#party-import-preview .import-money')?.scrollIntoView({ block: 'center' });
+    return;
+  }
+  if (_partyImportNeedsSign()) {
+    showToast('اول مشخص کن عدد منفی در این فایل یعنی بدهکار یا طلبکار', 'error');
+    document.querySelector('#party-import-preview .import-sign')?.scrollIntoView({ block: 'center' });
     return;
   }
   if (_importNeedsSource('party')) return;
