@@ -1304,7 +1304,7 @@ async function openServiceProductsCatalog() {
     <div class="svc-cat-toolbar">
       ${PKG_TYPES.length > 5 ? `<input class="form-input" id="svc-cat-search" type="search" placeholder="جستجو در ${fa(PKG_TYPES.length)} کالا و خدمت…" oninput="_filterServiceCatalog(this.value)">` : '<span></span>'}
       <div style="display:flex;gap:6px;flex-wrap:wrap">
-        <button type="button" class="btn btn-ghost btn-sm" onclick="_openCatalogInSuppliers()">📦 مدیریت کامل در تأمین و خدمات ↗</button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="_openCatalogInSuppliers()">📦 مدیریت کامل در کالا و خدمات ↗</button>
         <button type="button" class="btn btn-ghost btn-sm" onclick="openServicesBulkImport()">📥 ورود گروهی از اکسل</button>
       </div>
     </div>

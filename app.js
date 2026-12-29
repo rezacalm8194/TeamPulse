@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp8ff50f5d25';
+const TP_ASSET_V = 'tp4e8633adc1';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpfbe18a666f','app-allocations.js':'tp339563950f','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tp7c5339f7be','app-finance.js':'tpa9ed3626bd','app-guide.js':'tpf6bc863a5b','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp568e283e28','app-suppliers.js':'tp3ac5622fe1','app-todos.js':'tp8b2fe30293','app.css':'tp62838f54d7','i18n-en.js':'tpd9a54f2f41','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpfbe18a666f','app-allocations.js':'tp339563950f','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tpbc11186e9e','app-finance.js':'tpc05675f462','app-guide.js':'tp3b66d22f70','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp568e283e28','app-suppliers.js':'tpd65070f5aa','app-todos.js':'tp8b2fe30293','app.css':'tp62838f54d7','i18n-en.js':'tp57d564ede1','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -12954,7 +12954,7 @@ const TEAM_ACCESS_SECTIONS = [
   {key:'payments', label:'فروش و دریافت', icon:'🛒', desc:'فروش، دریافت، یادآوری و حساب مشتری'},
   {key:'reminders', label:'یادآوری', icon:'🔔', desc:'یادآوری‌های مالی و سررسیدها'},
   {key:'dashboard', label:'مدیریت مالی', icon:'📊', desc:'گزارش‌های مالی و خلاصه درآمد'},
-  {key:'suppliers', label:'تأمین و خدمات', icon:'📦', desc:'کالاها و خدمات، تامین‌کنندگان، خرید و بدهی'},
+  {key:'suppliers', label:'کالا و خدمات', icon:'📦', desc:'کالاها و خدمات، تامین‌کنندگان، خرید و بدهی'},
 ];
 const WORKSPACE_MODULES = [
   // از ۱۴۰۵/۱۰/۰۴ پیش‌فرض روشن است؛ کسی که در تنظیمات خاموشش کرده (modules.invoices=false) همان می‌ماند.
@@ -14843,7 +14843,7 @@ function updatePageTitle() {
     settings: 'تنظیمات',
     goals: '🎯 اهداف',
     habits: '🔥 عادت‌ها',
-    suppliers: 'تأمین و خدمات',
+    suppliers: 'کالا و خدمات',
   };
   document.getElementById('page-title').textContent = titles[currentPage];
 }
@@ -16906,7 +16906,7 @@ async function applyStudentsBulkRole(action) {
       const c = rows.filter(s => _partyRoles(s).is_supplier && linked.has(String(s.id))).length;
       if (c) lines.push(`${fa(c)} نفر سابقه خرید یا پرداخت تأمین‌کننده دارند. سابقه می‌ماند، ولی خودشان از فهرست تأمین‌کنندگان بیرون می‌روند؛ اگر هنوز با آن‌ها حساب داری، «هر دو» بهتر است.`);
     } else if (action === 'supplier') {
-      lines.push(`نقش ${n} نفر «فقط تأمین‌کننده» شود؟ ${fromSuppliers ? 'دیگر در پرونده‌ها دیده نمی‌شوند.' : 'از پرونده‌ها به «تأمین و خدمات» می‌روند.'}`);
+      lines.push(`نقش ${n} نفر «فقط تأمین‌کننده» شود؟ ${fromSuppliers ? 'دیگر در پرونده‌ها دیده نمی‌شوند.' : 'از پرونده‌ها به «کالا و خدمات» می‌روند.'}`);
       const linked = _studentIdsWithHistory(['packages', 'payments', 'wallet_tx', 'invoices']);
       const c = rows.filter(s => linked.has(String(s.id)) || Number(s.wallet || 0) !== 0).length;
       if (c) lines.push(`${fa(c)} نفر فروش یا دریافت مشتری دارند. سابقه می‌ماند، ولی مانده‌شان دیگر در حساب مشتریان دیده نمی‌شود؛ اگر هنوز با آن‌ها حساب داری، «هر دو» بهتر است.`);
@@ -22928,7 +22928,7 @@ async function renderSettings() {
             این لیست در فرم افزودن ${_entityWord()} و در داشبورد استفاده می‌شود. موارد هم‌نام و عنوان‌های معادل مانند «تجدید پکیج» با حفظ تمام سوابق ادغام می‌شوند.
           </p>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
-            <button type="button" class="btn btn-ghost btn-sm" onclick="_tpSuppliersTab('catalog')">مدیریت کامل در تأمین و خدمات ↗</button>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="_tpSuppliersTab('catalog')">مدیریت کامل در کالا و خدمات ↗</button>
             <button type="button" class="btn btn-ghost btn-sm" onclick="mergeDuplicatePkgTypes()">بررسی و ادغام تکراری‌ها</button>
           </div>
         </div>
@@ -45422,7 +45422,7 @@ const _TP_SEARCH_PAGE_DEFS = [
   { page: 'assets', tab: '', label: 'دارایی‌ها و ارزش خالص', icon: '💎', keys: 'دارایی ارزش خالص ملک خودرو طلا سپرده تجهیزات net worth assets' },
   { page: 'expenses', tab: '', label: 'مدیریت هزینه‌ها', icon: '🧾', keys: 'هزینه هزینه‌ها expense خرج' },
   { page: 'students', tab: '', get label() { return `امور ${_entityWordPlain(true)}`; }, icon: '👥', keys: 'مشتری شاگرد امور students' },
-  { page: 'suppliers', tab: '', label: 'تأمین و خدمات', icon: '📦', keys: 'supplier تامین‌کننده خرید کالا خدمات محصول کاتالوگ' },
+  { page: 'suppliers', tab: '', label: 'کالا و خدمات', icon: '📦', keys: 'supplier تامین‌کننده خرید کالا خدمات محصول کاتالوگ' },
   { page: 'students', tab: 'sessions', label: 'جلسات', icon: '📅', keys: 'session جلسه' },
   { page: 'payments', tab: '', label: 'فروش و دریافت', icon: '🛒', keys: 'فروش دریافت درآمد پرداخت حساب مشتری مانده payments sales' },
   { page: 'payments', tab: 'reminders', label: 'یادآوری پرداخت', icon: '🔔', keys: 'reminders یادآوری' },
@@ -46163,7 +46163,7 @@ const _TP_SHORTCUT_DEFS = [
   { id: 'receipt', group: 'فروش و انبار', label: '💳 ثبت دریافت جدید', desc: 'باز کردن فرم دریافت از مشتری', combo: { alt: true, code: 'KeyR' } },
   { id: 'purchase', group: 'فروش و انبار', label: '🛍 ثبت خرید از تأمین‌کننده', desc: 'باز کردن فرم ثبت خرید کالا', combo: { alt: true, code: 'KeyP' } },
   { id: 'expense', group: 'فروش و انبار', label: '💸 ثبت هزینه جدید', desc: 'باز کردن فرم ثبت هزینه', combo: { alt: true, code: 'KeyE' } },
-  { id: 'inventory', group: 'فروش و انبار', label: '🏬 رفتن به کالاها و انبار', desc: 'باز کردن بخش تأمین و خدمات / انبار', combo: { alt: true, code: 'KeyS' } },
+  { id: 'inventory', group: 'فروش و انبار', label: '🏬 رفتن به کالاها و انبار', desc: 'باز کردن بخش کالا و خدمات / انبار', combo: { alt: true, code: 'KeyS' } },
   { id: 'todo', group: 'کارها و مشتریان', label: '✅ ثبت کار جدید', desc: 'باز کردن پنجره ثبت کار سریع', combo: { alt: true, code: 'KeyT' } },
   { id: 'customer', group: 'کارها و مشتریان', label: '👤 ثبت مشتری جدید', desc: 'باز کردن فرم افزودن مشتری', combo: { alt: true, code: 'KeyC' } },
   { id: 'search', group: 'عمومی', label: '🔍 جستجوی سراسری', desc: 'جستجو در مشتریان، کالاها، فاکتورها و کارها', combo: { ctrl: true, code: 'KeyK' }, fixed: true },
