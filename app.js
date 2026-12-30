@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp206e7d1830';
+const TP_ASSET_V = 'tp9ccd07f2bc';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp2bffc90728','app-allocations.js':'tpdb88645b6b','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tpb0a65b7fd2','app-finance.js':'tpf4dd340782','app-guide.js':'tp3867b387ed','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tpba67ce0a46','app-suppliers.js':'tpcd8f64f8e1','app-todos.js':'tp74e8e7d194','app.css':'tp5f1e514a11','i18n-en.js':'tp8e1e6db2e2','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp2bffc90728','app-allocations.js':'tpdb88645b6b','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tpffdd95c747','app-finance.js':'tpf4dd340782','app-guide.js':'tp3867b387ed','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tpba67ce0a46','app-suppliers.js':'tpcd8f64f8e1','app-todos.js':'tpb08fc0924a','app.css':'tp5f1e514a11','i18n-en.js':'tp8e1e6db2e2','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -6669,7 +6669,7 @@ function _staffRemainingThisMonth(staffId, expectedMonthly, paidThisMonth) {
   const rem=_db.staff_reminders
     .filter(r=>r.staff_id===staffId&&!r.done)
     .sort((a,b)=>_jalaliKey(a.due_date_jalali)-_jalaliKey(b.due_date_jalali))[0];
-  const paid=rem?_staffReminderPaidAmount(rem):0;
+  const _curM = DateService.currentMonth(); const _advM = (_db.staff_payments || []).filter(p => String(p.staff_id) === String(staffId) && p.monthly_id == null && p.alloc_type !== 'other' && ((p.alloc_jy && p.alloc_jm) ? (Number(p.alloc_jy) === Number(_curM.y) && Number(p.alloc_jm) === Number(_curM.m)) : DateService.inMonth(p.date_jalali, _curM))).reduce((sum, p) => sum + Number(p.amount || 0), 0); const paid = Math.max(rem ? _staffReminderPaidAmount(rem) : 0, _advM);
   return Math.max(0,(expectedMonthly||0)-paid);
 }
 
@@ -6704,7 +6704,7 @@ function _staffSummary(s) {
   const [tjy,tjm,tjd]=_todayJalali();
   const thisMonth=DateService.currentMonth();
   const isThisMonth=d=>DateService.inMonth(d,thisMonth);
-  const paidThisMonthAmount=_db.staff_payments.filter(p=>p.staff_id===s.id&&isThisMonth(p.date_jalali)).reduce((a,p)=>a+(p.amount||0),0)+_db.staff_adjustments.filter(a=>a.staff_id===s.id&&isThisMonth(a.date_jalali)).reduce((a,adj)=>a+(adj.type==='penalty'?-(adj.amount||0):(adj.amount||0)),0);
+  const paidThisMonthAmount=_db.staff_payments.filter(p=>p.staff_id===s.id&&isThisMonth(p.date_jalali)).reduce((a,p)=>a+(p.amount||0),0); const adjThisMonth=_db.staff_adjustments.filter(a=>a.staff_id===s.id&&isThisMonth(a.date_jalali)).reduce((a,adj)=>a+(adj.type==='penalty'?-(adj.amount||0):(adj.amount||0)),0);
   const paidThisMonth=_staffMonthPaid(s.id,tjy,tjm,tjd);
   const isActive=s.is_active!==false&&s.is_active!==0;
   const rem=_db.staff_reminders
@@ -6712,7 +6712,7 @@ function _staffSummary(s) {
     .sort((a,b)=>_jalaliKey(a.due_date_jalali)-_jalaliKey(b.due_date_jalali))[0];
   const daysUntil=rem?_daysUntil(rem.due_date_jalali):null;
   const remainingThisMonth=isActive?_staffRemainingThisMonth(s.id,expectedMonthly,paidThisMonth):0;
-  return{...s,roles,expectedMonthly,paidThisMonthAmount,remainingThisMonth,totalPaid:paymentsTotal+adjTotal,paid_this_month:paidThisMonth,days_until:daysUntil,counts_missing:!paidThisMonth&&_staffCountsMissing(s)};
+  return{...s,roles,expectedMonthly,paidThisMonthAmount,adjThisMonth,adjTotal,remainingThisMonth,totalPaid:paymentsTotal,paid_this_month:paidThisMonth,days_until:daysUntil,counts_missing:!paidThisMonth&&_staffCountsMissing(s)};
 }
 
 function _packageReminderSuppressed(pkgId) {
@@ -8040,8 +8040,8 @@ window.api = {
       const rem=_db.staff_reminders
         .filter(x=>x.staff_id===s.id&&!x.done)
         .sort((a,b)=>_jalaliKey(a.due_date_jalali)-_jalaliKey(b.due_date_jalali))[0];
-      const amount=Math.max(0,total-(rem?_staffReminderPaidAmount(rem):0));
-      let m=_db.staff_monthly.find(x=>x.staff_id===s.id&&x.jy===tjy&&x.jm===tjm);
+      const _advPaid=(_db.staff_payments||[]).filter(x=>String(x.staff_id)===String(s.id)&&x.monthly_id==null&&x.alloc_type!=='other'&&((x.alloc_jy&&x.alloc_jm)?(Number(x.alloc_jy)===Number(tjy)&&Number(x.alloc_jm)===Number(tjm)):(()=>{const mo=DateService.monthOfForYear(x.date_jalali,tjy);return !!mo&&mo.y===Number(tjy)&&mo.m===Number(tjm);})())).reduce((sum,x)=>sum+Number(x.amount||0),0); const amount=Math.max(0,total-Math.max(rem?_staffReminderPaidAmount(rem):0,_advPaid)); if(!(total>0)||!(amount>0)) return _P({ok:false,amount:0,error:total<=0?'مبلغ حقوق این ماه صفر است؛ پرداخت صفر ثبت نمی‌شود':'کل حقوق این ماه قبلاً به‌صورت علی‌الحساب پرداخت شده است'});
+      let m=_db.staff_monthly.find(x=>x.staff_id===s.id&&x.jy===tjy&&x.jm===tjm); if(m?.paid) return _P({ok:false,amount:0,error:'حقوق این ماه قبلاً تسویه شده است'});
       if(!m){m={id:_nextId('staff_monthly'),staff_id:s.id,jy:tjy,jm:tjm,fixed_salary:s.salary||0,roles,total,paid:false,paid_date:null,note:'',created_at:new Date().toISOString()};_db.staff_monthly.push(m);}
       else{m.fixed_salary=s.salary||0;m.roles=roles;m.total=total;}
       m.paid=true;m.paid_date=p.date;
@@ -8075,7 +8075,7 @@ window.api = {
     getByStaff: (id)=>_P(_db.staff_payments.filter(p=>p.staff_id===id).reverse()),
     add: (p)=>{
       const reminder=_db.staff_reminders.filter(r=>String(r.staff_id)===String(p.staff_id)&&!r.done).sort((a,b)=>_jalaliKey(a.due_date_jalali)-_jalaliKey(b.due_date_jalali))[0];
-      const payment={id:_nextId('staff_payments'),staff_id:p.staff_id,amount:p.amount,date_jalali:p.date,account_id:p.account_id||null,note:p.note||'',reminder_due_date:reminder?.due_date_jalali||null,created_at:new Date().toISOString()};
+      if(!(Number(p?.amount)>0)) return _P({ok:false,error:'مبلغ پرداخت باید بیشتر از صفر باشد'}); const payment={id:_nextId('staff_payments'),staff_id:p.staff_id,amount:Number(p.amount),date_jalali:p.date,account_id:p.account_id||null,note:p.note||'',reminder_due_date:reminder?.due_date_jalali||null,...(p.alloc_type?{alloc_type:p.alloc_type}:{}),...(p.alloc_jy?{alloc_jy:Number(p.alloc_jy),alloc_jm:Number(p.alloc_jm)}:{}),created_at:new Date().toISOString()};
       _db.staff_payments.push(payment);_syncStaffPaymentExpense(payment);_save(); return _P({ok:true});
     },
     update: (p)=>{ const pay=_db.staff_payments.find(x=>x.id===p.id); if(pay){Object.assign(pay,{amount:p.amount??pay.amount,date_jalali:p.date??pay.date_jalali,note:p.note??pay.note});if(Object.prototype.hasOwnProperty.call(p,'account_id'))pay.account_id=p.account_id||null;_syncStaffPaymentExpense(pay);_stampStaffEdit(pay);_save();} return _P({ok:true}); },
@@ -8146,13 +8146,13 @@ window.api = {
       }).filter(t=>t.months.length>=2));
     },
     add: (p)=>{
-      const roles=(p.roles||[]).map(r=>{const rr=_db.staff_roles.find(x=>x.id===r.role_id);return{role_id:r.role_id,role_label:rr?rr.label:'—',rate:r.rate||0,count:r.count||1,amount:(r.rate||0)*(r.count||1)};});
+      const roles=(p.roles||[]).map(r=>{const rr=_db.staff_roles.find(x=>x.id===r.role_id);const cnt=r.count!=null?Number(r.count):1;const rate=Number(r.rate||0);const amt=r.amount!=null?Number(r.amount):Math.round(rate*cnt*100)/100;return{role_id:r.role_id,role_label:rr?rr.label:(r.role_label||'—'),rate,count:cnt,amount:amt,...(r.note?{note:r.note}:{})};});
       const total=(p.fixed_salary||0)+roles.reduce((a,r)=>a+r.amount,0);
       const item={id:_nextId('staff_monthly'),staff_id:p.staff_id,jy:p.jy,jm:p.jm,fixed_salary:p.fixed_salary||0,roles,total,paid:false,paid_date:null,note:p.note||'',created_at:new Date().toISOString()};
-      if(p.mark_paid){item.paid=true;item.paid_date=p.paid_date||null;const payment={id:_nextId('staff_payments'),staff_id:p.staff_id,monthly_id:item.id,amount:total,date_jalali:p.paid_date||(DateService.isGregorianYear(p.jy)?_formatJalali(...gregorianToJalali(p.jy,p.jm,1)):_formatJalali(p.jy,p.jm,1)),account_id:p.account_id||null,note:`حقوق ${DateService.recordMonthLabel(p.jy,p.jm)}`,created_at:new Date().toISOString()};_db.staff_payments.push(payment);_syncStaffPaymentExpense(payment);}
+      if(p.mark_paid){item.paid=true;item.paid_date=p.paid_date||null;const _advM=(_db.staff_payments||[]).filter(x=>String(x.staff_id)===String(p.staff_id)&&x.monthly_id==null&&x.alloc_type!=='other'&&((x.alloc_jy&&x.alloc_jm)?(Number(x.alloc_jy)===Number(p.jy)&&Number(x.alloc_jm)===Number(p.jm)):(()=>{const mo=DateService.monthOfForYear(x.date_jalali,p.jy);return !!mo&&mo.y===Number(p.jy)&&mo.m===Number(p.jm);})())).reduce((sum,x)=>sum+Number(x.amount||0),0);const _sAmt=Math.max(0,total-_advM);if(_sAmt>0){const payment={id:_nextId('staff_payments'),staff_id:p.staff_id,monthly_id:item.id,amount:_sAmt,date_jalali:p.paid_date||(DateService.isGregorianYear(p.jy)?_formatJalali(...gregorianToJalali(p.jy,p.jm,1)):_formatJalali(p.jy,p.jm,1)),account_id:p.account_id||null,note:`حقوق ${DateService.recordMonthLabel(p.jy,p.jm)}`,created_at:new Date().toISOString()};_db.staff_payments.push(payment);_syncStaffPaymentExpense(payment);}}
       _db.staff_monthly.push(item); if(item.paid)_advanceStaffReminderPastPaidMonths((_db.staff_reminders||[]).filter(r=>String(r.staff_id)===String(item.staff_id)&&!r.done).sort((a,b)=>_jalaliKey(a.due_date_jalali)-_jalaliKey(b.due_date_jalali))[0]); _save(); return _P({ok:true,id:item.id});
     },
-    markPaid: (p)=>{ const m=_db.staff_monthly.find(x=>x.id===p.id); if(m){m.paid=true;m.paid_date=p.date;_stampStaffEdit(m);const payment={id:_nextId('staff_payments'),staff_id:m.staff_id,monthly_id:m.id,amount:m.total,date_jalali:p.date,account_id:p.account_id||null,note:`حقوق ${DateService.recordMonthLabel(m.jy,m.jm)}`,created_at:new Date().toISOString()};_db.staff_payments.push(payment);_syncStaffPaymentExpense(payment);_advanceStaffReminderPastPaidMonths((_db.staff_reminders||[]).filter(r=>String(r.staff_id)===String(m.staff_id)&&!r.done).sort((a,b)=>_jalaliKey(a.due_date_jalali)-_jalaliKey(b.due_date_jalali))[0]);_save();} return _P({ok:true}); },
+    markPaid: (p)=>{ const m=_db.staff_monthly.find(x=>x.id===p.id); if(m){m.paid=true;m.paid_date=p.date;_stampStaffEdit(m);const _advM=(_db.staff_payments||[]).filter(x=>String(x.staff_id)===String(m.staff_id)&&x.monthly_id==null&&x.alloc_type!=='other'&&((x.alloc_jy&&x.alloc_jm)?(Number(x.alloc_jy)===Number(m.jy)&&Number(x.alloc_jm)===Number(m.jm)):(()=>{const mo=DateService.monthOfForYear(x.date_jalali,m.jy);return !!mo&&mo.y===Number(m.jy)&&mo.m===Number(m.jm);})())).reduce((sum,x)=>sum+Number(x.amount||0),0);const _sAmt=Math.max(0,Number(m.total||0)-_advM);if(_sAmt>0){const payment={id:_nextId('staff_payments'),staff_id:m.staff_id,monthly_id:m.id,amount:_sAmt,date_jalali:p.date,account_id:p.account_id||null,note:`حقوق ${DateService.recordMonthLabel(m.jy,m.jm)}`,created_at:new Date().toISOString()};_db.staff_payments.push(payment);_syncStaffPaymentExpense(payment);}_advanceStaffReminderPastPaidMonths((_db.staff_reminders||[]).filter(r=>String(r.staff_id)===String(m.staff_id)&&!r.done).sort((a,b)=>_jalaliKey(a.due_date_jalali)-_jalaliKey(b.due_date_jalali))[0]);_save();} return _P({ok:true}); },
     delete: (id)=>{
       const m=_db.staff_monthly.find(x=>x.id===id);
       if(!m)return _P({ok:true});
@@ -13344,7 +13344,7 @@ const TEAM_ROLE_PRESETS = {
     desc: 'مدیریت کارهای پرسنل، دیدن تیم، گزارش تیم، حذف/ویرایش/ساخت کارها',
     summary: 'فهرست کارها و حساب پرسنل؛ مشاهده کارهای تیم، ساخت/ویرایش/حذف کارها، مدیریت چک‌لیست پرسنل و گزارش عملکرد تیم.',
     permissions: [
-      'todolist','staff',
+      'todolist',
       'todo_view_assigned','todo_complete_own','todo_report_own','todo_view_self_report',
       'todo_view_team','todo_view_team_report','todo_create_self','todo_create_others',
       'todo_edit_manager','todo_delete','todo_manage_staff'
