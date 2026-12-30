@@ -69,6 +69,9 @@ function detailClient(s) {
     _aiTextHidden: () => '',
     _entityWord: () => 'مشتری',
     customerFollowupSection: () => '',
+    studentPauseBannerHtml: () => '',
+    _studentIsPaused: () => false,
+    _aiReviewAllowed: () => false,
     studentExtraInfoRowsHtml: () => '<div class="detail-row">شهر نمونه</div>',
     _studentTodosSectionHtml: () => '',
     studentTimelineHtml: () => '',
@@ -89,11 +92,11 @@ test('detail highlights the session quick action and moves delete and secondary 
   await ctx.openStudentDetail(21);
   assert.ok(modal.body.indexOf('customer-brief-output') < modal.body.indexOf('stu-detail-quickbar'));
   const quickbar = modal.body.match(/<div class="stu-detail-quickbar"[\s\S]+?<\/div>/)[0];
-  assert.match(quickbar, /btn-primary[^>]+openAddSessionGeneral\(21\)"[^>]*>📅 ثبت جلسه/);
-  for (const [label, action] of [['💳 ثبت پرداخت', 'openAddPayment'], ['🛍 خرید جدید', 'openNewPurchase'], ['📑 صورتحساب', 'openStudentTransactions']]) {
+  assert.match(quickbar, /btn-primary[^>]+openAddSessionGeneral\(21\)"[^>]*>\+ ثبت جلسه/);
+  for (const [label, action] of [['ثبت پرداخت', 'openAddPayment'], ['فروش جدید', 'openNewPurchase'], ['صورتحساب', 'openStudentTransactions']]) {
     assert.ok(quickbar.includes(`${action}(21)">${label}`));
   }
-  assert.deepEqual(Array.from(modal.actions, item => item.label), ['💳 افزودن پرداخت', '📅 ثبت جلسه', '✏️ ویرایش']);
+  assert.deepEqual(Array.from(modal.actions, item => item.label), ['ویرایش مشخصات', 'بستن']);
   assert.match(modal.opts.actionsSuffixHtml, /<details class="stu-detail-more">[\s\S]*⋯ بیشتر[\s\S]*⏰ یادآوری پرداخت[\s\S]*📑 صورتحساب[\s\S]*بله‌پی[\s\S]*role="separator"[\s\S]*class="row-menu-item danger" onclick="closeModal\(\);deleteStudent\(21\)"/);
   assert.doesNotMatch(modal.body, /deleteStudent\(/);
   assert.match(app, /\.join\(''\) \+ \(opts\.actionsSuffixHtml \|\| ''\)/);
@@ -110,14 +113,14 @@ test('blank notes and optional profile values take up only the necessary space',
   assert.match(blank, /openStudentPinnedNote\(21\)"[^>]*>\+ افزودن/);
   assert.doesNotMatch(blank, /<p>|برداشتن پین/);
   const filled = ctx.studentPinnedNoteHtml({ id: 21, pinned_note: '<مهم>' });
-  assert.match(filled, /&lt;مهم&gt;[\s\S]*برداشتن پین/);
+  assert.match(filled, /&lt;مهم&gt;[\s\S]*حذف پین/);
   assert.doesNotMatch(filled, /is-empty/);
   let body;
   ctx.openModal = (_, html) => { body = html; };
   await ctx.openStudentDetail(21);
   const info = body.match(/<div class="detail-section stu-detail-info">([\s\S]+?)<section class="detail-section" id="student-timeline">/)[1];
   assert.match(info, /تلفن[\s\S]*09120000000[\s\S]*شهر نمونه/);
-  assert.match(info, /openStudentModal\(21\)"[^>]*>✏️ تکمیل مشخصات/);
+  assert.match(info, /اطلاعات مشتری/);
   assert.doesNotMatch(info, /دسته‌بندی مشتری|نام مجموعه|آدرس|>—</);
 });
 
