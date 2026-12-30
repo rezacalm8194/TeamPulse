@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp97327f21d4';
+const TP_ASSET_V = 'tp130a6d7a3c';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp3eca0ae1f8','app-allocations.js':'tpdb88645b6b','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp5d3328f11f','app-finance.js':'tp6e926bccaf','app-guide.js':'tp4994416deb','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp041b4ff92a','app-suppliers.js':'tpf5ab522dee','app-todos.js':'tp3f2542ea1f','app.css':'tpdc3c08713f','i18n-en.js':'tp864aac3631','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp3eca0ae1f8','app-allocations.js':'tpdb88645b6b','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp5d3328f11f','app-finance.js':'tp6e926bccaf','app-guide.js':'tp4994416deb','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp041b4ff92a','app-suppliers.js':'tpf5ab522dee','app-todos.js':'tp3f2542ea1f','app.css':'tp5a05a7725b','i18n-en.js':'tp864aac3631','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -22397,13 +22397,13 @@ async function deleteEditFollowup(sessionId, itemId) {
 
 function _sesEditFollowupRowHtml(sessionId, f) {
   return `
-    <div class="session-fu-edit-row" style="display:flex;align-items:center;gap:6px;padding:5px 8px;background:var(--bg3);border-radius:6px;margin-bottom:4px;font-size:12px;flex-wrap:wrap">
-      <input type="checkbox" ${f.done ? 'checked' : ''} onchange="toggleEditFollowup(${sessionId}, ${f.id}, this)" style="width:15px;height:15px;accent-color:var(--accent2)">
-      <span style="flex:1;${f.done ? 'text-decoration:line-through;color:var(--text3)' : ''}">${escapeHtml(f.text)}</span>
+    <div class="session-fu-edit-row">
+      <input type="checkbox" ${f.done ? 'checked' : ''} onchange="toggleEditFollowup(${sessionId}, ${f.id}, this)" style="width:15px;height:15px;accent-color:var(--accent2);flex-shrink:0">
+      <span class="ses-fu-text${f.done ? ' is-done' : ''}">${escapeHtml(f.text)}</span>
       ${sessionFollowupDueHtml(f)}
       <div class="session-fu-due-field">${calendarDateFieldHtml('f-edit-fu-due-'+f.id, f.due_date_jalali||'', 'موعد', false)}</div>
-      <button type="button" class="btn btn-ghost btn-sm" onclick="saveEditFollowupDue(${sessionId}, ${f.id})">ذخیره موعد</button>
-      <button class="x-close-sm" onclick="deleteEditFollowup(${sessionId}, ${f.id})">✕</button>
+      <button type="button" class="btn btn-ghost btn-sm ses-fu-save-due" title="ذخیره موعد" aria-label="ذخیره موعد" onclick="saveEditFollowupDue(${sessionId}, ${f.id})">✓</button>
+      <button type="button" class="x-close-sm" title="حذف اقدام" aria-label="حذف اقدام" onclick="deleteEditFollowup(${sessionId}, ${f.id})">✕</button>
     </div>`;
 }
 
@@ -24967,9 +24967,9 @@ function richToolbar(textareaId, opts = {}) {
   return `
   <div class="rich-toolbar${compact ? ' rich-toolbar-compact' : ''}">
     ${mainStickers.map(s => `<button type="button" class="rt-btn rt-sticker" onclick="insertAtCursor('${textareaId}','${s}')">${s}</button>`).join('')}
-    <button type="button" class="rt-btn" title="هایلایت" onclick="wrapSelection('${textareaId}','==','==')">🖍️</button>
+    <button type="button" class="rt-btn" title="هایلایت" aria-label="هایلایت" onclick="wrapSelection('${textareaId}','==','==')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/></svg></button>
     <span class="rt-sep"></span>
-    <button type="button" class="rt-btn" title="پیش‌نمایش Markdown" aria-label="پیش‌نمایش Markdown" onclick="_toggleRichPreview('${textareaId}',this)">👁️</button>
+    <button type="button" class="rt-btn" title="پیش‌نمایش Markdown" aria-label="پیش‌نمایش Markdown" onclick="_toggleRichPreview('${textareaId}',this)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button>
     <button type="button" class="rt-btn rt-focus-btn" title="حالت تمرکز" onclick="_focusTextarea('${textareaId}')" aria-label="حالت تمرکز">⛶</button>
     <span class="rt-sep"></span>
     <button type="button" class="rt-btn" title="ابزارهای بیشتر" onclick="_toggleToolbarMore('${moreId}')">+</button>
