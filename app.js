@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp8faa693708';
+const TP_ASSET_V = 'tp3b0b4ac12b';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
 const TP_FILE_V = {'app-ai.js':'tp3eca0ae1f8','app-allocations.js':'tpdb88645b6b','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp465c17c0be','app-finance.js':'tpeed8453f2b','app-guide.js':'tp4994416deb','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tpba67ce0a46','app-suppliers.js':'tpf5ab522dee','app-todos.js':'tp74e8e7d194','app.css':'tp34e3539f46','i18n-en.js':'tp864aac3631','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
@@ -24144,7 +24144,6 @@ async function renderSettings() {
       <div class="theme-toggle" style="padding:2px 0;flex-wrap:wrap;gap:10px">
         <span id="theme-label">خودکار (سیستم)</span>
         <div class="tp-theme-seg" role="radiogroup" aria-label="حالت پوسته">
-          <button type="button" class="tp-theme-seg-btn" data-theme-mode="system" onclick="setThemeMode('system')" role="radio" aria-checked="false">💻 سیستم</button>
           <button type="button" class="tp-theme-seg-btn" data-theme-mode="light" onclick="setThemeMode('light')" role="radio" aria-checked="false">☀️ روشن</button>
           <button type="button" class="tp-theme-seg-btn" data-theme-mode="dark" onclick="setThemeMode('dark')" role="radio" aria-checked="false">🌙 تیره</button>
         </div>
@@ -24207,36 +24206,30 @@ async function renderSettings() {
 }
 
 function _syncThemeToggleUI() {
-  const mode = typeof getThemeMode === 'function' ? getThemeMode() : (isDark ? 'dark' : 'light');
-  const labelText = mode === 'system' ? 'خودکار (سیستم)' : (mode === 'light' ? 'حالت روشن' : 'حالت تیره');
+  const effectiveMode = isDark ? 'dark' : 'light';
+  const labelText = effectiveMode === 'light' ? 'حالت روشن' : 'حالت تیره';
   const btn = document.getElementById('theme-btn');
   if (btn) btn.classList.toggle('on', isDark);
   const lbl = document.getElementById('theme-label');
   if (lbl) lbl.textContent = labelText;
   const hint = document.getElementById('theme-mode-hint');
-  if (hint) {
-    hint.textContent = mode === 'system'
-      ? `هماهنگ با تنظیم دستگاه شما (الان ${isDark ? 'تیره' : 'روشن'})`
-      : '';
-  }
+  if (hint) hint.textContent = '';
   if (typeof document.querySelectorAll === 'function') {
     document.querySelectorAll('.tp-theme-seg-btn[data-theme-mode]').forEach(el => {
-      const active = el.getAttribute('data-theme-mode') === mode;
+      const active = el.getAttribute('data-theme-mode') === effectiveMode;
       el.classList.toggle('active', active);
       el.setAttribute('aria-checked', active ? 'true' : 'false');
     });
   }
-  const themeSvg = mode === 'system'
-    ? '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="7"/><path d="M10 3a7 7 0 0 1 0 14z" fill="currentColor" stroke="none"/></svg>'
-    : mode === 'light'
-      ? '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="3.6"/><path d="M10 2.2v1.8M10 16v1.8M2.2 10H4M16 10h1.8M4.5 4.5l1.3 1.3M14.2 14.2l1.3 1.3M15.5 4.5l-1.3 1.3M5.8 14.2l-1.3 1.3"/></svg>'
-      : '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M16.2 12.6A6.8 6.8 0 0 1 7.4 3.8a6.8 6.8 0 1 0 8.8 8.8Z"/></svg>';
+  const themeSvg = effectiveMode === 'light'
+    ? '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="3.6"/><path d="M10 2.2v1.8M10 16v1.8M2.2 10H4M16 10h1.8M4.5 4.5l1.3 1.3M14.2 14.2l1.3 1.3M15.5 4.5l-1.3 1.3M5.8 14.2l-1.3 1.3"/></svg>'
+    : '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M16.2 12.6A6.8 6.8 0 0 1 7.4 3.8a6.8 6.8 0 1 0 8.8 8.8Z"/></svg>';
   const tip = `پوسته: ${labelText} — کلیک برای تغییر`;
   for (const [btnId, iconId] of [['topbar-theme-btn', 'topbar-theme-icon'], ['sidebar-theme-btn', 'sidebar-theme-icon']]) {
     const b = document.getElementById(btnId);
     const ic = document.getElementById(iconId);
     if (b) {
-      b.setAttribute('data-mode', mode);
+      b.setAttribute('data-mode', effectiveMode);
       b.setAttribute('title', tip);
       b.setAttribute('aria-label', tip);
     }
@@ -44337,12 +44330,8 @@ async function importBackup() {
     }
   };
   const cycleThemeMode = () => {
-    const mode = getThemeMode();
-    const sysLight = !!mq?.matches;
-    const next = mode === 'system'
-      ? (sysLight ? 'dark' : 'light')
-      : (mode === 'light' ? (sysLight ? 'system' : 'dark') : (sysLight ? 'light' : 'system'));
-    setThemeMode(next, { notify: next === 'system' });
+    const next = isDark ? 'light' : 'dark';
+    setThemeMode(next, { notify: false });
   };
   window.getThemeMode = getThemeMode;
   window.setThemeMode = setThemeMode;
