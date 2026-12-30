@@ -1926,6 +1926,28 @@ async function addServiceProductFromCatalog() {
   const dupSku = sku ? _findDuplicateSkuItem(sku, same?.id) : null;
   const barcode = _normalizeCatalogBarcode(document.getElementById('svc-cat-new-barcode')?.value);
   const dupBarcode = _findDuplicateBarcodeItem(barcode, same?.id);
+  if (same && typeof tpConfirm === 'function') {
+    const curPrice = _pkgTypePrice(same.price);
+    const okSame = await tpConfirm(
+      `کالا یا خدمتی با نام «${same.label}» از قبل وجود دارد${curPrice ? ` (قیمت فعلی: ${fmt(curPrice)} ${_curShort()})` : ''}.\nمشخصات همین مورد به‌روزرسانی شود؟`,
+      { okText: 'به‌روزرسانی همان مورد', cancelText: 'انصراف' }
+    );
+    if (!okSame) return;
+  }
+  if (dupSku && typeof tpConfirm === 'function') {
+    const okSku = await tpConfirm(
+      `کد داخلی «${sku}» قبلاً برای «${dupSku.label}» استفاده شده است. برای جلوگیری از خطا در اسکن و اکسل بهتر است کد یکتا باشد.\nباز هم با همین کد ثبت شود؟`,
+      { okText: 'ثبت با کد تکراری', cancelText: 'اصلاح کد' }
+    );
+    if (!okSku) { skuEl?.focus(); return; }
+  }
+  if (dupBarcode && typeof tpConfirm === 'function') {
+    const okBar = await tpConfirm(
+      `بارکد «${barcode}» قبلاً برای «${dupBarcode.label}» ثبت شده است.\nباز هم با همین بارکد ثبت شود؟`,
+      { okText: 'ثبت با بارکد تکراری', cancelText: 'اصلاح بارکد' }
+    );
+    if (!okBar) { document.getElementById('svc-cat-new-barcode')?.focus(); return; }
+  }
   const tier_prices = {};
   if (typeof customPriceTiers === 'function') {
     for (const tier of customPriceTiers()) {
@@ -1933,11 +1955,14 @@ async function addServiceProductFromCatalog() {
       if (amount > 0) tier_prices[tier.id] = amount;
     }
   }
-  const added = await window.api.packageTypes.add({ label, color, price, ...(Object.keys(tier_prices).length ? { tier_prices } : {}), ...(partner_price > 0 ? { partner_price } : {}), unit, unit_label, ...(item_kind ? { item_kind } : {}), ...(sku ? { sku } : {}), ...(barcode ? { barcode } : {}), ...(category ? { category } : {}) });
+  const itemPayload = { label, color, price, ...(Object.keys(tier_prices).length ? { tier_prices } : {}), ...(partner_price > 0 ? { partner_price } : {}), unit, unit_label, ...(item_kind ? { item_kind } : {}), ...(sku ? { sku } : {}), ...(barcode ? { barcode } : {}), ...(category ? { category } : {}) };
+  const added = same && typeof window.api?.packageTypes?.update === 'function'
+    ? (await window.api.packageTypes.update({ id: same.id, ...itemPayload }), { id: same.id })
+    : await window.api.packageTypes.add(itemPayload);
   PKG_TYPES = await window.api.packageTypes.getAll();
-  if (dupSku) showToast(`اضافه شد — توجه: کد ${sku} قبلاً برای «${dupSku.label}» استفاده شده`, 'warning');
-  else if (dupBarcode) showToast(`اضافه شد — توجه: این بارکد قبلاً برای «${dupBarcode.label}» ثبت شده`, 'warning');
-  else showToast('اضافه شد ✓', 'success');
+  if (dupSku) showToast(`${same ? 'به‌روزرسانی شد' : 'اضافه شد'} — توجه: کد ${sku} قبلاً برای «${dupSku.label}» استفاده شده`, 'warning');
+  else if (dupBarcode) showToast(`${same ? 'به‌روزرسانی شد' : 'اضافه شد'} — توجه: این بارکد قبلاً برای «${dupBarcode.label}» ثبت شده`, 'warning');
+  else showToast(same ? `مشخصات «${same.label}» به‌روزرسانی شد ✓` : 'اضافه شد ✓', 'success');
   if (currentPage === 'suppliers' && typeof _suppliersTab !== 'undefined' && _suppliersTab === 'catalog' && typeof renderSuppliers === 'function') {
     // فیلتر و جستجوی قبلی نباید مورد تازه را پنهان کند
     _suppliersCatalogFilter = 'all';
@@ -7901,7 +7926,7 @@ function _partyTxModalHtml(view) {
         <div class="tx-invoice-stat" id="tx-stat-tax-box"${view.statTax > 0 ? '' : ' hidden'}><div class="k">مالیات بر ارزش افزوده (داخل جمع خرید)</div><div class="v" id="tx-stat-tax">${fmt(view.statTax || 0)} ${_curShort()}</div></div>
         <div class="tx-invoice-stat"><div class="k" id="tx-stat-paid-k">جمع ${_partyTxPayWord(view)}</div><div class="v" id="tx-stat-paid" style="color:var(--green)">${fmt(view.statPaid)} ${_curShort()}</div></div>
         ${walletCard}
-        <div class="tx-invoice-stat tx-status ${status > 0 ? 'debt' : status < 0 ? 'credit' : 'settled'}"><div class="k">وضعیت حساب</div><div class="v">${escapeHtml(_partyTxBalanceText(view, status))}</div><div class="k">${escapeHtml(_partyTxStatusTitle(view, status))}</div></div>
+        <div class="tx-invoice-stat tx-status ${status > 0 ? 'debt' : status < 0 ? 'credit' : 'settled'}"><div class="k">${view.period && view.period !== 'all' ? 'وضعیت کل حساب (امروز)' : 'وضعیت حساب'}</div><div class="v">${escapeHtml(_partyTxBalanceText(view, status))}</div><div class="k">${escapeHtml(_partyTxStatusTitle(view, status))}</div></div>
       </div>
       <div class="tx-invoice-table">
         <table>
@@ -7909,7 +7934,7 @@ function _partyTxModalHtml(view) {
           <tbody>${_partyTxRowsHtml(view)}</tbody>
         </table>
       </div>
-      <div class="tx-invoice-foot">${escapeHtml(_partyTxStatusTitle(view, status))}${Number(view.wallet || 0) ? ' (پس از کسر کیف پول)' : ''}: <strong>${escapeHtml(_partyTxBalanceText(view, status))}</strong></div>
+      <div class="tx-invoice-foot">${escapeHtml(_partyTxStatusTitle(view, status))}${view.period && view.period !== 'all' ? ' (مانده کل امروز)' : ''}${Number(view.wallet || 0) ? ' (پس از کسر کیف پول)' : ''}: <strong>${escapeHtml(_partyTxBalanceText(view, status))}</strong></div>
     </div>
     ${view.supplierInsightsHtml || ''}
     <div class="row-menu-panel" id="tx-more-menu">
@@ -7970,7 +7995,7 @@ ${internal ? '<div class="internal">نسخه‌ی داخلی — شامل یاد
   ${view.statTax > 0 ? `<div class="stat"><div class="k">مالیات بر ارزش افزوده (داخل جمع خرید)</div><div class="v">${fmt(view.statTax)} ${_curLabel()}</div></div>` : ''}
   <div class="stat"><div class="k">جمع ${_partyTxPayWord(view)} دوره</div><div class="v">${fmt(view.statPaid)} ${_curLabel()}</div></div>
   ${Number(view.wallet || 0) ? `<div class="stat"><div class="k">کیف پول</div><div class="v">${fmt(view.wallet)} ${_curLabel()}</div></div>` : ''}
-  <div class="stat"><div class="k">وضعیت حساب</div><div class="v">${escapeHtml(_partyTxBalanceText(view, status))}</div></div>
+  <div class="stat"><div class="k">${view.period && view.period !== 'all' ? 'وضعیت کل حساب (امروز)' : 'وضعیت حساب'}</div><div class="v">${escapeHtml(_partyTxBalanceText(view, status))}</div></div>
 </div>
 <table><thead><tr>${headCols.map(k => `<th>${escapeHtml(byKey[k] || k)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table>
 <div class="foot"><span>${escapeHtml(_partyTxStatusTitle(view, status))}${Number(view.wallet || 0) ? ' (پس از کسر کیف پول)' : ''}</span><strong>${escapeHtml(_partyTxBalanceText(view, status))} ${_curLabel()}</strong></div>
@@ -8985,31 +9010,38 @@ async function undoLastMigrationImport(id) {
       _db.stock_moves = (_db.stock_moves || []).filter(m => !moveIds.has(String(m.id)));
       _recordDeletedItems('stock_moves', plan.moveIds);
     }
+    const nowIso = new Date().toISOString();
     const byId = new Map((_db.package_types || []).map(t => [String(t.id), t]));
     for (const r of plan.revert) {
       const pt = byId.get(String(r.type_id));
-      if (pt) pt.stock_qty = _stockQty(_stockQty(pt.stock_qty) + r.delta);
+      if (pt) { pt.stock_qty = _stockQty(_stockQty(pt.stock_qty) + r.delta); pt.updated_at = nowIso; }
     }
     for (const id of plan.untrackIds) {
       const pt = byId.get(String(id));
-      if (pt) { _applyPkgTypeStockPatch(pt, { track_stock: false }); delete pt.stock_qty; }
+      if (pt) { _applyPkgTypeStockPatch(pt, { track_stock: false }); delete pt.stock_qty; pt.updated_at = nowIso; }
     }
     for (const prev of batch.minPrev || []) {
       const pt = byId.get(String(prev.id));
       if (!pt) continue;
       if (prev.min) pt.min_stock = prev.min; else delete pt.min_stock;
+      pt.updated_at = nowIso;
     }
     if (plan.deleteTypeIds.length) {
       const del = new Set(plan.deleteTypeIds.map(String));
       _recordDeletedItems('package_types', plan.deleteTypeIds);
       _db.package_types = (_db.package_types || []).filter(t => !del.has(String(t.id)));
     }
+    let revertedPrice = false;
     for (const prev of batch.priceSnapshot || []) {
       const pt = byId.get(String(prev.id));
       const patch = _catalogUndoPatch(prev, pt);
       if (!patch) continue;
-      if ('price' in patch) _recordPkgPriceHistory(pt, _pkgTypePrice(pt.price), patch.price, 'بازگشت');
+      if ('price' in patch) { _recordPkgPriceHistory(pt, _pkgTypePrice(pt.price), patch.price, 'بازگشت'); revertedPrice = true; }
       Object.entries(patch).forEach(([k, v]) => { if (v || k === 'price') pt[k] = v; else delete pt[k]; });
+      pt.updated_at = nowIso;
+    }
+    if (revertedPrice && typeof dismissCatalogBulkUndo === 'function') {
+      try { localStorage.removeItem('tp_catalog_bulk_undo_v1'); } catch (_) {}
     }
     kept = plan.keptTypeIds.length;
     removed = plan.deleteTypeIds.length + moveIds.size;
