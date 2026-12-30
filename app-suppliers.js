@@ -2256,26 +2256,25 @@ async function _renderSuppliersCatalogTab(search) {
           <div class="sup-tools-menu" id="sup-cat-tools-menu">
             <button type="button" class="btn btn-ghost btn-sm sup-tools-trigger" aria-haspopup="true" aria-expanded="false" onclick="_toggleSupCatToolsMenu(event)">⋯ ابزارها ▾</button>
             <div class="sup-tools-popover" role="menu" hidden>
+              <div class="sup-tools-group-label">ورود و قیمت‌گذاری</div>
               ${priceSuppliers.length ? '<button type="button" class="sup-tools-item" role="menuitem" onclick="openSupplierPrices()">📄 ورود و آپدیت از لیست قیمت تأمین‌کننده</button>' : ''}
-              ${canFinance ? `<div class="sup-tools-group-label">قیمت‌گذاری</div>
-              <button type="button" class="sup-tools-item sup-ai-advisor-btn" role="menuitem" onclick="_closeSupCatToolsMenu();openCatalogAiAdvisor()">✨ مشاور قیمت‌گذاری AI</button>
-              ${typeof openRenewalPriceIncrease === 'function' ? '<button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openRenewalPriceIncrease()">📈 افزایش تمدیدها</button>' : ''}` : ''}
-              ${PKG_TYPES.length ? `<div class="sup-tools-group-label">گزارش و چاپ</div>
-              ${_canReadSales() ? '<button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openCatalogInsightsModal()">📊 تحلیل فروش و کالاهای راکد</button>' : ''}
-              ${!_teamAccessSession() ? '<button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openBarcodeRegisterModal()">⚡ ثبت سریع بارکد</button>' : ''}
-              <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();_openSupCatLabelsFromTools()">🏷️ چاپ اتیکت و بارکد</button>` : ''}
-              ${!_teamAccessSession() ? '<button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openPriceTiers()">تیپ‌های قیمتی</button>' : ''}
-              <div class="sup-tools-group-label">اکسل و اشتراک</div>
-              ${!_teamAccessSession() ? '<button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openMigrationWizardModal()">🚀 انتقال از نرم‌افزار قبلی</button>' : ''}
-              <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openPriceListShareModal()">📋 اشتراک لیست قیمت</button>
-              <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();exportServicesCatalogExcel()">📤 دانلود اکسل</button>
               <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openServicesBulkImport({updateMode:true})">📥 آپدیت / ورود اکسل</button>
+              ${canFinance ? '<button type="button" class="sup-tools-item sup-ai-advisor-btn" role="menuitem" onclick="_closeSupCatToolsMenu();openCatalogAiAdvisor()">✨ مشاور قیمت‌گذاری AI</button>' : ''}
+              ${!_teamAccessSession() ? '<button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openPriceTiers()">تیپ‌های قیمتی</button>' : ''}
+              ${canFinance && typeof openRenewalPriceIncrease === 'function' ? '<button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openRenewalPriceIncrease()">📈 افزایش تمدیدها</button>' : ''}
+              <div class="sup-tools-group-label">گزارش، چاپ و اشتراک</div>
+              <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openPriceListShareModal()">📋 اشتراک لیست قیمت</button>
+              ${PKG_TYPES.length && _canReadSales() ? '<button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openCatalogInsightsModal()">📊 تحلیل فروش و کالاهای راکد</button>' : ''}
+              <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();exportServicesCatalogExcel()">📤 دانلود اکسل</button>
+              ${PKG_TYPES.length && !_teamAccessSession() ? '<button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openBarcodeRegisterModal()">⚡ ثبت سریع بارکد</button>' : ''}
+              ${PKG_TYPES.length ? '<button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();_openSupCatLabelsFromTools()">🏷️ چاپ اتیکت و بارکد</button>' : ''}
+              <div class="sup-tools-group-label">تنظیمات و نگهداری</div>
+              ${!_teamAccessSession() ? '<button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openMigrationWizardModal()">🚀 انتقال از نرم‌افزار قبلی</button>' : ''}
               ${!_teamAccessSession() ? '<button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openSalesHistoryFromBudget()">📅 ورود فروش سال گذشته</button>' : ''}
-              <div class="sup-tools-group-label">کدگذاری و نگهداری</div>
-              <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openVoiceSetupGuideModal('catalog')">🎯 راهنمای واژگان صوتی</button>
-              <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openBulkAutoSkuModal()">🔢 کدگذاری کالاهای بدون کد</button>
               <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openCatalogCategoryManagerModal()">📁 مدیریت و ادغام دسته‌ها</button>
               <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();_mergeCatalogDuplicatesFromHub()">🔗 ادغام تکراری‌ها</button>
+              <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openBulkAutoSkuModal()">🔢 کدگذاری کالاهای بدون کد</button>
+              <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openVoiceSetupGuideModal('catalog')">🎯 راهنمای واژگان صوتی</button>
             </div>
           </div>
         </div>
