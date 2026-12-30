@@ -245,6 +245,11 @@ const TP_GUIDE = [
     steps: ['در «مدیریت مالی» دکمه «ابزارها» و بعد «مرکز گزارش‌ها» را بزن.', 'بازه را انتخاب کن و روی هر گزارش بزن تا ریز آن باز شود.', 'برای حسابدارت «📦 بسته اکسل حسابدار» را دانلود کن.'],
     tips: ['داخل گزارش بدهکاران می‌توانی پیام یادآوری آماده کنی یا قرار پرداخت بگذاری.', 'پولی که به {مشتری} پس داده‌ای، در گزارش دریافت و پرداخت، بخش خروج پول، جدا می‌آید.', 'بسته حسابدار برای هر سند شناسه ثابت، کد ملی و اقتصادی طرف حساب، شماره پیگیری، تخفیف، مبلغ خالص و مالیات دارد و پایین برگه‌های اصلی «جمع کل» هر ارز می‌آید.', 'شماره پیگیری را موقع ثبت دریافت یا هزینه بنویس تا به فایل حسابدار برسد.'],
     go: { page: 'reports', find: '📦 بسته اکسل حسابدار' } },
+  { id: 'cost-method', group: 'money', icon: '🧮', title: 'سود کالا چطور حساب می‌شود؟ (آخرین خرید یا میانگین موزون)', page: 'reports', keys: 'بهای تمام شده میانگین موزون آخرین قیمت خرید چند نرخ تورم سود واقعی ریز سود حاشیه',
+    desc: 'اگر یک کالا را با چند قیمت خریده‌ای، انتخاب کن سود و ارزش انبار با کدام قیمت خرید حساب شود و ریز هر سود را ببین.',
+    steps: ['در «مرکز گزارش‌ها» گزارش «سود هر کالا» را باز کن، یا به «تحلیل فروش و کالاهای راکد» برو.', 'روی عدد سود یک کالا بزن تا فروش خالص، بهای تمام‌شده، خریدهای مؤثر و حاشیه سود همان کالا باز شود.', 'برای عوض کردن روش، مدیر در «تنظیمات» تب «🏢 کسب‌وکار» بخش «سیاست مالی»، «روش محاسبه بهای تمام‌شده کالا» را انتخاب می‌کند و «ذخیره سیاست مالی» را می‌زند.'],
+    tips: ['«آخرین قیمت خرید» پیش‌فرض است؛ یعنی آخرین خریدی که تا روز همان فروش ثبت شده، نه قیمت امروز. مرجوعی فاکتور هم با قیمت روز همان فروش برمی‌گردد. سود «صندوق امروز» و «اتاق فرمان» هم با همین قاعده است. «میانگین موزون خریدها» قیمت خریدهایی را که هنوز در انبار مانده به نسبت تعداد حساب می‌کند. مثلاً ۱۰ تا با فی ۱۰۰ و ۱۰ تا با فی ۲۰۰ یعنی فی ۱۵۰.', 'کالایی که خرید ثبت‌شده ندارد، با قیمت خرید نوشته‌شده روی خود کالا حساب می‌شود.', 'با عوض شدن روش، چیزی در فروش‌ها و خریدها عوض نمی‌شود و هر وقت خواستی برمی‌گردد. هشدار سود هنگام فروش و قیمت پیشنهادی همیشه با آخرین خرید است.'],
+    go: { page: 'reports', find: 'سود هر کالا', in: '#content' } },
   { id: 'profit-loss', group: 'money', icon: '📈', title: 'گزارش سود و زیان', page: 'dashboard', mod: 'dashboard', keys: 'سود زیان صورت مالی ماهانه pdf چاپ',
     desc: 'درآمد و هزینه یک دوره کنار هم، با چاپ و خروجی اکسل.',
     steps: ['در «مدیریت مالی» دکمه «📊 سود و زیان» را بزن.', 'دوره را انتخاب کن.', 'با «🖨 چاپ / PDF» یا «⬇ اکسل (CSV)» خروجی بگیر.'],
@@ -322,7 +327,7 @@ const TP_GUIDE = [
   { id: 'sales-insights', group: 'goods', icon: '📊', title: 'تحلیل فروش و کالاهای راکد', page: 'suppliers', keys: 'پرسود پرفروش سود کالا راکد خواب سرمایه نفروخته حاشیه سود',
     desc: 'ببین کدام کالا بیشترین سود را داده، کدام مدت‌هاست فروش نرفته و کدام پرفروش رو به تمام شدن است.',
     steps: ['در تب «📦 کالا و خدمات» دکمه «⋯ ابزارها» و بعد «📊 تحلیل فروش و کالاهای راکد» را بزن. در ابزارهای «مدیریت مالی» هم هست.', 'بازه را انتخاب کن: «۳۰ روز اخیر»، «۹۰ روز اخیر»، «۶ ماه اخیر» یا «کل».', 'کنار کالای رو به اتمام، «🛒 خرید» فرم خرید همان کالا را باز می‌کند.'],
-    tips: ['سود تقریبی است: مبلغ فروش منهای آخرین قیمت خرید. کالای بدون قیمت خرید در بخش سود نمی‌آید.', 'موجودی و خواب سرمایه فقط برای کالایی حساب می‌شود که پیگیری موجودی‌اش روشن است.'],
+    tips: ['سود تقریبی است: مبلغ فروش منهای بهای خرید. کالای بدون قیمت خرید در بخش سود نمی‌آید. روی عدد سود هر کالا بزن تا ریز محاسبه‌اش باز شود.', 'موجودی و خواب سرمایه فقط برای کالایی حساب می‌شود که پیگیری موجودی‌اش روشن است.'],
     go: { page: 'suppliers', run: ['_tpSuppliersTab', 'catalog'], find: '⋯ ابزارها ▾', in: '#content' } },
   { id: 'suppliers', group: 'goods', icon: '🏭', title: 'تأمین‌کننده، خرید و بدهی ما', page: 'suppliers', mod: 'suppliers', keys: 'تامین کننده فروشنده خرید کالا بدهی ما پرداخت بنکدار',
     desc: 'خریدها، پرداخت‌ها و بدهی به هر تأمین‌کننده را یک جا نگه دار.',
@@ -453,9 +458,9 @@ const TP_GUIDE = [
     desc: 'تقویم شمسی یا میلادی، زبان برنامه، منطقه زمانی و ارز اصلی حساب.',
     steps: ['در «تنظیمات» تب «🏢 کسب‌وکار» بخش «منطقه زمانی و تقویم» را پیدا کن.', 'گزینه‌ها را انتخاب کن و «ذخیره تنظیمات منطقه» را بزن.'],
     go: { page: 'settings', tab: 'business', find: 'منطقه زمانی و تقویم', in: '#content' } },
-  { id: 'automation', group: 'settings', icon: '🤖', title: 'کارهای خودکار و سیاست مالی', page: 'settings', owner: true, keys: 'اتوماسیون خودکار سرنخ راکد حداقل سود هزینه پول',
+  { id: 'automation', group: 'settings', icon: '🤖', title: 'کارهای خودکار و سیاست مالی', page: 'settings', owner: true, keys: 'اتوماسیون خودکار سرنخ راکد حداقل سود هزینه پول بهای تمام شده میانگین موزون',
     desc: 'یادآوری خودکار سرنخ راکد و سررسید پکیج، و حداقل سودی که برای هشدار قیمت در نظر داری.',
-    steps: ['در «تنظیمات» تب «🏢 کسب‌وکار» بخش «اتوماسیون ساده» را تنظیم کن.', 'در «سیاست مالی» حداقل سود و هزینه ماهانه پول را بنویس.'],
+    steps: ['در «تنظیمات» تب «🏢 کسب‌وکار» بخش «اتوماسیون ساده» را تنظیم کن.', 'در «سیاست مالی»، «روش محاسبه بهای تمام‌شده کالا» را انتخاب کن.', 'در «سیاست مالی» حداقل سود و هزینه ماهانه پول را بنویس.'],
     go: { page: 'settings', tab: 'business', find: 'اتوماسیون ساده', in: '#content' } },
   { id: 'notifications', group: 'settings', icon: '🔔', title: 'اعلان‌ها نمی‌آید یا می‌خواهم روشن کنم', page: 'settings', owner: true, keys: 'نوتیفیکیشن اعلان یادآور زنگ نمیاد صدا',
     desc: 'اعلان باید روی هر گوشی و کامپیوتر جدا روشن شود.',
@@ -2547,11 +2552,12 @@ const _TP_QUERY_RUN = {
     const canMoney = _canViewFinanceMargin();
     const withPurchases = canMoney && _moduleEnabled('suppliers');
     const fresh = await _tpQueryLoad(['packages', ...(withPurchases ? ['purchases'] : [])], ['package_types']);
+    if (withPurchases) await _ensureCostParts();
     const { has, label } = _tpQueryRange(range);
     const main = _mainCurrency();
     const result = _computeCatalogInsights({
       types: _db.package_types || [], packages: (_db.packages || []).filter(row => row && has(row.start_date)),
-      costs: withPurchases ? _lastPurchasePrices() : new Map(),
+      costs: withPurchases ? _stockCostPrices() : new Map(), book: withPurchases ? _costBook() : null,
       today: _jalaliDayNum(_todayJalaliStr()), days: 0, dayOf: _jalaliDayNum,
       resolveId: id => _resolvePackageType(id)?.id, inMain: row => _moneyCurrency(row.currency) === main, canMoney,
     });
@@ -2565,7 +2571,7 @@ const _TP_QUERY_RUN = {
     }));
     const notes = [];
     if (!rows.length) notes.push(byProfit ? 'فروشی با قیمت خرید ثبت‌شده پیدا نشد.' : 'در این بازه فروشی ثبت نشده است.');
-    if (profits.size) notes.push('سود تقریبی با آخرین قیمت خرید محاسبه شده است.');
+    if (profits.size) notes.push(`سود تقریبی با ${withPurchases ? _costMethodLabel() : 'قیمت خرید ثبت‌شده روی کالا'} محاسبه شده است.`);
     return { fresh, sub: label + (byProfit ? ' · به‌ترتیب سود' : ' · به‌ترتیب فروش'), rows, notes,
       go: ['insights', 'تحلیل فروش و کالاهای راکد'], say: rows.length ? 'در رتبه اول ' + rows[0].main : notes[0] };
   },
@@ -2592,6 +2598,7 @@ const _TP_QUERY_RUN = {
     await _ensureDocumentParts(documents);
     for (const key of documents) if (!_tpPartLoaded(key)) await _ensureOptionalPart(key);
     const fresh = await _tpQueryLoad(['students', 'packages', 'payments', 'expenses', 'purchases'], documents);
+    await _ensureCostParts();
     const report = _computeNetWorth('business');
     const each = key => new Map(report.totals.map(total => [total.currency, total[key]]));
     const rows = [...['cash', 'stock', 'cheques', 'receivables'].map(key => [NW_LABELS[key][1], key]), ['دارایی‌های ثابت', 'fixed'],
@@ -2610,6 +2617,7 @@ const _TP_QUERY_RUN = {
     await _tpEnsureChunk('app-extra.js');
     const withPurchases = _moduleEnabled('suppliers');
     const fresh = await _tpQueryLoad(['packages', 'expenses', ...(withPurchases ? ['purchases'] : [])], ['package_types']);
+    await _ensureCostParts();
     const main = _mainCurrency();
     const { has, label } = _tpQueryRange(range);
     const packages = (_db.packages || []).filter(row => row && !row.deleted_at && !row.voided && row.status !== 'void' && !row.opening_balance);
@@ -2621,7 +2629,7 @@ const _TP_QUERY_RUN = {
       const date = row.start_date || row.date_jalali;
       if (!_rpMain(row) || !has(date) || !(Number(row.total_amount) > 0 || row.sale_return)) continue;
       const type = _resolvePackageType(row.type_id);
-      const unit = costOf(type, date);
+      const unit = costOf(type, date, row.sale_return ? row.invoice_id : null);
       if (unit) { cost += Math.round(unit.price * _packageQuantity(row)); priced++; }
       else if (!type || type.track_stock || type.item_kind === 'product') missing++;
     }

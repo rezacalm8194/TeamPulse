@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp9984f44a66';
+const TP_ASSET_V = 'tpeae5b6bb8f';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp3eca0ae1f8','app-allocations.js':'tpdf8c4136d2','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tpe3993d86d2','app-finance.js':'tpda8c2f8018','app-guide.js':'tpc554acf00b','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp568e283e28','app-suppliers.js':'tpccffc721d4','app-todos.js':'tp8b2fe30293','app.css':'tpfcee3d5b30','i18n-en.js':'tp94f99a63b5','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp3eca0ae1f8','app-allocations.js':'tp7e1c25d14a','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tpa9702155ec','app-finance.js':'tp07de776e34','app-guide.js':'tp0af01ab8fc','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp568e283e28','app-suppliers.js':'tpbc01abc18c','app-todos.js':'tp8b2fe30293','app.css':'tp99b7c2bfe2','i18n-en.js':'tp50869d9c13','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -5863,6 +5863,63 @@ function _lastPurchasePrices(supplierId = null, excludeId = null) {
     }
   }
   return latest;
+}
+// ── بهای تمام‌شده (تنظیمات ← سیاست مالی) ──
+// محاسبه در createCostBook (app-allocations.js) است. پیشنهاد قیمت خرید، سود زنده فاکتور و قیمت پیشنهادی همچنان از _lastPurchasePrices می‌آید.
+function _costMethod() { return _financePolicy()?.cost_method === 'average' ? 'average' : 'last'; }
+function _costMethodLabel() { return _costMethod() === 'average' ? 'میانگین موزون خریدها' : 'آخرین قیمت خرید'; }
+function _costBook(dayOf = _jalaliDayNum) {
+  const byName = new Map((_db.package_types || []).map(row => [_serviceMergeKey(row.label), row]));
+  return createCostBook({
+    method: _costMethod(), types: _db.package_types, purchases: _db.purchases, packages: _db.packages, moves: _db.stock_moves, dayOf,
+    resolveId: row => (row.type_id ? _resolvePackageType(row.type_id) : byName.get(_serviceMergeKey(row.name)))?.id,
+    inMain: row => _moneyCurrency(row.currency) === _mainCurrency(),
+  });
+}
+function _averageCostBook() { return _costMethod() === 'average' ? _costBook() : null; }
+// بهای امروز هر کالا برای ارزش انبار: Map شناسه → { price }.
+function _stockCostPrices(types = _db.package_types || []) {
+  const book = _averageCostBook();
+  const prices = book ? new Map() : new Map(_lastPurchasePrices());
+  for (const pt of types) {
+    const id = String(pt?.id ?? '');
+    const price = book ? book.unitCost(id)?.price : prices.has(id) ? 0 : Number(pt?.buy_price);
+    if (price > 0) prices.set(id, { price });
+  }
+  return prices;
+}
+// میانگین موزون شمارش‌های انبار را هم لازم دارد؛ نرسیدنش گزارش را نمی‌بندد و در خلاصه سود گفته می‌شود.
+async function _ensureCostParts() {
+  if (_costMethod() !== 'average') return;
+  try { await _ensureOptionalPart('stock_moves'); } catch (e) { /* offline */ }
+}
+function _profitNumHtml(text, { open = false, bad = false, action = '' } = {}) {
+  return `<button type="button" class="profit-num${bad ? ' is-bad' : ''}" aria-expanded="${open}" title="این سود چطور حساب شده؟" onclick="${action}"><span>${text}</span><i aria-hidden="true">ⓘ</i></button>`;
+}
+// x: خروجی explainProductProfit.
+function _profitWhyHtml(x, { unit = 'عدد', skipped = 0 } = {}) {
+  const cur = escapeHtml(_curLabel()), unitText = escapeHtml(unit);
+  const money = n => `${n < 0 ? '−' : ''}${fmt(Math.abs(Math.round(n)))}`;
+  const line = (label, value, cls = '') => `<div class="profit-why-row${cls}"><span>${label}</span><b>${value}</b></div>`;
+  const average = x.method === 'average';
+  const times = (qty, price) => `${fa(qty)} ${unitText}${price === null ? '' : ` × ${money(price)}`}`;
+  const method = average ? 'میانگین موزون خریدها، تا روز هر فروش' : 'آخرین قیمت خرید، تا روز هر فروش';
+  const shown = x.buys.slice(0, 5);
+  const notes = [
+    x.base ? `${x.buys.length ? 'برای فروش‌های پیش از اولین خرید' : 'این کالا خرید ثبت‌شده ندارد؛'} قیمت خرید نوشته‌شده روی خود کالا به کار رفته است.` : '',
+    x.later ? `${fa(x.later)} فروش پیش از اولین خرید ثبت‌شده بوده و با قیمت همان اولین خرید حساب شده است.` : '',
+    average && !_tpPartLoaded('stock_moves') ? 'شمارش‌های انبار به این دستگاه نرسیده؛ میانگین ممکن است کمی فرق کند.' : '',
+    skipped ? `${fa(skipped)} فروش بی‌مبلغ یا با ارز دیگر در این سود نیست.` : '',
+  ].filter(Boolean);
+  return `<div class="profit-why" role="group" aria-label="ریز محاسبه سود">
+    ${line(`فروش: ${times(x.soldQty, x.soldUnit)} <small>پس از تخفیف</small>`, money(x.soldAmount))}
+    ${x.returnedQty || x.returnedAmount ? line(`مرجوعی: ${times(x.returnedQty, null)}`, money(-x.returnedAmount)) + line(`فروش خالص: ${times(x.qty, null)}`, money(x.netSale)) : ''}
+    ${line(`بهای تمام‌شده: ${times(x.qty, x.unitCost)}`, money(-x.cost))}
+    ${line(`سود ناخالص${x.marginPct === null ? '' : ` <small>حاشیه ${x.marginPct < 0 ? '−' : ''}${fa(Math.abs(Math.round(x.marginPct * 10) / 10))}٪</small>`}`, `${money(x.profit)} <small>${cur}</small>`, ' is-total')}
+    <p>روش: <b>${method}</b></p>
+    ${shown.length ? `<p>خریدهای مؤثر در این بها:</p><ul>${shown.map(buy => `<li><span>${buy.opening ? 'موجودی اول دوره' : buy.date ? fa(DateService.disp(buy.date)) : 'بدون تاریخ'}${buy.qty ? ` · ${times(buy.qty, null)}` : ''}</span><b>فی ${money(buy.price)}</b></li>`).join('')}</ul>${x.buys.length > shown.length ? `<p>و ${fa(x.buys.length - shown.length)} خرید قدیمی‌تر</p>` : ''}` : ''}
+    ${notes.map(note => `<p>${note}</p>`).join('')}
+  </div>`;
 }
 function _purchaseItemsSummary(row) {
   const items = Array.isArray(row?.items) ? row.items.filter(it => String(it?.name || '').trim()) : [];
@@ -21777,6 +21834,7 @@ function saveFinancePolicySettings() {
     money_cost_monthly_pct: document.getElementById('set-fp-money-cost')?.value ?? '',
     min_margin_pct: document.getElementById('set-fp-min-margin')?.value ?? '',
     fixed_monthly_cost: document.getElementById('set-fp-fixed-cost')?.value ?? '',
+    cost_method: document.getElementById('set-fp-cost-method')?.value ?? '',
   };
   const parsed = parseFinancePolicyInput(fields);
   if (!parsed.ok) {
@@ -23089,7 +23147,7 @@ async function renderSettings() {
       const t = _invoiceText;
       return `<div class="detail-section" id="settings-finance-policy">
       <h3>💼 ${t('سیاست مالی', 'Financial policy')}</h3>
-      <p class="tp-desc" style="font-size:11px;color:var(--text3);margin-bottom:12px;line-height:1.8">${t('این سه عدد برای سنجش فروش مدت‌دار و تحلیل مالی حساب به کار می‌روند. خالی گذاشتن هر فیلد یعنی «تنظیم نشده» (نه صفر).', 'These three numbers are used for deferred-sale pricing and financial analysis. Leaving a field blank means unset, not zero.')}</p>
+      <p class="tp-desc" style="font-size:11px;color:var(--text3);margin-bottom:12px;line-height:1.8">${t('سه عدد اول برای سنجش فروش مدت‌دار و تحلیل مالی حساب به کار می‌روند. خالی گذاشتن هر فیلد یعنی «تنظیم نشده» (نه صفر).', 'The first three numbers are used for deferred-sale pricing and financial analysis. Leaving a field blank means unset, not zero.')}</p>
       <div class="form-grid">
         <div class="form-group">
           <label class="form-label" for="set-fp-money-cost">${t('هزینه ماهانه پول (٪)', 'Monthly cost of money (%)')}</label>
@@ -23104,6 +23162,14 @@ async function renderSettings() {
           <label class="form-label" for="set-fp-fixed-cost">${t('هزینه ثابت ماهانه', 'Fixed monthly cost')} (${escapeHtml(_curLabel())})</label>
           <input class="form-input" id="set-fp-fixed-cost" type="text" inputmode="numeric" value="${escapeHtml(_fmtFinancePolicyField(fp.fixed_monthly_cost, true))}" placeholder="${t('عدد صحیح (مثلاً ۵۰٬۰۰۰٬۰۰۰)', 'Whole number (e.g. 50,000,000)')}">
           <div class="tp-desc" style="font-size:11px;color:var(--text3);margin-top:5px;line-height:1.7">${t('فقط برای صاحب حساب نمایش داده می‌شود و پرسنل این عدد را نمی‌بینند.', 'Visible only to the account owner; staff cannot see this number.')}</div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="set-fp-cost-method">${t('روش محاسبه بهای تمام‌شده کالا', 'Product cost method')}</label>
+          <select class="form-select" id="set-fp-cost-method">
+            <option value="last"${fp.cost_method === 'average' ? '' : ' selected'}>${t('آخرین قیمت خرید (پیش‌فرض)', 'Last purchase price (default)')}</option>
+            <option value="average"${fp.cost_method === 'average' ? ' selected' : ''}>${t('میانگین موزون خریدها', 'Weighted average of purchases')}</option>
+          </select>
+          <div class="tp-desc" style="font-size:11px;color:var(--text3);margin-top:5px;line-height:1.7">${t('اگر یک کالا را با چند قیمت می‌خری، «میانگین موزون» قیمت خریدهایی را که هنوز در انبار مانده به نسبت تعداد حساب می‌کند. فقط سود گزارش‌ها و ارزش انبار عوض می‌شود؛ هشدار سود هنگام فروش و قیمت پیشنهادی همچنان با آخرین خرید است.', 'If you buy the same product at different prices, the weighted average prices the stock you still hold in proportion to quantity. Only report profits and stock value change; margin warnings while selling and suggested prices still use the last purchase.')}</div>
         </div>
       </div>
       <p id="set-fp-error" class="tp-fp-error" role="alert"></p>

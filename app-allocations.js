@@ -105,6 +105,173 @@ function detachPaymentInvoice(payment, invoice) {
   }
 }
 
+/* بهای تمام‌شده کالا: تنها جای محاسبه برای گزارش‌ها، تحلیل کالا و ارزش انبار. چیزی ذخیره نمی‌کند.
+   last = آخرین قیمت خرید (پیش‌فرض). average = میانگین موزون متحرک: با هر خرید، کالای مانده در انبار و خرید تازه به نسبت تعداد
+   میانگین گرفته می‌شود؛ پس خریدهای قدیمیِ فروخته‌شده دیگر قیمت را پایین نمی‌کشند. کالای بدون خرید به buy_price برمی‌گردد.
+   dayOf: تاریخ → شماره روز. resolveId: ردیف خرید/فروش → شناسه کالا (نام قدیمی یا کالای ادغام‌شده). inMain: ارز اصلی است؟ */
+const _COST_DOC_REFS = ['purchase', 'package', 'invoice', 'invoice_return'];
+function createCostBook({ method = 'last', types = [], purchases = [], packages = [], moves = [], dayOf = () => null, resolveId = null, inMain = () => true } = {}) {
+  const average = method === 'average';
+  const goods = new Map((types || []).filter(Boolean).map(pt => [String(pt.id), pt]));
+  const resolved = new Map();
+  const has = value => value != null && value !== '';
+  const idOf = row => {
+    if (has(row?.type_id) && goods.has(String(row.type_id))) return String(row.type_id);
+    const key = has(row?.type_id) ? 'i' + row.type_id : has(row?.name) ? 'n' + row.name : '';
+    if (!key) return '';
+    if (!resolved.has(key)) resolved.set(key, String((resolveId ? resolveId(row) : row.type_id) ?? ''));
+    return resolved.get(key);
+  };
+  const early = day => (day === null || day === undefined ? -Infinity : day);
+  const basePrice = id => { const price = Number(goods.get(id)?.buy_price); return price > 0 ? price : 0; };
+
+  // خریدهای هر کالا از قدیم به جدید. اگر یک کالا دو بار در یک خرید باشد، ردیف اول «آخرین» است.
+  const buys = new Map();
+  const events = new Map();
+  const event = (id, row) => { if (!events.has(id)) events.set(id, []); events.get(id).push(row); };
+  const dated = (purchases || []).filter(row => row && !row.deleted_at && row.status !== 'cancelled')
+    .map(row => ({ row, day: dayOf(row.date_jalali) }))
+    .sort((a, b) => early(a.day) - early(b.day) || (Number(a.row.id) || 0) - (Number(b.row.id) || 0) || 0);
+  for (const { row, day } of dated) {
+    const main = inMain(row);
+    for (const item of (Array.isArray(row.items) ? row.items : []).slice().reverse()) {
+      const id = idOf(item), price = Number(item?.unit_price) || 0, qty = Math.max(0, Number(item?.qty) || 0);
+      if (!id) continue;
+      let index = -1;
+      if (main && price > 0) {
+        if (!buys.has(id)) buys.set(id, []);
+        index = buys.get(id).push({ day, date: row.date_jalali || '', qty, price }) - 1;
+      }
+      if (average) event(id, { kind: 'buy', day, order: 1, qty, price: index < 0 ? 0 : price, index, ref: 'purchase:' + row.id });
+    }
+  }
+
+  const lastAt = (list, day) => {
+    for (let i = list.length - 1; i >= 0; i--) if (day === null || day === undefined || (list[i].day !== null && list[i].day <= day)) return i;
+    return -1;
+  };
+
+  const points = new Map(); // average: تغییرهای میانگین هر کالا به ترتیب روز
+  const soldDay = new Map(); // فاکتور و کالا → روز فروش؛ در هر دو روش، مرجوعی با بهای همان فروش برمی‌گردد
+  for (const row of packages || []) {
+    if (!row || row.deleted_at || row.voided || row.status === 'void' || row.opening_balance || !has(row.type_id)) continue;
+    const id = idOf(row);
+    if (!id) continue;
+    const day = dayOf(row.start_date || row.date_jalali), amount = Number(row.quantity);
+    if (row.invoice_id && !row.sale_return) soldDay.set(row.invoice_id + '|' + id, day);
+    if (!average) continue;
+    if (row.sale_return) event(id, { kind: 'back', day, order: 3, qty: Math.abs(amount) || 0, invoice: row.invoice_id, ref: 'invoice_return:' + row.invoice_return_id });
+    else event(id, { kind: 'sell', day, order: 2, qty: amount > 0 ? amount : 1, ref: row.invoice_id ? 'invoice:' + row.invoice_id : 'package:' + row.id });
+  }
+  if (average) {
+    // کاردکس فقط برای «موجودی اول دوره» و شمارش انبار؛ خود خرید و فروش از سندها خوانده می‌شود.
+    const recorded = new Set(), opened = new Set();
+    for (const move of moves || []) {
+      const id = has(move?.type_id) ? idOf(move) : '';
+      if (!id) continue;
+      if (_COST_DOC_REFS.includes(move.ref_type)) { recorded.add(id + '|' + move.ref_type + ':' + move.ref_id); continue; }
+      const day = dayOf(move.date_jalali), opening = move.reason === 'opening';
+      const counted = Number(move.qty_after);
+      if (!Number.isFinite(counted) || !has(move.qty_after)) continue;
+      if (opening) opened.add(id + '|' + day);
+      event(id, { kind: 'count', day, order: opening ? 0 : 4, qty: counted, date: move.date_jalali || '' });
+    }
+    for (const [id, list] of events) {
+      // سندی که همان روز ولی پیش از روشن شدن پیگیری ثبت شده، داخل موجودی اول دوره است و دوباره جمع نمی‌شود.
+      for (const row of list) if (row.ref && opened.has(id + '|' + row.day) && !recorded.has(id + '|' + row.ref)) row.order -= 10;
+      list.sort((a, b) => (early(a.day) === early(b.day) ? 0 : early(a.day) - early(b.day)) || a.order - b.order);
+      const line = [];
+      let hand = 0, unit = null, from = 0, to = -1, opening = null, counted = false;
+      const mark = day => line.push({ day: day ?? null, price: unit, from, to, opening });
+      for (const row of list) {
+        const before = Math.max(0, hand);
+        if (row.kind === 'count') {
+          hand = row.qty;
+          counted = true;
+          if (unit === null && hand > 0 && basePrice(id)) {
+            unit = basePrice(id);
+            opening = { opening: true, day: row.day, date: row.date, qty: hand, price: unit };
+            mark(row.day);
+          }
+          continue;
+        }
+        if (row.kind === 'sell') hand -= row.qty;
+        else if (row.kind === 'back') {
+          const at = lastAt(line, soldDay.get(row.invoice + '|' + id));
+          const own = at < 0 ? unit : line[at].price;
+          if (unit !== null && row.qty > 0 && own !== unit) { unit = (before * unit + row.qty * own) / (before + row.qty); mark(row.day); }
+          hand += row.qty;
+        } else {
+          hand = (counted ? hand : before) + row.qty;
+          if (row.price > 0) {
+            if (unit === null || before <= 0 || !(row.qty > 0)) {
+              if (unit === null || before <= 0) { unit = row.price; from = row.index; opening = null; }
+            } else unit = (before * unit + row.qty * row.price) / (before + row.qty);
+            to = row.index;
+            mark(row.day);
+          }
+        }
+        // کالایی که شمرده نشده، موجودی منفی‌اش یعنی خریدهای قبلی ثبت نشده؛ از صفر ادامه می‌دهد.
+        if (!counted) hand = Math.max(0, hand);
+        hand = Math.round(hand * 1000) / 1000;
+      }
+      if (line.length) points.set(id, line);
+    }
+  }
+
+  // خروجی: { price, id, from, to, opening, base, later } یا null. day خالی یعنی همین حالا.
+  function unitCost(rawId, day) {
+    const id = String(rawId ?? '');
+    const list = buys.get(id) || [];
+    const line = average ? points.get(id) || [] : list;
+    const at = lastAt(line, day);
+    if (at >= 0) return average ? { id, ...line[at] } : { id, price: list[at].price, from: at, to: at };
+    if (basePrice(id)) return { id, price: basePrice(id), base: true, from: 0, to: -1 };
+    return list.length ? { id, price: list[0].price, later: true, from: 0, to: 0 } : null;
+  }
+
+  function saleCost(row) {
+    const id = idOf(row);
+    if (!id) return null;
+    const own = row.sale_return ? soldDay.get(row.invoice_id + '|' + id) : undefined;
+    return unitCost(id, own !== undefined ? own : dayOf(row.start_date || row.date_jalali || row.date));
+  }
+
+  // خریدهایی که در بهای این فروش‌ها اثر داشته‌اند، جدیدترین اول.
+  function buysOf(units) {
+    const picked = new Map();
+    for (const unit of units || []) {
+      if (!unit) continue;
+      if (unit.opening) picked.set(unit.id + '|o', unit.opening);
+      for (let i = unit.from; i <= unit.to; i++) picked.set(unit.id + '|' + i, buys.get(unit.id)[i]);
+    }
+    return [...picked.values()].reverse().sort((a, b) => (early(a.day) === early(b.day) ? 0 : early(b.day) - early(a.day)));
+  }
+
+  return { method: average ? 'average' : 'last', idOf, unitCost, saleCost, buysOf };
+}
+
+// ریز محاسبه سود یک کالا. lines: { qty, sale, cost, unit, back }؛ مرجوعی تعداد و مبلغ منفی دارد.
+// profit: همان عددی که در گزارش نوشته شده، تا خلاصه همیشه با آن بخواند.
+function explainProductProfit({ lines = [], book = null, profit } = {}) {
+  const sum = (list, key) => list.reduce((total, row) => total + (Number(row[key]) || 0), 0);
+  const tidy = value => Math.round(value * 1000) / 1000 || 0;
+  const back = lines.filter(row => row.back), sold = lines.filter(row => !row.back);
+  const netSale = Math.round(sum(lines, 'sale'));
+  const gain = Number.isFinite(profit) ? profit : netSale - Math.round(sum(lines, 'cost'));
+  const qty = tidy(sum(lines, 'qty')), soldQty = tidy(sum(sold, 'qty')), soldAmount = Math.round(sum(sold, 'sale'));
+  const cost = netSale - gain;
+  return {
+    method: book?.method || 'last',
+    soldQty, soldAmount, soldUnit: soldQty > 0 ? soldAmount / soldQty : null,
+    returnedQty: tidy(-sum(back, 'qty')), returnedAmount: Math.round(-sum(back, 'sale')),
+    qty, netSale, cost, unitCost: qty > 0 && cost >= 0 ? cost / qty : null,
+    profit: gain, marginPct: netSale > 0 ? (gain / netSale) * 100 : null,
+    buys: book ? book.buysOf(lines.map(row => row.unit)) : [],
+    base: lines.some(row => row.unit?.base), later: lines.filter(row => row.unit?.later).length,
+  };
+}
+
 /* Finance policy validation & deferred/installment credit math (shared by browser and Node). */
 function _fpNormalizeDigits(raw) {
   return String(raw ?? '')
@@ -136,6 +303,8 @@ function sanitizeFinancePolicy(raw) {
   if (typeof raw.fixed_monthly_cost === 'number' && Number.isSafeInteger(raw.fixed_monthly_cost) && raw.fixed_monthly_cost >= 0) {
     out.fixed_monthly_cost = raw.fixed_monthly_cost === 0 ? 0 : raw.fixed_monthly_cost;
   }
+  // پیش‌فرض (آخرین قیمت خرید) ذخیره نمی‌شود تا حساب‌های موجود هیچ تغییری نکنند.
+  if (raw.cost_method === 'average') out.cost_method = 'average';
   return Object.keys(out).length ? out : undefined;
 }
 
@@ -190,6 +359,7 @@ function parseFinancePolicyInput(fields = {}) {
     }
     out.fixed_monthly_cost = fc.value === 0 ? 0 : fc.value;
   }
+  if (fields.cost_method === 'average') out.cost_method = 'average';
 
   return { ok: true, value: Object.keys(out).length ? out : undefined };
 }
@@ -1507,6 +1677,8 @@ if (typeof module !== 'undefined' && module.exports) {
     customerTaxIds,
     invoiceReturnedCredit,
     detachPaymentInvoice,
+    createCostBook,
+    explainProductProfit,
     sanitizeFinancePolicy,
     stripFinancePolicyForStaff,
     parseFinancePolicyInput,
