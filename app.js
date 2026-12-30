@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp9ccd07f2bc';
+const TP_ASSET_V = 'tpddb797e6e6';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp2bffc90728','app-allocations.js':'tpdb88645b6b','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tpffdd95c747','app-finance.js':'tpf4dd340782','app-guide.js':'tp3867b387ed','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tpba67ce0a46','app-suppliers.js':'tpcd8f64f8e1','app-todos.js':'tpb08fc0924a','app.css':'tp5f1e514a11','i18n-en.js':'tp8e1e6db2e2','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp2bffc90728','app-allocations.js':'tpdb88645b6b','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tpffdd95c747','app-finance.js':'tpf4dd340782','app-guide.js':'tp3867b387ed','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tpef7a4a9e92','app-suppliers.js':'tpcd8f64f8e1','app-todos.js':'tp26cf065618','app.css':'tp5f1e514a11','i18n-en.js':'tp8e1e6db2e2','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -7484,7 +7484,7 @@ window.api = {
   },
 
   wallet: {
-    adjust: (p)=>{ const s=_db.students.find(x=>x.id===p.student_id); if(!s)return _P({ok:false}); s.wallet=(s.wallet||0)+p.delta; s.updated_at=new Date().toISOString(); _queueStudentRow(s); const tx={id:_nextId('wallet_tx'),student_id:p.student_id,delta:p.delta,date_jalali:p.date||'',note:p.note||'',created_at:new Date().toISOString()}; _db.wallet_tx.push(tx); _enqueueDurableBusinessDelta('wallet_tx',tx,'upsert'); _reconcileStudentPaymentReminders(p.student_id); _save(); return _P({ok:true,wallet:s.wallet}); },
+    adjust: (p)=>{ const s=_db.students.find(x=>x.id===p.student_id); if(!s)return _P({ok:false}); if(Number(p.delta)<0 && (Number(s.wallet||0)+Number(p.delta))<-0.005) return _P({ok:false,error:`موجودی کیف پول کافی نیست (موجودی فعلی: ${fmt(s.wallet||0)} ${_curLabel()})`}); s.wallet=(s.wallet||0)+p.delta; s.updated_at=new Date().toISOString(); _queueStudentRow(s); const tx={id:_nextId('wallet_tx'),student_id:p.student_id,delta:p.delta,date_jalali:p.date||'',note:p.note||'',created_at:new Date().toISOString()}; _db.wallet_tx.push(tx); _enqueueDurableBusinessDelta('wallet_tx',tx,'upsert'); _reconcileStudentPaymentReminders(p.student_id); _save(); return _P({ok:true,wallet:s.wallet}); },
     history: (sid)=>_P([..._db.wallet_tx].filter(x=>x.student_id===sid).reverse()),
   },
 
@@ -16660,7 +16660,7 @@ function studentAccountTableRowsHtml(filtered, menuPrefix, financeReady = true, 
       ? `${Number(s.balance || 0) === 0 && (s.fxBooks || []).some(b => Math.abs(Number(b?.balance || 0)) > 0.005) ? '' : studentAccountBalanceHtml(s.balance)}${fxBooksHtml(s.fxBooks, 'balance')}`
       : '—';
     const walletTd = showWalletColumn
-      ? `<td>${financeReady ? (s.wallet > 0 ? `<span class="wallet-badge">👛 ${fmt(s.wallet)}</span>` : '<span class="wallet-badge empty">—</span>') : '—'}</td>`
+      ? `<td>${financeReady ? (s.wallet > 0 ? `<span class="wallet-badge">👛 ${fmt(s.wallet)}</span>` : s.wallet < 0 ? `<span class="wallet-badge is-negative" style="color:var(--red)">👛 −${fmt(Math.abs(s.wallet))}</span>` : '<span class="wallet-badge empty">—</span>') : '—'}</td>`
       : '';
     return `<tr${roleSelect && _stuBulkRoleIds.has(String(s.id)) ? ' class="is-role-selected"' : ''}>
         ${roleSelect ? `<td class="stu-role-col">${_stuBulkRoleCheckHtml(s)}</td>` : ''}<td>${studentAccountNameCellHtml(s, i)}${accountBalanceView ? '' : customerFollowupSummary(s)}</td>
@@ -20120,12 +20120,13 @@ function openWalletAdjust(studentId, sign) {
 async function saveWalletAdjust(studentId, sign) {
   const amount = +(document.getElementById('f-wallet-amount')?.value || 0);
   if (!amount || amount <= 0) { showToast('مبلغ را وارد کنید', 'error'); return; }
-  await window.api.wallet.adjust({
+  const _wRes = await window.api.wallet.adjust({
     student_id: studentId,
     delta: sign * amount,
     date: document.getElementById('f-wallet-date')?.value || '',
     note: document.getElementById('f-wallet-note')?.value || '',
   });
+  if (_wRes && _wRes.ok === false) { showToast(_wRes.error || 'موجودی کیف پول کافی نیست', 'error'); return; }
   closeModal();
   showToast(sign > 0 ? 'به کیف پول اضافه شد ✓' : 'از کیف پول کسر شد ✓', 'success');
   await refreshOpenStudentSurface();
@@ -26145,7 +26146,7 @@ async function persistArchiveActivity(id,activity,options){
   if (!activity.next_activity_date) s.next_activity_owner = '';
   if (CUSTOMER_STATES.includes(customerStatus)) s.customer_status = customerStatus;
   if (contact) s.contact_history = [{...contact, at:now, actor:_teamEmail()}, ...customerContactHistory(s)];
-  if (s.archived&&activity.next_activity_date&&(!s.relationship_status||s.relationship_status==='تماس نگرفته'))s.relationship_status='نیازمند پیگیری';
+  if (s.archived&&activity.next_activity_date&&contact&&(!s.relationship_status||s.relationship_status==='تماس نگرفته'))s.relationship_status='نیازمند پیگیری';
   _stampStudentEdit(s,rowBefore);
   const reminders=_db.reminders.filter(r=>Number(r.student_id)===Number(id)&&r.source==='archive_followup');
   if(activity.next_activity_date && (activityChanged || !reminders.some(r => !r.done))){
@@ -27614,7 +27615,7 @@ function _archiveImportMoneyHtml(money){
   const rialLbl=isRialMain?t('ریال','Rial'):t('ریال (تبدیل خودکار به تومان)','Rial (converted to Toman)');
   const tomanLbl=isRialMain?t('تومان (تبدیل خودکار به ریال)','Toman (converted to Rial)'):t('تومان','Toman');
   return `<div class="archive-import-money">
-    ${unit==='main'?'':`<div class="import-money" role="group" aria-label="${t('واحد مبالغ فایل','Currency of the file amounts')}"><b>${t('واحد مبالغ فایل:','Amounts in the file are in:')}</b>${btn('rial',rialLbl)}${btn('toman',tomanLbl)}</div>`}
+    ${unit==='main'?'':`<div class="import-money" role="group" aria-label="${t('واحد مبالغ فایل','Currency of the file amounts')}"><b>${t('واحد مبالغ فایل:','Amounts in the file are in:')}</b>${btn('rial',rialLbl)}${btn('toman',tomanLbl)}</div>${!archiveImportMoney&&unit==='rial'&&!isRialMain?warn(t('در فایل واحد پول مشخص نبود و پیش‌فرض روی ریال است؛ اگر اعداد فایل به تومان است حتماً بالا «تومان» را بزنید تا مبالغ یک‌دهم نشوند.','No currency unit was detected; defaulting to Rial. If the file is in Toman, select Toman above.')):''}`}
     <div class="archive-import-map-title">${t('مانده‌ای که ثبت می‌شود','Balances to be saved')} (${cur})</div>
     <div class="pi-totals archive-import-totals">
       <div class="is-debit"><span>${t('بدهکار به ما','Owe us')}</span><strong>${fmt(money.debit)}</strong><small>${fa(money.debtors)} ${t('مشتری','customers')}</small></div>
@@ -49534,11 +49535,19 @@ function _creditCustomer(studentId) {
 // null یعنی این مشتری سقف ندارد و هیچ چیزی نشان داده یا بررسی نمی‌شود.
 function _creditLimitState(studentId, newUnpaid = 0) {
   const customer = _creditCustomer(studentId);
-  const limit = sanitizeCreditLimit(customer?.credit_limit);
+  const _famMembers = customer?.family_id != null ? (_db.students || []).filter(x => x && x.family_id != null && String(x.family_id) === String(customer.family_id)) : [];
+  const _ownLimit = sanitizeCreditLimit(customer?.credit_limit);
+  const _famLimits = _famMembers.map(m => sanitizeCreditLimit(m.credit_limit)).filter(v => v !== undefined);
+  const limit = _ownLimit !== undefined ? _ownLimit : (_famLimits.length ? Math.min(..._famLimits) : undefined);
   if (limit === undefined) return null;
-  const position = customerCreditPosition({ wallet: customer.wallet, packages: _rowsForStudent('packages', customer.id),
-    payments: _rowsForStudent('payments', customer.id), isMain: _isTomanCurrency, isChargeable: _isPackageChargeable });
-  return evaluateCreditLimit({ limit, position, newUnpaid, mode: _financePolicy()?.credit_limit_mode, isStaff: _isTeamGuest() });
+  const _scopeMembers = _famMembers.length > 1 ? _famMembers : [customer];
+  const _scopeWallet = _scopeMembers.reduce((sum, m) => sum + Number(m?.wallet || 0), 0);
+  const _scopePackages = _scopeMembers.flatMap(m => _rowsForStudent('packages', m.id));
+  const _scopePayments = _scopeMembers.flatMap(m => _rowsForStudent('payments', m.id));
+  const position = customerCreditPosition({ wallet: _scopeWallet, packages: _scopePackages,
+    payments: _scopePayments, isMain: _isTomanCurrency, isChargeable: _isPackageChargeable });
+  const _effectiveMode = _financePolicy()?.credit_limit_mode || (limit === 0 ? 'block' : undefined);
+  return evaluateCreditLimit({ limit, position, newUnpaid, mode: _effectiveMode, isStaff: _isTeamGuest() });
 }
 
 function _creditBreakdownParts(state) {
