@@ -158,3 +158,43 @@ test('owner-only commit and undo use existing save and deletion paths', async ()
   assert.equal(db.package_types[0].buy_price, 10000);
   assert.equal(runtime._priceUndoAvailable(), false);
 });
+
+test('supplier default margin rule, price-list age staleness, and supplier date commit/undo', async () => {
+  assert.deepEqual({ ...runtime._supplierMarginRule({ default_margin_pct: 25, default_margin_round: 5000 }) }, { pct: 25, round: 5000 });
+  assert.deepEqual({ ...runtime._supplierMarginRule({ default_margin_pct: -5, default_margin_round: 999 }) }, { pct: 0, round: 1000 });
+  const oldIso = new Date(Date.now() - 40 * 86400000).toISOString();
+  const stale = runtime._supplierPriceListAgeInfo({ price_list_updated_at: oldIso, price_list_updated_jalali: '1405/08/25' });
+  assert.equal(stale.stale, true);
+  assert.ok(stale.days >= 39);
+  const fresh = runtime._supplierPriceListAgeInfo({ price_list_updated_at: new Date().toISOString(), price_list_updated_jalali: '1405/10/09' });
+  assert.equal(fresh.stale, false);
+
+  const sup = { id: 7, name: 'شرکت الف', is_supplier: true, price_list_updated_at: null, price_list_updated_jalali: '', default_margin_pct: null, default_margin_round: 1000 };
+  const db = { students: [sup], package_types: [{ id: 1, label: 'کالا', sku: 'A1', buy_price: 10000, price: 12000, supplier_id: 7 }] };
+  const updates = [];
+  Object.assign(runtime, {
+    _db: db,
+    _todayJalali: () => [1405, 10, 9],
+    _formatJalali: (y, m, d) => `${y}/${String(m).padStart(2, '0')}/${String(d).padStart(2, '0')}`,
+    window: { _activeDBKey: 'test', api: { students: { update: async patch => { updates.push(patch); Object.assign(sup, patch); } } } },
+    _teamAccessSession: () => null, _suppliersModuleOn: () => true, _canViewFinanceMargin: () => true,
+    _isSupplierAvailableForEntry: () => true, _mainCurrency: () => 'تومان',
+    _nextId: () => 2, _sbUser: null, closeModal() {}, _stockAfterChange() {},
+    _recordDeletedItems() {}, tpConfirm: async () => true,
+  });
+  const options = { supplier: 7, currency: 'toman', account: 'toman', kind: 'buy', auto: 'profit', profit: 30, round: 5000 };
+  const rows = _pricePrepare([{ sku: 'A1', name: 'کالا', price: 11000 }], db.package_types, options);
+  const session = runtime._priceSession = {
+    db, box: { isConnected: true }, workspace: 'test', currency: 'تومان', rows, options,
+    snapshot: JSON.stringify(db.package_types),
+    field: name => (name === 'saveMargin' ? { checked: true } : null),
+  };
+  await runtime._priceCommit(session);
+  assert.equal(sup.price_list_updated_jalali, '1405/10/09');
+  assert.equal(sup.default_margin_pct, 30);
+  assert.equal(sup.default_margin_round, 5000);
+  await runtime.undoSupplierPrices();
+  assert.equal(sup.price_list_updated_jalali, '');
+  assert.equal(sup.default_margin_pct, null);
+  assert.equal(updates.length, 2);
+});

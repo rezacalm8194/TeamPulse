@@ -1,4 +1,4 @@
-const CACHE = 'team-pulse-static-v08aae73518';
+const CACHE = 'team-pulse-static-va982da3042';
 // متن پیامک بانک که از برنامه‌ی پیامک به تیم‌پالس فرستاده شده؛ فقط روی همین دستگاه.
 const SHARED_SMS_CACHE = 'team-pulse-shared-sms';
 // Keep install tiny. Versioned JS/CSS are cached on first fetch via cacheFirst.
@@ -11,7 +11,7 @@ const CORE_ASSETS = [
 ];
 
 // نشانی فایل‌های همین نسخه (scripts/bump-asset-version.js می‌نویسد). از نسخه قبل فقط همین‌ها نگه داشته می‌شود.
-const CURRENT_ASSETS = ['/app.js?v=tp08aae73518','/app-ai.js?v=tp3eca0ae1f8','/app-allocations.js?v=tpdb88645b6b','/app-banksms.js?v=tp1b19c5a14a','/app-extra.js?v=tp465c17c0be','/app-finance.js?v=tpeed8453f2b','/app-guide.js?v=tpb1aa80bd1b','/app-ltr.css?v=tpa6f5bd7b26','/app-partylinks.js?v=tpa4f5477900','/app-sessions.js?v=tpba67ce0a46','/app-suppliers.js?v=tp904b7863ec','/app-todos.js?v=tp74e8e7d194','/app.css?v=tp3347be3675','/i18n-en.js?v=tp864aac3631','/tp-inline-bind.js?v=tpe43527fa51','/xlsx.full.min.js?v=tpcc015130aa'];
+const CURRENT_ASSETS = ['/app.js?v=tpa982da3042','/app-ai.js?v=tp3eca0ae1f8','/app-allocations.js?v=tpdb88645b6b','/app-banksms.js?v=tp1b19c5a14a','/app-extra.js?v=tp465c17c0be','/app-finance.js?v=tpeed8453f2b','/app-guide.js?v=tpb1aa80bd1b','/app-ltr.css?v=tpa6f5bd7b26','/app-partylinks.js?v=tpa4f5477900','/app-sessions.js?v=tpba67ce0a46','/app-suppliers.js?v=tpdf067a42a0','/app-todos.js?v=tp74e8e7d194','/app.css?v=tp14738c6f44','/i18n-en.js?v=tp864aac3631','/tp-inline-bind.js?v=tpe43527fa51','/xlsx.full.min.js?v=tpcc015130aa'];
 
 // فایلی که با انتشار تازه عوض نشده، از کش قبلی برداشته می‌شود تا گوشی دوباره دانلودش نکند.
 async function keepUnchangedAssets(oldKeys) {

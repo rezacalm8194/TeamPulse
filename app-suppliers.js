@@ -1492,6 +1492,7 @@ function _renderSuppliersTab(search) {
       <div class="sup-cat-view-actions">
         ${active ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openSupplierPurchaseModal(${sid})">+ خرید</button>` : ''}
         ${canPay && active && balance > 0 ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openSupplierPaymentModal(${sid})">💳 پرداخت</button>` : ''}
+        ${_priceAllowed() ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openSupplierPrices(${sid})">📄 لیست قیمت</button>` : ''}
         <button type="button" class="btn btn-ghost btn-sm" onclick="openSupplierTransactions(${sid})">📑 صورتحساب</button>
         ${_supplierRowActionsHtml(s, more)}
       </div>`;
@@ -1504,10 +1505,14 @@ function _renderSuppliersTab(search) {
       const s = byId.get(id);
       const dName = _supplierDisplayName(s);
       const stats = buyStats.get(id);
+      const marginRule = _supplierMarginRule(s);
+      const plInfo = _supplierPriceListAgeInfo(s);
+      const plPart = plInfo ? `<span class="sup-cat-part${plInfo.stale ? ' sup-price-stale' : ''}">📋 لیست قیمت: ${plInfo.days != null && plInfo.days > 0 ? _supDaysAgo(plInfo.days) : escapeHtml(DateService.disp(plInfo.date))}</span>` : '';
+      const marginPart = marginRule.pct > 0 ? `<span class="sup-cat-part">📈 سود +${fa(marginRule.pct)}٪</span>` : '';
       const head = `
         <span class="sup-avatar" aria-hidden="true">${escapeHtml((dName || 'ت').trim().charAt(0))}</span>
         <span class="sup-cat-mini-text"><b>${escapeHtml(dName)}</b>
-          <small>${_supLists.suppliers.newIds.includes(id) ? '<span class="sup-cat-new">تازه</span>' : ''}${[stats ? `${fa(stats.count)} خرید` : 'هنوز خریدی ندارد', stats?.lastDays != null ? `آخرین: ${_supDaysAgo(stats.lastDays)}` : '', s.supplier_category ? `📁 ${escapeHtml(s.supplier_category)}` : ''].filter(Boolean).map(part => `<span class="sup-cat-part">${part}</span>`).join('')}</small></span>
+          <small>${_supLists.suppliers.newIds.includes(id) ? '<span class="sup-cat-new">تازه</span>' : ''}${[stats ? `${fa(stats.count)} خرید` : 'هنوز خریدی ندارد', stats?.lastDays != null ? `آخرین: ${_supDaysAgo(stats.lastDays)}` : '', s.supplier_category ? `📁 ${escapeHtml(s.supplier_category)}` : ''].filter(Boolean).map(part => `<span class="sup-cat-part">${part}</span>`).join('')}${plPart}${marginPart}</small></span>
         ${showMoney ? _supplierBalanceShortHtml((summaries.get(id) || emptySum).balance, !!stats) : ''}`;
       return roleMode
         ? `<div class="sup-mini-row sup-role-row" onclick="_stuBulkRoleToggle(event,${Number(id)})"><div class="sup-cat-toggle">${_stuBulkRoleCheckHtml(s)}${head}</div></div>`
@@ -3976,6 +3981,14 @@ function openSupplierForm(id) {
         <label class="form-label">شرایط پرداخت</label>
         <select class="form-select" id="sf-terms">${SUPPLIER_PAYMENT_TERMS.map(t => `<option ${terms === t ? 'selected' : ''}>${escapeHtml(t)}</option>`).join('')}</select>
       </div>
+      <div class="form-group">
+        <label class="form-label">درصد سود پیش‌فرض برند (٪)</label>
+        <input class="form-input" id="sf-margin-pct" type="text" inputmode="decimal" data-num placeholder="مثلاً 25 (اختیاری)" value="${_supplierMarginRule(s).pct || ''}">
+      </div>
+      <div class="form-group">
+        <label class="form-label">گرد کردن قیمت فروش (${_curLabel()})</label>
+        <select class="form-select" id="sf-margin-round">${[1000, 5000, 10000].map(step => `<option value="${step}"${_supplierMarginRule(s).round === step ? ' selected' : ''}>${fmt(step)}</option>`).join('')}</select>
+      </div>
       <div class="form-group full">
         <label class="form-label">توضیحات</label>
         <textarea class="form-textarea" id="sf-desc" rows="2" placeholder="آدرس، کالاهای اصلی، شماره حساب یا هر نکته‌ای">${escapeHtml(s?.description || '')}</textarea>
@@ -4001,12 +4014,19 @@ function openSupplierForm(id) {
 }
 
 function _readSupplierForm() {
+  const rawMargin = enDigits(String(document.getElementById('sf-margin-pct')?.value || '').trim()).replace('٫', '.');
+  const marginNum = /^\d+(?:\.\d+)?$/.test(rawMargin) ? Number(rawMargin) : 0;
+  const marginPct = marginNum > 0 && marginNum <= 1000 ? Math.round(marginNum * 100) / 100 : null;
+  const roundRaw = Number(document.getElementById('sf-margin-round')?.value);
+  const marginRound = [1000, 5000, 10000].includes(roundRaw) ? roundRaw : 1000;
   return {
     phone: (document.getElementById('sf-phone')?.value || '').trim(),
     contact_name: (document.getElementById('sf-contact')?.value || '').trim(),
     supplier_category: (document.getElementById('sf-category')?.value || '').trim(),
     payment_terms: document.getElementById('sf-terms')?.value || 'نقدی',
     supplier_rating: Number(document.getElementById('sf-rating')?.value) || 0,
+    default_margin_pct: marginPct,
+    default_margin_round: marginRound,
     description: (document.getElementById('sf-desc')?.value || '').trim(),
     ..._readTaxIdFields('sf'),
     is_supplier: true,
@@ -6285,6 +6305,37 @@ var _priceSupplierFilter = '';
 var _priceUndo = null;
 var _priceSession = null;
 
+function _supplierMarginRule(s) {
+  const n = Number(s?.default_margin_pct);
+  const pct = Number.isFinite(n) && n > 0 && n <= 1000 ? Math.round(n * 100) / 100 : 0;
+  const r = Number(s?.default_margin_round);
+  const round = [1000, 5000, 10000].includes(r) ? r : 1000;
+  return { pct, round };
+}
+
+function _supplierPriceListAgeInfo(s, todayJalali = null) {
+  const jDate = String(s?.price_list_updated_jalali || '').trim();
+  const iso = String(s?.price_list_updated_at || '').trim();
+  if (!jDate && !iso) return null;
+  let days = null;
+  if (iso) {
+    const ms = Date.parse(iso);
+    if (Number.isFinite(ms)) days = Math.max(0, Math.floor((Date.now() - ms) / 86400000));
+  }
+  if (days == null && jDate && typeof _jalaliToGregorian === 'function') {
+    try {
+      const today = todayJalali || (typeof _todayJalali === 'function' ? _formatJalali(..._todayJalali()) : '');
+      const p1 = _jalaliParse(jDate), p2 = _jalaliParse(today);
+      if (p1 && p2) {
+        const g1 = _jalaliToGregorian(p1[0], p1[1], p1[2]);
+        const g2 = _jalaliToGregorian(p2[0], p2[1], p2[2]);
+        days = Math.max(0, Math.round((Date.UTC(g2[0], g2[1] - 1, g2[2]) - Date.UTC(g1[0], g1[1] - 1, g1[2])) / 86400000));
+      }
+    } catch (_) {}
+  }
+  return { date: jDate || iso.slice(0, 10), days, stale: days != null && days >= 30 };
+}
+
 async function saveCatalogSupplier(id, value) {
   if (!_priceAllowed() || (value && !_isSupplierAvailableForEntry(value))) return;
   const pt = _db.package_types.find(item => String(item.id) === String(id));
@@ -6470,7 +6521,7 @@ function _priceMessage(text) {
   showToast(text, 'error');
 }
 
-async function openSupplierPrices() {
+async function openSupplierPrices(presetSupplierId = null) {
   if (!_priceAllowed()) return;
   _closeSupCatToolsMenu();
   const db = _db;
@@ -6483,17 +6534,20 @@ async function openSupplierPrices() {
   }
   const currency = _mainCurrency();
   if (!['ریال', 'تومان'].includes(currency)) return _priceMessage('واحد حساب باید تومان یا ریال باشد');
+  const initialSupplier = presetSupplierId != null && presetSupplierId !== '' ? String(presetSupplierId) : _priceSupplierFilter;
   openModal('📄 ورود و آپدیت از لیست قیمت تأمین‌کننده', `<div id="price-import" class="price-import">
     <div class="price-fields">
-      <label>تأمین‌کننده<select name="supplier" class="form-select"><option value="">انتخاب کن</option>${_supplierPickerOptionsHtml(_priceSupplierFilter)}</select></label>
+      <label>تأمین‌کننده<select name="supplier" class="form-select"><option value="">انتخاب کن</option>${_supplierPickerOptionsHtml(initialSupplier)}</select></label>
       <label>واحد پول فایل<select name="currency" class="form-select"><option value="">انتخاب کن</option><option value="toman">تومان</option><option value="rial">ریال</option></select></label>
       <label>قیمت فایل<select name="kind" class="form-select"><option value="buy">قیمت خرید</option><option value="sale">قیمت فروش</option></select></label>
       <label>فایل<input type="file" name="file" class="form-input" accept=".pdf,.jpg,.jpeg,.png,.webp,.xlsx,.csv"></label>
     </div>
+    <div class="price-brand-hint" data-brand-hint hidden></div>
     <div class="price-fields" data-sale>
       <label>آپدیت خودکار قیمت فروش<select name="auto" class="form-select"><option value="">خاموش</option><option value="keep">حفظ حاشیه سود قبلی</option><option value="profit">درصد سود روی خرید</option></select></label>
       <label>درصد سود<input type="text" name="profit" inputmode="decimal" data-num min="0" value="20" class="form-input"></label>
       <label>گرد کردن به ${currency}<select name="round" class="form-select"><option value="1000">۱٬۰۰۰</option><option value="5000">۵٬۰۰۰</option><option value="10000">۱۰٬۰۰۰</option></select></label>
+      <label class="price-save-margin" data-save-margin hidden><input type="checkbox" name="saveMargin"> <span>ذخیره این درصد سود به‌عنوان قانون پیش‌فرض این برند</span></label>
     </div>
     <div data-source></div>
     <p>واحد حساب ${currency} است. برای خواندن عکس و PDF، تصویر صفحه‌های انتخابی به هوش مصنوعی ارسال می‌شود.</p>
@@ -6514,15 +6568,41 @@ async function openSupplierPrices() {
   const list = box.querySelector('[data-list]');
   const source = box.querySelector('[data-source]');
   const button = box.querySelector('[data-preview]');
+  const brandHint = box.querySelector('[data-brand-hint]');
+  const saveMarginWrap = box.querySelector('[data-save-margin]');
+  const applyBrandPreset = () => {
+    const sid = field('supplier').value;
+    const sup = sid ? (_db.students || []).find(s => String(s.id) === String(sid)) : null;
+    const rule = _supplierMarginRule(sup);
+    const plInfo = _supplierPriceListAgeInfo(sup);
+    if (rule.pct > 0) {
+      field('auto').value = 'profit';
+      field('profit').value = String(rule.pct);
+      field('round').value = String(rule.round);
+    } else {
+      field('auto').value = '';
+    }
+    if (field('saveMargin')) field('saveMargin').checked = false;
+    const parts = [];
+    if (rule.pct > 0) parts.push(`📈 قانون سود پیش‌فرض این برند: +${fa(rule.pct)}٪ روی خرید (قابل تغییر در همین نوبت)`);
+    if (plInfo) parts.push(`📋 آخرین آپدیت لیست قیمت: ${DateService.disp(plInfo.date)}${plInfo.days != null && plInfo.days > 0 ? ` (${_supDaysAgo(plInfo.days)})` : ''}`);
+    brandHint.textContent = parts.join(' · ');
+    brandHint.hidden = !parts.length;
+  };
   const refresh = () => {
     list.replaceChildren();
     session.rows = null;
-    box.querySelector('[data-sale]').hidden = field('kind').value === 'sale';
+    const saleHidden = field('kind').value === 'sale';
+    box.querySelector('[data-sale]').hidden = saleHidden;
     field('profit').disabled = field('auto').value !== 'profit';
     field('round').disabled = !field('auto').value;
+    if (saveMarginWrap) saveMarginWrap.hidden = saleHidden || field('auto').value !== 'profit';
   };
+  applyBrandPreset();
+  refresh();
   box.onchange = event => {
     if (list.contains(event.target)) return;
+    if (event.target === field('supplier')) applyBrandPreset();
     refresh();
     if (event.target === field('file')) {
       source.replaceChildren();
@@ -6819,11 +6899,38 @@ async function _priceCommit(session) {
     || session.currency !== _mainCurrency() || session.snapshot !== JSON.stringify(_db.package_types))
     return _priceMessage('کاتالوگ یا تنظیمات تغییر کرده است. پیش‌نمایش تازه بگیر');
   try {
+    const nowIso = new Date().toISOString();
+    const todayJalali = typeof _todayJalali === 'function' ? _formatJalali(..._todayJalali()) : '';
     const undo = _priceApply(_db.package_types, session.rows, session.options,
-      () => _nextId('package_types'), new Date().toISOString());
-    _priceUndo = { ...undo, db: _db, workspace: session.workspace };
+      () => _nextId('package_types'), nowIso);
+    const sup = (_db.students || []).find(s => String(s.id) === String(session.options.supplier));
+    const saveMargin = !!(session.field?.('saveMargin')?.checked && session.options.kind === 'buy' && session.options.auto === 'profit' && session.options.profit > 0);
+    const supplierUndo = sup ? {
+      id: sup.id,
+      prev: {
+        price_list_updated_at: sup.price_list_updated_at ?? null,
+        price_list_updated_jalali: sup.price_list_updated_jalali ?? '',
+        ...(saveMargin ? {
+          default_margin_pct: sup.default_margin_pct ?? null,
+          default_margin_round: sup.default_margin_round ?? 1000,
+        } : {}),
+      },
+    } : null;
+    _priceUndo = { ...undo, db: _db, workspace: session.workspace, supplierUndo };
     _db.package_types = undo.result;
     delete _priceUndo.result;
+    if (sup && window.api?.students?.update) {
+      await window.api.students.update({
+        id: sup.id,
+        supplierProfile: true,
+        price_list_updated_at: nowIso,
+        price_list_updated_jalali: todayJalali,
+        ...(saveMargin ? {
+          default_margin_pct: session.options.profit,
+          default_margin_round: session.options.round || 1000,
+        } : {}),
+      });
+    }
     _priceSession = null;
     closeModal();
     await _stockAfterChange(`${fa(count)} کالا ثبت شد`);
@@ -6851,6 +6958,13 @@ async function undoSupplierPrices() {
       throw Error('برای کالای تازه سابقه ثبت شده است. بازگردانی متوقف شد');
     _recordDeletedItems('package_types', removed);
     _db.package_types = result;
+    if (undo.supplierUndo && window.api?.students?.update) {
+      await window.api.students.update({
+        id: undo.supplierUndo.id,
+        supplierProfile: true,
+        ...undo.supplierUndo.prev,
+      });
+    }
     _priceUndo = null;
     await _stockAfterChange('آخرین آپدیت لیست قیمت بازگردانده شد');
   } catch (error) {
