@@ -12661,8 +12661,8 @@ label.fin-lock-line { cursor: pointer; align-items: flex-start; }
 .scn-today-ask-btns .btn,
 .scn-today-ask .ai-visit-btn { justify-content: center; }
 @media (max-width: 768px) {
-  body:is(.tp-keyboard-open, .modal-keyboard-open, :has(input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):focus, textarea:focus, [contenteditable="true"]:focus)) .bottom-nav,
-  body:is(.tp-keyboard-open, .modal-keyboard-open, :has(input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):focus, textarea:focus, [contenteditable="true"]:focus)) .key-sessions-panel {
+  body:is(.tp-keyboard-open, .modal-keyboard-open) .bottom-nav,
+  body:is(.tp-keyboard-open, .modal-keyboard-open) .key-sessions-panel {
     display: none !important;
   }
 }
@@ -12817,25 +12817,25 @@ label.fin-lock-line { cursor: pointer; align-items: flex-start; }
   .stu-mobile-list { padding-block-end: 78px; }
 }
 
-/* ── رفع فضای خالی مشکی و تمرکز کامل هنگام تایپ یادداشت جلسه روی موبایل ── */
+/* ── رفع فضای خالی مشکی و تمرکز کامل هنگام باز بودن کیبورد در جلسات روی موبایل ── */
 @media (max-width: 768px) {
-  #content:has(.sessions-board :is(textarea, input):focus) {
+  body.tp-keyboard-open #content:has(.sessions-board) {
     padding-block: 6px;
   }
-  #content:has(.sessions-board :is(textarea, input):focus) .tp-page-head-bar:has(.students-section-nav),
-  #content:has(.sessions-board :is(textarea, input):focus) #sessions-day-summary {
+  body.tp-keyboard-open #content:has(.sessions-board) .tp-page-head-bar:has(.students-section-nav),
+  body.tp-keyboard-open #content:has(.sessions-board) #sessions-day-summary {
     display: none;
   }
-  .sessions-board:has(textarea:focus, input:focus) {
+  body.tp-keyboard-open .sessions-board {
     padding-block-end: 4px;
   }
-  .sessions-board:has(textarea:focus, input:focus) .session-column {
+  body.tp-keyboard-open .sessions-board .session-column {
     max-block-size: calc(var(--app-vh, 100dvh) - 68px);
     flex: 0 0 calc(100vw - 20px);
     min-inline-size: calc(100vw - 20px);
     max-inline-size: calc(100vw - 20px);
   }
-  .sessions-board:has(textarea:focus, input:focus) .session-column-header {
+  body.tp-keyboard-open .sessions-board .session-column-header {
     padding-block: 8px;
   }
   .sessions-board .voice-mic-wide {
