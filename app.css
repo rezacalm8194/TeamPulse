@@ -9584,7 +9584,22 @@ a.stu-meta-phone:hover { color: var(--accent2); text-decoration: underline; }
   margin-block: 12px; padding-block: 10px; padding-inline: 12px;
   border: 1px solid var(--border2); border-radius: 10px; background: var(--bg2);
 }
-.invoice-tax-row[hidden] { display: none; }
+.invoice-tax-row[hidden], .invoice-line-exempt[hidden] { display: none; }
+.invoice-line-exempt, .service-tax-exempt {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-inline: 8px;
+  padding-block: 4px;
+  cursor: pointer;
+  font-size: 12px;
+}
+.invoice-line-exempt input:checked + span {
+  color: var(--accent);
+  font-weight: 700;
+}
+.service-tax-exempt { grid-column: 1 / -1; }
+.invoice-line-row > output { white-space: normal; }
 .invoice-tax-row input { accent-color: var(--accent); inline-size: 17px; block-size: 17px; flex-shrink: 0; }
 .invoice-tax-row strong { margin-inline-start: auto; white-space: nowrap; }
 .tax-id-fields > summary { cursor: pointer; font-size: 12.5px; color: var(--text2); padding-block: 6px; }
@@ -12441,9 +12456,9 @@ label.fin-lock-line { cursor: pointer; align-items: flex-start; }
 }
 
 .st-add-role-row {
-  display: flex; align-items: center; gap: 6px; margin-top: 8px;
+  display: flex; align-items: center; gap: 6px; margin-block-start: 8px;
 }
-.st-add-role-row .form-input { flex: 1; min-width: 0; }
+.st-add-role-row .form-input { flex: 1; min-inline-size: 0; }
 .st-add-role-row .btn { flex-shrink: 0; }
 
 .st-roles-box {
@@ -12464,4 +12479,58 @@ label.fin-lock-line { cursor: pointer; align-items: flex-start; }
 #staff-role-rows .role-row:not(:has(.role-checkbox:checked)) { padding: 8px 12px; gap: 0; }
 #staff-role-rows .role-row:has(.role-checkbox:checked) {
   border-color: var(--accent); background: rgba(124,106,247,.08);
+}
+
+/* ── پنجره جزئیات شاگرد / مشتری (مینیمال) ── */
+.customer-brief-box.is-slim { padding: 8px 12px; margin-bottom: 10px; }
+.customer-brief-box.is-slim .customer-brief-head { gap: 8px; }
+.student-pinned-note.is-compact {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; flex-wrap: wrap;
+  padding: 9px 12px;
+  border: 1px solid var(--border2);
+  border-inline-start: 3px solid var(--amber);
+  background: rgba(251,191,36,.06);
+}
+.student-pinned-note.is-compact .spn-text {
+  flex: 1; min-width: 180px; font-size: 12.5px; line-height: 1.65; color: var(--text);
+}
+.student-pinned-note.is-compact .spn-text strong {
+  color: var(--amber); font-weight: 700; margin-inline-end: 4px;
+}
+.student-pinned-note.is-compact .spn-actions {
+  display: flex; align-items: center; gap: 4px; flex-shrink: 0;
+}
+
+/* ── توقف موقت دوره / جلسات شاگرد ── */
+.stu-pause-banner {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  padding: 10px 14px; border: 1px solid rgba(251,191,36,.35);
+  border-inline-start: 3px solid var(--amber);
+  background: rgba(251,191,36,.08);
+}
+.stu-pause-info { display: flex; flex-direction: column; gap: 2px; }
+.stu-pause-info strong { font-size: 12.5px; color: var(--amber); }
+.stu-pause-info small { font-size: 11.5px; color: var(--text2); }
+.stu-pause-badge {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 600;
+  background: rgba(251,191,36,.14); color: var(--amber);
+  border: 1px solid rgba(251,191,36,.35); cursor: pointer;
+}
+.stu-pause-badge:hover { background: rgba(251,191,36,.24); }
+.session-column.is-paused { opacity: .82; }
+.stu-pause-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.stu-resume-summary {
+  padding: 8px 12px; border-radius: 10px; font-size: 12.5px; font-weight: 600;
+  background: var(--bg3); border: 1px solid var(--border2); color: var(--text);
+}
+.stu-resume-check {
+  display: flex; align-items: center; gap: 8px; cursor: pointer;
+  font-size: 12.5px; color: var(--text); margin-bottom: 8px;
+}
+.stu-resume-check input { width: 15px; height: 15px; accent-color: var(--accent); }
+.stu-resume-list {
+  margin: 0; padding-inline-start: 18px; font-size: 12px; color: var(--text2);
+  display: flex; flex-direction: column; gap: 4px;
 }

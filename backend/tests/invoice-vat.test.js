@@ -42,6 +42,53 @@ function fixture(t, { rate = '10', payment = 0, sale = {}, extra: more = {} } = 
   return { db, act, data, input, back, balance, make: () => act('final', input).invoice };
 }
 
+test('mixed VAT uses the catalog default, applies both discounts and reconciles returns with the accountant workbook', t => {
+  const f = fixture(t, { extra: { package_types: [
+    { id: 1, label: 'دستکش', unit: 'count', tax_exempt: true },
+    { id: 2, label: 'پارچه', unit: 'kg' },
+  ] } });
+  const invoice = f.make();
+  assert.deepEqual(invoice.lines.map(row => [row.invoice_discount, row.net, row.tax]), [[78, 2822, 0], [23, 810, 81]]);
+  assert.equal(invoice.total_amount, 3713);
+  const partial = f.back({ 0: 1, 1: 1 }).return;
+  assert.deepEqual(partial.lines.map(row => row.tax || 0), [0, 32]);
+  const { sheets, table } = book(f.data());
+  const sales = table('فروش');
+  const summary = new Map(sheets['خلاصه']);
+  assert.deepEqual(sales.rows.map(row => row['وضعیت مالیاتی']), ['معاف', 'مشمول', 'معاف', 'مشمول']);
+  assert.equal(sum(sales.rows, 'مالیات بر ارزش افزوده'), 49);
+  assert.equal(summary.get('مالیات بر ارزش افزوده فروش'), 49);
+  assert.equal(summary.get('فروش با مالیات'), invoice.total_amount - partial.amount);
+  assert.equal(sum(sales.rows, 'جمع کل با مالیات'), summary.get('فروش با مالیات'));
+  const last = f.back({ 0: 2, 1: 1.5 }).return;
+  assert.equal(last.tax_amount + partial.tax_amount, invoice.tax_amount);
+});
+
+test('explicit line overrides and whole invoice exemption take priority over catalog', t => {
+  const f = fixture(t, { extra: { package_types: [
+    { id: 1, label: 'دستکش', unit: 'count', tax_exempt: true },
+    { id: 2, label: 'پارچه', unit: 'kg' },
+  ] } });
+  f.input.lines[0].tax_exempt = false;
+  f.input.lines[1].tax_exempt = true;
+  const invoice = f.make();
+  assert.deepEqual(invoice.lines.map(row => row.tax), [282, 0]);
+  assert.equal(invoice.total_amount, 3914);
+  const free = f.act('final', { ...f.input, id: 'invoice-request-2', tax_exempt: true, tax_rate: 0 }).invoice;
+  assert.equal(free.total_amount, 3632);
+  assert.equal(sum(free.lines, 'tax'), 0);
+});
+
+test('integer VAT distribution skips exempt lines even with rounding ties and large values', () => {
+  const lines = [1, 2, 3].map(type_id => ({ type_id, quantity: 1, unit_price: 5, tax_exempt: type_id === 1 }));
+  assert.deepEqual(calculateInvoice(lines, 0, 10).lines.map(row => row.tax), [0, 1, 0]);
+  const large = calculateInvoice(lines.map(row => ({ ...row, unit_price: 2000000000000001 })), 123, 1.15);
+  assert.equal(sum(large.lines, 'invoice_discount'), 123);
+  assert.equal(large.lines[0].tax, 0);
+  assert.equal(sum(large.lines, 'tax'), large.tax_amount);
+  assert.equal(large.total_amount, sum(large.lines, 'net') + large.tax_amount);
+});
+
 test('VAT is an exact integer on the amount after every discount, and line shares add up to it', () => {
   const lines = [{ type_id: 1, quantity: 3, unit_price: 1000, discount: 100 }, { type_id: 2, quantity: 2.5, unit_price: 333, unit: 'kg' }];
   const invoice = calculateInvoice(lines, 101, 10);
@@ -163,6 +210,20 @@ test('print, text and receipt show the VAT row and buyer codes only when they ex
     assert.match(output, /411111111111/);
   }
   for (const output of views('')) assert.doesNotMatch(output, /مالیات/);
+  const mixed = fixture(t, { sale: { lines: [
+    { type_id: 1, quantity: 3, unit_price: 1000, discount: 100, tax_exempt: true },
+    { type_id: 2, quantity: 2.5, unit_price: 333 },
+  ] } }).make();
+  const view = c._invoicePublicView(mixed, { settled: 0 });
+  for (const paper of ['A4', '58']) {
+    const html = c._invoiceDocumentHtml(view, paper);
+    assert.match(html, /دستکش · معاف/);
+    assert.match(html, /پارچه · مالیات 81/);
+    assert.match(html, /3713 تومان/);
+  }
+  const receiptHtml = c._thermalReceiptHtml({ lines: mixed.lines, tax: 81, total: 3713, currency: 'تومان' });
+  assert.match(receiptHtml, /معاف/);
+  assert.match(receiptHtml, /مالیات 81 تومان/);
   const old = c._invoicePublicView({ status: 'final', number: 1, currency: 'تومان', date_jalali: '1405/01/01', due_date_jalali: '1405/01/02', lines: [], subtotal: 5, total_amount: 5 }, { settled: 0 });
   assert.doesNotMatch(c._invoiceDocumentHtml(old, 'A4'), /مالیات|کد ملی|undefined/);
 
@@ -171,7 +232,14 @@ test('print, text and receipt show the VAT row and buyer codes only when they ex
     assert.match(make({ ...receipt, tax: 363, taxLabel: 'مالیات بر ارزش افزوده (10٪)' }), /مالیات بر ارزش افزوده \(10٪\)[\s\S]*363/);
     assert.doesNotMatch(make(receipt), /مالیات/);
   }
-  assert.match(fn(app, 'printInvoiceThermalReceipt'), /tax: Number\(inv\.tax_amount\)/);
+  c._db = { invoices: [mixed] };
+  c._moneyCurrency = String;
+  c._receiptPayLines = () => [];
+  c.openThermalReceiptModal = data => { c.receipt = data; };
+  vm.runInContext(fn(app, 'printInvoiceThermalReceipt'), c);
+  c.printInvoiceThermalReceipt(mixed.id);
+  assert.equal(c.receipt.tax, 81);
+  assert.deepEqual(plain(c.receipt.lines.map(row => [row.tax_exempt, row.tax])), [[true, 0], [false, 81]]);
 });
 
 test('the form total equals the server total, for every rate and for an exempt invoice', () => {
@@ -179,6 +247,7 @@ test('the form total equals the server total, for every rate and for an exempt i
   const target = { dataset: {} };
   const c = client(['invoiceQuantityThousandths', 'invoiceLineGross', '_invoiceText', 'refreshInvoiceTotals', '_invoiceCreditSnapshot'], {
     _jalaliDayNum: () => 0, document: { getElementById: id => (id === 'invoice-total' ? target : null), querySelectorAll: () => [{}, {}] } });
+  lines[0].tax_exempt = true;
   for (const rate of [10, 9, 1.15, undefined]) {
     c._readInvoiceForm = () => ({ lines, discount: 101, currency: 'تومان', initial_payment: 0, ...(rate ? { tax_rate: rate } : { tax_exempt: true }) });
     const totals = c.refreshInvoiceTotals();

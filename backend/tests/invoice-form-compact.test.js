@@ -141,7 +141,8 @@ test('the invoice button is optional: module, permission, and not for a reminder
   assert.match(source, /!reminderId && _teamPerm\('payments'\) &&[^\n]*_moduleEnabled\('invoices'\)[\s\S]{0,200}openInvoiceFromSale\(\)/);
   const form = fn('openInvoiceForm');
   assert.match(form, /if \(prefill\) savedDraft = null;/);
-  assert.match(form, /\(fill\?\.lines\?\.length \? fill\.lines : \[\{\}\]\)\.forEach\(addInvoiceLine\)/);
+  assert.match(form, /\(fill\?\.lines\?\.length \? fill\.lines : \[\{\}\]\)\.forEach\(line =>/);
+  assert.match(form, /addInvoiceLine\(row\?\.tax_rate && line\.tax_exempt == null/);
 });
 
 test('each invoice row has one small labelled remove button beside its total, and hidden parts stay hidden', () => {

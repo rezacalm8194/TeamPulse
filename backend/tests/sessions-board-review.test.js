@@ -102,11 +102,11 @@ test('board drag starts only from the handle and respects RTL', () => {
 
 test('column header keeps every action, with archive last inside the ⋯ menu', () => {
   const render = slice(sessions, 'async function renderSessions(', 'function toggleKeySessionsPanel(');
-  for (const fn of ['_sessOpenPrep', '_sessAddTodoForCustomer', 'openCustomerMessage', '_sessFinMenu', 'openCustomerNotes', 'openCustomerReviewMenu', 'archiveStudent', 'openAddSessionGeneral', 'openStudentFollowups']) {
+  for (const fn of ['_sessOpenPrep', '_sessAddTodoForCustomer', 'openCustomerMessage', '_sessFinMenu', 'openCustomerNotes', 'openCustomerReviewMenu', 'archiveStudent', '_sessOpenQuickNote', 'openStudentFollowups']) {
     assert.match(render, new RegExp(fn + '\\('), fn);
   }
   const panel = slice(render, '<div class="scn-menu-panel">', '</details>');
-  assert.equal(panel.split('<button').length - 1, 7);
+  assert.equal(panel.split('<button').length - 1, 8);
   // گزینه‌های ادغام‌شده هنوز در دسترس‌اند.
   const review = slice(sessions, 'function openCustomerReviewMenu(', 'function _sessFinAddPayment(');
   for (const fn of ['openCustomerReview', 'openSessionsSummary', 'openEvaluation']) assert.ok(review.includes(fn + '('), fn);
