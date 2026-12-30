@@ -75,6 +75,32 @@ function invoiceTaxAmount(base, rate) {
   return Number((BigInt(base) * BigInt(Math.round(Number(rate) * 100)) + 5000n) / 10000n);
 }
 
+function spreadInvoiceAmount(amount, weights) {
+  const denominator = weights.reduce((sum, weight) => sum + BigInt(weight), 0n) || 1n;
+  const parts = weights.map((weight, index) => {
+    const product = BigInt(weight) * BigInt(amount);
+    return { index, share: Number(product / denominator), remainder: product % denominator };
+  });
+  const shares = parts.map(part => part.share);
+  const remaining = amount - shares.reduce((sum, share) => sum + share, 0);
+  parts.sort((a, b) => a.remainder === b.remainder ? a.index - b.index : a.remainder > b.remainder ? -1 : 1);
+  parts.slice(0, remaining).forEach(({ index }) => { shares[index]++; });
+  return shares;
+}
+
+// تخفیف کل بین همه اقلام تقسیم می‌شود. مالیات فقط بین اقلام مشمول پخش می‌شود.
+function invoiceLineAmounts(lines, discount, rate) {
+  const bases = lines.map(line => line.gross - line.discount);
+  const discounts = spreadInvoiceAmount(discount, bases);
+  const nets = bases.map((base, i) => base - discounts[i]);
+  const taxable = nets.map((net, i) => lines[i].tax_exempt === true ? 0 : net);
+  const tax = invoiceTaxAmount(taxable.reduce((sum, amount) => sum + amount, 0), rate);
+  const taxes = spreadInvoiceAmount(tax, taxable);
+  return { tax, rows: nets.map((net, i) => ({
+    net, invoice_discount: discounts[i], ...(rate ? { tax: taxes[i] } : {}),
+  })) };
+}
+
 /* کد ملی/شناسه ملی و کد اقتصادی طرف حساب؛ اگر خانه‌اش خالی است، از ستون اختصاصی اکسلِ واردشده خوانده می‌شود. */
 function customerTaxIds(person) {
   const digits = value => {
@@ -1877,7 +1903,7 @@ if (typeof module !== 'undefined' && module.exports) {
     invoiceReturnAmount,
     invoiceReturnTax,
     normalizeInvoiceTaxRate,
-    invoiceTaxAmount,
+    invoiceTaxAmount, invoiceLineAmounts,
     customerTaxIds,
     invoiceReturnedCredit,
     detachPaymentInvoice,

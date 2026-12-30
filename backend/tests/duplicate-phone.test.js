@@ -30,6 +30,6 @@ test('the same number is found however it is written, but never on the row itsel
 
 test('the login page speaks plainly without internet and its logo is a public file', () => {
   assert.doesNotMatch(app, /_authMsg\([^)]*DevTools/);
-  const logo = app.match(/^const logo = '<img src="\/([^"]+)"/m)[1];
+  const logo = app.match(/^\s*const logo = '<img src="\/([^"]+)"/m)[1];
   assert.ok(require('../utils/staticServing').PUBLIC_STATIC_ROOT_FILES.has(logo), logo);
 });

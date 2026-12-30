@@ -28,6 +28,15 @@ function load(existing = []) {
   return ctx;
 }
 
+test('optional VAT exemption column distinguishes yes, no and absent values', () => {
+  const c = load([{ id: 1, label: 'پیچ', tax_exempt: true }]);
+  const rows = c._svcImportFromRows([['نام کالا', 'معاف از مالیات'], ['پیچ', '۰'], ['مهره', 'بله'],
+    ['واشر', ''], ['لوله', 'خیر'], ['کابل', 'نامعلوم']]);
+  assert.deepEqual(rows.map(row => row.tax_exempt).join(','), 'false,true,,false,');
+  assert.equal(rows[0].existingTaxExempt, true);
+  assert.equal(c.parse([['پیچ', '123', 2]])[0].tax_exempt, undefined);
+});
+
 test('imported codes get Latin digits and lose invisible marks, but keep their leading zeros', () => {
   const c = load();
   assert.equal(c._normalizeCatalogSku(' \u200f۰۱۰۰۰۲\u200e '), '010002');

@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp6ec3dbbfb0';
+const TP_ASSET_V = 'tpff6577f6d2';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp3eca0ae1f8','app-allocations.js':'tp0a86dc0e1a','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tpbf531e65be','app-finance.js':'tp4d462a64e7','app-guide.js':'tpc4bb424c0e','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp568e283e28','app-suppliers.js':'tp65de12b0b7','app-todos.js':'tp3f2542ea1f','app.css':'tpc24a97c80f','i18n-en.js':'tpf3630d7823','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp3eca0ae1f8','app-allocations.js':'tp8878cdd76b','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp5d3328f11f','app-finance.js':'tp72a38c17db','app-guide.js':'tp46f15efb70','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp013e13a216','app-suppliers.js':'tp232d11b74b','app-todos.js':'tp3f2542ea1f','app.css':'tpc8212ff226','i18n-en.js':'tp10e7c31ffe','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -6793,6 +6793,7 @@ window.api = {
         const imgPatch = typeof _pkgTypeImagePatch==='function'?_pkgTypeImagePatch(p):{};
         const catPatch = typeof _pkgTypeCategoryPatch==='function'?_pkgTypeCategoryPatch(p):{};
         const next={id,key:'pt'+id,label,color:p.color||'#7c6af7',price:_pkgTypePrice(p.price),...(_pkgTypePrice(p.partner_price)>0?{partner_price:_pkgTypePrice(p.partner_price)}:{}),..._pkgTypeUnitPatch(p),...(typeof _pkgTypeItemKindPatch==='function'?_pkgTypeItemKindPatch(p):{}),...(typeof _pkgTypeSkuPatch==='function'?_pkgTypeSkuPatch(p):{}),...(catPatch.category?{category:catPatch.category}:{}),...(imgPatch.image?{image:imgPatch.image}:{})};
+        if (p.tax_exempt === true) next.tax_exempt = true;
         _applyPkgTypeBarcode(next,p);
         _db.package_types.push(next);
         return next;
@@ -6865,6 +6866,10 @@ window.api = {
           if(it?.fill?.sku&&skuKey&&(!bySku.get(skuKey)||bySku.get(skuKey)===existing)&&(!existing.sku||_skuKey(existing.sku)===_skuKey(existing.barcode))){existing.sku=skuPatch.sku;bySku.set(skuKey,existing);changed=true;}
           if(it?.fill?.pack&&!_packQty(existing)&&_packQty({unit:existing.unit,pack_qty:it.pack_qty})){_applyPkgTypePack(existing,{pack_qty:it.pack_qty});changed=true;}
           if(!updateExisting){if(changed){existing.updated_at=new Date().toISOString();updated++;}else skipped++;return;}
+          if (allowField('tax_exempt') && typeof it.tax_exempt === 'boolean' && (existing.tax_exempt === true) !== it.tax_exempt) {
+            existing.tax_exempt = it.tax_exempt;
+            changed = true;
+          }
           if(allowField('category')&&catPatch.category&&(existing.category||'')!==catPatch.category){existing.category=catPatch.category;changed=true;}
           if(allowField('buy_price')&&buyPrice>0&&_pkgTypePrice(existing.buy_price)!==buyPrice){existing.buy_price=buyPrice;changed=true;}
           if(allowField('partner_price')&&partnerPrice>0&&_pkgTypePrice(existing.partner_price)!==partnerPrice){existing.partner_price=partnerPrice;changed=true;}
@@ -6902,6 +6907,7 @@ window.api = {
         if(!addNew||!label){skipped++;return;}
         const id=newId();
         const next={id,key:'pt'+id,label,color:it.color||'#7c6af7',price:_pkgTypePrice(it.price),...(partnerPrice>0?{partner_price:partnerPrice}:{}),...unitPatch,...kindPatch,...skuPatch,...(barcode?{barcode}:{}),...(catPatch.category?{category:catPatch.category}:{}),...(buyPrice>0?{buy_price:buyPrice}:{}),...(batchId?{import_batch:batchId}:{})};
+        if (it.tax_exempt === true) next.tax_exempt = true;
         if(next.item_kind!=='service')_applyPkgTypePack(next,{pack_qty:it?.pack_qty});
         _db.package_types.push(next);
         ids[itemIndex]=id;
@@ -6913,7 +6919,7 @@ window.api = {
       if(added||updated){_forceNextServerSync();_save(true,{urgent:true});}
       return _P({ok:true,added,updated,skipped,ids});
     },
-    update: (p)=>{ const pt=_db.package_types.find(x=>String(x.id)===String(p.id));let merge={merged:0,reassigned:0};if(pt){if(p.label!=null)pt.label=String(p.label||'').trim();if(p.color!=null)pt.color=p.color;if(Object.prototype.hasOwnProperty.call(p,'price')){const prevP=_pkgTypePrice(pt.price);const nextP=_pkgTypePrice(p.price);if(prevP!==nextP&&typeof _recordPkgPriceHistory==='function')_recordPkgPriceHistory(pt,prevP,nextP,p.price_source||'ویرایش تکی');pt.price=nextP;}if(Object.prototype.hasOwnProperty.call(p,'partner_price')){const nextPP=_pkgTypePrice(p.partner_price);if(nextPP>0)pt.partner_price=nextPP;else delete pt.partner_price;}Object.assign(pt,_pkgTypeUnitPatch(p),typeof _pkgTypeItemKindPatch==='function'?_pkgTypeItemKindPatch(p):{},typeof _pkgTypeSkuPatch==='function'?_pkgTypeSkuPatch(p):{});_applyPkgTypeStockPatch(pt,p);_applyPkgTypeBarcode(pt,p);_applyPkgTypePack(pt,p);const catPatch=typeof _pkgTypeCategoryPatch==='function'?_pkgTypeCategoryPatch(p):{};if(Object.prototype.hasOwnProperty.call(catPatch,'category')){if(catPatch.category)pt.category=catPatch.category;else delete pt.category;}const imgPatch=typeof _pkgTypeImagePatch==='function'?_pkgTypeImagePatch(p):{};if(Object.prototype.hasOwnProperty.call(imgPatch,'image')){if(imgPatch.image)pt.image=imgPatch.image;else delete pt.image;}pt.updated_at=new Date().toISOString();merge=_mergeDuplicatePackageTypes(_db);delete _db._serviceCatalogMergeNeedsSave;if(merge.merged)_forceNextServerSync();_save(true,{urgent:true});} return _P({ok:true,...merge}); },
+    update: (p)=>{ const pt=_db.package_types.find(x=>String(x.id)===String(p.id));let merge={merged:0,reassigned:0};if(pt){if(typeof p.tax_exempt==='boolean')pt.tax_exempt=p.tax_exempt;if(p.label!=null)pt.label=String(p.label||'').trim();if(p.color!=null)pt.color=p.color;if(Object.prototype.hasOwnProperty.call(p,'price')){const prevP=_pkgTypePrice(pt.price);const nextP=_pkgTypePrice(p.price);if(prevP!==nextP&&typeof _recordPkgPriceHistory==='function')_recordPkgPriceHistory(pt,prevP,nextP,p.price_source||'ویرایش تکی');pt.price=nextP;}if(Object.prototype.hasOwnProperty.call(p,'partner_price')){const nextPP=_pkgTypePrice(p.partner_price);if(nextPP>0)pt.partner_price=nextPP;else delete pt.partner_price;}Object.assign(pt,_pkgTypeUnitPatch(p),typeof _pkgTypeItemKindPatch==='function'?_pkgTypeItemKindPatch(p):{},typeof _pkgTypeSkuPatch==='function'?_pkgTypeSkuPatch(p):{});_applyPkgTypeStockPatch(pt,p);_applyPkgTypeBarcode(pt,p);_applyPkgTypePack(pt,p);const catPatch=typeof _pkgTypeCategoryPatch==='function'?_pkgTypeCategoryPatch(p):{};if(Object.prototype.hasOwnProperty.call(catPatch,'category')){if(catPatch.category)pt.category=catPatch.category;else delete pt.category;}const imgPatch=typeof _pkgTypeImagePatch==='function'?_pkgTypeImagePatch(p):{};if(Object.prototype.hasOwnProperty.call(imgPatch,'image')){if(imgPatch.image)pt.image=imgPatch.image;else delete pt.image;}pt.updated_at=new Date().toISOString();merge=_mergeDuplicatePackageTypes(_db);delete _db._serviceCatalogMergeNeedsSave;if(merge.merged)_forceNextServerSync();_save(true,{urgent:true});} return _P({ok:true,...merge}); },
     // کدگذاری گروهی: فقط مورد بدون کد کد می‌گیرد و کد تکراری ثبت نمی‌شود؛ یک ذخیره برای همه.
     assignMissingSkus: (p)=>{
       const byId=new Map(_db.package_types.map(t=>[String(t.id),t]));
@@ -19439,15 +19445,15 @@ function _studentRolesFieldsHtml(s) {
   const roles = _partyRoles(s || (presetSupplier ? { is_supplier: true, is_client: false } : {}));
   if (!_moduleEnabled('suppliers')) {
     return `<div class="form-group full">
-        <label class="form-label">این شخص:</label>
-        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:4px">
-          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:13px">
+        <label class="form-label">نقش این شخص</label>
+        <div class="stu-role-pills">
+          <label class="stu-role-pill">
             <input type="radio" name="f-relation-type" id="f-is-client" value="client" ${roles.is_client && !roles.is_supplier ? 'checked' : ''}>
-            <span>👤 از شما خرید می‌کند — <small style="color:var(--text3)">به ما بدهکار است</small></span>
+            <span class="stu-role-body"><b>مشتری</b><small>از شما خرید می‌کند</small></span>
           </label>
-          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:13px">
+          <label class="stu-role-pill">
             <input type="radio" name="f-relation-type" id="f-is-supplier" value="supplier" ${roles.is_supplier && !roles.is_client ? 'checked' : ''}>
-            <span>🏭 شما از او خرید می‌کنید — <small style="color:var(--text3)">ما به او بدهکاریم</small></span>
+            <span class="stu-role-body"><b>تأمین‌کننده</b><small>شما از او خرید می‌کنید</small></span>
           </label>
         </div>
       </div>`;
@@ -19458,14 +19464,14 @@ function _studentRolesFieldsHtml(s) {
   const terms = String(s?.payment_terms || 'نقدی');
   return `<div class="form-group full">
       <label class="form-label">نقش این شخص</label>
-      <div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:4px">
-        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:13px">
+      <div class="stu-role-pills">
+        <label class="stu-role-pill">
           <input type="checkbox" id="f-is-client" ${roles.is_client ? 'checked' : ''} onchange="_toggleStudentSupplierFields()">
-          <span>👤 مشتری (از شما خرید می‌کند)</span>
+          <span class="stu-role-body"><b>مشتری</b><small>از شما خرید می‌کند</small></span>
         </label>
-        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:13px">
+        <label class="stu-role-pill">
           <input type="checkbox" id="f-is-supplier" ${roles.is_supplier ? 'checked' : ''} onchange="_toggleStudentSupplierFields()">
-          <span>🏭 تامین‌کننده (شما از او خرید می‌کنید)</span>
+          <span class="stu-role-body"><b>تأمین‌کننده</b><small>شما از او خرید می‌کنید</small></span>
         </label>
       </div>
     </div>
@@ -19584,8 +19590,9 @@ async function refreshFamiliesAndOpenStudentModal(editing, s, id) {
         <input type="checkbox" class="fam-member-cb" value="${x.id}"> ${escapeHtml(x.name)} ${escapeHtml(x.lname)}
       </label>`).join('');
 
+  const hasExtraDetails = !!(editing && (s?.email || s?.auto_message_channel || (s?.customer_category && s.customer_category !== 'شخصی') || (s?.referral_source && s.referral_source !== 'متفرقه')));
   openModal(editing ? `ویرایش ${_formEntity}` : `افزودن ${_formEntity} جدید`, `
-    <div class="form-grid">
+    <div class="form-grid stu-form-compact">
       <div class="form-group">
         <label class="form-label">نام *</label>
         <input class="form-input" id="f-name" placeholder="نام" value="${escapeHtml(s?.name || '')}">
@@ -19596,57 +19603,64 @@ async function refreshFamiliesAndOpenStudentModal(editing, s, id) {
       </div>
       <div class="form-group">
         <label class="form-label">شماره تماس</label>
-        <input class="form-input" id="f-phone" placeholder="09xxxxxxxxx" value="${escapeHtml(s?.phone || '')}">
-      </div>
-      <div class="form-group">
-        <label class="form-label">ایمیل</label>
-        <input class="form-input" id="f-email" type="email" inputmode="email" dir="ltr" autocomplete="off" placeholder="name@example.com" value="${escapeHtml(s?.email || '')}">
+        <input class="form-input" id="f-phone" dir="ltr" inputmode="tel" placeholder="09xxxxxxxxx" value="${escapeHtml(s?.phone || '')}">
       </div>
       <div class="form-group">
         <label class="form-label">نام مجموعه</label>
-        <input class="form-input" id="f-organization-name" placeholder="نام شرکت یا مجموعه" value="${escapeHtml(s?.organization_name || '')}">
+        <input class="form-input" id="f-organization-name" placeholder="نام شرکت یا مجموعه (اختیاری)" value="${escapeHtml(s?.organization_name || '')}">
       </div>
       ${_studentRolesFieldsHtml(s)}
-      <div ${_clientOnly('contents')}>
-      ${archiveComboField('f-customer-category','دسته‌بندی',s?.customer_category||'شخصی',archiveCategoryOptions,'category','انتخاب کنید یا بنویسید')}
-      <div class="form-group"><label class="form-label">نحوه آشنایی</label><input class="form-input" id="f-referral-source" value="${escapeHtml(s?.referral_source||'متفرقه')}" placeholder="مثلاً معرفی، اینستاگرام، متفرقه"></div>
-      </div>
       <div class="form-group full">
         <label class="form-label">توضیحات</label>
-        <textarea class="form-textarea" id="f-description" rows="3" placeholder="آدرس، نیاز، مسئله یا سایر توضیحات">${escapeHtml(s?.description || [s?.address,s?.main_need].filter(Boolean).join('\n') || '')}</textarea>
+        <textarea class="form-textarea" id="f-description" rows="2" placeholder="آدرس، نیاز، مسئله یا سایر توضیحات">${escapeHtml(s?.description || [s?.address,s?.main_need].filter(Boolean).join('\n') || '')}</textarea>
       </div>
-      <div ${_clientOnly('contents')}>
-      ${archiveComboField('f-relationship-status','وضعیت ارتباط',s?.relationship_status||'مشتری شد',archiveStatusOptions,'status','انتخاب کنید یا بنویسید')}
-      </div>
-      <div class="form-group">
-        ${calendarDateFieldHtml('f-date', s?.date_jalali, 'شروع همکاری')}
-      </div>
-      <div class="form-group" ${_clientOnly('flex')}>
-        <label class="form-label" for="f-auto-msg-channel">پیام خودکار (خرید / دریافت)</label>
-        <select class="form-select" id="f-auto-msg-channel">
-          <option value="" ${!s?.auto_message_channel ? 'selected' : ''}>مطابق تنظیمات کلی</option>
-          <option value="bale_then_sms" ${s?.auto_message_channel === 'bale_then_sms' ? 'selected' : ''}>اولویت بله، بعد پیامک</option>
-          <option value="sms" ${s?.auto_message_channel === 'sms' ? 'selected' : ''}>فقط پیامک</option>
-          <option value="bale" ${s?.auto_message_channel === 'bale' ? 'selected' : ''}>فقط بله</option>
-          <option value="off" ${s?.auto_message_channel === 'off' ? 'selected' : ''}>خاموش برای این مشتری</option>
-        </select>
-      </div>
+      <details class="form-group full stu-more-box" ${hasExtraDetails ? 'open' : ''}>
+        <summary class="stu-more-summary">جزئیات بیشتر (دسته‌بندی، ایمیل، تاریخ شروع، پیام خودکار)</summary>
+        <div class="form-grid stu-more-grid">
+          <div class="form-group">
+            <label class="form-label">ایمیل</label>
+            <input class="form-input" id="f-email" type="email" inputmode="email" dir="ltr" autocomplete="off" placeholder="name@example.com" value="${escapeHtml(s?.email || '')}">
+          </div>
+          <div class="form-group">
+            ${calendarDateFieldHtml('f-date', s?.date_jalali, 'شروع همکاری')}
+          </div>
+          <div ${_clientOnly('contents')}>
+            ${archiveComboField('f-customer-category','دسته‌بندی',s?.customer_category||'شخصی',archiveCategoryOptions,'category','انتخاب کنید یا بنویسید')}
+            <div class="form-group"><label class="form-label">نحوه آشنایی</label><input class="form-input" id="f-referral-source" value="${escapeHtml(s?.referral_source||'متفرقه')}" placeholder="مثلاً معرفی، اینستاگرام، متفرقه"></div>
+            ${archiveComboField('f-relationship-status','وضعیت ارتباط',s?.relationship_status||'مشتری شد',archiveStatusOptions,'status','انتخاب کنید یا بنویسید')}
+            <div class="form-group">
+              <label class="form-label" for="f-auto-msg-channel">پیام خودکار (خرید / دریافت)</label>
+              <select class="form-select" id="f-auto-msg-channel">
+                <option value="" ${!s?.auto_message_channel ? 'selected' : ''}>مطابق تنظیمات کلی</option>
+                <option value="bale_then_sms" ${s?.auto_message_channel === 'bale_then_sms' ? 'selected' : ''}>اولویت بله، بعد پیامک</option>
+                <option value="sms" ${s?.auto_message_channel === 'sms' ? 'selected' : ''}>فقط پیامک</option>
+                <option value="bale" ${s?.auto_message_channel === 'bale' ? 'selected' : ''}>فقط بله</option>
+                <option value="off" ${s?.auto_message_channel === 'off' ? 'selected' : ''}>خاموش برای این مشتری</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </details>
       ${_taxIdFieldsHtml('f', s)}
       ${archiveExtraFieldsHtml(s||{},'student')}
     </div>
 
     <div ${_clientOnly('block')}>
-    <div class="form-section">این شخص از چه خدماتی استفاده می‌کند؟</div>
-    <div id="pkg-selected-summary" style="margin-bottom:8px"></div>
-    <div class="pkg-row" id="pkg-rows-container" style="flex-direction:column;align-items:stretch;gap:10px">
-      ${PKG_TYPES.length === 0 ? `
-        <div style="text-align:center;padding:16px;background:var(--bg3);border-radius:8px">
-          <p style="font-size:12.5px;color:var(--text2);margin-bottom:8px">هنوز هیچ خدمتی تعریف نکرده‌ای</p>
-          <button class="btn btn-primary btn-sm" onclick="closeModal();switchToSettingsServices()">➕ ساخت اولین خدمت</button>
+    <details class="stu-more-box" style="margin-top:10px" ${editing && s?.packages?.length ? 'open' : ''}>
+      <summary class="stu-more-summary">این شخص از چه خدماتی استفاده می‌کند؟${editing && s?.packages?.length ? ` (${fa(s.packages.length)})` : ' (اختیاری)'}</summary>
+      <div style="margin-top:10px">
+        <div id="pkg-selected-summary" style="margin-bottom:8px"></div>
+        <div class="pkg-row" id="pkg-rows-container" style="flex-direction:column;align-items:stretch;gap:10px">
+          ${PKG_TYPES.length === 0 ? `
+            <div style="text-align:center;padding:16px;background:var(--bg2);border-radius:8px">
+              <p style="font-size:12.5px;color:var(--text2);margin-bottom:8px">هنوز هیچ خدمتی تعریف نکرده‌ای</p>
+              <button class="btn btn-primary btn-sm" onclick="closeModal();switchToSettingsServices()">➕ ساخت اولین خدمت</button>
+            </div>
+          ` : pkgRows}
         </div>
-      ` : pkgRows}
-    </div>
-    <p class="tp-desc" style="font-size:11px;color:var(--text3);margin-top:6px">می‌توانید چند خدمت را همزمان فعال کنید؛ مانده حساب از مجموع همه آن‌ها محاسبه می‌شود.</p>
+        <p class="tp-desc" style="font-size:11px;color:var(--text3);margin-top:6px">می‌توانید چند خدمت را همزمان فعال کنید؛ مانده حساب از مجموع همه آن‌ها محاسبه می‌شود.</p>
+      </div>
+    </details>
 
     <div class="form-section">حساب مشترک (اختیاری)</div>
     <div class="form-grid">
@@ -26436,7 +26450,7 @@ async function bulkDeleteArchive(){
   await renderArchive();
 }
 
-function archiveComboField(id,label,value,options,kind,placeholder=''){const selected=String(value||'');const choices=[...options];if(selected&&!choices.includes(selected))choices.unshift(selected);return `<div class="form-group"><label class="form-label">${label}</label><div style="display:flex;gap:6px"><select class="form-select" style="flex:1;min-width:0" id="${id}">${kind==='status'?`<option value="">${escapeHtml(placeholder||'— انتخاب کنید —')}</option>`:''}${choices.map(x=>`<option value="${escapeHtml(x)}" ${x===selected?'selected':''}>${escapeHtml(x)}</option>`).join('')}</select><button type="button" class="btn btn-ghost btn-sm" style="flex-shrink:0" onclick="addArchiveComboOption('${kind}','${id}')">＋ افزودن</button></div></div>`;}
+function archiveComboField(id,label,value,options,kind,placeholder=''){const selected=String(value||'');const choices=[...options];if(selected&&!choices.includes(selected))choices.unshift(selected);return `<div class="form-group"><label class="form-label">${label}</label><div class="stu-combo-row"><select class="form-select" style="flex:1;min-width:0" id="${id}">${kind==='status'?`<option value="">${escapeHtml(placeholder||'— انتخاب کنید —')}</option>`:''}${choices.map(x=>`<option value="${escapeHtml(x)}" ${x===selected?'selected':''}>${escapeHtml(x)}</option>`).join('')}</select><button type="button" class="btn btn-ghost btn-sm stu-combo-add" title="افزودن گزینه جدید" aria-label="افزودن گزینه جدید" onclick="addArchiveComboOption('${kind}','${id}')">+</button></div></div>`;}
 function archiveFormHtml(s={}){const description=s.description||[s.address,s.main_need].filter(Boolean).join('\n'),fullName=[s.name,s.lname].filter(Boolean).join(' ').trim(),cityKey=archiveHeaderKey('شهر'),city=String(s.archive_data?.[cityKey]??'');return `<div class="form-grid"><div class="form-group"><label class="form-label">نام و نام خانوادگی</label><input class="form-input" id="ar-full-name" value="${escapeHtml(fullName)}"></div><div class="form-group"><label class="form-label">شماره تماس</label><input class="form-input" id="ar-phone" value="${escapeHtml(s.phone||'')}"></div><div class="form-group"><label class="form-label">نام مجموعه</label><input class="form-input" id="ar-org" value="${escapeHtml(s.organization_name||'')}"></div>${archiveComboField('ar-category','دسته‌بندی',s.customer_category||'شخصی',archiveCategoryOptions,'category','انتخاب کنید یا بنویسید') }<div class="form-group"><label class="form-label">نحوه آشنایی</label><input class="form-input" id="ar-referral-source" value="${escapeHtml(s.referral_source||'متفرقه')}" placeholder="مثلاً معرفی، اینستاگرام، متفرقه"></div>${archiveComboField('ar-relationship-status','وضعیت ارتباط',s.relationship_status||'',archiveStatusOptions,'status','انتخاب کنید یا بنویسید')}<div class="form-group"><label class="form-label">شهر</label><input class="form-input" data-archive-extra data-archive-scope="archive" data-archive-key="${escapeHtml(cityKey)}" value="${escapeHtml(city)}"></div>${archiveLossReasonFields(s.loss_reason||'')}<div class="form-group full"><label class="form-label">توضیحات</label><textarea class="form-textarea" id="ar-description" rows="3">${escapeHtml(description)}</textarea></div>${archiveActivityFields(s)}${archiveExtraFieldsHtml(s,'archive',['نوع فعالیت','شهر'])}</div>`;}
 
 async function addArchiveComboOption(kind,inputId){const label=kind==='status'?'وضعیت ارتباط جدید':'دسته‌بندی جدید';const value=(await tpPrompt(`${label} را وارد کنید:`))?.trim();if(!value)return;await window.api.students.addArchiveOption({kind,value});const input=document.getElementById(inputId);if(input&&!Array.from(input.options).some(x=>x.value===value)){const option=document.createElement('option');option.value=value;option.textContent=value;input.appendChild(option);}if(input)input.value=value;if(kind==='status'){if(!archiveStatusOptions.includes(value))archiveStatusOptions.push(value);}else if(!archiveCategoryOptions.includes(value))archiveCategoryOptions.push(value);}
@@ -37332,148 +37346,136 @@ function _authHTML(mode) {
   const savedEmail = isLogin || isReset ? escapeHtml(savedCreds.email || '') : '';
   const savedPass = isLogin ? escapeHtml(savedCreds.password || '') : '';
 
-const logo = '<img src="/app-icon-192-v3.png" alt="" style="width:70px;height:70px;border-radius:18px;object-fit:cover;box-shadow:0 8px 24px rgba(0,0,0,.4)" onerror="_tpHideBrokenImg(this)">';
-  const features = [
-    { icon: '👥', text: `مدیریت ${_entityWord(true)}` },
-    { icon: '📅', text: 'ثبت جلسات' },
-    { icon: '💰', text: 'حسابداری دقیق' },
-    { icon: '✅', text: 'فهرست کارها' },
-  ];
-
-  const featureHtml = features.map(f =>
-    '<div style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text2)">' +
-    '<span style="font-size:14px">' + f.icon + '</span><span>' + f.text + '</span></div>'
-  ).join('');
+  const logo = '<img src="/app-icon-192-v3.png" alt="" class="auth-logo" onerror="_tpHideBrokenImg(this)">';
+  const eyeSvg = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
+  const refreshSvg = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>';
+  const googleSvg = '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.8Z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.1 0-5.8-2.1-6.7-5H1.3v3.1C3.3 21.4 7.3 24 12 24Z"/><path fill="#FBBC05" d="M5.3 14.3c-.2-.7-.4-1.5-.4-2.3s.1-1.6.4-2.3V6.6H1.3C.5 8.2 0 10.1 0 12s.5 3.8 1.3 5.4l4-3.1Z"/><path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4C18 1.2 15.2 0 12 0 7.3 0 3.3 2.6 1.3 6.6l4 3.1c.9-2.9 3.6-4.9 6.7-4.9Z"/></svg>';
 
   // بازیابی رمز دو مرحله‌ای: با شماره موبایل (پیامک) یا ایمیل/جیمیل.
   window._authResetMethod = 'phone';
-  const codeField = '<div class="auth-otp-step2" style="display:none"><label id="auth-code-label" style="font-size:12px;color:var(--text2);display:block;margin-bottom:6px">کد پیامک‌شده</label>' +
-    '<input class="form-input" id="auth-code" name="one-time-code" autocomplete="one-time-code" inputmode="numeric" maxlength="5" placeholder="کد ۵ رقمی" style="direction:ltr;width:100%;letter-spacing:6px;text-align:center;font-size:18px">' +
-    '<button type="button" id="auth-resend-btn" onclick="_authResendCode()" style="background:none;border:none;cursor:pointer;font-size:12px;color:var(--accent2);margin-top:6px">ارسال دوباره‌ی کد</button></div>';
+  const codeField = '<div class="auth-otp-step2" style="display:none"><label id="auth-code-label" class="auth-label">کد پیامک‌شده</label>' +
+    '<input class="form-input auth-code-input" id="auth-code" name="one-time-code" autocomplete="one-time-code" inputmode="numeric" maxlength="5" placeholder="کد ۵ رقمی">' +
+    '<button type="button" id="auth-resend-btn" onclick="_authResendCode()" class="auth-link-btn">ارسال دوباره‌ی کد</button></div>';
   const resetForm =
-    '<form id="auth-form" method="post" action="#" autocomplete="on" autocapitalize="off" spellcheck="false" onsubmit="event.preventDefault();_doReset()" style="display:flex;flex-direction:column;gap:14px">' +
-    '<div class="payments-segmented" role="tablist" aria-label="روش بازیابی رمز" style="display:flex;width:100%">' +
-    '<button type="button" id="auth-reset-tab-phone" class="active" role="tab" aria-selected="true" style="flex:1" onclick="_authSetResetMethod(\'phone\')">📱 با شماره موبایل</button>' +
-    '<button type="button" id="auth-reset-tab-email" role="tab" aria-selected="false" style="flex:1" onclick="_authSetResetMethod(\'email\')">📧 با ایمیل / جیمیل</button>' +
+    '<form id="auth-form" class="auth-form" method="post" action="#" autocomplete="on" autocapitalize="off" spellcheck="false" onsubmit="event.preventDefault();_doReset()">' +
+    '<div class="payments-segmented auth-seg" role="tablist" aria-label="روش بازیابی رمز">' +
+    '<button type="button" id="auth-reset-tab-phone" class="active" role="tab" aria-selected="true" onclick="_authSetResetMethod(\'phone\')">با شماره موبایل</button>' +
+    '<button type="button" id="auth-reset-tab-email" role="tab" aria-selected="false" onclick="_authSetResetMethod(\'email\')">با ایمیل / جیمیل</button>' +
     '</div>' +
-    '<p class="tp-desc" id="auth-reset-desc" style="font-size:12px;color:var(--text3);margin:0;line-height:1.8">شماره تماس حسابت را وارد کن تا کد بازیابی برایت پیامک شود.</p>' +
-    '<div id="auth-reset-phone-wrap"><label style="font-size:12px;color:var(--text2);display:block;margin-bottom:6px">شماره تماس</label>' +
-    '<input class="form-input" id="auth-phone" name="tel" autocomplete="tel" inputmode="tel" type="tel" placeholder="09123456789" style="direction:ltr;width:100%"></div>' +
-    '<div id="auth-reset-email-wrap" style="display:none"><label style="font-size:12px;color:var(--text2);display:block;margin-bottom:6px">ایمیل / جیمیل حساب</label>' +
-    '<input class="form-input" id="auth-reset-email" name="email" autocomplete="email" inputmode="email" type="email" placeholder="example@gmail.com" value="' + savedEmail + '" style="direction:ltr;width:100%"></div>' +
+    '<p class="tp-desc auth-desc" id="auth-reset-desc">شماره تماس حسابت را وارد کن تا کد بازیابی برایت پیامک شود.</p>' +
+    '<div id="auth-reset-phone-wrap"><label class="auth-label">شماره تماس</label>' +
+    '<input class="form-input auth-ltr" id="auth-phone" name="tel" autocomplete="tel" inputmode="tel" type="tel" placeholder="09123456789"></div>' +
+    '<div id="auth-reset-email-wrap" style="display:none"><label class="auth-label">ایمیل / جیمیل حساب</label>' +
+    '<input class="form-input auth-ltr" id="auth-reset-email" name="email" autocomplete="email" inputmode="email" type="email" placeholder="example@gmail.com" value="' + savedEmail + '"></div>' +
     codeField +
-    '<div class="auth-otp-step2" style="display:none"><label style="font-size:12px;color:var(--text2);display:block;margin-bottom:6px">رمز عبور جدید</label>' +
-    '<input class="form-input" id="auth-pass" name="new-password" autocomplete="new-password" type="password" placeholder="حداقل ۸ کاراکتر" style="width:100%"></div>' +
-    '<div class="auth-otp-step2" style="display:none"><label style="font-size:12px;color:var(--text2);display:block;margin-bottom:6px">تکرار رمز عبور جدید</label>' +
-    '<input class="form-input" id="auth-pass2" name="new-password-confirm" autocomplete="new-password" type="password" placeholder="رمز عبور را تکرار کنید" style="width:100%"></div>' +
-    '<button type="submit" class="btn btn-primary" id="auth-submit-btn" style="width:100%;padding:13px;font-size:15px;border-radius:12px">📩 ارسال کد</button>' +
-    '<button type="button" class="btn btn-ghost" style="width:100%;text-align:center" onclick="_showAuthScreen(&#39;login&#39;)">← بازگشت به ورود</button>' +
-    '<div id="auth-msg" style="display:none;padding:10px 14px;border-radius:10px;font-size:13px;text-align:center"></div>' +
+    '<div class="auth-otp-step2" style="display:none"><label class="auth-label">رمز عبور جدید</label>' +
+    '<input class="form-input" id="auth-pass" name="new-password" autocomplete="new-password" type="password" placeholder="حداقل ۸ کاراکتر"></div>' +
+    '<div class="auth-otp-step2" style="display:none"><label class="auth-label">تکرار رمز عبور جدید</label>' +
+    '<input class="form-input" id="auth-pass2" name="new-password-confirm" autocomplete="new-password" type="password" placeholder="رمز عبور را تکرار کنید"></div>' +
+    '<button type="submit" class="btn btn-primary auth-submit" id="auth-submit-btn">ارسال کد</button>' +
+    '<button type="button" class="btn btn-ghost auth-secondary-btn" onclick="_showAuthScreen(&#39;login&#39;)">← بازگشت به ورود</button>' +
+    '<div id="auth-msg" class="auth-msg" style="display:none"></div>' +
     '</form>';
 
   // ورود با شماره و کد پیامکی (فقط برای شماره‌ی تأییدشده در تنظیمات).
   const otpForm =
-    '<form id="auth-form" method="post" action="#" autocomplete="on" autocapitalize="off" spellcheck="false" onsubmit="event.preventDefault();_doOtpLogin()" style="display:flex;flex-direction:column;gap:14px">' +
-    '<p class="tp-desc" style="font-size:12px;color:var(--text3);margin:0;line-height:1.8">شماره تماس حسابت را بزن تا کد ورود پیامک شود. این روش برای شماره‌ای کار می‌کند که در تنظیمات تأیید شده باشد.</p>' +
-    '<div><label style="font-size:12px;color:var(--text2);display:block;margin-bottom:6px">شماره تماس</label>' +
-    '<input class="form-input" id="auth-phone" name="tel" autocomplete="tel" inputmode="tel" type="tel" placeholder="09123456789" style="direction:ltr;width:100%"></div>' +
+    '<form id="auth-form" class="auth-form" method="post" action="#" autocomplete="on" autocapitalize="off" spellcheck="false" onsubmit="event.preventDefault();_doOtpLogin()">' +
+    '<p class="tp-desc auth-desc">شماره تماس حسابت را بزن تا کد ورود پیامک شود. این روش برای شماره‌ای کار می‌کند که در تنظیمات تأیید شده باشد.</p>' +
+    '<div><label class="auth-label">شماره تماس</label>' +
+    '<input class="form-input auth-ltr" id="auth-phone" name="tel" autocomplete="tel" inputmode="tel" type="tel" placeholder="09123456789"></div>' +
     codeField +
-    '<button type="submit" class="btn btn-primary" id="auth-submit-btn" style="width:100%;padding:13px;font-size:15px;border-radius:12px">📩 ارسال کد</button>' +
-    '<button type="button" class="btn btn-ghost" style="width:100%;text-align:center" onclick="_showAuthScreen(&#39;login&#39;)">← ورود با ایمیل و رمز</button>' +
-    '<div id="auth-msg" style="display:none;padding:10px 14px;border-radius:10px;font-size:13px;text-align:center"></div>' +
+    '<button type="submit" class="btn btn-primary auth-submit" id="auth-submit-btn">ارسال کد</button>' +
+    '<button type="button" class="btn btn-ghost auth-secondary-btn" onclick="_showAuthScreen(&#39;login&#39;)">← ورود با ایمیل و رمز</button>' +
+    '<div id="auth-msg" class="auth-msg" style="display:none"></div>' +
     '</form>';
 
-  const pass2 = !isLogin ? (
-    '<div><label style="font-size:12px;color:var(--text2);display:block;margin-bottom:6px">تکرار رمز عبور</label>' +
-    '<input class="form-input" id="auth-pass2" name="new-password-confirm" autocomplete="new-password" type="password" placeholder="رمز عبور را تکرار کنید" style="width:100%"></div>'
-  ) : '';
-
   const rememberRow = isLogin ? (
-    '<div style="display:flex;align-items:center;justify-content:space-between">' +
-    '<label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;color:var(--text2)">' +
-    '<input type="checkbox" id="remember-me" checked style="width:16px;height:16px;cursor:pointer"> مرا به خاطر بسپار</label>' +
-    (_tpIsStaging() ? '' : '<button type="button" onclick="_showAuthScreen(&#39;reset&#39;)" style="background:none;border:none;cursor:pointer;font-size:12px;color:var(--accent2)">فراموشی رمز؟</button>') +
+    '<div class="auth-meta-row">' +
+    '<label class="auth-check">' +
+    '<input type="checkbox" id="remember-me" checked> مرا به خاطر بسپار</label>' +
+    (_tpIsStaging() ? '' : '<button type="button" onclick="_showAuthScreen(&#39;reset&#39;)" class="auth-link-btn">فراموشی رمز؟</button>') +
     '</div>'
   ) : '';
-  const otpLoginLink = _tpIsStaging() ? '' : (isLogin
-    ? '<button type="button" class="btn btn-ghost" style="width:100%;text-align:center" onclick="_showAuthScreen(&#39;otp&#39;)">📱 ورود با شماره و کد پیامکی</button>'
-    : '') +
-    '<button type="button" class="btn btn-ghost" id="auth-google-btn" style="width:100%;text-align:center;font-weight:700" onclick="_doGoogleLogin()">' +
-    '<span style="display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;background:#fff;color:#1f2937;font-weight:800;font-size:13px;margin-left:6px;font-family:Arial,sans-serif">G</span>' +
-    (isLogin ? 'ورود با حساب گوگل' : 'ثبت‌نام با حساب گوگل') + '</button>';
+
+  const googleTop = _tpIsStaging() ? '' : (
+    '<button type="button" class="btn btn-ghost auth-google-btn" id="auth-google-btn" onclick="_doGoogleLogin()">' +
+    googleSvg + '<span>' + (isLogin ? 'ادامه با حساب گوگل' : 'ثبت‌نام سریع با حساب گوگل') + '</span></button>' +
+    '<div class="auth-divider"><span>' + (isLogin ? 'یا با ایمیل / موبایل' : 'یا ثبت‌نام با ایمیل') + '</span></div>'
+  );
+
+  const otpLoginBtn = !_tpIsStaging() && isLogin
+    ? '<button type="button" class="btn btn-ghost auth-secondary-btn" onclick="_showAuthScreen(&#39;otp&#39;)">ورود با شماره و کد پیامکی</button>'
+    : '';
 
   const captchaSection = !isLogin ? (
-    '<div style="background:var(--bg3);border:1px solid var(--border2);border-radius:12px;padding:14px">' +
-    '<p style="font-size:12px;color:var(--text2);margin:0 0 10px">تأیید امنیتی — جواب را وارد کن:</p>' +
-    '<div style="display:flex;align-items:center;gap:10px">' +
-    '<div id="captcha-question" style="font-size:22px;font-weight:700;color:var(--accent2);background:var(--bg2);padding:8px 14px;border-radius:8px;letter-spacing:2px;flex-shrink:0;direction:ltr;font-family:monospace"></div>' +
-    '<span style="font-size:18px;color:var(--text3)">=</span>' +
-    '<input class="form-input" id="captcha-answer" type="text" inputmode="decimal" data-num placeholder="؟" style="width:80px;text-align:center;font-size:16px">' +
-    '<button type="button" onclick="_refreshCaptcha()" style="background:none;border:none;cursor:pointer;font-size:16px;color:var(--text3)" title="سؤال جدید">🔄</button>' +
+    '<div class="auth-captcha">' +
+    '<span class="auth-captcha-label">تأیید امنیتی</span>' +
+    '<div class="auth-captcha-math">' +
+    '<div id="captcha-question" class="auth-captcha-q"></div>' +
+    '<span class="auth-captcha-eq">=</span>' +
+    '<input class="form-input auth-captcha-inp" id="captcha-answer" type="text" inputmode="decimal" data-num placeholder="؟" aria-label="جواب تأیید امنیتی">' +
+    '<button type="button" class="auth-icon-btn" onclick="_refreshCaptcha()" title="سؤال جدید" aria-label="سؤال جدید">' + refreshSvg + '</button>' +
     '</div></div>'
   ) : '';
 
-  const switchText = _tpIsStaging() ? '' : isLogin
-    ? 'حساب نداری؟ <button type="button" onclick="_showAuthScreen(\'register\')" style="background:none;border:none;cursor:pointer;color:var(--accent2);font-weight:600;font-size:13px">ثبت‌نام رایگان ←</button>'
-    : 'حساب داری؟ <button type="button" onclick="_showAuthScreen(\'login\')" style="background:none;border:none;cursor:pointer;color:var(--accent2);font-weight:600;font-size:13px">وارد شو</button>';
+  const passwordFields = isLogin
+    ? '<div><label class="auth-label">رمز عبور</label>' +
+      '<div class="auth-pass-wrap"><input class="form-input auth-pass-inp" id="auth-pass" name="password" autocomplete="current-password" type="password" placeholder="رمز عبور" value="' + savedPass + '">' +
+      '<button type="button" class="auth-eye-btn" onclick="_tpTogglePassword(\'auth-pass\')" aria-label="نمایش رمز">' + eyeSvg + '</button></div></div>'
+    : '<div class="auth-row-2">' +
+      '<div><label class="auth-label">رمز عبور</label>' +
+      '<div class="auth-pass-wrap"><input class="form-input auth-pass-inp" id="auth-pass" name="password" autocomplete="new-password" type="password" placeholder="حداقل ۸ کاراکتر">' +
+      '<button type="button" class="auth-eye-btn" onclick="_tpTogglePassword(\'auth-pass\')" aria-label="نمایش رمز">' + eyeSvg + '</button></div></div>' +
+      '<div><label class="auth-label">تکرار رمز عبور</label>' +
+      '<div class="auth-pass-wrap"><input class="form-input auth-pass-inp" id="auth-pass2" name="new-password-confirm" autocomplete="new-password" type="password" placeholder="تکرار رمز">' +
+      '<button type="button" class="auth-eye-btn" onclick="_tpTogglePassword(\'auth-pass2\')" aria-label="نمایش تکرار رمز">' + eyeSvg + '</button></div></div>' +
+      '</div>';
+
+  const modeTabs = !_tpIsStaging() && !isReset && !isOtp ? (
+    '<div class="payments-segmented auth-seg" role="tablist" aria-label="ورود یا ثبت‌نام">' +
+    '<button type="button" class="' + (isLogin ? 'active' : '') + '" role="tab" aria-selected="' + isLogin + '" onclick="_showAuthScreen(\'login\')">ورود</button>' +
+    '<button type="button" class="' + (!isLogin ? 'active' : '') + '" role="tab" aria-selected="' + (!isLogin) + '" onclick="_showAuthScreen(\'register\')">ثبت‌نام رایگان</button>' +
+    '</div>'
+  ) : '';
 
   const mainForm =
-    '<form id="auth-form" method="post" action="#" autocomplete="on" autocapitalize="off" spellcheck="false" onsubmit="event.preventDefault();_doAuth(&#39;' + mode + '&#39;)" style="display:flex;flex-direction:column;gap:14px">' +
-    (!isLogin ? '<div><label style="font-size:12px;color:var(--text2);display:block;margin-bottom:6px">نام و نام خانوادگی</label>' +
-    '<input class="form-input" id="auth-name" name="name" type="text" placeholder="مثلاً: رضا صفری" ' +
-    'autocomplete="name" style="width:100%;font-size:14px" onkeydown="_tpFocusOnEnter(event,\'auth-phone\')"></div>' +
-    '<div><label id="auth-phone-label" style="font-size:12px;color:var(--text2);display:block;margin-bottom:6px">شماره موبایل</label>' +
-    '<input class="form-input" id="auth-phone" name="tel" autocomplete="tel" inputmode="tel" type="tel" placeholder="09123456789" ' +
-    'style="direction:ltr;width:100%;font-size:14px" onkeydown="_tpFocusOnEnter(event,\'auth-email\')">' +
-    '<label style="display:flex;align-items:center;gap:6px;margin-top:6px;font-size:12px;color:var(--text3);cursor:pointer">' +
-    '<input type="checkbox" id="auth-foreign" onchange="_authToggleForeign(this.checked)" style="width:14px;height:14px"> خارج از ایران هستم</label></div>' : '') +
-    '<div><label style="font-size:12px;color:var(--text2);display:block;margin-bottom:6px">' + (isLogin ? 'ایمیل یا شماره موبایل' : 'ایمیل') + '</label>' +
-    '<input class="form-input" id="auth-email" name="username" autocomplete="username" ' + (isLogin ? 'inputmode="text" type="text" placeholder="example@gmail.com یا 09123456789"' : 'inputmode="email" type="email" placeholder="example@gmail.com"') + ' autocapitalize="none" autocorrect="off" value="' + savedEmail + '" ' +
-    'style="direction:ltr;width:100%;font-size:14px" onkeydown="_tpFocusOnEnter(event,\'auth-pass\')"></div>' +
-    '<div><label style="font-size:12px;color:var(--text2);display:block;margin-bottom:6px">رمز عبور</label>' +
-    '<div style="position:relative"><input class="form-input" id="auth-pass" name="password" autocomplete="' + (isLogin ? 'current-password' : 'new-password') + '" type="password" placeholder="' + (isLogin ? 'رمز عبور' : 'حداقل ۸ کاراکتر') + '" value="' + savedPass + '" ' +
-    'style="width:100%;padding-left:44px;font-size:14px">' +
-    '<button type="button" onclick="_tpTogglePassword(\'auth-pass\')" ' +
-    'style="position:absolute;left:10px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:var(--text3);font-size:16px">👁</button></div></div>' +
-    pass2 +
+    '<form id="auth-form" class="auth-form" method="post" action="#" autocomplete="on" autocapitalize="off" spellcheck="false" onsubmit="event.preventDefault();_doAuth(&#39;' + mode + '&#39;)">' +
+    googleTop +
+    (!isLogin ? '<div><label class="auth-label">نام و نام خانوادگی</label>' +
+    '<input class="form-input" id="auth-name" name="name" type="text" placeholder="مثلاً: رضا صفری" autocomplete="name" onkeydown="_tpFocusOnEnter(event,\'auth-phone\')"></div>' +
+    '<div><div class="auth-label-row"><label id="auth-phone-label" class="auth-label" for="auth-phone">شماره موبایل</label>' +
+    '<label class="auth-check auth-foreign-check"><input type="checkbox" id="auth-foreign" onchange="_authToggleForeign(this.checked)"> خارج از ایران هستم</label></div>' +
+    '<input class="form-input auth-ltr" id="auth-phone" name="tel" autocomplete="tel" inputmode="tel" type="tel" placeholder="09123456789" onkeydown="_tpFocusOnEnter(event,\'auth-email\')"></div>' : '') +
+    '<div><label class="auth-label">' + (isLogin ? 'ایمیل یا شماره موبایل' : 'ایمیل') + '</label>' +
+    '<input class="form-input auth-ltr" id="auth-email" name="username" autocomplete="username" ' + (isLogin ? 'inputmode="text" type="text" placeholder="example@gmail.com یا 09123456789"' : 'inputmode="email" type="email" placeholder="example@gmail.com"') + ' autocapitalize="none" autocorrect="off" value="' + savedEmail + '" onkeydown="_tpFocusOnEnter(event,\'auth-pass\')"></div>' +
+    passwordFields +
     (isLogin ? rememberRow : captchaSection) +
-    (!isLogin ? '<div id="auth-reg-code-wrap" style="display:none"><label style="font-size:12px;color:var(--text2);display:block;margin-bottom:6px">کد پیامک‌شده به موبایلت</label>' +
-      '<input class="form-input" id="auth-code" name="one-time-code" autocomplete="one-time-code" inputmode="numeric" maxlength="5" placeholder="کد ۵ رقمی" style="direction:ltr;width:100%;letter-spacing:6px;text-align:center;font-size:18px">' +
-      '<button type="button" id="auth-resend-btn" onclick="_authResendRegisterCode()" style="background:none;border:none;cursor:pointer;font-size:12px;color:var(--accent2);margin-top:6px">ارسال دوباره‌ی کد</button></div>' : '') +
-    '<button type="submit" class="btn btn-primary" id="auth-submit-btn" ' +
-    'style="width:100%;padding:14px;font-size:15px;font-weight:700;border-radius:12px;letter-spacing:.3px">' +
-    (isLogin ? '🔐 ورود به TeamPulse' : '✅ ایجاد حساب رایگان') + '</button>' +
-    otpLoginLink +
-    '<div id="auth-msg" style="display:none;padding:10px 14px;border-radius:10px;font-size:13px;text-align:center"></div>' +
-    '<div style="text-align:center;font-size:13px;color:var(--text3)">' + switchText + '</div>' +
+    (!isLogin ? '<div id="auth-reg-code-wrap" style="display:none"><label class="auth-label">کد پیامک‌شده به موبایلت</label>' +
+      '<input class="form-input auth-code-input" id="auth-code" name="one-time-code" autocomplete="one-time-code" inputmode="numeric" maxlength="5" placeholder="کد ۵ رقمی">' +
+      '<button type="button" id="auth-resend-btn" onclick="_authResendRegisterCode()" class="auth-link-btn">ارسال دوباره‌ی کد</button></div>' : '') +
+    '<button type="submit" class="btn btn-primary auth-submit" id="auth-submit-btn">' +
+    (isLogin ? 'ورود به TeamPulse' : 'ایجاد حساب رایگان') + '</button>' +
+    otpLoginBtn +
+    '<div id="auth-msg" class="auth-msg" style="display:none"></div>' +
     '</form>';
 
+  const cardHeading = (isReset || isOtp || _tpIsStaging())
+    ? '<h2 class="auth-card-title">' + (isReset ? 'بازیابی رمز عبور' : isOtp ? 'ورود با شماره تماس' : 'ورود به حساب') + '</h2>'
+    : '';
+
   return (
-    '<div style="min-height:100vh;display:grid;grid-template-columns:1fr;align-items:center;' +
-    'justify-items:center;padding:20px;background:var(--bg)">' +
-    '<div style="width:100%;max-width:440px">' +
-
-    // هدر با لوگو و معرفی
-    '<div style="text-align:center;margin-bottom:28px">' +
+    '<div class="auth-shell"><div class="auth-wrap">' +
+    '<div class="auth-hero">' +
     logo +
-    '<h1 style="margin:14px 0 6px;font-size:26px;font-weight:800;background:linear-gradient(135deg,var(--text),#a78bfa);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text">TeamPulse</h1>' +
-    '<p style="font-size:13px;color:var(--text3);margin:0 0 14px">' +
-    (isReset ? '🔑 بازیابی رمز عبور' : isOtp ? '📱 ورود با کد پیامکی' : isLogin ? 'خوش برگشتی! ✨' : '۱۴ روز رایگان — بدون نیاز به پرداخت') + '</p>' +
-    (!isReset ? '<div style="display:flex;justify-content:center;gap:14px;flex-wrap:wrap">' + featureHtml + '</div>' : '') +
+    '<h1 class="auth-brand">TeamPulse</h1>' +
+    '<p class="auth-sub">' +
+    (isReset ? 'بازیابی رمز عبور حساب' : isOtp ? 'ورود سریع با کد پیامکی' : isLogin ? 'خوش برگشتی' : '۱۴ روز رایگان · بدون نیاز به کارت بانکی') + '</p>' +
     '</div>' +
-
-    // کارت فرم
-    '<div style="background:var(--bg2);border:1px solid var(--border);border-radius:20px;padding:28px 24px;box-shadow:0 20px 60px rgba(0,0,0,.3)">' +
-    '<h2 style="font-size:16px;font-weight:700;margin:0 0 18px;text-align:center">' +
-    (isReset ? 'بازیابی رمز عبور' : isOtp ? 'ورود با شماره تماس' : isLogin ? 'ورود به حساب' : 'ثبت‌نام رایگان') + '</h2>' +
+    '<div class="auth-card">' +
+    modeTabs + cardHeading +
     (isReset ? resetForm : isOtp ? otpForm : mainForm) +
     '</div>' +
-
-    // لینک بستن
-    '<div style="text-align:center;margin-top:14px">' +
-    '<button onclick="_tpHideAuthShowApp()" ' +
-    'style="background:none;border:none;cursor:pointer;font-size:12px;color:var(--text3)">✕ ادامه بدون ورود</button>' +
-    '</div>' +
+    '<div class="auth-footer"><button type="button" class="auth-guest-btn" onclick="_tpHideAuthShowApp()">ادامه بدون ورود</button></div>' +
     '</div></div>'
   );
 }
@@ -44213,8 +44215,10 @@ function _enhancePasswordVisibility(root=document) {
       wrapper.appendChild(button);
     }
 
+    const eyeOpenSvg = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
+    const eyeOffSvg = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a18.4 18.4 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c6.5 0 10 7 10 7a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
     button.type = 'button';
-    button.textContent = '👁️';
+    button.innerHTML = eyeOpenSvg;
     button.title = 'نمایش رمز عبور';
     button.setAttribute('aria-label', 'نمایش رمز عبور');
     button.setAttribute('aria-pressed', 'false');
@@ -44223,7 +44227,7 @@ function _enhancePasswordVisibility(root=document) {
       event.stopPropagation();
       const revealing = input.type === 'password';
       input.type = revealing ? 'text' : 'password';
-      button.textContent = revealing ? '🙈' : '👁️';
+      button.innerHTML = revealing ? eyeOffSvg : eyeOpenSvg;
       button.title = revealing ? 'مخفی‌کردن رمز عبور' : 'نمایش رمز عبور';
       button.setAttribute('aria-label', button.title);
       button.setAttribute('aria-pressed', revealing ? 'true' : 'false');
@@ -47318,7 +47322,8 @@ function _captureInvDraft() {
     lines: [...document.querySelectorAll('#invoice-lines fieldset')].map(item => {
       const input = key => item.querySelector(`[data-invoice-line="${key}"]`);
       const note = item.querySelector('.invoice-photo-note');
-      return { type_id: input('type_id').dataset.selected || '', name: input('type_id').value, quantity: input('quantity').value,
+      return { tax_exempt: item.querySelector('.invoice-line-exempt input')?.checked,
+        type_id: input('type_id').dataset.selected || '', name: input('type_id').value, quantity: input('quantity').value,
         unit_price: input('unit_price').value, discount: input('discount').value,
         mode: item.querySelector('[data-discount-mode]')?.dataset.discountMode || 'amount',
         photoPrice: !!item.dataset.photoPrice, voice: !!item.dataset.invoiceVoice, unlisted: !!item.querySelector('.invoice-photo-product'),
@@ -47411,7 +47416,7 @@ function _applyInvDraft(overlay, saved) {
   const known = new Set((_db.package_types || []).map(row => String(row.id)));
   for (const line of data.lines) {
     const typeId = known.has(line.type_id) ? line.type_id : '';
-    addInvoiceLine({ type_id: typeId, name: line.name });
+    addInvoiceLine({ type_id: typeId, name: line.name, tax_exempt: line.tax_exempt });
     const item = container.lastElementChild;
     const input = key => item.querySelector(`[data-invoice-line="${key}"]`);
     input('type_id').value = line.name;
@@ -47643,7 +47648,9 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
   initDatePickers();
   _bindInvoiceDates();
   _bindInvoiceLookups(document.querySelector('.invoice-form-modal .modal-body'));
-  (fill?.lines?.length ? fill.lines : [{}]).forEach(addInvoiceLine);
+  (fill?.lines?.length ? fill.lines : [{}]).forEach(line => {
+    addInvoiceLine(row?.tax_rate && line.tax_exempt == null ? { ...line, tax_exempt: false } : line);
+  });
   _invoiceProfileManual = !!(fill?.profile_id && fill.profile_id !== 'default');
   if (typeof _renderInvoiceCustomerMeta === 'function') _renderInvoiceCustomerMeta();
   void _populateInvoiceProfileSelect(fill?.profile_id || '');
@@ -48326,6 +48333,10 @@ function addInvoiceLine(line = {}) {
     <output></output>
     <button type="button" class="btn btn-ghost btn-sm invoice-line-remove" onclick="removeInvoiceLine(this)" aria-label="${t('برداشتن قلم', 'Remove item')}" title="${t('برداشتن قلم', 'Remove item')}">×</button>
     </div>
+    <label class="invoice-line-exempt" hidden>
+      <input type="checkbox" onchange="_refreshInvoiceTax()" ${(line.tax_exempt ?? _db.package_types?.find(pt => String(pt.id) === String(line.type_id))?.tax_exempt) === true ? 'checked' : ''}>
+      <span>${t('معاف', 'Exempt')}</span>
+    </label>
     <div class="invoice-line-stock" aria-live="polite" hidden></div>
     <div class="tp-money-words invoice-line-words" hidden></div>`;
   container.appendChild(item);
@@ -48357,6 +48368,8 @@ function formatInvoiceInput(input) {
 function updateInvoiceProduct(select, focusQuantity = false) {
   const product = (_db.package_types || []).find(row => String(row.id) === select.dataset.selected);
   const item = select.closest('fieldset');
+  const exemption = item.querySelector('.invoice-line-exempt input');
+  if (exemption) exemption.checked = product?.tax_exempt === true;
   // قیمتی که از عکس آمده با قیمت فهرست کالا عوض نشود.
   const tier = typeof _invoiceActivePriceTier === 'function' ? _invoiceActivePriceTier() : 'retail';
   if (!item.dataset.photoPrice) item.querySelector('[data-invoice-line="unit_price"]').value = fmt(_pkgTypeEffectivePrice(product, tier));
@@ -48425,6 +48438,8 @@ function _readInvoiceForm() {
     const gross = typeof invoiceLineGross === 'function' ? invoiceLineGross(quantity, unitPrice, unit) : NaN;
     const discount = typeof _invoiceLineDiscountAmount === 'function' ? _invoiceLineDiscountAmount(item, gross) : _invoiceInteger(value('discount'));
     return { type_id: typeId, name: type?.label || item.querySelector('[data-invoice-line="type_id"]').value.trim().slice(0, 120), unit_label: type?.unit_label || '', unit,
+      ...(typeof _invoiceTaxRate === 'function' && _invoiceTaxRate() > 0
+        ? { tax_exempt: item.querySelector('.invoice-line-exempt input')?.checked ?? type?.tax_exempt === true } : {}),
       quantity, unit_price: unitPrice, discount };
   });
   const cheque = typeof _readInvoiceDraftCheque === 'function' ? _readInvoiceDraftCheque() : undefined;
@@ -48449,6 +48464,8 @@ function refreshInvoiceTotals() {
   let lineDiscount = 0;
   let valid = Number.isSafeInteger(draft.discount) && draft.discount >= 0;
   draft.lines.forEach((row, i) => {
+    const exemption = fieldsets[i]?.querySelector?.('.invoice-line-exempt');
+    if (exemption) exemption.hidden = !(typeof _invoiceTaxRate === 'function' && _invoiceTaxRate() > 0);
     const numEl = fieldsets[i]?.querySelector?.('.invoice-line-num');
     if (numEl) numEl.textContent = fa(i + 1);
     const gross = invoiceLineGross(row.quantity, row.unit_price, row.unit);
@@ -48489,7 +48506,14 @@ function refreshInvoiceTotals() {
   }
   valid = valid && Number.isSafeInteger(subtotal) && draft.discount <= subtotal - lineDiscount;
   const netAmount = subtotal - lineDiscount - draft.discount;
-  const taxAmount = valid && draft.tax_rate ? invoiceTaxAmount(netAmount, draft.tax_rate) : 0;
+  const amounts = valid && draft.tax_rate && typeof invoiceLineAmounts === 'function'
+    ? invoiceLineAmounts(draft.lines.map(row => ({ ...row, gross: invoiceLineGross(row.quantity, row.unit_price, row.unit) })), draft.discount, draft.tax_rate)
+    : null;
+  const taxAmount = amounts?.tax ?? (valid && draft.tax_rate ? invoiceTaxAmount(netAmount, draft.tax_rate) : 0);
+  amounts?.rows.forEach((row, i) => {
+    const taxLabel = draft.lines[i].tax_exempt ? _invoiceText('معاف', 'Exempt') : _invoiceText('مالیات', 'VAT') + ' ' + fmt(row.tax);
+    outputs[i].textContent = `${fmt(row.net + row.tax)} ${draft.currency} · ${taxLabel}`;
+  });
   const totalAmount = netAmount + taxAmount;
   valid = valid && Number.isSafeInteger(totalAmount);
   const taxEl = document.getElementById('invoice-tax-amount');
@@ -49017,7 +49041,10 @@ function _invoiceCreditSnapshot() {
   });
   valid = valid && Number.isSafeInteger(subtotal) && draft.discount <= subtotal - lineDiscount;
   const netTotal = valid ? subtotal - lineDiscount - draft.discount : 0;
-  const invoiceTotal = netTotal + (draft.tax_rate ? invoiceTaxAmount(netTotal, draft.tax_rate) : 0);
+  const tax = valid && draft.tax_rate && typeof invoiceLineAmounts === 'function'
+    ? invoiceLineAmounts(draft.lines.map(row => ({ ...row, gross: invoiceLineGross(row.quantity, row.unit_price, row.unit) })), draft.discount, draft.tax_rate).tax
+    : draft.tax_rate ? invoiceTaxAmount(netTotal, draft.tax_rate) : 0;
+  const invoiceTotal = netTotal + tax;
   const initialPayment = Number.isSafeInteger(draft.initial_payment) && draft.initial_payment > 0 ? draft.initial_payment : 0;
   const principal = Math.max(0, invoiceTotal - initialPayment);
   const mainCurrency = _mainCurrency();
@@ -49635,12 +49662,13 @@ async function openInvoiceDetail(id) {
     <p>${_invoiceDisplayDate(invoice.date_jalali) || '—'}${invoice.due_date_jalali ? ` · ${t('سررسید', 'Due date')} ${_invoiceDisplayDate(invoice.due_date_jalali)}` : ''}</p>
     ${(invoice.lines || []).map((row, i) => `<div class="detail-row"><span>${escapeHtml(row.name || '')} × ${_invoiceQuantityLabel(row)}
       ${returnState[i]?.returned ? `<small class="inv-return-mark">↩ ${t('مرجوع‌شده', 'Returned')} ${_invoiceQuantityLabel({ ...row, quantity: returnState[i].returned })}</small>` : ''}
+      ${invoice.tax_rate || invoice.tax_exempt ? `<small style="display:block">${invoice.tax_exempt || row.tax_exempt ? t('معاف', 'Exempt') : _invoiceTaxLabel(invoice.tax_rate) + ' ' + _moneyLabel(row.tax || 0, invoice.currency)}</small>` : ''}
       ${row.discount ? `<small style="display:block">${t('تخفیف ردیف', 'Line discount')} ${_moneyLabel(row.discount, invoice.currency)}</small>` : ''}</span>
       <span>${_moneyLabel(row.gross ?? invoiceLineGross(row.quantity, row.unit_price, row.unit), invoice.currency)}</span></div>`).join('')}
     ${hasDiscount || hasTax ? amountRow(hasDiscount ? t('جمع اقلام پیش از تخفیف', 'Subtotal before discounts') : t('جمع اقلام', 'Subtotal'), invoice.subtotal) : ''}
     ${Number(invoice.line_discount || 0) > 0 ? amountRow(t('تخفیف ردیف‌ها', 'Line discounts'), invoice.line_discount) : ''}
     ${Number(invoice.discount || 0) > 0 ? amountRow(t('تخفیف کل', 'Invoice discount'), invoice.discount) : ''}
-    ${hasTax ? amountRow(_invoiceTaxLabel(invoice.tax_rate), invoice.tax_amount) : ''}
+    ${hasTax || invoice.tax_rate || invoice.tax_exempt ? amountRow(_invoiceTaxLabel(invoice.tax_rate), invoice.tax_amount || 0) : ''}
     ${amountRow(t('مبلغ نهایی', 'Final total'), invoice.total_amount, 'is-final-total')}
     ${invoice.status === 'final' ? (
       (Number(coverage.settled || 0) > 0 || hasBalance ? amountRow(t('وصول قطعی', 'Settled receipts'), coverage.settled) : '') +
@@ -50721,14 +50749,17 @@ function _invoicePublicView(invoice, coverage, logo = '') {
     labels: { name: t('قلم', 'Item'), quantity: t('تعداد', 'Quantity'), price: t('قیمت واحد', 'Unit price'),
       discount: t('تخفیف ردیف', 'Line discount'), net: t('خالص', 'Net') },
     hasDiscount: (invoice.lines || []).some(row => Number(row.discount) > 0),
-    lines: (invoice.lines || []).map(row => ({ name: row.name || '', quantity: _invoiceQuantityLabel(row, false),
+    lines: (invoice.lines || []).map(row => ({ name: (row.name || '') + (invoice.tax_rate
+      ? ' · ' + (row.tax_exempt ? t('معاف', 'Exempt') : t('مالیات', 'VAT') + ' ' + fmt(row.tax || 0))
+        + (row.invoice_discount ? ' · ' + t('سهم تخفیف کل', 'Invoice discount share') + ' ' + fmt(row.invoice_discount) : '')
+      : invoice.tax_exempt ? ' · ' + t('معاف', 'Exempt') : ''), quantity: _invoiceQuantityLabel(row, false),
       price: fmt(row.unit_price || 0), discount: Number(row.discount) > 0 ? fmt(row.discount) : '',
       // row.net also carries this line's share of the invoice discount, which the totals already list.
       net: fmt((row.gross ?? invoiceLineGross(row.quantity, row.unit_price, row.unit)) - (row.discount || 0)) })),
     totals: [[t('جمع', 'Subtotal'), money(invoice.subtotal)],
       ...(Number(invoice.line_discount) > 0 ? [[t('تخفیف ردیف‌ها', 'Line discounts'), money(invoice.line_discount)]] : []),
       ...(Number(invoice.discount) > 0 ? [[t('تخفیف کل', 'Invoice discount'), money(invoice.discount)]] : []),
-      ...(Number(invoice.tax_amount) > 0 ? [[_invoiceTaxLabel(invoice.tax_rate), money(invoice.tax_amount)]] : []),
+      ...(invoice.tax_rate || invoice.tax_exempt ? [[_invoiceTaxLabel(invoice.tax_rate), money(invoice.tax_amount || 0)]] : []),
       [t('مبلغ نهایی', 'Final total'), money(invoice.total_amount)],
       ...(invoice.status === 'final' ? [[t('دریافت‌شده', 'Received'), money(coverage.settled)],
         ...(coverage.returned > 0 ? [[t('مرجوعی', 'Returned'), money(coverage.returned)]] : []),
@@ -50981,6 +51012,7 @@ function _thermalReceiptHtml(data, paper = '80') {
     const lineTotal = Number(item.total_amount ?? (qty * unit));
     return `<div class="rc-item">
       <div class="rc-item-name">${fa(idx + 1)}. ${e(item.name || item.label || '')}</div>
+      ${item.tax != null ? `<div>${item.tax_exempt ? 'معاف' : 'مالیات ' + e(money(item.tax))}</div>` : ''}
       <div class="rc-item-nums"><span>${fa(qty)} × ${fmt(unit)}</span><strong>${fmt(lineTotal)}</strong></div>
     </div>`;
   }).join('');
@@ -51027,7 +51059,8 @@ body{margin:0 auto;max-width:${is58 ? '52mm' : '74mm'};padding:${is58 ? '4px' : 
 <div class="rc-sums">
   <div class="rc-sum-row"><span>تعداد اقلام:</span><span>${fa(totalQty)} عدد</span></div>
   ${discount > 0 ? `<div class="rc-sum-row"><span>تخفیف:</span><span>${e(money(discount))}</span></div>` : ''}
-  ${Number(data.tax) > 0 ? `<div class="rc-sum-row"><span>${e(data.taxLabel || 'مالیات بر ارزش افزوده')}:</span><span>${e(money(data.tax))}</span></div>` : ''}
+  ${data.tax != null ? `<div class="rc-sum-row"><span>${e(data.taxLabel || 'مالیات بر ارزش افزوده')}:</span><span>${e(money(data.tax))}</span></div>` : ''}
+  ${data.returned ? `<div class="rc-sum-row"><span>مرجوعی:</span><span>− ${e(money(data.returned))}</span></div>` : ''}
   <div class="rc-sum-row is-total"><span>جمع کل:</span><strong>${e(money(total))}</strong></div>
   ${total > 0 && typeof _numToPersianWords === 'function' ? `<div class="rc-words">(${e(_numToPersianWords(Math.round(total)))} ${e(cur)})</div>` : ''}
   ${paid > 0 ? `<div class="rc-sum-row"><span>پرداخت‌شده:</span><span>${e(money(paid))}</span></div>` : ''}
@@ -51053,9 +51086,10 @@ function _thermalReceiptPlainText(data) {
     data.date ? `تاریخ: ${data.date}${data.time ? ' ' + data.time : ''}` : '',
     data.customer ? `مشتری: ${data.customer}` : '',
     '──────────',
-    ...(data.lines || []).map(i => `• ${i.name || i.label} (${fa(i.quantity || 1)} × ${fmt(i.unit_price || 0)}) = ${fmt(i.total_amount ?? ((i.quantity || 1) * (i.unit_price || 0)))} ${cur}`),
+    ...(data.lines || []).map(i => `• ${i.name || i.label}${i.tax == null ? '' : i.tax_exempt ? ' · معاف' : ' · مالیات ' + fmt(i.tax)} (${fa(i.quantity || 1)} × ${fmt(i.unit_price || 0)}) = ${fmt(i.total_amount ?? ((i.quantity || 1) * (i.unit_price || 0)))} ${cur}`),
     '──────────',
-    Number(data.tax) > 0 ? `${data.taxLabel || 'مالیات بر ارزش افزوده'}: ${fmt(data.tax)} ${cur}` : '',
+    data.tax != null ? `${data.taxLabel || 'مالیات بر ارزش افزوده'}: ${fmt(data.tax)} ${cur}` : '',
+    data.returned ? `مرجوعی: − ${fmt(data.returned)} ${cur}` : '',
     `جمع کل: ${fmt(data.total || 0)} ${cur}`,
     Number(data.paid || 0) > 0 ? `پرداخت‌شده: ${fmt(data.paid)} ${cur}` : '',
     Math.max(0, Number(data.total || 0) - Number(data.paid || 0)) > 0 ? `مانده: ${fmt(Math.max(0, Number(data.total || 0) - Number(data.paid || 0)))} ${cur}` : '✓ تسویه شد',
@@ -51929,10 +51963,12 @@ function printInvoiceThermalReceipt(invoiceId) {
       name: l.name || '',
       quantity: Number(l.quantity || 1),
       unit_price: Number(l.unit_price || 0),
+      ...(inv.tax_rate || inv.tax_exempt ? { tax: l.tax || 0, tax_exempt: inv.tax_exempt || l.tax_exempt === true } : {}),
       total_amount: Number(l.net ?? ((Number(l.quantity || 1) * Number(l.unit_price || 0)) - Number(l.discount || 0))),
     })),
     discount: Number(inv.discount || 0) + Number(inv.line_discount || 0),
-    ...(Number(inv.tax_amount) > 0 ? { tax: Number(inv.tax_amount), taxLabel: _invoiceTaxLabel(inv.tax_rate) } : {}),
+    ...(inv.tax_rate || inv.tax_exempt ? { tax: Number(inv.tax_amount || 0), taxLabel: _invoiceTaxLabel(inv.tax_rate) } : {}),
+    ...(cov.returned ? { returned: cov.returned } : {}),
     total: Number(inv.total_amount || 0) - (cov.returned || 0),
     paid: Number(cov.settled || 0),
     publicNote: [inv.description, cov.returned > 0 ? `مرجوعی: ${fmt(cov.returned)} ${inv.currency} از جمع کم شده` : ''].filter(Boolean).join(' · '),

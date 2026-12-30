@@ -3766,7 +3766,8 @@ function _rpAccountantSheets({ range, list }) {
     return [`SALE-${p.id}`, date(saleDate(p)), p.invoice_number ?? '', who(p.student_id), ...ids(p.student_id, invoice),
       p.opening_balance ? RP_PRIOR : p.sale_return ? p.type_label : _resolvePackageType(p.type_id)?.label || p.type_label || '', _packageQuantity(p),
       net + discount, discount, net, p.opening_balance ? 0 : vat, p.opening_balance ? 0 : amount,
-      Number(p.initial_cost || 0) + (p.opening_balance ? amount : 0), p.currency || main, date(p.payment_due_date)];
+      Number(p.initial_cost || 0) + (p.opening_balance ? amount : 0), p.currency || main, date(p.payment_due_date),
+      invoice?.tax_exempt || p.tax_exempt || line?.tax_exempt ? 'معاف' : invoice?.tax_rate || vat ? 'مشمول' : ''];
   };
   const PARTY_IDS = [['کد ملی / شناسه ملی'], ['کد اقتصادی']];
   const chequeRows = kind => cheques.filter(([name]) => name === kind).map(([, prefix, party, r]) => [prefix + r.id, kind, who(party), ...ids(party),
@@ -3787,7 +3788,7 @@ function _rpAccountantSheets({ range, list }) {
       ['شناسه سند در هر بار خروجی همان است؛ اگر سندی را قبلاً ثبت کرده‌اید، از روی آن تکراری را پیدا کنید.'],
       ['این فایل ریز ثبت‌های تیم‌پالس است و جای دفتر رسمی یا اظهارنامه را نمی‌گیرد.']]],
     _rpSheet('فروش', [['شناسه سند'], ['تاریخ'], ['شماره فاکتور'], ['مشتری'], ...PARTY_IDS, ['کالا یا خدمت'], ['تعداد'], ['مبلغ پیش از تخفیف', 1], ['تخفیف', 1],
-      ['مبلغ خالص', 1], ['مالیات بر ارزش افزوده', 1], ['جمع کل با مالیات', 1], ['بدهی قبلی', 1], ['ارز'], ['سررسید']], sales.map(saleRow)),
+      ['مبلغ خالص', 1], ['مالیات بر ارزش افزوده', 1], ['جمع کل با مالیات', 1], ['بدهی قبلی', 1], ['ارز'], ['سررسید'], ['وضعیت مالیاتی']], sales.map(saleRow)),
     _rpSheet('دریافت', [['شناسه سند'], ['تاریخ'], ['مشتری'], ...PARTY_IDS, ['مبلغ', 1], ['ارز'], ['روش'], ['حساب'], ['شماره پیگیری'], ['وضعیت چک'], ['یادداشت']],
       inRange(_db.payments, paidDate).map(p => [`RCPT-${p.id}`, date(paidDate(p)), who(p.student_id), ...ids(p.student_id), Number(p.amount || 0), p.currency || main,
         p.method || p.payment_method || '', account(p.account_id), _rpTracking(p), chequeText(p.cheque), p.note || ''])),
@@ -7165,96 +7166,102 @@ async function refreshRolesAndOpenStaffModal(editing, id, personType = 'personne
   const currentRepeat = existingRem ? existingRem.repeat_months : (editing ? -1 : 1); // -1 = no reminder yet
   const roleRows = STAFF_ROLES.map(r => staffRoleRowHtml(r, (s?.roles || []).find(x => x.role_id === r.id))).join('');
 
+  const hasExtraStaff = !!(editing && (s?.email || s?.card_number || s?.todo_reviewer_id || s?.note || (s?.payment_timing && s.payment_timing !== 'end')));
   openModal(editing ? 'حساب و کتاب' : (isPersonnel ? 'افزودن پرسنل' : 'افزودن عضو'), `
-    ${!editing ? `<div style="background:rgba(124,106,247,.10);border:1px solid rgba(124,106,247,.22);border-radius:12px;padding:12px;margin-bottom:12px">
-      <div style="font-size:13px;font-weight:800;color:var(--text);margin-bottom:4px">${isPersonnel ? 'پرسنل برای نقش‌ها، چک‌لیست و گزارش عملکرد استفاده می‌شود.' : 'عضو فقط طرف حساب پرداختی است و وارد چک‌لیست پرسنل نمی‌شود.'}</div>
-      <div class="tp-desc" style="font-size:11px;color:var(--text3);line-height:1.8">برای افزودن فوری فقط نام را وارد کن و ذخیره بزن. اگر خواستی، شماره تماس، کارت، مبلغ پرداخت و یادآوری را هم تکمیل کن.</div>
-    </div>` : ''}
     ${editing && s && isPersonnel && !_isTeamGuest() ? `<div class="form-group">
       <label class="form-label" for="st-profile-photo">عکس پروفایل</label>
       <input type="file" class="form-input" id="st-profile-photo" accept="image/*">
       <div><button type="button" class="btn btn-ghost btn-sm" id="st-profile-save" onclick="saveStaffProfilePhotoFromEdit(${Number(id)})">ذخیره عکس</button></div>
     </div>` : ''}
     <input type="hidden" id="st-person-type" value="${currentType}">
-    <div class="form-grid">
+    <div class="form-grid stu-form-compact">
       <div class="form-group">
         <label class="form-label">نام *</label>
-        <input class="form-input" id="st-name" value="${s?.name||''}">
+        <input class="form-input" id="st-name" placeholder="نام" value="${s?.name||''}">
       </div>
       <div class="form-group">
         <label class="form-label">نام خانوادگی</label>
-        <input class="form-input" id="st-lname" value="${s?.lname||''}">
+        <input class="form-input" id="st-lname" placeholder="نام خانوادگی" value="${s?.lname||''}">
       </div>
       <div class="form-group">
         <label class="form-label">شماره تماس</label>
-        <input class="form-input" id="st-phone" value="${s?.phone||''}">
-      </div>
-      <div class="form-group">
-        <label class="form-label">ایمیل دسترسی</label>
-        <input class="form-input" id="st-email" type="email" style="direction:ltr;text-align:left" value="${s?.email||''}" placeholder="برای لینک هم‌تیمی">
-      </div>
-      <div class="form-group">
-        <label class="form-label">شماره کارت</label>
-        <input class="form-input" id="st-card" style="direction:ltr;text-align:right" value="${s?.card_number||''}" placeholder="xxxx-xxxx-xxxx-xxxx">
+        <input class="form-input" id="st-phone" dir="ltr" inputmode="tel" placeholder="09xxxxxxxxx" value="${s?.phone||''}">
       </div>
       <div class="form-group">
         <label class="form-label">حقوق ثابت ماهانه (${_curLabel()})</label>
-        <input class="form-input amount-input" id="st-salary" type="text" inputmode="decimal" data-num value="${s?.salary||0}" oninput="updateStaffModalGrandTotal()">
+        <input class="form-input amount-input" id="st-salary" type="text" inputmode="decimal" data-num placeholder="۰" value="${s?.salary||0}" oninput="updateStaffModalGrandTotal()">
       </div>
-      <div class="form-group">
-        ${calendarDateFieldHtml('st-start', s?.start_date || '', 'تاریخ شروع همکاری')}
-      </div>
-      ${isPersonnel && !_isTeamGuest() ? `<div class="form-group full">
+      ${isPersonnel && !_isTeamGuest() ? `<div class="form-group">
         <label class="form-label" for="st-work-mode">نحوه کار</label>
         <select class="form-select" id="st-work-mode" onchange="_syncStaffWorkModeHint()">
           ${Object.entries(STAFF_WORK_MODES).map(([key, m]) => `<option value="${key}" ${staffWorkMode(s) === key ? 'selected' : ''}>${m.label}</option>`).join('')}
         </select>
-        <div id="st-work-mode-hint" style="font-size:11px;color:var(--text2);line-height:1.8;margin-top:4px">${STAFF_WORK_MODES[staffWorkMode(s)].hint}</div>
-      </div>
-      <div class="form-group full">
-        <label class="form-label" for="st-todo-reviewer">کارهایش را چه کسی بررسی کند؟</label>
-        <select class="form-select" id="st-todo-reviewer">
-          <option value="">بدون بررسی همکار</option>
-          ${(_db.staff || []).filter(x => staffIsPersonnel(x) && staffIsActive(x) && String(x.id) !== String(s?.id)).map(x => `<option value="${escapeHtml(String(x.id))}" ${String(s?.todo_reviewer_id || '') === String(x.id) ? 'selected' : ''}>${escapeHtml(_todoStaffName(x))}</option>`).join('')}
-        </select>
-        <div style="font-size:11px;color:var(--text2);line-height:1.8;margin-top:4px">برای کارهای جدید این پرسنل خودکار انتخاب می‌شود و در هر کار قابل تغییر است.</div>
+        <div id="st-work-mode-hint" style="font-size:10.5px;color:var(--text3);line-height:1.6;margin-top:3px">${STAFF_WORK_MODES[staffWorkMode(s)].hint}</div>
       </div>` : ''}
-      <div class="form-group full">
-        <label class="form-label">زمان پرداخت حقوق</label>
-        <select class="form-select" id="st-payment-timing">
-          <option value="end" ${(s?.payment_timing||'end')==='end'?'selected':''}>پرداخت انتهای برج (پیش‌فرض)</option>
-          <option value="start" ${s?.payment_timing==='start'?'selected':''}>پرداخت ابتدای برج</option>
-        </select>
-        <div class="tp-desc" style="font-size:10px;color:var(--text3);line-height:1.8;margin-top:4px">مثال: برای شروع همکاری در ۱۸ مرداد، پرداخت ابتدای برج سررسید را ۱۸ مرداد و پرداخت انتهای برج سررسید را ۱۸ شهریور ثبت می‌کند.</div>
+      <div class="form-group">
+        ${calendarDateFieldHtml('st-start', s?.start_date || '', 'تاریخ شروع همکاری')}
       </div>
     </div>
 
     ${isPersonnel ? `
-      <div class="form-section">نقش‌ها (این فرد ممکن است چند نقش داشته باشد)</div>
-      ${editing && _staffCountsMissing(s) ? _staffLastCountsHtml(id) : ''}
-      <div id="staff-role-rows">
-        ${roleRows}
-      </div>
-      <p class="tp-desc" style="font-size:11px;color:var(--text3);margin-top:6px">حقوق کل ماهانه = حقوق ثابت + جمع ردیف‌های نقش‌های فعال (هر ردیف: نرخ همان ردیف × تعداد).</p>
-      <div class="modal-actions" style="justify-content:flex-start;margin-top:8px">
-        <input class="form-input" id="st-newrole" placeholder="نقش جدید..." style="max-width:200px">
-        <button class="btn btn-ghost btn-sm" onclick="addRoleInline()">+ افزودن نقش جدید</button>
-      </div>
+      <details class="stu-more-box st-roles-box" style="margin-top:12px" ${editing && (s?.roles || []).length ? 'open' : ''}>
+        <summary class="stu-more-summary st-roles-summary">
+          <span>نقش‌ها و تعرفه کارها</span>
+          <span class="st-roles-badge">${(s?.roles || []).length ? `${fa((s.roles || []).length)} نقش فعال` : `${fa(STAFF_ROLES.length)} نقش`}</span>
+        </summary>
+        <div style="margin-top:10px">
+          ${editing && _staffCountsMissing(s) ? _staffLastCountsHtml(id) : ''}
+          <div id="staff-role-rows">
+            ${roleRows}
+          </div>
+          <div class="st-add-role-row">
+            <input class="form-input" id="st-newrole" placeholder="نام نقش جدید...">
+            <button type="button" class="btn btn-ghost btn-sm" onclick="addRoleInline()">+ افزودن نقش</button>
+          </div>
+        </div>
+      </details>
     ` : `
-      <div class="form-section">پرداخت عضو</div>
-      <p class="tp-desc" style="font-size:11px;color:var(--text3);line-height:1.8;margin-top:0">برای اعضای غیرپرسنل فقط مبلغ پرداخت ثابت/دوره‌ای، شماره کارت و یادآوری پرداخت استفاده می‌شود.</p>
       <div id="staff-role-rows" style="display:none"></div>
     `}
 
-    <div class="form-section">🔁 تکرار یادآوری پرداخت حقوق</div>
-    <select class="form-select" id="st-repeat">
-      <option value="1" ${!editing || !currentRepeat ? 'selected' : ''}>ماهانه</option>
-      <option value="0" ${editing && currentRepeat === 0 ? 'selected' : ''}>بدون یادآوری</option>
-    </select>
-    ${editing ? `<p class="tp-desc" style="font-size:10px;color:var(--text3);margin-top:4px">اگر یادآوری وجود نداره، با ذخیره کردن به‌صورت خودکار ساخته می‌شه.</p>` : ''}
-    <div class="form-group full" style="margin-top:8px">
-      <textarea class="form-textarea" id="st-note" rows="2" placeholder="یادداشت / اطلاعات تکمیلی">${s?.note||''}</textarea>
-    </div>
+    <details class="stu-more-box" style="margin-top:12px" ${hasExtraStaff ? 'open' : ''}>
+      <summary class="stu-more-summary">جزئیات بیشتر (شماره کارت، ایمیل، سرپرست، موعد حقوق، یادداشت)</summary>
+      <div class="form-grid stu-more-grid">
+        <div class="form-group">
+          <label class="form-label">شماره کارت</label>
+          <input class="form-input" id="st-card" dir="ltr" value="${s?.card_number||''}" placeholder="xxxx-xxxx-xxxx-xxxx">
+        </div>
+        <div class="form-group">
+          <label class="form-label">ایمیل دسترسی</label>
+          <input class="form-input" id="st-email" type="email" dir="ltr" value="${s?.email||''}" placeholder="برای لینک هم‌تیمی">
+        </div>
+        ${isPersonnel && !_isTeamGuest() ? `<div class="form-group full">
+          <label class="form-label" for="st-todo-reviewer">کارهایش را چه کسی بررسی کند؟</label>
+          <select class="form-select" id="st-todo-reviewer">
+            <option value="">بدون بررسی همکار</option>
+            ${(_db.staff || []).filter(x => staffIsPersonnel(x) && staffIsActive(x) && String(x.id) !== String(s?.id)).map(x => `<option value="${escapeHtml(String(x.id))}" ${String(s?.todo_reviewer_id || '') === String(x.id) ? 'selected' : ''}>${escapeHtml(_todoStaffName(x))}</option>`).join('')}
+          </select>
+        </div>` : ''}
+        <div class="form-group">
+          <label class="form-label">زمان پرداخت حقوق</label>
+          <select class="form-select" id="st-payment-timing">
+            <option value="end" ${(s?.payment_timing||'end')==='end'?'selected':''}>انتهای برج (پیش‌فرض)</option>
+            <option value="start" ${s?.payment_timing==='start'?'selected':''}>ابتدای برج</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">تکرار یادآوری حقوق</label>
+          <select class="form-select" id="st-repeat">
+            <option value="1" ${!editing || !currentRepeat ? 'selected' : ''}>ماهانه</option>
+            <option value="0" ${editing && currentRepeat === 0 ? 'selected' : ''}>بدون یادآوری</option>
+          </select>
+        </div>
+        <div class="form-group full">
+          <label class="form-label">یادداشت</label>
+          <textarea class="form-textarea" id="st-note" rows="2" placeholder="یادداشت / اطلاعات تکمیلی">${s?.note||''}</textarea>
+        </div>
+      </div>
+    </details>
   `, [
     { label: 'ذخیره', cls: 'btn-primary', action: editing ? `saveStaffEdit(${id})` : 'saveStaffNew()' },
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
@@ -7262,7 +7269,7 @@ async function refreshRolesAndOpenStaffModal(editing, id, personType = 'personne
   const actionsEl = document.querySelector('#modal-overlay .modal > .modal-actions');
   if (actionsEl && !actionsEl.querySelector('#staff-modal-grand-total')) {
     actionsEl.insertAdjacentHTML('beforeend', `
-      <div id="staff-modal-grand-total" class="staff-modal-grand-total">
+      <div id="staff-modal-grand-total" class="staff-modal-grand-total" data-editing="${editing ? '1' : '0'}">
         <div class="staff-modal-grand-label">مجموع حساب</div>
         <div class="staff-modal-grand-amount">۰ ${_curLabel()}</div>
         <div class="staff-modal-grand-words"></div>
@@ -7341,6 +7348,7 @@ function updateStaffModalGrandTotal() {
   });
   const amountEl = el.querySelector('.staff-modal-grand-amount');
   const wordsEl = el.querySelector('.staff-modal-grand-words');
+  el.hidden = el.dataset.editing !== '1' && total <= 0;
   if (amountEl) amountEl.textContent = `${fmt(total)} ${_curLabel()}`;
   if (wordsEl) wordsEl.textContent = total > 0 ? `${numberToPersianWords(total)} ${_curLabel()}` : '';
 }
