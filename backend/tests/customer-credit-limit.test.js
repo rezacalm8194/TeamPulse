@@ -409,3 +409,32 @@ test('every way of recording one sale passes the check, and the guide knows the 
   assert.ok(TP_GUIDE.some(topic => topic.id === 'credit-limit'));
   assert.match(require('../utils/aiGuideQuery').QUERY_PROMPT, /سقف اعتبار و نسیه مجاز/);
 });
+
+test('the customer list shows who is over the limit, largest excess first', () => {
+  const setup = (seesMoney = true) => {
+    const ctx = client({ extra: { stuChip: 'overlimit', stuCatFilter: '', stuLevelFilter: '', stuQuietDays: 0, stuSort: '', stuAdvancedFiltersOpen: false,
+      _teamCanSeeFinanceAmounts: () => seesMoney, _tpStudentSearchMatches: (s, q) => s.name.includes(q), _accountOverdueStudentIds: () => new Set(), uniqueDisplayPackages: () => [],
+      studentLevelChipsHtml: () => '', studentCategoryChipsHtml: () => '', isCustomerAccountTab: () => false, _canCreateFollowups: () => true, _myOpenCustomerFollowupsCount: () => 0 } });
+    const row = (id, credit_limit, debt) => ({ id, name: 'م' + id, balance: debt, packages: [], ...(credit_limit === null ? {} : { credit_limit }) });
+    ctx._db.students = [row(1, 100, 150), row(2, 100, 900), row(3, 100, 100), row(4, null, 9999), row(5, 0, 1)];
+    ctx._db.packages = ctx._db.students.map(s => ({ id: s.id, student_id: s.id, total_amount: s.balance }));
+    vm.runInContext(['_customerOwes', '_sortAccountStudents', '_creditOverAmount', 'creditOverBadgeHtml', 'filterAccountStudents', '_studentActiveAdvancedFilters', 'studentFilterSummaryHtml', 'studentAccountChipBarHtml'].map(name => fn(app, name)).join('\n'), ctx);
+    return ctx;
+  };
+  const ctx = setup();
+  const shown = ctx.filterAccountStudents(ctx._db.students, '');
+  assert.deepEqual(plain(shown.map(s => s.id)), [2, 1, 5]);
+  assert.deepEqual(plain(ctx.filterAccountStudents(ctx._db.students, 'م1').map(s => s.id)), [1]);
+  const bar = ctx.studentAccountChipBarHtml(ctx._db.students, shown);
+  assert.match(bar, /class="chip active" onclick="setStuChip\('overlimit'\)">⛔ از سقف رد شده <span class="chip-count">3</);
+  assert.match(bar, /3 از 5 نفر<\/b> · از سقف اعتبار رد شده/);
+  assert.match(ctx.creditOverBadgeHtml(ctx._db.students[1]), /800 تومان بیشتر از سقف/);
+  assert.equal(ctx.creditOverBadgeHtml(ctx._db.students[2]), '');
+  // وقتی کسی رد نشده یا همکار مبلغ‌ها را نمی‌بیند، دکمه‌ای نیست
+  ctx.stuChip = 'all';
+  assert.doesNotMatch(ctx.studentAccountChipBarHtml(ctx._db.students.slice(2, 4)), /overlimit/);
+  const hidden = setup(false);
+  hidden.stuChip = 'all';
+  assert.doesNotMatch(hidden.studentAccountChipBarHtml(hidden._db.students), /overlimit/);
+  assert.equal(hidden.creditOverBadgeHtml(hidden._db.students[1]), '');
+});

@@ -149,6 +149,7 @@ async function openEditPackage(id) {
         </div>
       </details>
     </div>
+    ${window._financeDocHistoryHtml?.(['packages', id], ...(_db.sale_returns || []).filter(row => String(row.package_id) === String(id)).map(row => ['sale_returns', row.id])) || ''}
   `, [
     { label: 'ذخیره', cls: 'btn-primary', action: `saveEditPackage(${id}, ${p.student_id})` },
     ...(canPay ? [{ label: '💳 ثبت دریافت', cls: 'btn-ghost', action: `openSaleReceipt(${id})` }] : []),
@@ -966,6 +967,7 @@ async function openEditPayment(id, split = false) {
         <span class="tp-field-hint">فقط برای خودتان؛ در صورتحساب، چاپ و لینک به مشتری نمی‌رود</span>
       </div>
     </div>
+    ${window._financeDocHistoryHtml?.(['payments', id]) || ''}
   `, [
     { label: 'ذخیره', cls: 'btn-primary', action: `savePaymentEdit(${id})` },
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
@@ -3968,23 +3970,8 @@ function _computeDailyRegisterReport(range = 'today', refJalali = null) {
   const isMain = c => !c || _moneyCurrency(c) === mainCur;
   const ptById = new Map(((_db.package_types || [])).map(t => [String(t.id), t]));
   const accById = new Map(((_db.financial_accounts || [])).map(a => [String(a.id), a]));
-  // آخرین قیمت خرید هر کالا: اول از خریدهای تأمین‌کننده (جدیدترین)، بعد از buy_price ثبت‌شده روی کالا
-  const unitCostByType = new Map();
-  const sortedBuys = (_db.purchases || []).slice().sort((a, b) => _jalaliKey(b.date_jalali || b.date) - _jalaliKey(a.date_jalali || a.date));
-  for (const buy of sortedBuys) {
-    if (!buy || !isMain(buy.currency)) continue;
-    for (const it of (buy.items || [])) {
-      const tid = String(it?.type_id || '');
-      const up = Number(it?.unit_price || 0);
-      if (tid && up > 0 && !unitCostByType.has(tid)) unitCostByType.set(tid, up);
-    }
-  }
-  for (const pt of (_db.package_types || [])) {
-    const tid = String(pt?.id || '');
-    const bp = Number(pt?.buy_price || 0);
-    if (tid && bp > 0 && !unitCostByType.has(tid)) unitCostByType.set(tid, bp);
-  }
-  const averageBook = _averageCostBook();
+  // بهای هر فروش از روز خودش و مرجوعی با بهای روز همان فروش؛ همان محاسبه مرکز گزارش‌ها و تحلیل فروش.
+  const book = _costBook();
 
   // 1) فروش‌ها: فاکتورهای قطعی + فروش‌های تکی بدون فاکتور
   const invoices = (_db.invoices || []).filter(inv => inv && inv.status === 'final' && !inv.voided_at && isMain(inv.currency) && scope.match(inv.date_jalali || inv.date));
@@ -4003,7 +3990,7 @@ function _computeDailyRegisterReport(range = 'today', refJalali = null) {
     cur.qty += Number(qty || 1);
     cur.total += Number(amount || 0);
     itemStats.set(key, cur);
-    const cost = !typeId ? 0 : averageBook ? averageBook.saleCost({ ...source, type_id: typeId })?.price || 0 : unitCostByType.get(String(typeId)) || 0;
+    const cost = typeId ? book.saleCost({ ...source, type_id: typeId })?.price || 0 : 0;
     if (cost > 0) {
       cogsTotal += Math.round(Number(qty || 1) * cost);
       pricedSalesTotal += Math.round(Number(amount || 0));
@@ -9724,18 +9711,6 @@ async function downloadPartyTemplate() {
 function _managerDeckSales(ref, previousStart, currentStart, currency) {
   const main = row => (row.currency || currency) === currency;
   const types = new Map((_db.package_types || []).map(pt => [String(pt.id), pt]));
-  const costs = new Map(), previousCosts = new Map();
-  const purchases = (_db.purchases || []).filter(p => main(p) && _jalaliKey(p.date_jalali || p.date) <= ref);
-  purchases.sort((a, b) => _jalaliKey(a.date_jalali || a.date) - _jalaliKey(b.date_jalali || b.date) || Number(a.id) - Number(b.id));
-  for (const purchase of purchases) {
-    for (const item of purchase.items || []) {
-      if (!item.type_id || !(Number(item.unit_price) > 0)) continue;
-      costs.set(String(item.type_id), Number(item.unit_price));
-      if (_jalaliKey(purchase.date_jalali || purchase.date) < currentStart) {
-        previousCosts.set(String(item.type_id), Number(item.unit_price));
-      }
-    }
-  }
   const month = () => ({ sales: 0, cost: 0, priced: 0, missing: 0, services: 0, pricedSales: 0 });
   const current = month(), previous = month();
   const invoicePackages = new Set((_db.invoices || []).flatMap(inv => (inv.package_ids || []).map(String)));
@@ -9743,12 +9718,11 @@ function _managerDeckSales(ref, previousStart, currentStart, currency) {
     const key = _jalaliKey(date);
     return key < previousStart || key > ref ? null : key < currentStart ? previous : current;
   };
-  const averageBook = _averageCostBook();
+  const book = _costBook(); // بهای روز هر فروش، مثل بقیه گزارش‌ها
   function add(row, item, net, quantity, source = item) {
     const id = String(item.type_id);
     const type = types.get(id);
-    const price = averageBook ? averageBook.saleCost({ ...source, type_id: item.type_id })?.price
-      : (row === previous ? previousCosts : costs).get(id) || Number(type?.buy_price);
+    const price = book.saleCost({ ...source, type_id: item.type_id })?.price;
     if (price > 0) {
       row.priced++;
       row.cost += quantity * price;
@@ -9974,7 +9948,7 @@ function _computeManagerCommandDeck(refJalali = _formatJalali(..._todayJalali())
   const profit = card('margin', 'حاشیه فروش واقعی', monthly,
     margin === null ? 'incomplete' : margin < 0 || drop > 3 ? 'danger' : drop >= 1 ? 'warn' : 'ok', margin,
     margin === null ? (current.sales ? 'قیمت خرید کالاهای فروخته‌شده را ثبت کن.' : 'برای این ماه هنوز فروشی ثبت نشده است.')
-      : 'پس از تخفیف و با ' + _costMethodLabel() + (target != null ? ' · هدف ' + pct(target) : '') +
+      : 'پس از تخفیف و با ' + _costMethodLabel() + ' تا روز فروش' + (target != null ? ' · هدف ' + pct(target) : '') +
         (previous.margin != null ? ' · ماه قبل ' + pct(previous.margin) : '') +
         (current.missing ? ' · ' + fa(current.missing) + ' قلم بدون قیمت خرید' : ''),
     { current, previous, target, drop });

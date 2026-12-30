@@ -163,8 +163,13 @@ test('last purchase: both reports take the price of the sale day, and a return g
   const expected = [(900 - 500) + (1200 - 750) - (180 - 100), 110];
   assert.deepEqual(plain(run('rpProfit()')).sections[0].groups.map(g => g.amount), expected);
   assert.deepEqual(plain(run('insights()')).profitable.map(r => r.profit), expected);
+  // صندوق این ماه و اتاق فرمان هم همین قاعده را دارند؛ خرید بعد از فروش سود گذشته را عوض نمی‌کند.
+  const others = () => { const deck = run("_managerDeckSales(_jalaliKey('1405/10/10'), _jalaliKey('1405/09/01'), _jalaliKey('1405/10/01'), 'تومان')");
+    return [run("_computeDailyRegisterReport('month')").grossProfit, deck.previous.cost, deck.current.cost]; };
+  assert.deepEqual(others(), [450 - 80 + 110, 500, 750 - 100 + 90]);
   run("_db.purchases.push({ id: 3, date_jalali: '1405/10/09', items: [{ type_id: 1, qty: 1, unit_price: 9999 }] })");
   assert.deepEqual(plain(run('insights()')).profitable.map(r => r.profit), expected, 'a purchase after the sale never rewrites its profit');
+  assert.deepEqual(others(), [450 - 80 + 110, 500, 750 - 100 + 90]);
   run('_db.purchases.pop()');
   assert.deepEqual([...run('_stockCostPrices()')].map(([id, row]) => [id, row.price]), [['1', 250], ['2', 90]]);
 });

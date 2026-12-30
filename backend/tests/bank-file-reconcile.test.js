@@ -128,6 +128,41 @@ test('records outside the file period are not called missing; other accounts onl
   assert.equal(result.matched.length, 0);
 });
 
+test('a lump terminal settlement equals all receipts of a day, or of a closed weekend', () => {
+  const ctx = load();
+  const pay = (id, date, amount, card = true) => ({ ...book(ctx, 'income-' + id, date, amount), kind: 'income', card });
+  const lump = (date, rial) => bankRows(ctx, [[date, 'تسویه پایانه', rial, '', '', '']]);
+  const records = [pay(1, '1405/10/04', 300000), pay(2, '1405/10/04', 450000), pay(3, '1405/10/04', 900000, false), pay(4, '1405/10/03', 250000)];
+  const members = result => plain(result.matched.map(item => [item.by, item.lag, item.book.members.map(row => row.id)]));
+  // کارت‌به‌کارتِ همان روز جزو تسویه دستگاه نیست.
+  const day = ctx._bankRecMatch(lump('1405/10/05', '7,500,000'), records);
+  assert.deepEqual(members(day), [['bulk', 1, ['income-1', 'income-2']]]);
+  assert.equal(day.diff, 0);
+  assert.deepEqual(members(ctx._bankRecMatch(lump('1405/10/05', '10,000,000'), records)), [['bulk', 1, ['income-4', 'income-1', 'income-2']]]);
+  assert.deepEqual(members(ctx._bankRecMatch(lump('1405/10/04', '16,500,000'), records)), [['bulk', 0, ['income-1', 'income-2', 'income-3']]]);
+  // جمع اتفاقیِ چند تا از دریافت‌ها، تاریخ بعد از واریز، و خارج از فاصله مجاز پذیرفته نیست.
+  for (const [date, rial] of [['1405/10/05', '12,000,000'], ['1405/10/03', '7,500,000'], ['1405/10/08', '7,500,000']]) {
+    assert.equal(ctx._bankRecMatch(lump(date, rial), records).matched.length, 0, date + rial);
+  }
+  const apart = ctx._bankRecMatch(lump('1405/10/05', '7,500,000'), records, { rejected: new Set(['0|' + day.matched[0].book.id]) });
+  assert.equal(apart.matched.length, 0);
+  assert.equal(apart.openBank.length, 1);
+  // ردیفی که تک‌به‌تک جفت شده، دوباره در جمع نمی‌آید.
+  const both = ctx._bankRecMatch(bankRows(ctx, [['1405/10/04', '', '3,000,000', '', '', ''], ['1405/10/05', '', '7,500,000', '', '', '']]), records);
+  assert.deepEqual(plain(both.matched.map(item => item.by)), ['date']);
+  assert.equal(both.openBank.length, 1);
+});
+
+test('a lump deposit whose sales sit on the terminal account is reported as a missing transfer', () => {
+  const ctx = load();
+  const rows = bankRows(ctx, [['1405/10/05', 'تسویه', '7,500,000', '', '', '']]);
+  const others = [300000, 450000].map((amount, i) => ({ ...book(ctx, 'income-' + i, '1405/10/04', amount), kind: 'income', terminal: '2' }));
+  const result = ctx._bankRecMatch(rows, [], { others });
+  assert.equal(result.matched.length, 0);
+  assert.equal(result.openBank[0].bulk.members.length, 2);
+  assert.equal(ctx._bankRecMatch(rows, [], { others: others.map(row => ({ ...row, terminal: null })) }).openBank[0].bulk, null);
+});
+
 test('common Iranian bank and terminal headers are recognised', () => {
   const ctx = load();
   const named = head => Object.fromEntries(Object.entries(plain(ctx._bankRecColumns(head))).filter(([, at]) => at >= 0).map(([field, at]) => [field, head[at]]));

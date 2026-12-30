@@ -92,6 +92,12 @@ test('bulk imports become one line, unchanged rows none, and old lines are prune
   audit.recordFinanceChanges(db, 'w', { id: 'u' }, { account_transfers: transfers(40) }, { account_transfers: transfers(40, 11) });
   const edits = audit.listFinanceAudit(db, 'w', { limit: 200 }).items;
   assert.deepEqual([edits.length, edits[0].before, edits[0].after], [41, { amount: 10 }, { amount: 11 }]);
+  // تاریخچه یک سند: فقط همان نوع و همان شناسه، و ورودی نامعتبر چیزی نشان نمی‌دهد
+  const ofDoc = docs => audit.listFinanceAudit(db, 'w', { docs }).items.map(row => row.doc_type + ':' + row.doc_id);
+  assert.deepEqual(ofDoc('account_transfers:7'), ['account_transfers:7']);
+  assert.deepEqual(ofDoc('account_transfers:7,account_transfers:8').sort(), ['account_transfers:7', 'account_transfers:8']);
+  for (const bad of ['payments:7', 'account_transfers:', "account_transfers:7' OR 1=1", 'x:7', 'account_transfers']) assert.deepEqual(ofDoc(bad), [], bad);
+  assert.match(db.prepare("EXPLAIN QUERY PLAN SELECT * FROM workspace_finance_audit WHERE storage_key='w' AND ((doc_type='payments' AND doc_id='1') OR (doc_type='invoices' AND doc_id='2')) ORDER BY id DESC LIMIT 51").all().map(row => row.detail).join(), /idx_workspace_finance_audit/);
   // سقف ردیف‌ها
   const put = db.prepare("INSERT INTO workspace_finance_audit (storage_key,at,action,doc_type) VALUES (?,1,'create','payments')");
   db.transaction(() => { put.run('other'); for (let i = 0; i < audit.MAX_ROWS_PER_WORKSPACE; i++) put.run('w'); })();
@@ -178,6 +184,21 @@ test('what the server refused goes back on this device and the person is told wh
   assert.equal(context._financeLockDate(), '');
   context._applyFinanceLockAnswer({ success: true }); // سرور قدیمی
   assert.equal(alerts.length, 1);
+});
+
+test('each document form has its own history line, for the owner only', () => {
+  const line = (team, ...docs) => {
+    const { context } = client({ db: {}, team });
+    Object.assign(context, { _sbUser: { id: 'u' }, _invoiceText: value => value });
+    return context._financeDocHistoryHtml(...docs);
+  };
+  assert.match(line(null, ['invoices', 'a-1'], ['invoice_returns', 'r-1']), /data-docs="invoices:a-1,invoice_returns:r-1"[^>]*ontoggle="_faDocLogOpen\(this\)"/);
+  assert.equal(line({ ownerUserId: 'x' }, ['payments', 1]), '');
+  assert.equal(line(null, ['payments', null]), '');
+  assert.equal(line(null, ['payments', '1" onclick="x']), '');
+  for (const [file, docs] of [['app-finance.js', ['payments', 'packages']], ['app-suppliers.js', ['purchases', 'expenses']], ['app-extra.js', ['expenses']], ['app.js', ['invoices']]]) {
+    for (const type of docs) assert.match(read(file), new RegExp(`_financeDocHistoryHtml(?:\\?\\.)?\\(\\['${type}'`), file + type);
+  }
 });
 
 test('the report and lock tool are offered to the owner only, and direct writers are guarded too', () => {

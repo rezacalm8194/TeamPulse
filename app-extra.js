@@ -972,6 +972,23 @@ function _faLogRowHtml(row) {
   </article>`;
 }
 
+// تاریخچه یک سند داخل فرم خودش؛ هر بار باز شدن دوباره خوانده می‌شود تا تغییر تازه همکار هم بیاید.
+async function _faDocLogOpen(box) {
+  if (!box?.open) return;
+  const list = box.querySelector('.fa-doc-log-list');
+  const run = box._faRun = (box._faRun || 0) + 1;
+  list.innerHTML = '<p class="tp-field-hint">در حال خواندن…</p>';
+  let page = null;
+  try {
+    const response = await _apiFetch(_faLogUrl('/finance-audit') + '&docs=' + encodeURIComponent(box.dataset.docs));
+    if (response.ok) page = await response.json();
+  } catch (e) { /* پیام پایین */ }
+  if (!list.isConnected || box._faRun !== run) return;
+  list.innerHTML = !page ? '<p class="tp-field-hint">تاریخچه خوانده نشد؛ اینترنت لازم دارد. ببند و دوباره باز کن.</p>'
+    : !page.items.length ? '<p class="tp-field-hint">برای این سند تغییری ثبت نشده است. سندهای پیش از اضافه شدن تاریخچه یا ورود گروهی از اکسل، ردیف «ثبت» جدا ندارند.</p>'
+      : page.items.map(_faLogRowHtml).join('') + (page.next_cursor ? '<p class="tp-field-hint">۵۰ تغییر آخر نشان داده شده است.</p>' : '');
+}
+
 // بازه بر اساس زمان انجام تغییر است، نه تاریخ خود سند.
 function _faLogRange() {
   const start = jalali => { const parts = parseJalali(jalali); if (!parts) return 0; const [y, m, d] = jalaliToGregorian(...parts); return new Date(y, m - 1, d).getTime(); };
@@ -2316,6 +2333,22 @@ function _bankRecPairs(bank, book, days, allowed) {
   return pairs;
 }
 
+// واریز یکجای کارت‌خوان: همه دریافت‌های یک روز، یا چند روز پشت هم (تعطیلی)، که جمعشان دقیقاً همین واریز است.
+// ترکیب دلخواه امتحان نمی‌شود، چون بین ده‌ها مبلغ تقریباً همیشه یک جمع اتفاقی پیدا می‌شود.
+function _bankRecBulk(row, records, days, ok = () => true) {
+  if (!(row.amount > 0)) return null;
+  const near = records.filter(r => r.amount > 0 && r.day <= row.day && row.day - r.day <= days);
+  for (const pool of [near.filter(r => r.card), near]) {
+    for (let span = 0; span <= days; span++) for (let last = row.day; last - span >= row.day - days; last--) {
+      const members = pool.filter(r => r.day <= last && r.day >= last - span);
+      if (members.length < 2 || Math.round(members.reduce((sum, r) => sum + r.amount, 0) * 100) !== Math.round(row.amount * 100)) continue;
+      const bulk = { id: 'bulk-' + members.map(r => r.id).join(','), members, date: members[0].date, day: members.at(-1).day };
+      if (ok(bulk)) return bulk;
+    }
+  }
+  return null;
+}
+
 // bank: خروجی _bankRecRows · book: ردیف‌های همان حساب {id, day, amount با علامت، refs}
 // others: ثبت‌های حساب‌های دیگر یا بی‌حساب؛ فقط برای هشدار «جای دیگری ثبت شده».
 function _bankRecMatch(bank, book, { days = 2, rejected = new Set(), others = [] } = {}) {
@@ -2350,17 +2383,29 @@ function _bankRecMatch(bank, book, { days = 2, rejected = new Set(), others = []
     }
     for (const [a, b] of _bankRecPairs(left.filter(r => !doneBank.has(r)), right.filter(r => !doneBook.has(r)), days, allowed)) pair(a, b, 'date');
   }
+  const incomes = known.filter(r => r.kind === 'income').sort(byDay);
+  for (const a of rows.filter(r => !doneBank.has(r)).sort(byDay)) {
+    const bulk = _bankRecBulk(a, incomes.filter(r => !doneBook.has(r)), days, b => allowed(a, b));
+    if (bulk) { pair(a, bulk, 'bulk'); bulk.members.forEach(r => doneBook.add(r)); }
+  }
   const from = rows.reduce((min, r) => Math.min(min, r.day), Infinity), to = rows.reduce((max, r) => Math.max(max, r.day), -Infinity);
   const near = (groups, row) => (groups.get(row.amount) || []).filter(other => Math.abs(other.day - row.day) <= days).length;
   const closest = (list, row) => list.sort((a, b) => Math.abs(a.day - row.day) - Math.abs(b.day - row.day))[0] || null;
   const openBank = rows.filter(r => !doneBank.has(r)).sort(byDay);
   const openBook = known.filter(r => !doneBook.has(r) && r.day >= from && r.day <= to).sort(byDay);
   const otherGroups = group(others.filter(row => row.day != null && row.amount)), taken = new Set();
+  const terminals = new Set(others.map(row => row.terminal).filter(Boolean));
   for (const row of openBank) {
     const twins = { bank: near(bankGroups, row), book: near(bookGroups, row) };
     row.twins = twins.bank > 1 && twins.book ? twins : null;
     row.elsewhere = closest((otherGroups.get(row.amount) || []).filter(other => !taken.has(other) && Math.abs(other.day - row.day) <= days), row);
     if (row.elsewhere) taken.add(row.elsewhere);
+    // همین واریز، جمع دریافت‌های ثبت‌شده روی یک حساب کارت‌خوان است: انتقالِ ثبت‌نشده، نه دریافت تازه.
+    row.bulk = null;
+    if (!row.elsewhere) for (const id of terminals) {
+      row.bulk = _bankRecBulk(row, others.filter(r => r.terminal === id && r.day != null && !taken.has(r)).sort(byDay), days);
+      if (row.bulk) { row.bulk.members.forEach(r => taken.add(r)); break; }
+    }
   }
   for (const row of openBook) {
     const twins = { bank: near(bankGroups, row), book: near(bookGroups, row) };
@@ -2391,6 +2436,7 @@ function _bankRecBook(accountId) {
     if (e.source === 'staff_payment' && !salaries.has(String(e.staff_payment_id))) rows.push({ id: `salary-x${e.id}`, rawId: Number(e.id) || 0, kind: 'salary',
       kindLabel: 'حقوق و پرسنل', date: e.date_jalali || '', amount: Number(e.amount || 0), currency: main, accountId: e.account_id || '', party: '', description: e.description || '' });
   }
+  const terminals = new Set((_db.financial_accounts || []).filter(a => a.type === 'pos').map(a => String(a.id)));
   const own = [], others = [];
   let foreign = 0;
   for (const row of rows) {
@@ -2402,6 +2448,8 @@ function _bankRecBook(accountId) {
     const text = row.kind === 'income' ? payments.get(String(row.rawId))?.note : [source?.tracking, row.description].filter(Boolean).join(' · ');
     (mine ? own : others).push({ id: row.id, rawId: row.rawId, kind: row.kind, kindLabel: row.kindLabel, date: _financeImportDate(row.date),
       day: _bankRecDay(row.date), amount: signed, party: row.party || '', desc: row.description || '', account: row.account || '',
+      card: row.kind === 'income' && /کارت.?خوان|پوز|\bpos\b/i.test(payments.get(String(row.rawId))?.method || ''),
+      terminal: !mine && row.kind === 'income' && terminals.has(String(row.accountId)) ? String(row.accountId) : null,
       refs: _bankRecRefs(text, signed), pending: !!(source?.cheque && Number(source.cheque.status) !== 1),
       supplier: source?.source === 'supplier_payment' ? source.supplier_id : null });
   }
@@ -2543,6 +2591,7 @@ function _bankRecCompute() {
 
 const _bankRecSign = amount => (amount < 0 ? '−' : '+') + fmt(Math.abs(amount));
 const _bankRecShowDate = date => DateService.disp(date) || date || '—';
+const _bankRecBulkDates = bulk => [...new Set([bulk.members[0], bulk.members.at(-1)].map(r => _bankRecShowDate(r.date)))].join(' تا ');
 
 function _bankRecNote(row, side) {
   if (side === 'bank') {
@@ -2550,6 +2599,7 @@ function _bankRecNote(row, side) {
       const where = row.elsewhere.account && row.elsewhere.account !== '—' ? `در حساب «${row.elsewhere.account}»` : 'بدون حساب مالی';
       return `⚠️ همین مبلغ (${row.elsewhere.party || row.elsewhere.kindLabel}، ${_bankRecShowDate(row.elsewhere.date)}) ${where} ثبت شده. اگر همان است، دوباره ثبت نکن؛ حسابش را اصلاح کن.`;
     }
+    if (row.bulk) return `این مبلغ جمع ${fa(row.bulk.members.length)} دریافت حساب «${row.bulk.members[0].account}» در ${_bankRecBulkDates(row.bulk)} است؛ تسویه کارت‌خوان را «ثبت انتقال» بزن، نه دریافت.`;
     return row.twins ? `این مبلغ در این روزها ${fa(row.twins.bank)} بار در بانک آمده و ${fa(row.twins.book)} بار در تیم‌پالس ثبت شده.` : '';
   }
   if (row.pending) return '🧾 چک هنوز پاس نشده؛ طبیعی است که در بانک نباشد.';
@@ -2563,29 +2613,30 @@ function _bankRecNote(row, side) {
 function _bankRecRowHtml(tab, item) {
   const row = tab === 'matched' ? item.bank : item;
   const button = (label, action, key, primary) => `<button type="button" class="btn ${primary ? 'btn-primary' : 'btn-ghost'} btn-sm" data-rec="${action}" data-key="${escapeHtml(String(key))}">${label}</button>`;
-  const who = book => [book.kindLabel, book.party].filter(Boolean).join(' · ');
+  const who = book => (book.members ? `جمع ${fa(book.members.length)} دریافت` : [book.kindLabel, book.party].filter(Boolean).join(' · '));
   const title = tab === 'book' ? who(row) : row.desc || (row.amount > 0 ? 'واریز' : 'برداشت');
   const meta = tab === 'book' ? [_bankRecShowDate(row.date), row.desc]
     : [_bankRecShowDate(row.date), row.ref && `پیگیری ${row.ref}`, `ردیف ${fa(row.line)} فایل`];
-  let note, actions = '';
+  let note, actions = '', members = '';
   if (tab === 'matched') {
     const { book, lag, by } = item;
-    note = `↔ ${who(book)} · ${_bankRecShowDate(book.date)}${lag ? ` · ${fa(Math.abs(lag))} روز ${lag > 0 ? 'دیرتر' : 'زودتر'} در بانک` : ''}${by === 'ref' ? ' · با شماره پیگیری' : ''}`;
+    if (book.members) members = `<details class="bank-rec-members"><summary>ریز دریافت‌ها</summary>${book.members.map(r => `<div><span>${escapeHtml(r.party)} · <bdi>${escapeHtml(_bankRecShowDate(r.date))}</bdi></span><bdi>${fmt(r.amount)}</bdi></div>`).join('')}</details>`;
+    note = `↔ ${who(book)} · ${book.members ? _bankRecBulkDates(book) : _bankRecShowDate(book.date)}${lag ? ` · ${fa(Math.abs(lag))} روز ${lag > 0 ? 'دیرتر' : 'زودتر'} در بانک` : ''}${by === 'ref' ? ' · با شماره پیگیری' : ''}`;
     actions = button('جدا کن', 'split', row.index + '|' + book.id);
   } else {
     note = _bankRecNote(row, tab);
     if (tab === 'book') {
       if (['income', 'expense'].includes(row.kind)) actions = button('باز کردن', 'open', row.id);
     } else {
-      const fresh = !row.elsewhere;
-      if (!fresh && ['income', 'expense'].includes(row.elsewhere.kind)) actions += button('اصلاح همان ثبت', 'open', row.elsewhere.id, true);
+      const fresh = !row.elsewhere && !row.bulk;
+      if (row.elsewhere && ['income', 'expense'].includes(row.elsewhere.kind)) actions += button('اصلاح همان ثبت', 'open', row.elsewhere.id, true);
       if (row.amount > 0) actions += button('💰 ثبت دریافت', 'receipt', row.index, fresh);
       else actions += button(/کارمزد|آبونمان/.test(_financeImportText(row.desc)) ? '🧾 ثبت کارمزد' : '🧾 ثبت هزینه', 'expense', row.index, fresh);
-      if ((_db.financial_accounts || []).length > 1) actions += button('🔄 ثبت انتقال', 'transfer', row.index);
+      if ((_db.financial_accounts || []).length > 1) actions += button('🔄 ثبت انتقال', 'transfer', row.index, !!row.bulk);
     }
   }
   return `<li class="bank-rec-row"><div class="bank-rec-main"><b>${escapeHtml(title)}</b><small>${meta.filter(Boolean).map(text => `<bdi>${escapeHtml(text)}</bdi>`).join(' · ')}</small>
-    ${note ? `<small class="bank-rec-note">${escapeHtml(note)}</small>` : ''}</div>
+    ${note ? `<small class="bank-rec-note">${escapeHtml(note)}</small>` : ''}${members}</div>
     <strong class="${row.amount < 0 ? 'is-out' : 'is-in'}"><bdi dir="ltr">${_bankRecSign(row.amount)}</bdi></strong>${actions ? `<div class="bank-rec-actions">${actions}</div>` : ''}</li>`;
 }
 
@@ -2718,7 +2769,7 @@ async function _bankRecClick(event) {
   } else if (rec === 'transfer') {
     // تسویه کارت‌خوان یا جابه‌جایی بین حساب‌های خودمان درآمد و هزینه نیست.
     const others = _db.financial_accounts.filter(a => String(a.id) !== String(acc.id));
-    const other = (row.amount > 0 && others.find(a => a.type === 'pos')) || others[0];
+    const other = (row.bulk && others.find(a => String(a.id) === row.bulk.members[0].terminal)) || (row.amount > 0 && others.find(a => a.type === 'pos')) || others[0];
     openAccountTransfer(row.amount > 0 ? other.id : acc.id);
     const fill = (id, value) => { const field = document.getElementById(id); if (field) field.value = String(value); };
     fill('tr-to', row.amount > 0 ? acc.id : other.id);
@@ -2743,7 +2794,8 @@ function _bankRecSheets() {
   const book = [['تاریخ', 'نوع', 'طرف حساب', 'شرح', 'مبلغ', 'نکته'],
     ...r.openBook.map(row => [_bankRecShowDate(row.date), row.kindLabel, row.party, row.desc, row.amount, _bankRecNote(row, 'book')])];
   const matched = [['تاریخ بانک', 'شرح بانک', 'شماره پیگیری', 'مبلغ', 'تاریخ تیم‌پالس', 'نوع', 'طرف حساب'],
-    ...r.matched.map(({ bank: a, book: b }) => [_bankRecShowDate(a.date), a.desc, a.ref, a.amount, _bankRecShowDate(b.date), b.kindLabel, b.party])];
+    ...r.matched.map(({ bank: a, book: b }) => [_bankRecShowDate(a.date), a.desc, a.ref, a.amount, b.members ? _bankRecBulkDates(b) : _bankRecShowDate(b.date),
+      b.members ? `جمع ${fa(b.members.length)} دریافت` : b.kindLabel, b.members ? b.members.map(r => `${r.party}: ${fmt(r.amount)}`).join('، ') : b.party])];
   return { account, period, summary, bank, book, matched };
 }
 function _bankRecHasResult() {
@@ -3876,7 +3928,7 @@ function openExpenseForm(id=null, preset=null) {
   const expense = id==null ? (preset || {}) : (_db.expenses||[]).find(e=>String(e.id)===String(id)) || {};
   window._editingExpenseId = id;
   window._pendingExpenseReceipts = _cloneData(id==null ? [] : (expense.receipts||[]));
-  openModal(id==null?'➕ ثبت هزینه جدید':'✏️ ویرایش هزینه',_expenseFormHtml(expense, id==null),[
+  openModal(id==null?'➕ ثبت هزینه جدید':'✏️ ویرایش هزینه',_expenseFormHtml(expense, id==null)+(id==null?'':window._financeDocHistoryHtml?.(['expenses',id])||''),[
     {label:'ذخیره هزینه',cls:'btn-primary',action:'saveExpense()'},
     {label:'انصراف',cls:'btn-ghost',action:'closeModal()'}
   ]);

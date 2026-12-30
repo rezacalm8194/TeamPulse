@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp54ce75ac4a';
+const TP_ASSET_V = 'tp6f1ea80f50';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp3eca0ae1f8','app-allocations.js':'tp306eeb2287','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tpdfbcdbf31d','app-finance.js':'tpb2d56aa357','app-guide.js':'tp46a924ff4a','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp568e283e28','app-suppliers.js':'tp1615a15c09','app-todos.js':'tp3f2542ea1f','app.css':'tp48e4c520c5','i18n-en.js':'tp91e7922e1c','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp3eca0ae1f8','app-allocations.js':'tp306eeb2287','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp92b2287f45','app-finance.js':'tpf7b431ef02','app-guide.js':'tpf3728eb695','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp568e283e28','app-suppliers.js':'tp65de12b0b7','app-todos.js':'tp3f2542ea1f','app.css':'tpce2b9a7aad','i18n-en.js':'tpf3630d7823','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -40,7 +40,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
 [
   'renderDashboard', 'renderFinancialTransactions', 'renderExpenses', 'openBudgetManager', 'toggleTopEarners', 'showMoreDashboardDebtors', 'showMoreFinancialTransactions',
   'openDashboardStaffAccount', 'openDashboardCustomerAccount', 'openCashForecast', 'openBudgetForm',
-  'saveFinancialBudget', 'deleteFinancialBudget', 'openFinancialAccounts', 'openFiscalYearClosing', 'openFinanceAuditLog', 'openFinanceLockForm',
+  'saveFinancialBudget', 'deleteFinancialBudget', 'openFinancialAccounts', 'openFiscalYearClosing', 'openFinanceAuditLog', 'openFinanceLockForm', '_faDocLogOpen',
   'openExpenseManager', 'openFinanceImportModal', 'openExpenseForm', 'openProfitLossReport', 'openAccountReconcile', 'openAccountTransfer',
   'changeDashboardTrendRange', 'selectDashboardTrendMonth', 'openDashboardCommitments',
   'renderReports', '_rpRepaint', 'runDashboardAlertAction', 'openDashboardAllAlerts', 'openBulkFollowup',
@@ -14821,6 +14821,12 @@ function _setFinanceLockDate(date) {
 }
 // تاریخ قفل از سرور با رقم لاتین می‌آید.
 function _financeLockDay(date = _financeLockDate()) { return _faDigits(DateService.disp(date) || date || ''); }
+// خط بازشوی ته فرم یک سند. همان‌جا باز می‌شود تا نوشته‌های ذخیره‌نشده فرم از دست نرود؛ فقط صاحب حساب می‌بیند.
+function _financeDocHistoryHtml(...docs) {
+  const list = docs.filter(([type, id]) => type && /^[\w-]{1,100}$/.test(String(id ?? ''))).map(([type, id]) => type + ':' + id);
+  if (!list.length || !_sbUser?.id || _teamAccessSession()) return '';
+  return `<details class="fa-doc-log" data-docs="${list.join(',')}" ontoggle="_faDocLogOpen(this)"><summary>🕘 ${_invoiceText('تاریخچه این سند', 'History of this document')}</summary><div class="fa-doc-log-list" aria-live="polite"></div></details>`;
+}
 function _financeLockMessage() {
   const until = `اسناد مالی تا ${_financeLockDay()} قفل است و ثبت، ویرایش یا حذف آن‌ها ممکن نیست.`;
   return until + (_teamAccessSession() ? ' تاریخ بعد از آن را انتخاب کن یا به مدیر بگو قفل را باز کند.'
@@ -16194,6 +16200,15 @@ function _accountOverdueStudentIds() {
 function _customerOwes(s) {
   return s.balance > 0 || (s.fxBooks || []).some(book => Number(book.balance) > 0);
 }
+// چقدر بیشتر از سقف اعتبارش نسیه دارد؛ بدون سقف یا بدون دسترسی به مبلغ‌ها صفر.
+function _creditOverAmount(s) {
+  if (s.credit_limit == null || !_teamCanSeeFinanceAmounts()) return 0;
+  return _creditLimitState(s.id)?.over || 0;
+}
+function creditOverBadgeHtml(s) {
+  const over = _creditOverAmount(s);
+  return over > 0 ? ` <span class="stu-level is-over-limit">⛔ ${escapeHtml(_moneyLabel(over, _mainCurrency()))} ${_invoiceText('بیشتر از سقف', 'over limit')}</span>` : '';
+}
 function filterAccountStudents(students, search) {
   let filtered = search
     ? students.filter(s => _tpStudentSearchMatches(s, search))
@@ -16212,6 +16227,11 @@ function filterAccountStudents(students, search) {
     const overdueIds = _accountOverdueStudentIds();
     filtered = filtered.filter(s => s.balance > 0 && overdueIds.has(String(s.id)));
   }
+  else if (stuChip === 'overlimit') {
+    // بدون مرتب‌سازی دستی، کسی که بیشتر از سقف رد شده اول می‌آید.
+    const over = new Map(filtered.filter(s => s.credit_limit != null).map(s => [s.id, _creditOverAmount(s)]));
+    filtered = filtered.filter(s => over.get(s.id) > 0).sort((a, b) => over.get(b.id) - over.get(a.id));
+  }
   else if (stuChip === 'paid') filtered = filtered.filter(s => !_customerOwes(s) && !s.archived);
   else if (stuChip === 'groups') filtered = filtered.filter(s => !!s.family_id);
   else if (stuChip && stuChip !== 'all') {
@@ -16224,7 +16244,7 @@ function _studentActiveAdvancedFilters() {
   const t = _invoiceText;
   const hasLevelData = window._customerLevelData && _teamCanSeeFinanceAmounts();
   return [
-    stuChip && !['all', 'debt', 'overdue', 'paid', 'groups'].includes(stuChip) ? stuChip : '',
+    stuChip && !['all', 'debt', 'overdue', 'overlimit', 'paid', 'groups'].includes(stuChip) ? stuChip : '',
     stuCatFilter,
     hasLevelData && stuLevelFilter ? _customerLevelLabel(stuLevelFilter) : '',
     hasLevelData && stuQuietDays ? t(`${fa(stuQuietDays)} روز بی‌ارتباط`, `No contact ${stuQuietDays}+ days`) : '',
@@ -16233,7 +16253,7 @@ function _studentActiveAdvancedFilters() {
 // Says how many people are shown and why, with the way back next to it.
 function studentFilterSummaryHtml(students, filtered, advanced = _studentActiveAdvancedFilters()) {
   const t = _invoiceText;
-  const status = { debt: t('بدهکار', 'In debt'), overdue: t('عقب‌افتاده', 'Overdue'), paid: t('تسویه', 'Settled'), groups: t('گروه‌ها و پروژه‌ها', 'Groups & projects') };
+  const status = { debt: t('بدهکار', 'In debt'), overdue: t('عقب‌افتاده', 'Overdue'), overlimit: t('از سقف اعتبار رد شده', 'Over credit limit'), paid: t('تسویه', 'Settled'), groups: t('گروه‌ها و پروژه‌ها', 'Groups & projects') };
   const active = [Object.hasOwn(status, stuChip) ? status[stuChip] : '', ...advanced].filter(Boolean);
   if (!active.length) return '';
   const followup = !isCustomerAccountTab() && filtered.length && _canCreateFollowups()
@@ -16256,6 +16276,7 @@ function studentAccountChipBarHtml(students, filtered = students, accountBalance
   const debtorCount = students.filter(_customerOwes).length;
   const overdueIds = _accountOverdueStudentIds();
   const overdueCount = students.filter(s => s.balance > 0 && overdueIds.has(String(s.id))).length;
+  const overLimitCount = students.filter(s => s.credit_limit != null && _creditOverAmount(s) > 0).length;
   const groupCount = students.filter(s => !!s.family_id).length;
   const openFollowups = accountBalanceView ? 0 : _myOpenCustomerFollowupsCount(students);
   const advancedFilters = studentLevelChipsHtml(students) + studentCategoryChipsHtml(students) + (topTypes.length ?
@@ -16269,6 +16290,7 @@ function studentAccountChipBarHtml(students, filtered = students, accountBalance
           <button class="chip ${unfiltered ? 'active' : ''}" onclick="clearStuFilters()">همه</button>
           <button class="chip ${stuChip==='debt'?'active':''}" onclick="setStuChip('debt')">🔴 بدهکار${debtorCount ? ` <span class="chip-count">${fa(debtorCount)}</span>` : ''}</button>
           ${overdueCount > 0 || stuChip === 'overdue' ? `<button class="chip ${stuChip==='overdue'?'active':''}" onclick="setStuChip('overdue')">⏰ عقب‌افتاده <span class="chip-count">${fa(overdueCount)}</span></button>` : ''}
+          ${overLimitCount > 0 || stuChip === 'overlimit' ? `<button class="chip ${stuChip==='overlimit'?'active':''}" onclick="setStuChip('overlimit')">⛔ از سقف رد شده <span class="chip-count">${fa(overLimitCount)}</span></button>` : ''}
           <button class="chip ${stuChip==='paid'?'active':''}" onclick="setStuChip('paid')">🟢 تسویه</button>
           ${groupCount > 0 || stuChip === 'groups' ? `<button class="chip ${stuChip==='groups'?'active':''}" onclick="setStuChip('groups')">👥 گروه‌ها <span class="chip-count">${fa(groupCount)}</span></button>` : ''}
         </div>
@@ -16357,7 +16379,7 @@ function studentAccountNameCellHtml(s, i) {
   return `<div class="name-cell">
             ${avatar(s.name, i)}
             <div>
-              <div style="font-weight:500">${escapeHtml(s.name)} ${escapeHtml(s.lname)}${customerLevelBadgeHtml(s.id)}${s.archived ? ' <span class="tag" style="font-size:10px;opacity:.9">بایگانی‌شده</span>' : ''}</div>
+              <div style="font-weight:500">${escapeHtml(s.name)} ${escapeHtml(s.lname)}${customerLevelBadgeHtml(s.id)}${s.credit_limit == null ? '' : creditOverBadgeHtml(s)}${s.archived ? ' <span class="tag" style="font-size:10px;opacity:.9">بایگانی‌شده</span>' : ''}</div>
               ${studentAccountMetaHtml(s)}
               ${fam ? `<div class="name-cell-sub"><button type="button" class="family-badge is-clickable" onclick="_tpStopEvt(event);openFamilySummaryStatement(${fam.id})" title="صورتحساب تجمیعی پروژه‌ها">👥 ${escapeHtml(fam.name)}${fam.members?.length > 1 ? ` · ${fa(fam.members.length)}` : ''}</button></div>` : ''}
             </div>
@@ -16413,7 +16435,7 @@ function studentAccountMobileHtml(filtered, menuPrefix, financeReady = true, { a
           ${roleSelect ? _stuBulkRoleCheckHtml(s) : ''}
           ${avatar(s.name, i)}
           <div class="mstu-name-wrap">
-            <div class="mstu-name">${escapeHtml(s.name)} ${escapeHtml(s.lname)}${customerLevelBadgeHtml(s.id)}${s.archived ? ' <span class="tag" style="font-size:10px;opacity:.9">بایگانی‌شده</span>' : ''}</div>
+            <div class="mstu-name">${escapeHtml(s.name)} ${escapeHtml(s.lname)}${customerLevelBadgeHtml(s.id)}${s.credit_limit == null ? '' : creditOverBadgeHtml(s)}${s.archived ? ' <span class="tag" style="font-size:10px;opacity:.9">بایگانی‌شده</span>' : ''}</div>
             ${studentAccountMetaHtml(s)}
             ${accountBalanceView ? '' : customerFollowupSummary(s)}
             ${fam ? `<button type="button" class="mstu-family family-badge is-clickable" onclick="_tpStopEvt(event);openFamilySummaryStatement(${fam.id})">👥 ${escapeHtml(fam.name)}${fam.members?.length > 1 ? ` · ${fa(fam.members.length)} پروژه` : ''}</button>` : ''}
@@ -49457,6 +49479,7 @@ async function openInvoiceDetail(id) {
     ${invoice.internal_note ? `<p>${t('یادداشت داخلی', 'Internal note')} · ${escapeHtml(invoice.internal_note)}</p>` : ''}
     ${invoice.credit_override ? _creditOverrideHtml(invoice.credit_override) : ''}
     ${invoice.void_reason ? `<p>${t('دلیل ابطال', 'Void reason')} · ${escapeHtml(invoice.void_reason)}</p>` : ''}
+    ${invoice.status !== 'draft' && typeof _financeDocHistoryHtml === 'function' ? _financeDocHistoryHtml(['invoices', id], ...(invoice.returns || []).map(row => ['invoice_returns', row.id])) : ''}
     ${moreMenuHtml}
     <div id="invoice-void-controls" data-invoice="${id}"></div>`, actions, { fullPage: true });
 }

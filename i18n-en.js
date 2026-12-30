@@ -686,6 +686,7 @@
     'جست‌وجو در همین فهرست': 'Search this list', 'فیلتر مشتری': 'Client filter',
     'بستن سال مالی': 'Close fiscal year',
     'گزارش تغییرات مالی': 'Financial change log',
+    'تاریخچه این سند': 'History of this document',
     'چه کسی چه چیزی را عوض کرد': 'Who changed what',
     'قفل دوره مالی': 'Financial period lock',
     'دوره مالی قفل است': 'The financial period is locked',

@@ -43,6 +43,7 @@ function ensureFinanceAuditSchema(db) {
       after_json TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_workspace_finance_audit ON workspace_finance_audit(storage_key,id);
+    CREATE INDEX IF NOT EXISTS idx_workspace_finance_audit_doc ON workspace_finance_audit(storage_key,doc_type,doc_id,id);
     CREATE TABLE IF NOT EXISTS workspace_finance_lock (
       storage_key TEXT PRIMARY KEY,
       lock_date TEXT NOT NULL,
@@ -391,7 +392,7 @@ function finishInvoiceAction(db, storageKey, actor, before, data) {
   });
 }
 
-function listFinanceAudit(db, storageKey, { type = '', actor = '', from = 0, to = 0, cursor = 0, limit = 50 } = {}) {
+function listFinanceAudit(db, storageKey, { type = '', actor = '', from = 0, to = 0, cursor = 0, limit = 50, docs = '' } = {}) {
   ensureFinanceAuditSchema(db);
   const where = ['storage_key=?'], params = [storageKey];
   if (type) {
@@ -399,6 +400,13 @@ function listFinanceAudit(db, storageKey, { type = '', actor = '', from = 0, to 
     if (!types.length) return { items: [], next_cursor: null };
     where.push(`doc_type IN (${types.map(() => '?').join(',')})`);
     params.push(...types);
+  }
+  // تاریخچه یک سند: «payments:12» یا فاکتور همراه مرجوعی‌هایش، «invoices:a,invoice_returns:b».
+  if (docs) {
+    const pairs = String(docs).split(',').slice(0, 30).map(item => /^([a-z_]+):([\w-]{1,100})$/.exec(item)).filter(match => match && DOC_TYPES.includes(match[1]));
+    if (!pairs.length) return { items: [], next_cursor: null };
+    where.push(`(${pairs.map(() => '(doc_type=? AND doc_id=?)').join(' OR ')})`);
+    pairs.forEach(match => params.push(match[1], match[2]));
   }
   if (actor) { where.push('actor_id=?'); params.push(String(actor)); }
   if (Number(from) > 0) { where.push('at>=?'); params.push(Number(from)); }

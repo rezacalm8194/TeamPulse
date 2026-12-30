@@ -2944,6 +2944,7 @@ async function openSupplierPurchaseModal(supplierId, purchaseId, preset = null) 
         </label>
       </div>`}
     </div>
+    ${editing ? window._financeDocHistoryHtml?.(['purchases', purchaseId]) || '' : ''}
   `, [
     { label: 'ذخیره', cls: 'btn-primary', action: `saveSupplierPurchase(${editing ? Number(purchaseId) : 'null'})` },
     { label: '📤 ارسال سفارش', cls: 'btn-ghost btn-sm', action: 'openSupplierOrderShareModal()' },
@@ -3634,6 +3635,7 @@ async function openSupplierPaymentModal(supplierId, expenseId, chequeOnly = fals
         <input class="form-input" id="spay-note" value="${escapeHtml(expense?.note || expense?.description || prefill?.note || '')}">
       </div>
     </div>
+    ${editing ? window._financeDocHistoryHtml?.(['expenses', expenseId]) || '' : ''}
   `, [
     { label: 'ذخیره پرداخت', cls: 'btn-primary', action: `saveSupplierPayment(${editing ? Number(expenseId) : 'null'})` },
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },

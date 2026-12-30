@@ -85,6 +85,8 @@ test('real server: who did what, owner-only report, and the lock for sync, invoi
   assert.equal((await log()).items.length, 3);
   assert.deepEqual((await log('?type=expenses')).items.map(brief), [['فاطمه', 'delete', 'expenses', '2']]);
   assert.equal((await log('?actor=seller')).items.length, 2);
+  assert.deepEqual((await log('?docs=payments:1')).items.map(brief), [['هستی', 'update', 'payments', '1']]);
+  assert.equal((await call('seller', 'GET', '/finance-audit?docs=payments:1')).status, 403);
   assert.equal((await log(`?from=${Date.now() + 60000}`)).items.length, 0);
   assert.equal((await log(`?from=${Date.now() - 600000}&to=${Date.now() + 60000}`)).items.length, 3);
 

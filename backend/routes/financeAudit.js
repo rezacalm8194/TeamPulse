@@ -17,10 +17,11 @@ module.exports = function mountFinanceAudit(router, { db, auth, resolveWorkspace
     const workspace = ownerWorkspace(req, res);
     if (!workspace) return;
     try {
-      const { type, actor, from, to, cursor } = req.query;
+      const { type, actor, from, to, cursor, docs } = req.query;
       const one = value => (typeof value === 'string' ? value.slice(0, 100) : '');
-      const page = listFinanceAudit(db, workspace.storageKey, { type: one(type), actor: one(actor), from: one(from), to: one(to), cursor: one(cursor) });
-      res.json({ ...page, ...(one(cursor) ? {} : { actors: listFinanceActors(db, workspace.storageKey) }), lock: publicLock(readFinanceLock(db, workspace.storageKey)) });
+      const page = listFinanceAudit(db, workspace.storageKey, { type: one(type), actor: one(actor), from: one(from), to: one(to), cursor: one(cursor),
+        docs: typeof docs === 'string' ? docs.slice(0, 4000) : '' });
+      res.json({ ...page, ...(one(cursor) || docs ? {} : { actors: listFinanceActors(db, workspace.storageKey) }), lock: publicLock(readFinanceLock(db, workspace.storageKey)) });
     } catch (error) {
       logger.error('finance_audit_read_failed', { error });
       res.status(500).json({ error: 'finance_audit_failed' });
