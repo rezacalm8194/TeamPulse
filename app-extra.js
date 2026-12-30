@@ -4500,9 +4500,9 @@ function _expensesMainTabsHtml(debtCount = 0, actions = '') {
   const badge = debtCount > 0 ? ` (${fa(debtCount)})` : '';
   return `<div class="payments-toolbar account-tabs-toolbar tp-page-head-bar">
     <div class="payments-segmented" role="tablist" aria-label="هزینه و بدهی">
-      <button type="button" class="${active === 'expenses' ? 'active' : ''}" role="tab" aria-selected="${active === 'expenses'}" onclick="_setExpensesMainTab('expenses')">🧾 هزینه‌ها</button>
-      ${canDebts ? `<button type="button" class="${active === 'debts' ? 'active' : ''}" role="tab" aria-selected="${active === 'debts'}" onclick="_setExpensesMainTab('debts')">🏭 بدهی به تأمین‌کنندگان${badge}</button>` : ''}
-      ${canLoans ? `<button type="button" role="tab" class="${active === 'loans' ? 'active' : ''}" aria-selected="${active === 'loans'}" onclick="_setExpensesMainTab('loans')">🏦 وام‌ها و اقساط${count ? ' ('+fa(count)+')' : ''}</button>` : ''}
+      <button type="button" class="${active === 'expenses' ? 'active' : ''}" role="tab" aria-selected="${active === 'expenses'}" onclick="_setExpensesMainTab('expenses')"><span class="exp-tab-ic" aria-hidden="true">🧾 </span>هزینه‌ها</button>
+      ${canDebts ? `<button type="button" class="${active === 'debts' ? 'active' : ''}" role="tab" aria-selected="${active === 'debts'}" onclick="_setExpensesMainTab('debts')"><span class="exp-tab-ic" aria-hidden="true">🏭 </span>بدهی به تأمین‌کنندگان${badge}</button>` : ''}
+      ${canLoans ? `<button type="button" role="tab" class="${active === 'loans' ? 'active' : ''}" aria-selected="${active === 'loans'}" onclick="_setExpensesMainTab('loans')"><span class="exp-tab-ic" aria-hidden="true">🏦 </span>وام‌ها و اقساط${count ? ' ('+fa(count)+')' : ''}</button>` : ''}
     </div>
     ${actions}
   </div>`;

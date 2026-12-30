@@ -12850,3 +12850,47 @@ label.fin-lock-line { cursor: pointer; align-items: flex-start; }
     padding-block-end: 36px;
   }
 }
+
+/* ── بهینه‌سازی مینیمال بخش هزینه و بدهی روی موبایل ── */
+@media (max-width: 768px) {
+  .exp-tab-ic { display: none; }
+  .account-tabs-toolbar:has(.exp-topbar-actions) {
+    display: flex; flex-wrap: nowrap; align-items: center; gap: 6px;
+    margin-block-end: 8px;
+  }
+  .account-tabs-toolbar:has(.exp-topbar-actions) .payments-segmented {
+    flex: 1 1 auto; inline-size: auto; min-inline-size: 0;
+    display: flex; gap: 2px;
+  }
+  .account-tabs-toolbar:has(.exp-topbar-actions) .payments-segmented button {
+    flex: 1 1 auto; min-inline-size: 0; padding-inline: 6px;
+    font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .account-tabs-toolbar:has(.exp-topbar-actions) .exp-topbar-actions { flex: 0 0 auto; }
+  .account-tabs-toolbar:has(.exp-topbar-actions) .exp-topbar-more .row-menu-btn {
+    inline-size: 32px; block-size: 32px; font-size: 16px;
+  }
+  .exp-stats { gap: 5px; margin-block-end: 7px; }
+  .exp-stats .stat-card { padding-block: 5px; padding-inline: 8px; }
+  .exp-stats .stat-value { font-size: 14px; }
+  .exp-stats > .stat-card:nth-child(3):last-child {
+    grid-column: 1 / -1;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 2px 8px;
+  }
+  .exp-stats > .stat-card:nth-child(3):last-child .stat-sub { flex: 1 1 100%; }
+  .exp-filter-fold {
+    gap: 6px; margin-block-end: 7px; padding-block: 7px; padding-inline: 8px;
+  }
+  .exp-filter-fold .exp-period-chips {
+    flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-block-end: 2px;
+  }
+  .exp-filter-fold .exp-period-chips::-webkit-scrollbar { display: none; }
+  .exp-filter-fold .exp-period-chips .chip { flex-shrink: 0; }
+  .exp-filter-fold .exp-search-wrap { block-size: 36px; }
+  .exp-filter-fold .sales-mobile-filter-btn { min-block-size: 36px; }
+  .exp-hub-head { padding-block: 8px; padding-inline: 10px; }
+  .exp-hub-body { padding-block: 7px 0; }
+  .exp-hub-body .staff-pay-hub-tabs { margin-block-end: 6px; }
+  .exp-list-card, .exp-filter-card + .table-card { padding-block-end: 88px; }
+}
