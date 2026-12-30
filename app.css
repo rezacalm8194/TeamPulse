@@ -13019,3 +13019,106 @@ label.fin-lock-line { cursor: pointer; align-items: flex-start; }
   align-items: center; gap: 7px; font-size: 12px; color: var(--text2); cursor: pointer;
 }
 .sup-price-stale { color: var(--amber); font-weight: 600; }
+
+/* ── انبارگردانی حرفه‌ای (پیش‌نویس، شمارش کور، بارکد +۱، بررسی مغایرت) ── */
+.st-top-controls {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 6px; margin-block-end: 8px;
+}
+.st-filter-sel { min-inline-size: 0; font-size: 12px; }
+.st-mode-bar {
+  display: flex; flex-wrap: wrap; gap: 8px 14px;
+  padding-block: 6px; padding-inline: 10px; margin-block-end: 8px;
+  border-radius: 10px; background: var(--bg3); border: 1px solid var(--border);
+}
+.st-toggle-chk {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 12px; color: var(--text2); cursor: pointer;
+}
+.st-progress-bar-wrap { margin-block-end: 8px; }
+.st-progress-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  font-size: 11.5px; color: var(--text2); margin-block-end: 4px;
+}
+.st-clear-draft-btn { font-size: 11px; padding-block: 2px; padding-inline: 8px; color: var(--red); }
+.st-progress-track {
+  block-size: 6px; border-radius: 999px; background: var(--bg3); overflow: hidden;
+}
+.st-progress-track > span {
+  display: block; block-size: 100%; border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent), var(--green));
+  transition: inline-size .18s ease;
+}
+.st-status-chips {
+  display: flex; flex-wrap: nowrap; overflow-x: auto; gap: 5px;
+  margin-block-end: 8px; scrollbar-width: none;
+}
+.st-status-chips::-webkit-scrollbar { display: none; }
+.st-status-chips .chip { flex-shrink: 0; }
+.stocktake-wrap.is-blind .stocktake-name small,
+.stocktake-wrap.is-blind .stocktake-diff,
+.stocktake-wrap.is-blind .st-diff-chip { display: none !important; }
+.st-input-group { display: inline-flex; align-items: center; gap: 4px; }
+.st-add-btn {
+  min-inline-size: 32px; block-size: 34px; padding-inline: 0;
+  justify-content: center; font-weight: 700; font-size: 15px;
+  border: 1px solid var(--border2);
+}
+.stocktake-row.is-flash {
+  background: color-mix(in srgb, var(--green) 16%, var(--bg3));
+  transition: background .3s ease;
+}
+#st-voice-btn.is-listening {
+  background: var(--red); color: #fff; border-color: var(--red);
+}
+.st-rev-head {
+  display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; gap: 8px; margin-block-end: 10px;
+}
+.st-rev-export { display: inline-flex; gap: 6px; }
+.st-rev-kpis {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px; margin-block-end: 10px;
+}
+.st-rev-kpi {
+  padding-block: 8px; padding-inline: 10px; border-radius: 10px;
+  background: var(--bg3); border: 1px solid var(--border);
+  display: flex; flex-direction: column; gap: 3px;
+}
+.st-rev-kpi small { font-size: 10.5px; color: var(--text3); }
+.st-rev-kpi strong { font-size: 13px; }
+.st-rev-kpi.is-minus strong { color: var(--red); }
+.st-rev-kpi.is-plus strong { color: var(--green); }
+.st-rev-warn {
+  padding-block: 8px; padding-inline: 10px; margin-block-end: 10px;
+  border-radius: 9px; font-size: 12px; line-height: 1.6;
+  background: rgba(251, 191, 36, .14); border: 1px solid rgba(251, 191, 36, .45);
+  color: var(--amber);
+}
+.st-rev-list {
+  display: flex; flex-direction: column; gap: 6px;
+  max-block-size: 46dvh; overflow-y: auto; margin-block-end: 12px;
+}
+.st-rev-row {
+  display: flex; align-items: center; gap: 10px;
+  padding-block: 8px; padding-inline: 10px; border-radius: 10px;
+  background: var(--bg3); border: 1px solid var(--border); cursor: pointer;
+}
+.st-rev-row.is-suspicious { border-color: rgba(251, 191, 36, .55); }
+.st-rev-info { flex: 1 1 0; min-inline-size: 0; }
+.st-rev-sku { font-weight: 400; color: var(--text3); font-size: 11px; }
+.st-rev-meta {
+  display: flex; flex-wrap: wrap; gap: 4px 10px;
+  font-size: 11px; color: var(--text2); margin-block-start: 2px;
+}
+.st-rev-post { color: var(--accent2); font-weight: 600; }
+.st-rev-flag { color: var(--amber); font-weight: 700; }
+.st-rev-nums {
+  flex: 0 0 auto; display: flex; flex-direction: column;
+  align-items: flex-end; gap: 2px;
+}
+.st-rev-nums small { font-size: 11px; color: var(--text3); }
+.st-rev-actions { display: flex; justify-content: flex-end; }
+@media (max-width: 600px) {
+  .st-rev-kpis { grid-template-columns: 1fr; }
+}
