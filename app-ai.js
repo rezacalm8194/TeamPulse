@@ -2587,6 +2587,13 @@ async function _fillInvoiceFromPhoto(unit) {
   });
   const discountField = document.getElementById('invoice-discount');
   if (discountField) discountField.value = fmt(Math.round(invoice.discount / divisor));
+  if (invoice.paid > 0) {
+    const initialField = document.getElementById('invoice-initial');
+    if (initialField) initialField.value = fmt(Math.round(invoice.paid / divisor));
+    if (invoice.payment_method && typeof selectReceiptMethodChip === 'function') {
+      selectReceiptMethodChip('invoice', { 'چک': 'cheque', 'سایر': 'other' }[invoice.payment_method] || invoice.payment_method);
+    }
+  }
   _fillInvoicePhotoHead(invoice);
   // کاغذ مبناست: اگر مالیات ندارد، تیک فرم هم برداشته می‌شود.
   const taxBox = document.getElementById('invoice-tax');
@@ -3137,7 +3144,31 @@ async function openWeeklyFinanceBrief() {
   const clients = (_db.students || []).filter(s => !s.archived && _isClientStudent(s));
   const suppliers = (_db.students || []).filter(s => !s.archived && typeof _isSupplierStudent === 'function' && _isSupplierStudent(s))
     .map(s => ({ id: s.id, name: [s.name, s.lname].filter(Boolean).join(' ').trim() }));
-  const customerHistories = clients.map(s => _invoiceCustomerHistory(s.id)).filter(Boolean);
+  const customerHistories = clients.map(s => {
+    const h = _invoiceCustomerHistory(s.id);
+    if (!h) return null;
+    if (s.credit_limit != null && s.credit_limit !== '') h.creditLimit = Number(s.credit_limit);
+    return h;
+  }).filter(Boolean);
+  const fxMap = new Map();
+  for (const s of clients) {
+    const sum = typeof _studentSummary === 'function' ? _studentSummary(s) : null;
+    for (const book of (sum?.fxBooks || [])) {
+      if (Number(book.balance) > 0) fxMap.set(book.currency, (fxMap.get(book.currency) || 0) + Number(book.balance));
+    }
+  }
+  const fxOpenBalances = [...fxMap.entries()].map(([currency, amount]) => ({ currency, amount }));
+  let liquiditySnapshot = null;
+  try {
+    if (typeof chequeQueueRows === 'function') {
+      const cq = chequeQueueRows(_db.payments || [], _db.expenses || [], _db.students || [], typeof chequeQueueDueDate === 'function' ? chequeQueueDueDate : undefined);
+      const near7 = cq.filter(r => r.pending && r.days >= 0 && r.days <= 7 && (_moneyCurrency(r.record?.currency) === mainCur));
+      const payableCheques7d = near7.filter(r => r.direction === 'out' && !r.handedOff).reduce((s, r) => s + (Number(r.record?.cheque?.amount) || 0), 0);
+      const receivableCheques7d = near7.filter(r => r.direction === 'in' && !r.handedOff).reduce((s, r) => s + (Number(r.record?.cheque?.amount) || 0), 0);
+      const totalCash = (_db.financial_accounts || []).reduce((s, acc) => s + (typeof _financialAccountBalance === 'function' ? _financialAccountBalance(acc, { mainCurrencyOnly: true, settledOnly: true }) : 0), 0);
+      liquiditySnapshot = { payableCheques7d, receivableCheques7d, netCheques7d: receivableCheques7d - payableCheques7d, totalCash };
+    }
+  } catch (_) {}
   const todayDayNum = typeof _jalaliDayNum === 'function' && typeof _todayJalaliStr === 'function'
     ? _jalaliDayNum(_todayJalaliStr())
     : null;
@@ -3153,6 +3184,8 @@ async function openWeeklyFinanceBrief() {
     suppliers,
     todayDayNum,
     slowThresholdDays: 90,
+    fxOpenBalances,
+    liquiditySnapshot,
     jalaliDayNumFn: typeof _jalaliDayNum === 'function' ? _jalaliDayNum : null,
     resolveProductIdFn: item => {
       if (item?.type_id != null && item.type_id !== '' && typeof _resolvePackageType === 'function') {
@@ -3171,8 +3204,12 @@ async function openWeeklyFinanceBrief() {
       }</div>`
     : '';
 
+  const fxBadgeHtml = fxOpenBalances.length
+    ? `<span>${t('مطالبات ارزی:', 'FX receivables:')} <strong>${fxOpenBalances.map(x => escapeHtml(_moneyLabel(x.amount, x.currency))).join(' · ')}</strong></span>`
+    : '';
   const statsHtml = `<div class="weekly-brief-stats">
     <span>${t('مانده باز مشتریان:', 'Open balances:')} <strong>${escapeHtml(_moneyLabel(summary.customerStats.totalOpenBalance, mainCur))}</strong></span>
+    ${fxBadgeHtml}
     <span>${t('چک برگشتی:', 'Bounced cheques:')} <strong>${fmt(summary.customerStats.totalBouncedCheques)}</strong></span>
     <span>${t('کالای کم‌سود/زیان‌ده:', 'Low/loss items:')} <strong>${fmt(summary.marginStats.lossCount + summary.marginStats.lowCount)}</strong></span>
     <span>${t('کم‌فروش (تقریبی):', 'Slow-moving (approx.):')} <strong>${fmt(summary.slowStats.count)}</strong></span>

@@ -556,6 +556,21 @@ function _tpLocalReportQuery(text) {
   if (/چیدارهتموم|چیدارهتمام|چیبایدبخرم|موجودیانبار.*کم|(?:کالا|اجناس|محصول).*?(?:ناموجود|روبهاتمام|روبهتمام|تمومشده|تمامشده)|(?:ناموجود|روبهاتمام).*?(?:کالا|اجناس|محصول)/.test(q)) {
     return report('low_stock');
   }
+  if (/امروزچهکار(?:ها|ا)?یی?دارم|برنامه(?:ی)?امروز(?:م)?چیه|کار(?:ها|ا)یامروز(?:م)?چیه|کار(?:ها|ا)یامروز(?:م)?/.test(q) && !/تیک|انجامشد|بزن/.test(q)) {
+    return report('schedule_agenda', { range: 'today', scope: 'all' });
+  }
+  if (/پیشرفتاهداف|اهدافم(?:درچه|چقدر|چطور)|وضعیتاهداف|گزارشاهداف/.test(q)) {
+    return report('goals_progress', {});
+  }
+  if (/موجودی(?:انبار)?/.test(q) && !/حساب|کارت|بانک|صندوق|نقد|کم/.test(q)) {
+    const cleanItem = String(text || '').replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').replace(/[؟?!.،,؛:«»"'()]+/g, ' ')
+      .replace(/(?:^|\s)(?:موجودی|انبار|کالای|کالا|محصول|جنس|چقدر|چقدره|چند|چندتا|است|هست|داریم|دارم|در|توی|تو|بگو|نشان\s*بده|نشون\s*بده)(?=\s|$)/g, ' ')
+      .replace(/\s+/g, ' ').trim();
+    if (cleanItem.length >= 2) return report('stock_item', { item_name: cleanItem });
+  }
+  if (/(?:درصد|عملکرد|وضعیت|گزارش)(?:کار(?:ها)?ی|انجامکار)?/.test(q) && /پرسنل|همکار/.test(q)) {
+    return report('staff_performance', { customer_name: null });
+  }
   const product = /کالا|محصول|خدمت|خدمات|جنس|اجناس/.test(q);
   const profit = /پرسودترین|بیشترینسود|بیشترسود|سودبیشتر/.test(q);
   if ((product && (profit || /پرفروشترین|بیشترینفروش|بیشترفروش|بیشترفروخته|بیشترینفروخته/.test(q))) ||
@@ -597,6 +612,20 @@ function _tpLocalReportQuery(text) {
     const rawName = (mThat?.[1] || mStart?.[1] || '').replace(/^(?:آقای|خانم|جناب|سرکار)\s+/, '').trim();
     if (rawName && !/^(?:من|تو|ما|شما|او|اون|این|آن|چی|چه|کی|کسی|همه)$/.test(rawName)) {
       return report('session_notes', { customer_name: rawName, range: sessionRange });
+    }
+  }
+  return null;
+}
+
+function _tpFollowUpContextQuery(q, turns) {
+  const norm = String(q || '').replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').replace(/[\s\u200c\u200d]+/g, '');
+  if (!/(?:همین|این)(?:مشتری|شاگرد|شخص|پرونده|فرد)/.test(norm)) return null;
+  if (!/پرداخت|دریافت|مانده|بدهی|حساب|فروش|قرارداد|کیفپول/.test(norm)) return null;
+  for (let idx = (turns || []).length - 1; idx >= 0; idx--) {
+    const prev = turns[idx];
+    const cid = prev?.query?.customerId || prev?.act?.customerId;
+    if (cid) {
+      return { kind: 'query', query: 'customer_balance', params: { customer_name: null, _resolvedCustomerId: cid }, issues: [] };
     }
   }
   return null;
@@ -778,11 +807,11 @@ function _tpGuideLivePrompts() {
     const near = row => {
       if (!row?.cheque || ![0, '0'].includes(row.cheque.status)) return false;
       const days = _daysUntil(row.cheque.due);
-      return days >= 0 && days <= 3;
+      return days >= 0 && days <= 7;
     };
     const count = (_db.payments || []).filter(near).length
       + (_tpActSuppliersOn() ? (_db.expenses || []).filter(row => row?.source === 'supplier_payment' && !row.cheque_handoff && near(row)).length : 0);
-    if (count) items.push({ label: `🧾 ${fa(count)} چک نزدیک سررسید`, q: 'چک‌های این هفته را نشان بده', open: () => openFinanceDestination('cheques') });
+    if (count) items.push({ label: `🧾 ${fa(count)} چک تا ۷ روز آینده`, q: 'چک‌های این هفته را نشان بده', open: () => openFinanceDestination('cheques') });
   }
   if (_teamPerm('reminders') && _moduleEnabled('dashboard')) {
     const keys = (_db.reminders || []).filter(row => row && !row.done && _isPaymentReminder(row) && !_reminderPausedByArchive(row))
@@ -992,7 +1021,7 @@ async function tpGuideAsk(again) {
   const q = String(again || input?.value || '').trim();
   if (q.length < 2) { input?.focus(); return; }
   if (q.length > 1500) { showToast('متن خیلی بلند است؛ کوتاه‌تر بگو یا در چند پیام بفرست.', 'warning'); return; }
-  const localReport = _tpLocalReportQuery(q);
+  const localReport = _tpLocalReportQuery(q) || _tpFollowUpContextQuery(q, turns);
   if (!localReport && !(await _aiConsent())) return;
   if (turns.some(turn => turn.state === 'wait')) return;
   const history = turns.filter(turn => turn.state === 'ok' && turn.a).slice(-3).map(({ q: question, a }) => ({ q: question, a }));
@@ -1005,7 +1034,10 @@ async function tpGuideAsk(again) {
   tpGuideQuery('');
   _tpGuidePaintChat(true);
   // تشخیص محلی پیامک بانکی (بدون ارسال به هوش مصنوعی و بدون خروج اطلاعات حساب)
-  if (!localReport && /(?:مانده|موجودی|بانک\s+\S+|حساب[:\s\d۰-۹]|پایا|ساتنا|شبا|شماره\s*پیگیری|کارت\s*[:\d۰-۹])/.test(q) && /[\d۰-۹]{4,}/.test(q)) {
+  // اگر کاربر صریحاً از «چک» یا «صیاد» نام برده، هرگز به اشتباه به پیامک بانکی/کارت‌به‌کارت نرود.
+  const hasChequeIntent = /(?:^|[\s،,.\(\)])چک(?:ی|‌ها|ها)?(?=$|[\s،,.\(\)])|صیاد/.test(q);
+  const looksLikeBankSms = /(?:واریز\s*(?:به|وجه)|برداشت\s*(?:از|وجه)|مانده\s*[:\d۰-۹]|موجودی\s*[:\d۰-۹]|حساب[:\s\d۰-۹]|پایا|ساتنا|شبا|شماره\s*پیگیری|کد\s*پیگیری|کارت\s*[:\d۰-۹])/.test(q);
+  if (!localReport && !hasChequeIntent && looksLikeBankSms && /[\d۰-۹]{4,}/.test(q)) {
     try {
       await _tpEnsureChunk('app-banksms.js');
       if (typeof parseBankSms === 'function') {
@@ -1460,6 +1492,8 @@ function _tpPhotoCardHtml(turn, i) {
       ${row('تعداد اقلام', fa(lines.length) + ' قلم')}
       ${row('واحد پول', _tpPhotoUnitButtonsHtml(i, unit, invoice.currency === 'unknown'))}
       ${row('جمع کل', invoice.total === null ? `${gap('خوانده نشد')}<small>جمع ردیف‌ها: ${money(invoice.computed)}</small>` : `<b>${money(invoice.total)}</b>${converted(invoice.total)}`)}
+      ${invoice.paid > 0 ? row('دریافت اولیه', `<b>${money(invoice.paid)}</b>${invoice.payment_method ? `<small>${escapeHtml(invoice.payment_method)}</small>` : ''}${converted(invoice.paid)}`) : ''}
+      ${invoice.paid > 0 && invoice.total !== null ? row('مانده فاکتور', `<b>${money(Math.max(0, invoice.total - invoice.paid))}</b>${converted(Math.max(0, invoice.total - invoice.paid))}`) : ''}
     </dl>
     <ul class="tp-ask-rows" aria-label="اقلام فاکتور">${shown.map((line, n) => `<li><i>${fa(n + 1)}</i><span><b>${line.issues.length ? '⚠ ' : ''}${escapeHtml(name(line))}</b>
       <small>${line.quantity === null ? 'تعداد؟' : faDigits(String(line.quantity))}${line.unit ? ' ' + escapeHtml(line.unit) : ''} × ${line.unit_price === null ? 'قیمت؟' : fmt(Math.round(line.unit_price))}</small></span><em>${sum(line) === null ? '؟' : fmt(Math.round(sum(line)))}</em></li>`).join('')}</ul>
@@ -1792,6 +1826,8 @@ const _TP_ACT_ISSUES = {
   price_scaled: 'مبلغ محاوره‌ای بود و کامل شد؛ بررسی کن درست باشد.',
   unclear_amount: 'مبلغ روشن نبود؛ در فرم بنویس.',
   unclear_total_amount: 'مبلغ روشن نبود؛ در فرم بنویس.',
+  negative_amount: 'مبلغ منفی معتبر نیست؛ مبلغ صحیح را در فرم بنویس.',
+  zero_amount: 'مبلغ صفر معتبر نیست؛ مبلغ صحیح را در فرم بنویس.',
   unclear_initial_payment: 'مبلغ دریافتی روشن نبود؛ در فرم بنویس.',
   initial_over_total: 'مبلغ دریافتی با مبلغ کل نمی‌خواند؛ در فرم بنویس.',
   per_unit: 'اگر این مبلغ برای هر عدد است، تعداد را در فرم درست کن.',
@@ -1990,8 +2026,17 @@ async function _tpActPrepare(turn, body) {
   if (type === 'record_sale' || type === 'record_supplier_buy') findItem('item', f.item_name);
   (f.items || []).forEach((row, n) => findItem('item' + n, row.name));
   act.date = _tpActDate(f.date_jalali, !!spec.past);
-  if (f.date_jalali && !act.date) act.notes.push(`تاریخ «${faDigits(f.date_jalali)}» روشن نبود؛ در فرم انتخاب کن.`);
-  if (f.due_date && !(act.due = _tpActDate(f.due_date, false))) act.notes.push(`سررسید «${faDigits(f.due_date)}» روشن نبود؛ در فرم انتخاب کن.`);
+  if (f.date_jalali && !act.date) {
+    act.invalidDate = f.date_jalali;
+    act.notes.push(`تاریخ «${faDigits(f.date_jalali)}» معتبر یا روشن نیست؛ به جای آن تاریخ امروز ثبت نمی‌شود — در فرم تاریخ درست را انتخاب کن.`);
+  }
+  if (f.due_date && !(act.due = _tpActDate(f.due_date, false))) {
+    act.invalidDue = f.due_date;
+    act.notes.push(`سررسید «${faDigits(f.due_date)}» معتبر یا روشن نیست؛ در فرم تاریخ درست را انتخاب کن.`);
+  }
+  if (type === 'create_reminder' && /(?:ساعت\s*[\d۰-۹]|[\d۰-۹]{1,2}:[\d۰-۹]{2}|صبح|ظهر|عصر|شب)/.test(turn.q || '')) {
+    act.notes.push('فرم یادآوری پرداخت فقط تاریخ (روز) دارد و ساعت جداگانه ذخیره نمی‌کند.');
+  }
   if (f.time) {
     act.time = _visitWhen(/ساعت|صبح|ظهر|عصر|شب|:/.test(f.time) ? f.time : 'ساعت ' + f.time).time;
     if (!act.time) act.notes.push(`ساعت «${faDigits(f.time)}» روشن نبود؛ در فرم بنویس.`);
@@ -2095,7 +2140,13 @@ function _tpActCardHtml(turn, i) {
     });
     if (!f.items) add('قلم‌ها', gap);
     add('تخفیف', money(f.discount));
-    if (whole) add('جمع تقریبی', money(Math.max(0, sum - (f.discount || 0))));
+    const netInvoice = Math.max(0, sum - (f.discount || 0));
+    if (whole) add('جمع تقریبی', money(netInvoice));
+    if (f.initial_payment > 0) {
+      add('دریافت اولیه', money(f.initial_payment));
+      if (f.payment_method) add('روش دریافت', text(f.payment_method));
+      if (whole) add('مانده فاکتور', money(Math.max(0, netInvoice - f.initial_payment)));
+    }
   }
   if (type === 'record_expense') add('شرح', text(f.title) || gap);
   if (type === 'create_reminder') add('بابت', text(f.title) || 'یادآوری پرداخت');
@@ -2109,10 +2160,16 @@ function _tpActCardHtml(turn, i) {
   }
   if ((type === 'record_expense' || type === 'create_reminder' || act.supplier) && act.currency !== _mainCurrency()) warns.push(`این ثبت با ارز اصلی حساب (${_mainCurrency()}) انجام می‌شود؛ مبلغ را در فرم بنویس.`);
   if (type === 'create_reminder') {
-    add('موعد', act.date ? day(act.date) : gap);
+    add('موعد', act.date ? day(act.date) : act.invalidDate ? '<span class="tp-act-gap">تاریخ نامعتبر؛ در فرم انتخاب کن</span>' : gap);
     add('تکرار', 'یک‌بار؛ در فرم عوض می‌شود');
-  } else if (!['record_cheque', 'complete_todo', 'prepare_customer_message'].includes(type)) add('تاریخ', act.date ? day(act.date) : 'امروز');
+  } else if (!['record_cheque', 'complete_todo', 'prepare_customer_message'].includes(type)) {
+    add('تاریخ', act.date ? day(act.date) : act.invalidDate ? '<span class="tp-act-gap">تاریخ نامعتبر؛ در فرم انتخاب کن</span>' : 'امروز');
+  }
   add('ساعت', act.time ? `<bdi>${escapeHtml(faDigits(act.time))}</bdi>` : '');
+  if (type === 'create_todo' && f.duration > 0) add('مدت', `${fa(f.duration)} دقیقه`);
+  if (type === 'record_supplier_payment' && turn.group && _tpGuideTurns().some(t => t.group === turn.group && t.act?.type === 'record_supplier_buy')) {
+    warns.push('اول فرم خرید را ثبت کن، سپس در فرم پرداخت گزینه «اتصال به خرید» را انتخاب کن تا پرداخت تکراری ثبت نشود.');
+  }
   add('سررسید', act.due ? day(act.due) : type === 'record_cheque' ? gap : '');
   add('بانک', text(f.bank));
   add('شناسه صیاد', f.sayad_id ? `<bdi dir="ltr">${escapeHtml(faDigits(f.sayad_id))}</bdi>` : '');
@@ -2338,7 +2395,19 @@ const _TP_ACT_OPEN = {
     else {
       quick.value = title;
       _tpActSet('todo-date', date || _todayJalaliStr());
-      _tpActSet('todo-time', time);
+      if (time) {
+        const timeEl = document.getElementById('todo-time');
+        if (timeEl) timeEl.dataset.manualTime = '1';
+        _tpActSet('todo-time', time);
+      }
+      if (f.duration > 0) {
+        const durEl = document.getElementById('todo-duration');
+        if (durEl) {
+          durEl.dataset.manualDuration = '1';
+          _tpActSet('todo-duration', String(f.duration));
+          if (typeof _syncTodoDurationChips === 'function') _syncTodoDurationChips();
+        }
+      }
     }
     const note = document.getElementById('todo-note');
     if (f.note && note) note.value = [note.value.trim(), faDigits(f.note)].filter(Boolean).join('\n');
@@ -2382,8 +2451,24 @@ const _TP_ACT_OPEN = {
     const { f, customerId, currency, date, due } = act;
     const lines = (f.items || []).map((row, n) => ({ type_id: Number(act['item' + n + 'Id']) || '', name: faDigits(row.name), quantity: row.qty || 1, unit_price: _tpActLinePrice(act, row, n).price }));
     // فقط فرم پیش‌نویس باز می‌شود؛ قطعی‌کردن با دکمه خود کاربر است.
-    await openInvoiceForm('', false, false, customerId || '', { student_id: customerId || '', date_jalali: date, due_date_jalali: due, currency, internal_note: faDigits(f.note || ''), lines });
+    await openInvoiceForm('', false, false, customerId || '', {
+      student_id: customerId || '',
+      date_jalali: date,
+      due_date_jalali: due,
+      currency,
+      ...(f.initial_payment > 0 ? { initial_payment: f.initial_payment } : {}),
+      ...(f.payment_method ? { payment_method: f.payment_method } : {}),
+      internal_note: faDigits(f.note || ''),
+      lines,
+    });
     if (f.discount) _tpActSet('invoice-discount', fmt(f.discount));
+    if (f.initial_payment > 0) {
+      _tpActSet('invoice-initial', fmt(f.initial_payment));
+      if (f.payment_method && typeof selectReceiptMethodChip === 'function') {
+        selectReceiptMethodChip('invoice', { 'چک': 'cheque', 'سایر': 'other' }[f.payment_method] || f.payment_method);
+      }
+      if (typeof refreshInvoiceTotals === 'function') refreshInvoiceTotals();
+    }
     const customer = document.getElementById('invoice-customer');
     if (!customerId && f.customer_name && customer && !customer.dataset.selected) customer.value = f.customer_name;
   },
@@ -2402,7 +2487,7 @@ const _TP_ACT_OPEN = {
       showToast(`این ${_tpGuideText('{مشتری}')} در فهرست فعال نیست.`, 'warning');
       return false;
     }
-    _tpActSet('r-title', faDigits(f.title || ''));
+    _tpActSet('r-title', faDigits(f.title || 'یادآوری پرداخت'));
     if (date) writeCalendarDateField('r-date', date);
     _tpActSet('r-amount', f.amount && currency === _mainCurrency() ? fmt(f.amount) : '');
     _tpActSet('r-repeat', '0');
@@ -2431,7 +2516,12 @@ const _TP_ACT_OPEN = {
     if (said) {
       const person = (_db.students || []).find(row => Number(row.id) === Number(customerId));
       const body = _crmMessageTemplates().find(row => row.id === template)?.body || 'سلام {نام} عزیز';
-      text = _crmRenderMessageTemplate(body, _crmMessageVarsForStudent(person)) + '\n' + said;
+      const rendered = _crmRenderMessageTemplate(body, _crmMessageVarsForStudent(person));
+      const normDigits = s => String(s || '').replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[,٬،\s]/g, '');
+      const saidDigits = normDigits(said).match(/\d{4,}/g) || [];
+      const renderedDigits = normDigits(rendered);
+      const isDuplicateAmountNote = template === 'debt_reminder' && saidDigits.length > 0 && saidDigits.every(d => renderedDigits.includes(d)) && said.length < 60;
+      text = isDuplicateAmountNote ? rendered : (rendered + '\n' + said);
     }
     // فقط پنجره پیام باز می‌شود؛ فرستادن با دکمه خود همان پنجره است.
     openCustomerMessageModal(customerId, template, text);
@@ -2455,6 +2545,9 @@ const TP_QUERIES = {
   net_worth: { icon: '💎', name: 'ارزش خالص', mod: 'dashboard', can: () => _teamPerm('dashboard') && _canViewFinanceMargin() },
   monthly_profit: { icon: '📈', name: 'سود و زیان ماهانه', mod: 'dashboard', can: () => _teamPerm('dashboard') && _canViewFinanceMargin() },
   low_stock: { icon: '📦', name: 'کالاهای رو به اتمام', mod: 'suppliers', can: () => _teamCan('suppliers') },
+  stock_item: { icon: '📦', name: 'موجودی انبار کالا', mod: 'suppliers', can: () => _teamCan('suppliers') },
+  goals_progress: { icon: '🎯', name: 'پیشرفت اهداف و عادت‌ها', mod: 'todolist', can: () => _teamCan('todolist') },
+  staff_performance: { icon: '👥', name: 'عملکرد پرسنل و همکاران', mod: 'staff', can: () => !_isTeamGuest() || _teamPerm('staff') },
   schedule_agenda: { icon: '🗓', name: 'برنامه کارها', mod: 'todolist', can: () => _teamCan('todolist') },
   upcoming_cheques: { icon: '🧾', name: 'چک‌ها', mod: 'dashboard', can: p => _teamPerm('payments') && (p.direction !== 'outgoing' || _tpActSuppliersOn()) },
   payment_reminders: { icon: '🔔', name: 'یادآوری‌های پرداخت', mod: 'dashboard', can: () => _teamPerm('reminders') },
@@ -2505,9 +2598,12 @@ function _tpQueryWeek() {
   return { start, end: _formatJalali(..._addDays(..._jalaliParse(start), 6)) };
 }
 // بازه گزارش مالی: { has, label }. ماه و سال با تقویم خود حساب و همان قاعده «سود و زیان».
-function _tpQueryRange(range) {
+function _tpQueryRange(range, params = {}) {
   if (range === 'all') return { has: () => true, label: 'همه زمان‌ها' };
   const between = (from, to) => { const a = _jalaliKey(from), b = _jalaliKey(to); return date => { const key = _jalaliKey(date); return key >= a && key <= b; }; };
+  if (range === 'custom' && params.custom_from && params.custom_to) {
+    return { has: between(params.custom_from, params.custom_to), label: faDigits(params.custom_label || `از ${params.custom_from} تا ${params.custom_to}`) };
+  }
   if (range === 'today' || range === 'yesterday') {
     const day = _tpQueryShift(range === 'today' ? 0 : -1);
     return { has: between(day, day), label: `${range === 'today' ? 'امروز' : 'دیروز'}، ${_tpQueryDay(day)}` };
@@ -2525,12 +2621,13 @@ const _tpQueryName = person => [person?.name, person?.lname].filter(Boolean).joi
 
 // هر گزارش { sub, stats: [{ label, money, count, tone }], rows: [{ main, side, meta, tone }], notes, go, say } برمی‌گرداند.
 const _TP_QUERY_RUN = {
-  async sales_summary({ range, metric }) {
+  async sales_summary(params) {
+    const { range, metric } = params;
     await Promise.all([_tpEnsureChunk('app-finance.js'), _tpEnsureChunk('app-extra.js'), _tpEnsureChunk('app-todos.js')]);
     const want = key => (metric === 'all' || metric === key) && (key === 'expenses' ? _teamPerm('dashboard') : _tpAnyPerm('payments', 'dashboard'));
     const parts = [...(want('sales') ? ['packages'] : []), ...(want('payments') ? ['payments'] : []), ...(want('expenses') ? ['expenses'] : [])];
     const fresh = await _tpQueryLoad(parts);
-    const { has, label } = _tpQueryRange(range);
+    const { has, label } = _tpQueryRange(range, params);
     const figures = salesSummaryFigures(has);
     const stats = [], notes = [];
     if (want('sales')) {
@@ -2546,11 +2643,22 @@ const _TP_QUERY_RUN = {
       stats.push({ label: 'دریافت', money: figures.receipts, count: `${fa(figures.rows.receipts)} دریافت`, tone: 'good' });
       notes.push('چک تا وصول نشود جزو دریافت نیست.');
     }
+    let spent = null;
     if (want('expenses')) {
-      const spent = new Map();
+      spent = new Map();
       const rows = (_db.expenses || []).filter(row => row && Number(row.amount) && has(row.date_jalali || ''));
       for (const row of rows) spent.set(_moneyCurrency(row.currency), (spent.get(_moneyCurrency(row.currency)) || 0) + Number(row.amount));
       stats.push({ label: 'هزینه', money: spent, count: `${fa(rows.length)} هزینه`, tone: 'bad' });
+    }
+    if (want('payments') && want('expenses') && spent) {
+      const netFlow = new Map();
+      const allCurs = new Set([...figures.receipts.keys(), ...spent.keys()]);
+      for (const cur of allCurs) {
+        const diff = (figures.receipts.get(cur) || 0) - (spent.get(cur) || 0);
+        if (diff) netFlow.set(cur, diff);
+      }
+      const hasNeg = [...netFlow.values()].some(v => v < 0);
+      stats.push({ label: 'خالص گردش نقد (دریافت − هزینه)', money: netFlow, tone: hasNeg ? 'bad' : 'good' });
     }
     const go = metric === 'expenses' ? ['expense', 'مدیریت مالی'] : [metric === 'payments' ? 'payments' : 'purchases', 'فروش و دریافت'];
     if (go[0] !== 'expense' && !_teamCan('payments')) go.splice(0, 2, 'overview', 'مدیریت مالی');
@@ -2563,35 +2671,55 @@ const _TP_QUERY_RUN = {
     const fresh = await _tpQueryLoad(['students', 'packages', 'payments', ...(sessions ? ['sessions'] : [])]);
     const person = (_db.students || []).find(row => String(row.id) === String(id));
     if (!person) throw new Error('missing');
-    const { balance, wallet, fxBooks } = _studentSummary(person);
+    const { balance, wallet, fxBooks, total: totalMain, paid: paidMain } = _studentSummary(person);
     const name = _tpQueryName(person);
     const main = _mainCurrency();
-    const side = (sum, currency) => ({ label: sum > 0 ? 'بدهکار است' : sum < 0 ? 'بستانکار است' : 'مانده', money: new Map([[currency, Math.abs(sum)]]), tone: sum > 0 ? 'bad' : 'good', empty: 'تسویه ✓' });
-    const stats = [side(balance, main), ...(fxBooks || []).filter(book => book.balance).map(book => side(book.balance, book.currency))];
+    const activeFx = (fxBooks || []).filter(book => book.balance);
+    const side = (sum, currency) => ({ label: sum > 0 ? 'بدهکار است' : sum < 0 ? 'بستانکار است' : `مانده (${currency})`, money: new Map([[currency, Math.abs(sum)]]), tone: sum > 0 ? 'bad' : 'good', empty: 'تسویه ✓' });
+    const stats = [];
+    if (balance !== 0 || !activeFx.length) stats.push(side(balance, main));
+    for (const book of activeFx) stats.push(side(book.balance, book.currency));
     if (wallet) stats.push({ label: 'کیف پول (در مانده حساب شده)', money: new Map([[main, wallet]]) });
+    const notes = [];
+    if (balance === 0 && activeFx.length) notes.push(`حساب ${main} تسویه است، ولی مانده ارزی باز دارد.`);
     const own = (_db.payments || []).filter(row => String(row.student_id) === String(id));
-    const latest = (list, date) => list.reduce((best, row) => (_jalaliKey(date(row)) > (best ? _jalaliKey(date(best)) : 0) ? row : best), null);
+    const recOrder = row => {
+      const ts = row?.created_at || row?.updated_at || '';
+      const ms = ts ? Date.parse(ts) : 0;
+      return Number.isFinite(ms) && ms > 0 ? ms : (Number(row?.id) || 0);
+    };
+    const latest = (list, date) => list.reduce((best, row) => {
+      if (!best) return row;
+      const kd = _jalaliKey(date(row)), kb = _jalaliKey(date(best));
+      if (kd !== kb) return kd > kb ? row : best;
+      return recOrder(row) >= recOrder(best) ? row : best;
+    }, null);
     const paid = latest(own.filter(row => Number(row.amount) > 0 && _receiptState(row) === 'settled'), row => row.date_jalali);
     const today = _jalaliToday();
     const met = sessions ? latest((_db.sessions || []).filter(row => String(row.student_id) === String(id) && _jalaliKey(row.date_jalali) <= today), row => row.date_jalali) : null;
     const pending = own.filter(row => row.cheque && _receiptState(row) === 'pending');
+    const totalContractParts = [...(totalMain ? [`${fmt(totalMain)} ${main}`] : []), ...(fxBooks || []).filter(b => b.total).map(b => `${fmt(b.total)} ${b.currency}`)];
+    const totalPaidParts = [...(paidMain ? [`${fmt(paidMain)} ${main}`] : []), ...(fxBooks || []).filter(b => b.paid).map(b => `${fmt(b.paid)} ${b.currency}`)];
     const rows = [
+      ...(totalContractParts.length ? [{ main: 'جمع قرارداد / فروش', side: totalContractParts.join(' + '), meta: '' }] : []),
+      ...(totalPaidParts.length ? [{ main: 'جمع دریافتی قطعی', side: totalPaidParts.join(' + '), meta: '' }] : []),
       { main: 'آخرین دریافت', side: paid ? `${fmt(paid.amount)} ${_moneyCurrency(paid.currency)}` : 'ثبت نشده', meta: paid ? _tpQueryDay(paid.date_jalali) : '' },
       ...(pending.length ? [{ main: 'چک در جریان', side: _tpQueryMoney(_tpQuerySum(pending, row => [row.currency, row.cheque.amount])).join(' + '), meta: 'هنوز از مانده کم نشده' }] : []),
       ...(sessions ? [{ main: _tpGuideText('آخرین {جلسه}'), side: met ? _tpQueryDay(met.date_jalali) : 'ثبت نشده', meta: met?.title || '' }] : []),
     ];
     const owed = [[main, balance], ...(fxBooks || []).map(book => [book.currency, book.balance])].filter(([, sum]) => sum);
     const say = owed.length ? `${name} ` + owed.map(([currency, sum]) => `${_numToPersianWords(Math.abs(sum))} ${currency} ${sum > 0 ? 'بدهکار' : 'بستانکار'}`).join(' و ') + ' است' : `حساب ${name} تسویه است`;
-    return { fresh, sub: name + (person.archived ? ' (بایگانی)' : ''), stats, rows, plain: true, notes: [], go: _teamCan('students') ? ['student', 'پرونده ' + _tpGuideText('{مشتری}'), person.id] : null, say };
+    return { fresh, sub: name + (person.archived ? ' (بایگانی)' : ''), stats, rows, plain: true, notes, go: _teamCan('students') ? ['student', 'پرونده ' + _tpGuideText('{مشتری}'), person.id] : null, say };
   },
 
-  async top_products({ range, metric }) {
+  async top_products(params) {
+    const { range, metric } = params;
     await Promise.all([_tpEnsureChunk('app-extra.js'), _tpEnsureChunk('app-suppliers.js')]);
     const canMoney = _canViewFinanceMargin();
     const withPurchases = canMoney && _moduleEnabled('suppliers');
     const fresh = await _tpQueryLoad(['packages', ...(withPurchases ? ['purchases'] : [])], ['package_types']);
     if (withPurchases) await _ensureCostParts();
-    const { has, label } = _tpQueryRange(range);
+    const { has, label } = _tpQueryRange(range, params);
     const main = _mainCurrency();
     const result = _computeCatalogInsights({
       types: _db.package_types || [], packages: (_db.packages || []).filter(row => row && has(row.start_date)),
@@ -2692,6 +2820,63 @@ const _TP_QUERY_RUN = {
     }));
     const sub = fa(items.length) + ' کالا در حداقل موجودی یا کمتر';
     return { fresh, sub, rows, more: items.length - rows.length, notes: [], go: ['stock', 'انبار و موجودی'], say: sub };
+  },
+
+  async stock_item({ item_name }) {
+    const fresh = await _tpQueryLoad([], ['package_types']);
+    const list = (_db.package_types || []).filter(pt => pt && !pt.archived && !pt.deleted_at);
+    const words = _tpActWords(item_name || '');
+    const matched = words.length
+      ? list.filter(pt => {
+        const hay = _tpSearchNormalize([pt.label, pt.name, pt.sku, pt.code, pt.barcode].filter(Boolean).join(' '));
+        return words.every(w => hay.includes(_tpSearchNormalize(w)));
+      })
+      : list.filter(pt => pt.track_stock).slice(0, 10);
+    const rows = matched.slice(0, 10).map(pt => {
+      const qty = typeof _stockQty === 'function' ? _stockQty(pt.stock_qty) : (Number(pt.stock_qty) || 0);
+      const unit = pt.unit || 'عدد';
+      const min = Number(pt.min_stock) || 0;
+      const meta = [pt.sku ? `کد: ${faDigits(pt.sku)}` : '', min ? `حداقل: ${faDigits(min)} ${unit}` : ''].filter(Boolean).join(' · ');
+      return { main: pt.label || pt.name || 'کالا', side: `${faDigits(qty)} ${unit}`, meta, tone: qty <= 0 ? 'bad' : (min && qty <= min ? 'bad' : 'good') };
+    });
+    const sub = matched.length ? `${fa(matched.length)} قلم پیدا شد` : (item_name ? `کالایی با نام «${item_name}» پیدا نشد` : 'کالایی با کنترل موجودی ثبت نشده');
+    return { fresh, plain: true, sub, rows, more: Math.max(0, matched.length - rows.length), notes: [], go: ['stock', 'انبار و موجودی'], say: rows.length ? `${rows[0].main}: ${rows[0].side}` : sub };
+  },
+
+  async goals_progress() {
+    await _tpEnsureChunk('app-todos.js');
+    const fresh = await _tpQueryLoad(['goals', 'habits']);
+    const goals = (_db.goals || []).filter(g => g && !g.deleted_at && !g.archived);
+    const habits = (_db.habits || []).filter(h => h && !h.deleted_at && !h.archived);
+    const rows = goals.slice(0, 8).map(g => {
+      const pct = Math.max(0, Math.min(100, Math.round(Number(g.progress ?? g.percent ?? 0))));
+      const cur = g.current_value != null ? faDigits(g.current_value) : '';
+      const tgt = g.target_value != null ? faDigits(g.target_value) : '';
+      const meta = [cur && tgt ? `${cur} از ${tgt}` : '', g.deadline_jalali ? 'موعد ' + faDigits(g.deadline_jalali) : ''].filter(Boolean).join(' · ');
+      return { main: g.title || 'هدف', side: `${fa(pct)}٪`, meta, tone: pct >= 100 ? 'good' : '' };
+    });
+    const notes = habits.length ? [`${fa(habits.length)} عادت فعال هم در بخش برنامه‌ریزی داری.`] : [];
+    const sub = goals.length ? `${fa(goals.length)} هدف فعال` : 'هدف فعالی ثبت نشده است';
+    return { fresh, plain: true, sub, rows, more: Math.max(0, goals.length - rows.length), notes, go: ['goals', 'اهداف'], say: rows.length ? `${sub}؛ ${rows[0].main}: ${rows[0].side}` : sub };
+  },
+
+  async staff_performance({ customer_name }) {
+    await _tpEnsureChunk('app-todos.js');
+    const fresh = await _tpQueryLoad(['todos'], ['staff']);
+    const staffList = (_db.staff || []).filter(s => s && !s.deleted_at && !s.archived);
+    const qWords = _tpActWords(customer_name || '');
+    const filtered = qWords.length
+      ? staffList.filter(s => qWords.every(w => _tpSearchNormalize(s.name || '').includes(_tpSearchNormalize(w))))
+      : staffList;
+    const todos = (_db.todos || []).filter(t => t && !t.deleted_at && !t.archived && !t._snapshot);
+    const rows = filtered.slice(0, 10).map(s => {
+      const own = todos.filter(t => String(t.assigned_to ?? t.staff_id ?? '') === String(s.id));
+      const done = own.filter(t => t.done || t.status === 'completed').length;
+      const pct = own.length ? Math.round((done / own.length) * 100) : 0;
+      return { main: s.name || 'همکار', side: own.length ? `${fa(pct)}٪ (${fa(done)} از ${fa(own.length)})` : 'بدون کار', meta: s.role || '', tone: own.length && pct >= 70 ? 'good' : '' };
+    });
+    const sub = rows.length ? `${fa(rows.length)} همکار` : 'همکاری پیدا نشد';
+    return { fresh, plain: true, sub, rows, more: Math.max(0, filtered.length - rows.length), notes: [], go: ['staff', 'پرسنل و همکاران'], say: rows.length ? `${rows[0].main}: ${rows[0].side}` : sub };
   },
 
   async session_notes(params, id) {
@@ -2939,10 +3124,11 @@ const _TP_QUERY_RUN = {
     };
   },
 
-  async top_customers({ range }) {
+  async top_customers(params) {
+    const { range } = params;
     await Promise.all([_tpEnsureChunk('app-finance.js'), _tpEnsureChunk('app-extra.js')]);
     const fresh = await _tpQueryLoad(['students', 'packages', 'payments']);
-    const { has, label } = _tpQueryRange(range);
+    const { has, label } = _tpQueryRange(range, params);
     const main = _mainCurrency();
     const customers = new Map();
     for (const person of _db.students || []) {
@@ -2979,13 +3165,29 @@ const _TP_QUERY_RUN = {
     await _tpEnsureChunk('app-finance.js');
     const fresh = await _tpQueryLoad(['students', 'packages', 'payments']);
     const main = _mainCurrency();
-    const owing = _studentsForFinance().filter(_customerOwes).sort((a, b) => Math.max(0, b.balance) - Math.max(0, a.balance));
+    const allFinance = _studentsForFinance();
+    const owing = allFinance.filter(_customerOwes).sort((a, b) => Math.max(0, b.balance) - Math.max(0, a.balance));
     const owes = person => [...(person.balance > 0 ? [[main, person.balance]] : []), ...(person.fxBooks || []).filter(book => book.balance > 0).map(book => [book.currency, book.balance])];
     const total = new Map();
     for (const person of owing) for (const [currency, sum] of owes(person)) total.set(currency, (total.get(currency) || 0) + sum);
-    const rows = owing.slice(0, 10).map(person => ({ main: _tpQueryName(person), side: owes(person).map(([currency, sum]) => `${fmt(sum)} ${currency}`).join(' + '), meta: person.archived ? 'بایگانی' : '', tone: 'bad' }));
-    return { fresh, sub: `${fa(owing.length)} نفر بدهکار`, stats: [{ label: 'جمع مانده تسویه‌نشده', money: total, tone: 'bad', empty: 'کسی بدهکار نیست ✓' }], rows,
-      more: owing.length - rows.length, notes: [], go: ['debt', 'مانده ' + _tpGuideText('{مشتریان}')],
+    const creditTotal = new Map();
+    for (const person of allFinance) {
+      if (person.balance < 0) creditTotal.set(main, (creditTotal.get(main) || 0) + Math.abs(person.balance));
+      for (const book of (person.fxBooks || [])) if (book.balance < 0) creditTotal.set(book.currency, (creditTotal.get(book.currency) || 0) + Math.abs(book.balance));
+    }
+    const stats = [{ label: 'جمع مانده تسویه‌نشده', money: total, tone: 'bad', empty: 'کسی بدهکار نیست ✓' }];
+    if (creditTotal.size) {
+      stats.push({ label: 'جمع بستانکاری مشتریان', money: creditTotal, tone: 'good' });
+      const net = new Map();
+      for (const cur of new Set([...total.keys(), ...creditTotal.keys()])) {
+        const diff = (total.get(cur) || 0) - (creditTotal.get(cur) || 0);
+        if (diff) net.set(cur, diff);
+      }
+      stats.push({ label: 'خالص مطالبات', money: net });
+    }
+    const rows = owing.slice(0, 25).map(person => ({ main: _tpQueryName(person), side: owes(person).map(([currency, sum]) => `${fmt(sum)} ${currency}`).join(' + '), meta: person.archived ? 'بایگانی' : '', tone: 'bad' }));
+    return { fresh, sub: `${fa(owing.length)} نفر بدهکار`, stats, rows,
+      more: Math.max(0, owing.length - rows.length), notes: [], go: ['debt', 'مانده ' + _tpGuideText('{مشتریان}')],
       say: owing.length ? `${fa(owing.length)} نفر بدهکارند و جمعش ${_tpQuerySay(total)} است. بیشترین بدهی برای ${rows[0].main} است` : 'کسی بدهکار نیست' };
   },
 
@@ -3016,16 +3218,19 @@ const _TP_QUERY_RUN = {
     if (withSessions) {
       const keys = new Set(days.map(_jalaliKey));
       for (const row of _db.sessions || []) {
-        if (row && keys.has(_jalaliKey(row.date_jalali))) items.push({ day: row.date_jalali, time: String(row.time || row.start_time || ''), main: row.title || _tpGuideText('{جلسه}'), who: people.get(String(row.student_id)) || '', note: 'در ' + _tpGuideText('{جلسات}') + ' ثبت شده' });
+        if (row && keys.has(_jalaliKey(row.date_jalali))) items.push({ day: row.date_jalali, time: String(row.time || row.start_time || ''), main: row.title || _tpGuideText('{جلسه}'), who: people.get(String(row.student_id)) || '', note: 'در ' + _tpGuideText('{جلسات}') + ' ثبت شده', isSession: true });
       }
     }
     items.sort((a, b) => _jalaliKey(a.day) - _jalaliKey(b.day) || (a.time || '99').localeCompare(b.time || '99'));
+    const todoCount = items.filter(x => !x.isSession).length;
+    const sesCount = items.filter(x => x.isSession).length;
     const label = { today: `امروز، ${_tpQueryDay(today)}`, tomorrow: `فردا، ${_tpQueryDay(_tpQueryShift(1))}`, this_week: 'از امروز تا آخر هفته', overdue: 'عقب‌افتاده' }[range];
     const what = scope === 'sessions' ? _tpGuideText('{جلسه}') : 'مورد';
+    const breakdown = scope === 'all' && sesCount > 0 ? `${fa(todoCount)} کار + ${fa(sesCount)} ${_tpGuideText('{جلسه}')}` : (items.length ? `${fa(items.length)} ${what}` : 'چیزی نیست');
     const rows = items.slice(0, 10).map(row => ({ main: row.main, side: row.time ? faDigits(row.time) : '', ltr: true,
       meta: [days.length > 1 || range === 'overdue' ? _tpQueryDay(row.day) : '', row.who && !row.main.includes(row.who) ? row.who : '', row.note].filter(Boolean).join(' · ') }));
     const notes = range !== 'overdue' && late.length ? [`${fa(late.length)} کار عقب‌افتاده هم داری.`] : [];
-    return { fresh, sub: `${label} · ${items.length ? fa(items.length) + ' ' + what : 'چیزی نیست'}`, rows, numbered: true, more: items.length - rows.length, notes, partialNote: 'فهرست کارها',
+    return { fresh, sub: `${label} · ${breakdown}`, rows, numbered: true, more: items.length - rows.length, notes, partialNote: 'فهرست کارها',
       go: scope === 'sessions' && _teamCan('sessions') ? ['sessions', _tpGuideText('{جلسات}')] : ['todos', 'فهرست کارها', range === 'tomorrow' ? days[0] : ''],
       say: items.length ? `${label}، ${fa(items.length)} ${what}: ` + items.slice(0, 5).map(row => (row.time ? 'ساعت ' + faDigits(row.time) + ' ' : '') + row.main).join('، ') + (items.length > 5 ? ` و ${fa(items.length - 5)} مورد دیگر` : '') : `${label} چیزی در برنامه نیست` };
   },
@@ -3041,19 +3246,38 @@ const _TP_QUERY_RUN = {
       this_month: row => row.pending && DateService.inMonth(row.due, month),
       overdue: row => row.pending && row.days < 0,
       bounced: row => Number(row.record.cheque.status) === 2,
+      all_statuses: row => (row.pending && row.days <= 7) || Number(row.record.cheque.status) === 2,
     };
     const every = chequeQueueRows(_db.payments || [], suppliers ? _db.expenses || [] : [], _db.students || [], chequeQueueDueDate)
       .filter(row => direction === 'all' || row.direction === (direction === 'incoming' ? 'in' : 'out'));
-    const found = sortChequeQueueRows(every.filter(open[range]));
+    const found = sortChequeQueueRows(every.filter(open[range] || open.this_week));
     const kind = row => (row.handedOff ? 'واگذارشده' : row.direction === 'out' ? 'پرداختی' : 'دریافتی');
+    const inList = found.filter(row => kind(row) === 'دریافتی');
+    const outList = found.filter(row => kind(row) === 'پرداختی');
     const stats = ['دریافتی', 'پرداختی', 'واگذارشده'].map(name => [name, found.filter(row => kind(row) === name)]).filter(([, list]) => list.length)
       .map(([name, list]) => ({ label: name, money: _tpQuerySum(list, row => [row.record.currency, row.record.cheque.amount]), count: `${fa(list.length)} چک`, tone: name === 'پرداختی' ? 'bad' : name === 'دریافتی' ? 'good' : '' }));
-    const when = row => (range === 'bounced' ? 'برگشتی' : row.days < 0 ? `${fa(-row.days)} روز گذشته` : row.days === 0 ? 'امروز' : `${fa(row.days)} روز مانده`);
-    const rows = found.slice(0, 10).map(row => ({ main: [row.customer, row.direction === 'in' && !row.handedOff ? '' : row.supplier].filter(Boolean).join(' ← ') || 'طرف حساب', side: `${fmt(Number(row.record.cheque.amount) || 0)} ${_moneyCurrency(row.record.currency)}`,
-      meta: [kind(row), row.due ? 'سررسید ' + _tpQueryDay(row.due) : 'بدون سررسید', when(row)].join(' · '), tone: range === 'bounced' || row.days < 0 ? 'bad' : '' }));
-    const label = { today: 'سررسید امروز', this_week: 'از امروز تا ۷ روز آینده', this_month: `سررسید در ${DateService.monthLabel(month)}`, overdue: 'سررسید گذشته و وصول‌نشده', bounced: 'برگشتی' }[range];
+    if (inList.length && outList.length) {
+      const inSum = _tpQuerySum(inList, row => [row.record.currency, row.record.cheque.amount]);
+      const outSum = _tpQuerySum(outList, row => [row.record.currency, row.record.cheque.amount]);
+      const net = new Map();
+      for (const cur of new Set([...inSum.keys(), ...outSum.keys()])) {
+        const diff = (inSum.get(cur) || 0) - (outSum.get(cur) || 0);
+        if (diff) net.set(cur, diff);
+      }
+      if (net.size) stats.push({ label: 'تراز خالص چک‌ها (دریافتی − پرداختی)', money: net, tone: [...net.values()].some(v => v < 0) ? 'bad' : 'good' });
+    }
+    const when = row => (Number(row.record.cheque.status) === 2 ? 'برگشتی' : row.days < 0 ? `${fa(-row.days)} روز گذشته` : row.days === 0 ? 'امروز' : `${fa(row.days)} روز مانده`);
+    const rows = found.slice(0, 12).map(row => ({ main: [row.customer, row.direction === 'in' && !row.handedOff ? '' : row.supplier].filter(Boolean).join(' ← ') || 'طرف حساب', side: `${fmt(Number(row.record.cheque.amount) || 0)} ${_moneyCurrency(row.record.currency)}`,
+      meta: [kind(row), row.due ? 'سررسید ' + _tpQueryDay(row.due) : 'بدون سررسید', when(row)].join(' · '), tone: Number(row.record.cheque.status) === 2 || row.days < 0 ? 'bad' : '' }));
+    const label = { today: 'سررسید امروز', this_week: 'از امروز تا ۷ روز آینده', this_month: `سررسید در ${DateService.monthLabel(month)}`, overdue: 'سررسید گذشته و وصول‌نشده', bounced: 'برگشتی', all_statuses: 'نزدیک سررسید، عقب‌افتاده و برگشتی' }[range];
+    const nearCount = every.filter(open.this_week).length;
     const late = every.filter(open.overdue).length;
-    const notes = [...(range !== 'overdue' && range !== 'bounced' && late ? [`${fa(late)} چک عقب‌افتاده هم هست.`] : []), ...(!suppliers && direction === 'all' ? ['چک‌های پرداختی در این جواب نیست، چون بخش تأمین‌کنندگان برایت باز نیست.'] : [])];
+    const bouncedCount = every.filter(open.bounced).length;
+    const notes = [
+      ...(range === 'all_statuses' ? [`تفکیک وضعیت: ${fa(nearCount)} نزدیک سررسید (۷ روز) · ${fa(late)} عقب‌افتاده · ${fa(bouncedCount)} برگشتی.`] : []),
+      ...(range !== 'overdue' && range !== 'bounced' && range !== 'all_statuses' && late ? [`${fa(late)} چک عقب‌افتاده هم هست.`] : []),
+      ...(!suppliers && direction === 'all' ? ['چک‌های پرداختی در این جواب نیست، چون بخش تأمین‌کنندگان برایت باز نیست.'] : []),
+    ];
     return { fresh, sub: `${label} · ${found.length ? fa(found.length) + ' چک' : 'چکی نیست'}`, stats, rows, more: found.length - rows.length, notes, go: ['cheques', 'چک‌ها', range, direction],
       say: found.length ? `${label}، ${fa(found.length)} چک: ` + stats.map(row => `${row.label} ${_tpQuerySay(row.money)}`).join('، ') : `${label}، چکی نیست` };
   },
@@ -3176,15 +3400,19 @@ async function _tpQueryRun(turn) {
   turn.local = null;
   try {
     if (['customer_balance', 'session_notes'].includes(query.type) && !query.customerId) {
-      if (!query.customer) {
-        const fresh = await _tpQueryLoad(['students']);
-        query.customer = _tpActFindCustomer(query.type, query.params.customer_name || '');
-        query.stale = !fresh;
-        if (query.customer.status === 'one' || (query.type === 'session_notes' && query.customer.status === 'near' && query.customer.rows.length === 1)) {
-          query.customerId = query.customer.rows[0].id;
+      if (query.params?._resolvedCustomerId) {
+        query.customerId = query.params._resolvedCustomerId;
+      } else {
+        if (!query.customer) {
+          const fresh = await _tpQueryLoad(['students']);
+          query.customer = _tpActFindCustomer(query.type, query.params.customer_name || '');
+          query.stale = !fresh;
+          if (query.customer.status === 'one' || (query.type === 'session_notes' && query.customer.status === 'near' && query.customer.rows.length === 1)) {
+            query.customerId = query.customer.rows[0].id;
+          }
         }
+        if (!query.customerId) return;
       }
-      if (!query.customerId) return;
     }
     query.view = await _TP_QUERY_RUN[query.type](query.params, query.customerId);
     query.at = new Date();
@@ -3199,9 +3427,13 @@ function _tpQueryCardHtml(turn, i) {
   const { type, params, issues, view, error, customer } = turn.query;
   const spec = TP_QUERIES[type];
   const notes = [];
-  if (issues.includes('range_unsupported')) notes.push('بازه‌ای که گفتی را هنوز بلد نیستم؛ این جواب برای بازه نوشته‌شده در بالای کارت است.');
+  const topWarn = issues.includes('range_unsupported')
+    ? '<ul class="tp-act-warn" role="status"><li>بازه‌ای که گفتی را پشتیبانی نمی‌کنم؛ برای جلوگیری از نمایش عدد اشتباه، یکی از بازه‌های پشتیبانی‌شده (مثل امروز، این هفته، این ماه، ماه قبل، امسال یا بازه صریح شمسی) را بپرس.</li></ul>'
+    : '';
+  const blockWrongPeriod = issues.includes('range_unsupported') && ['sales_summary', 'monthly_profit'].includes(type);
   let body = '';
   if (error) body = `<p class="tp-guide-note">${escapeHtml(error)}</p>`;
+  else if (blockWrongPeriod) body = '';
   else if (!view && customer) {
     const who = _tpGuideText('{مشتری}');
     body = customer.rows.length ? _tpActPickHtml({ customer, customerId: null }, i, 'customer', 'tpGuideQueryPick')
@@ -3219,7 +3451,8 @@ function _tpQueryCardHtml(turn, i) {
   const time = turn.query.at && view ? ` · ساعت ${faDigits(String(turn.query.at.getHours()).padStart(2, '0') + ':' + String(turn.query.at.getMinutes()).padStart(2, '0'))}` : '';
   return `<section class="tp-act tp-ask" aria-label="${escapeAttrGuide(_tpGuideText(spec.name))}">
     <h3>${spec.icon} ${escapeHtml(_tpGuideText(spec.name))}</h3>
-    ${view?.sub ? `<p class="tp-ask-sub">${escapeHtml(view.sub)}</p>` : ''}
+    ${topWarn}
+    ${!blockWrongPeriod && view?.sub ? `<p class="tp-ask-sub">${escapeHtml(view.sub)}</p>` : ''}
     ${body}
     ${notes.length ? `<ul class="tp-act-warn">${notes.map(line => `<li>${escapeHtml(line)}</li>`).join('')}</ul>` : ''}
     ${view ? `<p class="tp-guide-note">روی همین دستگاه حساب شد${time}</p>` : ''}
