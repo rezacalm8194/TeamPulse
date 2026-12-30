@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp80451df521';
+const TP_ASSET_V = 'tpe88232e24c';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp9279bd3028','app-allocations.js':'tpdb88645b6b','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp465c17c0be','app-finance.js':'tp8f3ccd13a8','app-guide.js':'tp3867b387ed','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tpba67ce0a46','app-suppliers.js':'tp68e75b3298','app-todos.js':'tp74e8e7d194','app.css':'tp62031a02e8','i18n-en.js':'tp8e1e6db2e2','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp9279bd3028','app-allocations.js':'tpdb88645b6b','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp465c17c0be','app-finance.js':'tpd4a89c884f','app-guide.js':'tp3867b387ed','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tpba67ce0a46','app-suppliers.js':'tp68e75b3298','app-todos.js':'tp74e8e7d194','app.css':'tp62031a02e8','i18n-en.js':'tp8e1e6db2e2','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -206,9 +206,27 @@ function _onReceiptAccountManualChange(prefix) {
   if (sel) sel.dataset.userPicked = '1';
   _syncReceiptAccountWarn(prefix);
 }
+function _receiptAccountCurrencyMismatch(accountId, currency) {
+  if (accountId == null || String(accountId).trim() === '') return null;
+  const mainCur = typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان';
+  const payCur = typeof _moneyCurrency === 'function' ? _moneyCurrency(currency || mainCur) : (currency || mainCur);
+  const acc = (_db.financial_accounts || []).find(a => String(a.id) === String(accountId));
+  if (!acc) return null;
+  const accCur = typeof _moneyCurrency === 'function' ? _moneyCurrency(acc.currency || mainCur) : (acc.currency || mainCur);
+  return accCur !== payCur ? { acc, accCur, payCur } : null;
+}
 function _syncReceiptAccountWarn(prefix) {
   const sel = document.getElementById(prefix + '-account');
   const warn = document.getElementById(prefix + '-account-warn');
+  if (warn && sel && String(sel.value || '').trim() && typeof _receiptAccountCurrencyMismatch === 'function') {
+    const cur = document.getElementById(prefix + '-currency')?.value || (typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان');
+    const mismatch = _receiptAccountCurrencyMismatch(sel.value, cur);
+    if (mismatch) {
+      warn.hidden = false;
+      warn.textContent = `⚠️ واحد پول این حساب (${mismatch.accCur}) با ارز دریافت (${mismatch.payCur}) یکی نیست؛ حساب هم‌ارز انتخاب کن یا بدون حساب ثبت کن.`;
+      return;
+    }
+  }
   _syncAccountUnlinkedWarn(sel, warn, { skip: _isUnclearedReceiptCheque(prefix) });
 }
 function _syncReceiptAccountSelection(prefix) {
@@ -301,15 +319,17 @@ function _updateReceiptAmountPreview(prefix, fixedStudentId = null) {
   if (afterEl) {
     const sid = fixedStudentId != null ? Number(fixedStudentId) : Number(document.getElementById('gp-student')?.value || 0);
     const s = sid && typeof _resolveStudentFinanceSummary === 'function' ? _resolveStudentFinanceSummary(sid) : null;
-    if (validPositive && s && cur === mainCur) {
-      const nextBal = Math.round((Number(s.balance || 0) - amount) * 100) / 100;
+    if (validPositive && s) {
+      const fxBook = cur === mainCur ? null : (s.fxBooks || []).find(b => _moneyCurrency(b.currency) === _moneyCurrency(cur));
+      const curBal = cur === mainCur ? Number(s.balance || 0) : Number(fxBook?.balance || 0);
+      const nextBal = Math.round((curBal - amount) * 100) / 100;
       afterEl.hidden = false;
       afterEl.className = 'tp-after-balance' + (nextBal === 0 ? ' is-settled' : nextBal < 0 ? ' is-over' : '');
       afterEl.textContent = nextBal === 0
         ? 'مانده جدید پس از این دریافت: تسویه کامل ✓'
         : nextBal > 0
-          ? `مانده جدید پس از این دریافت: ${fmt(nextBal)} ${cur} طلب`
-          : `⚠️ ${fmt(Math.abs(nextBal))} ${cur} بیشتر از طلب فعلی است (بستانکار می‌شود)`;
+          ? `مانده جدید پس از این دریافت: ${fmt(nextBal)} ${cur} بدهی`
+          : `⚠️ ${fmt(Math.abs(nextBal))} ${cur} بیشتر از بدهی فعلی است (مشتری بستانکار می‌شود)`;
     } else {
       afterEl.hidden = true;
       afterEl.textContent = '';
@@ -745,6 +765,9 @@ function _validateChequeHandoff(payment, existing, supplierId, route, status, da
     bounced: ['bounced', 'cancelled'],
     cancelled: ['cancelled', 'pending', 'confirmed'],
   };
+  if (previous?.status === 'cleared' && status !== 'cleared') {
+    throw new Error('چک واگذارشدهٔ وصول‌شده به‌صورت مستقیم تغییر وضعیت نمی‌دهد؛ برای اصلاح، سند اصلاحی را در پرونده مشتری و تأمین‌کننده ثبت کن');
+  }
   if (!(previous ? allowed[previous.status] : ['pending', 'confirmed']).includes(status)) {
     throw new Error('ابتدا تأیید تأمین‌کننده در صیاد را ثبت کن');
   }
@@ -7468,7 +7491,7 @@ window.api = {
   payments: {
     add: (p)=>{ const createdAt=new Date().toISOString(); const row={id:_nextId('payments'),package_id:p.package_id||null,student_id:p.student_id,amount:p.amount,currency:p.currency||_mainCurrency(),date_jalali:p.date,method:p.method||'',...(p.cheque ? {cheque:p.cheque} : {}),...(p.installment_index ? {installment_index:p.installment_index} : {}),...(p.allocations?.length ? {allocations:p.allocations} : {}),account_id:p.account_id||null,note:p.note||'',created_at:createdAt,updated_at:createdAt}; _db.payments.push(row); _enqueueDurableBusinessDelta('payments', row, 'upsert'); if(row.cheque) syncChequeReminder(row, 'payments'); if(!row.cheque || row.amount > 0) _reconcileStudentPaymentReminders(p.student_id, row); _save(true,{urgent:true}); return _P({ok:true,id:row.id}); },
     update: (p)=>{ const pay=_db.payments.find(x=>x.id===p.id); if(pay){Object.assign(pay,{amount:p.amount??pay.amount,currency:p.currency??pay.currency,date_jalali:p.date??pay.date_jalali,method:p.method??pay.method,...(p.cheque ? {cheque:p.cheque} : {}),account_id:Object.prototype.hasOwnProperty.call(p,'account_id')?p.account_id:pay.account_id,note:p.note??pay.note,package_id:Object.prototype.hasOwnProperty.call(p,'package_id')?p.package_id:pay.package_id,...(p.allocations !== undefined ? {allocations:p.allocations} : {}),updated_at:new Date().toISOString()});_enqueueDurableBusinessDelta('payments', pay, 'upsert');if(pay.cheque) syncChequeReminder(pay, 'payments');if(!pay.cheque || pay.amount > 0) _reconcileStudentPaymentReminders(pay.student_id, pay);_save(true,{urgent:true});} return _P({ok:true}); },
-    delete: (id)=>{ const row=(_db.payments||[]).find(x=>x.id===id); _db.payments=_db.payments.filter(x=>x.id!==id); if(row) _enqueueDurableBusinessDelta('payments', row, 'delete'); if(row?.cheque) syncChequeReminder(row, 'payments', true); _save(); return _P({ok:true}); },
+    delete: (id)=>{ const row=(_db.payments||[]).find(x=>String(x.id)===String(id)); _db.payments=_db.payments.filter(x=>String(x.id)!==String(id)); if(row) _enqueueDurableBusinessDelta('payments', row, 'delete'); if(row?.cheque) syncChequeReminder(row, 'payments', true); _save(); return _P({ok:true}); },
     getByStudent: (sid)=>_P(_sortPaymentsNewestFirst(_rowsForStudent('payments',sid)).map(p=>{const pkg=_db.packages.find(x=>x.id===p.package_id);const pt=pkg?(_db.package_types||[]).find(t=>String(t.id)===String(pkg.type_id)):null;const account=(_db.financial_accounts||[]).find(a=>String(a.id)===String(p.account_id));return{...p,pkg_label:pt?pt.label:'مانده فعلی',account_label:account?account.name:''};})),
     getAll: ()=>{
       const pkgById = new Map((_db.packages || []).map(x => [String(x.id), x]));
@@ -14474,6 +14497,7 @@ async function _tpUndoableDelete({ label = 'حذف شد', collections = [], run,
   const anyRemoved = collections.some(c => removed[c].length);
   if (!anyRemoved) { entry.finished = true; _tpRecomputeSyncHold(); return false; }
   const restore = async () => {
+    const restoredAt = new Date().toISOString();
     collections.forEach(c => {
       const ids = _tpIdsOf(removed[c]);
       if (!ids.size) return;
@@ -14486,7 +14510,11 @@ async function _tpUndoableDelete({ label = 'حذف شد', collections = [], run,
         const key = r && r.id != null ? String(r.id) : null;
         if (key == null) return;
         if (byId.has(key)) { next.push(byId.get(key)); used.add(key); }
-        else if (ids.has(key)) { next.push(r); used.add(key); }
+        else if (ids.has(key)) {
+          const restoredRow = Object.prototype.hasOwnProperty.call(r, 'updated_at') ? { ...r, updated_at: restoredAt } : r;
+          next.push(restoredRow);
+          used.add(key);
+        }
       });
       current.forEach(r => { if (!r || r.id == null || !used.has(String(r.id))) next.push(r); });
       _db[c] = next;
@@ -14505,10 +14533,18 @@ async function _tpUndoableDelete({ label = 'حذف شد', collections = [], run,
         });
         _writeDurableBusinessDeltaQueue(queue);
       }
+      if (typeof _enqueueDurableBusinessDelta === 'function') {
+        collections.forEach(c => {
+          const ids = _tpIdsOf(removed[c]);
+          (_db[c] || []).forEach(r => {
+            if (r && r.id != null && ids.has(String(r.id))) _enqueueDurableBusinessDelta(c, { ...r, updated_at: restoredAt }, 'upsert');
+          });
+        });
+      }
     } catch (_) {}
     try { onUndo?.(removed); } catch (_) {}
     if (typeof _invalidateStudentRelIndex === 'function') _invalidateStudentRelIndex();
-    _save();
+    _save(true, { urgent: true });
   };
   const finish = async undo => {
     if (entry.finished) return;
@@ -14640,8 +14676,24 @@ function balanceHtml(balance, isSupplier) {
     return `<span class="amount amount-paid">تسویه</span>`;
   }
   if (balance > 0) return `<span class="amount amount-debt">${fmt(balance)} ${_curShort()}</span>`;
-  if (balance < 0) return `<span class="amount balance-credit">${fmt(-balance)} ${_curShort()} طلب</span>`;
+  if (balance < 0) return `<span class="amount balance-credit">${fmt(-balance)} ${_curShort()} بستانکار</span>`;
   return `<span class="amount amount-paid">تسویه</span>`;
+}
+function _receiptBalanceSummaryHtml(customer) {
+  const bal = Number(customer?.balance || 0);
+  const fxBooks = (customer?.fxBooks || []).filter(b => Math.abs(Number(b?.balance || 0)) > 0.005);
+  const parts = [];
+  if (bal !== 0 || !fxBooks.length) parts.push(balanceHtml(bal));
+  fxBooks.forEach(b => {
+    const cur = escapeHtml(_moneyCurrency(b.currency));
+    const v = Number(b.balance || 0);
+    if (v > 0) parts.push(`<span class="amount amount-debt">${fmt(v)} ${cur}</span>`);
+    else if (v < 0) parts.push(`<span class="amount balance-credit">${fmt(-v)} ${cur} بستانکار</span>`);
+  });
+  const creditNote = bal < 0
+    ? `<div class="tp-field-hint" style="margin-top:4px;color:var(--blue)">این مشتری ${fmt(-bal)} ${_curShort()} بستانکار (دارای اعتبار) است؛ در صورت نیاز، مبلغ دریافت تازه را دستی وارد کنید.</div>`
+    : '';
+  return { html: parts.join(' · '), creditNote };
 }
 function familyBalanceHtml(balance) {
   if (balance > 0) return `<span class="amount amount-debt">${fmt(balance)} ${_curShort()} بدهی</span>`;
@@ -19659,10 +19711,13 @@ function _saleChequePrefill({ studentId, services, saleIds, payments, initial, i
 // فرم فروش به‌جای ثبت، همان اطلاعات را در فرم فاکتور باز می‌کند؛ اینجا هیچ فروشی ذخیره نمی‌شود.
 function _saleInvoicePrefill(services) {
   const val = id => document.getElementById(id)?.value || '';
+  const whRaw = typeof warehouseSelection === 'function' ? warehouseSelection('np') : null;
+  const wh = (whRaw && typeof whRaw === 'object') ? (whRaw.warehouse_id || '') : (whRaw || '');
   return {
     student_id: Number(val('np-student-id')) || '',
     date_jalali: readCalendarDateField('np-date'), due_date_jalali: readCalendarDateField('np-payment-due'),
     currency: _moneyCurrency(services[0].currency), initial_payment: Number(enDigits(val('np-current')).replace(/[,٬]/g, '')) || 0,
+    ...(wh ? { warehouse_id: wh } : {}),
     internal_note: val('np-note'), description: val('np-public-note'),
     lines: services.map(row => ({ type_id: row.type_id, name: row.label, quantity: row.quantity, unit_price: row.unit_price })),
   };
@@ -19672,6 +19727,7 @@ function _captureNewPurchaseSnapshot(services = []) {
   const val = id => document.getElementById(id)?.value || '';
   return {
     studentId: Number(val('np-student-id')) || null,
+    warehouseId: typeof warehouseSelection === 'function' ? warehouseSelection('np') : null,
     date: readCalendarDateField('np-date'),
     dueDate: readCalendarDateField('np-payment-due'),
     payCurrency: val('np-pay-currency') || _mainCurrency(),
@@ -19804,6 +19860,35 @@ function _askWalkInSettlement(amountText) {
   });
 }
 
+function _findInsufficientStockLines(lines, warehouseId = '') {
+  const byType = new Map();
+  for (const row of lines || []) {
+    const tid = row?.type_id != null && row.type_id !== '' ? String(row.type_id) : '';
+    if (!tid) continue;
+    const qty = _packageQuantity(row);
+    if (!(qty > 0)) continue;
+    byType.set(tid, Math.round(((byType.get(tid) || 0) + qty) * 1000) / 1000);
+  }
+  const shortages = [];
+  for (const [tid, reqQty] of byType.entries()) {
+    const pt = (_db.package_types || []).find(t => String(t.id) === tid);
+    if (!pt || pt.track_stock !== true) continue;
+    const avail = warehouseId && typeof warehouseBalance === 'function'
+      ? Number(warehouseBalance(_db, pt.id, warehouseId)) || 0
+      : (Number(pt.stock_qty) || 0);
+    if (reqQty > avail + 1e-6) {
+      shortages.push({
+        type_id: pt.id,
+        label: pt.label || '',
+        avail: Math.round(avail * 1000) / 1000,
+        reqQty,
+        unit: typeof _stockUnitLabel === 'function' ? _stockUnitLabel(pt) : 'عدد',
+      });
+    }
+  }
+  return shortages;
+}
+
 async function saveNewPurchase(studentId, reminderId = 0, openChequeAfter = false, printReceiptAfter = false) {
   if (window._savingNewPurchase) return;
   const resolvedStudentId = Number(studentId || document.getElementById('np-student-id')?.value || 0);
@@ -19821,6 +19906,13 @@ async function saveNewPurchase(studentId, reminderId = 0, openChequeAfter = fals
   if (extra && !services.some(x => String(x.type_id) === String(extra.type_id))) services.push(extra);
   if (!services.length) {
     showToast('حداقل یک خدمت را تیک بزنید', 'error');
+    return;
+  }
+  const npWh = typeof warehouseSelection === 'function' ? (warehouseSelection('np')?.warehouse_id || '') : '';
+  const stockShort = typeof _findInsufficientStockLines === 'function' ? _findInsufficientStockLines(services, npWh) : [];
+  if (stockShort.length) {
+    const first = stockShort[0];
+    showToast(`موجودی «${first.label}» کافی نیست (موجودی: ${fa(first.avail)}، درخواست: ${fa(first.reqQty)} ${first.unit})`, 'error');
     return;
   }
   const date = readCalendarDateField('np-date');
@@ -20804,7 +20896,15 @@ function _syncReceiptSaleFill(prefix) {
   const input = document.getElementById(_receiptPayPrefix(prefix) + '-amount');
   if (!input) return;
   const filled = !!input.dataset.saleFill && input.value === input.dataset.saleFill;
-  if (left > 0 && (filled || !input.value.trim())) return fillReceiptSaleBalance(prefix);
+  const sid = prefix === 'gp' ? Number(document.getElementById('gp-student')?.value || 0) : Number(input.dataset.studentId || 0);
+  const cust = sid && typeof _resolveStudentFinanceSummary === 'function' ? _resolveStudentFinanceSummary(sid) : null;
+  const netCurBal = cust
+    ? (_moneyCurrency(currency) === _mainCurrency()
+      ? Number(cust.balance || 0)
+      : Number((cust.fxBooks || []).find(b => _moneyCurrency(b.currency) === _moneyCurrency(currency))?.balance || 0))
+    : null;
+  const customerHasCredit = netCurBal != null && netCurBal <= 0;
+  if (left > 0 && !customerHasCredit && (filled || !input.value.trim())) return fillReceiptSaleBalance(prefix);
   if (!filled) return;
   delete input.dataset.saleFill;
   _setReceiptCurrency(prefix, _mainCurrency());
@@ -21033,9 +21133,11 @@ function openAddPayment(studentId, selectedPackage = null, currency = undefined,
   const fillBtn = Number(s.balance || 0) > 0
     ? ` <button type="button" class="btn btn-ghost btn-sm tp-receipt-fill-btn" onclick="fillReceiptFullBalance('f-pay', ${Number(studentId)})">تسویه کامل (${fmt(s.balance)})</button>`
     : '';
+  const balSummary = typeof _receiptBalanceSummaryHtml === 'function' ? _receiptBalanceSummaryHtml(s) : { html: balanceHtml(s.balance), creditNote: '' };
   openModal(`دریافت — ${escapeHtml(s.name)} ${escapeHtml(s.lname)}`, `
     ${archivedBanner}
-    <div class="tp-receipt-bal-bar"><span>مانده فعلی: ${balanceHtml(s.balance)}</span>${fillBtn}</div>
+    <div class="tp-receipt-bal-bar"><span>مانده فعلی: ${balSummary.html}</span>${fillBtn}</div>
+    ${balSummary.creditNote}
     <p style="font-size:11px;color:var(--text3);margin-bottom:10px">خدمات فعال: ${pkgLabels}</p>
     <div class="form-grid">
       <div class="form-group full">
@@ -21050,7 +21152,7 @@ function openAddPayment(studentId, selectedPackage = null, currency = undefined,
       <div class="form-group full">
         <label class="form-label" for="f-pay-amount" id="f-pay-amount-label">مبلغ دریافتی الان *</label>
         <div class="tp-amount-currency">
-          <input class="form-input amount-input" id="f-pay-amount" inputmode="decimal" placeholder="۰" value="${Number(amount) > 0 ? Number(amount) : ''}" oninput="_updateReceiptAmountPreview('f-pay', ${Number(studentId)})">
+          <input class="form-input amount-input" id="f-pay-amount" data-student-id="${Number(studentId)}" inputmode="decimal" placeholder="۰" value="${Number(amount) > 0 ? Number(amount) : ''}" oninput="_updateReceiptAmountPreview('f-pay', ${Number(studentId)})">
           <select class="form-select tp-currency-compact" id="f-pay-currency" aria-label="واحد پول" onchange="_onReceiptCurrencyChange('f-pay', ${Number(studentId)})">${currencyOptions(currency)}</select>
         </div>
         <span class="tp-money-words" id="f-pay-amount-words" hidden></span>
@@ -21111,10 +21213,16 @@ async function savePayment(studentId) {
     try { cheque = readChequeFields('f-pay', amount, date, _db.payments || []); }
     catch (error) { showToast(error.message, 'error'); return; }
   }
+  const payCurrency = document.getElementById('f-pay-currency')?.value || _mainCurrency();
+  const payAccountId = document.getElementById('f-pay-account')?.value || null;
+  const accMismatch = typeof _receiptAccountCurrencyMismatch === 'function' ? _receiptAccountCurrencyMismatch(payAccountId, payCurrency) : null;
+  if (accMismatch) {
+    return showToast(`واحد پول حساب انتخاب‌شده (${accMismatch.accCur}) با ارز دریافت (${accMismatch.payCur}) یکی نیست. حساب هم‌ارز انتخاب کن یا بدون حساب ثبت کن.`, 'error');
+  }
   const tracking = _receiptTracking('f-pay');
   const sendReceipt = !!document.getElementById('f-pay-send-receipt')?.checked;
   const receipt = { amount, cheque, tracking, date: cheque?.cleared || date,
-    currency: document.getElementById('f-pay-currency')?.value || _mainCurrency(),
+    currency: payCurrency,
     method: cheque ? 'چک' : document.getElementById('f-pay-method')?.value };
   let packageId = allocations || pkgId === '__general__' ? null : +pkgId;
   if (!installment && !allocations && pkgId === '__new__') {
@@ -35291,6 +35399,13 @@ async function _syncToServer(conflictAttempt = 0) {
     let result = null;
     let successfulResult = null;
     do {
+      const holdUntil = Number(window._tpSyncHoldUntil || 0);
+      if (holdUntil > Date.now()) {
+        window._serverSyncQueued = false;
+        clearTimeout(window._tpSyncHoldTimer);
+        window._tpSyncHoldTimer = setTimeout(() => { void _syncToServer(); }, holdUntil - Date.now() + 30);
+        break;
+      }
       window._serverSyncQueued = false;
       result = await _syncToServerOnce(conflictAttempt);
       if (result?.ok) successfulResult = result;
@@ -49135,9 +49250,11 @@ function refreshInvoiceTotals() {
   const payHintEl = document.getElementById('invoice-pay-hint');
   if (payHintEl) payHintEl.hidden = initPay > 0;
   const remainSuffix = valid && initPay > 0
-    ? (initPay >= totalAmount
-      ? ` · ${_invoiceText('تسویه کامل ✓', 'Paid in full ✓')}`
-      : ` · ${_invoiceText('مانده', 'Remaining')} ${fmt(totalAmount - initPay)} ${draft.currency}`)
+    ? (initPay > totalAmount
+      ? ` · ${_invoiceText('تسویه کامل ✓', 'Paid in full ✓')} (⚠️ ${fmt(initPay - totalAmount)} ${draft.currency} ${_invoiceText('اضافه؛ در فاکتور قطعی بیش از مبلغ نهایی مجاز نیست', 'over final total')})`
+      : initPay === totalAmount
+        ? ` · ${_invoiceText('تسویه کامل ✓', 'Paid in full ✓')}`
+        : ` · ${_invoiceText('مانده', 'Remaining')} ${fmt(totalAmount - initPay)} ${draft.currency}`)
     : '';
   target.textContent = valid
     ? `${_invoiceText('جمع', 'Subtotal')} ${fmt(subtotal)} · ${_invoiceText('تخفیف', 'Discount')} ${fmt(lineDiscount + draft.discount)}${taxAmount > 0 ? ` · ${_invoiceText('مالیات', 'VAT')} ${fmt(taxAmount)}` : ''} · ${_invoiceText('نهایی', 'Total')} ${fmt(totalAmount)} ${draft.currency}${remainSuffix}`
@@ -50054,8 +50171,17 @@ async function saveInvoiceForm(action) {
       return _invoiceFormError('جدول اقساط را بررسی کنید. سررسید تکی و چک پیش‌پرداخت را بردارید و فاکتور را قطعی یا پیش‌نویس کنید.', field('installments'));
     }
   }
-  if (!Number.isSafeInteger(draft.initial_payment) || draft.initial_payment < 0 || draft.initial_payment > totals.total_amount ||
-      (action === 'quote' && draft.initial_payment > 0)) {
+  if (action === 'final' && typeof _findInsufficientStockLines === 'function') {
+    const invShort = _findInsufficientStockLines(draft.lines, draft.warehouse_id || '');
+    if (invShort.length) {
+      const first = invShort[0];
+      return _invoiceFormError(`موجودی «${first.label}» در این انبار کافی نیست (موجودی: ${fa(first.avail)}، درخواست: ${fa(first.reqQty)} ${first.unit}).`, field('lines'));
+    }
+  }
+  if (action === 'quote' && draft.initial_payment > 0) {
+    return _invoiceFormError(_invoiceText('برای پیش‌فاکتور دریافت اولیه نمی‌توان ثبت کرد؛ مبلغ دریافت اولیه را صفر بگذارید.', 'Initial payment must be 0 for a quote.'), field('initial'));
+  }
+  if (!Number.isSafeInteger(draft.initial_payment) || draft.initial_payment < 0 || draft.initial_payment > totals.total_amount) {
     return _invoiceFormError(_invoiceError(new Error('invalid_invoice_payment')), field('initial'));
   }
   if (action === 'final' && draft.payment_method === 'چک' && draft.initial_payment === 0 && (draft.cheque?.sayad_id || draft.cheque?.due)) {
@@ -50459,6 +50585,8 @@ async function saveInvoiceReturn(id) {
     await _acceptInvoiceAction(result);
     if (_reconcileStudentPaymentReminders(invoice.student_id)) _save(true, { urgent: true });
     showToast(t(`مرجوعی ${fmt(result.return.amount)} ${invoice.currency} ثبت شد ✓`, 'Return recorded ✓'), 'success');
+    if (typeof currentPage !== 'undefined' && currentPage === 'payments' && typeof renderPayments === 'function') await renderPayments();
+    else if (typeof _fillSalesSummary === 'function') void _fillSalesSummary();
     await openInvoiceDetail(id);
   } catch (error) {
     showToast(error.message === 'offline' ? t('برای ثبت مرجوعی فاکتور، اتصال اینترنت لازم است', 'Connect to record a return') : _invoiceError(error), 'error');
@@ -50486,6 +50614,8 @@ async function cancelInvoiceReturn(id, returnId) {
     await _syncToServer();
     await _acceptInvoiceAction(await _requestInvoiceAction('cancel-return', { id, return_id: returnId }));
     showToast(t('مرجوعی لغو شد ✓', 'Return cancelled ✓'), 'success');
+    if (typeof currentPage !== 'undefined' && currentPage === 'payments' && typeof renderPayments === 'function') await renderPayments();
+    else if (typeof _fillSalesSummary === 'function') void _fillSalesSummary();
     await openInvoiceDetail(id);
   } catch (error) {
     showToast(error.message === 'offline' ? t('برای لغو مرجوعی، اتصال اینترنت لازم است', 'Connect to cancel a return') : _invoiceError(error), 'error');
@@ -51394,9 +51524,23 @@ function _invoicePublicView(invoice, coverage, logo = '') {
       ...(Number(invoice.discount) > 0 ? [[t('تخفیف کل', 'Invoice discount'), money(invoice.discount)]] : []),
       ...(invoice.tax_rate || invoice.tax_exempt ? [[_invoiceTaxLabel(invoice.tax_rate), money(invoice.tax_amount || 0)]] : []),
       [t('مبلغ نهایی', 'Final total'), money(invoice.total_amount)],
-      ...(invoice.status === 'final' ? [[t('دریافت‌شده', 'Received'), money(coverage.settled)],
-        ...(coverage.returned > 0 ? [[t('مرجوعی', 'Returned'), money(coverage.returned)]] : []),
-        [t('مانده', 'Balance'), money(Number(invoice.total_amount || 0) - coverage.settled - (coverage.returned || 0))]] : [])],
+      ...(() => {
+        if (invoice.status !== 'final') return [];
+        const activeReturns = (invoice.returns || []).filter(r => r && !r.cancelled_at);
+        const totalReturned = activeReturns.reduce((s, r) => s + Number(r.amount || 0), 0);
+        const totalRefunded = activeReturns.reduce((s, r) => s + Number(r.refunded || 0), 0);
+        const totalCredit = Math.max(0, totalReturned - totalRefunded);
+        const rows = [[t('دریافت‌شده', 'Received'), money(coverage.settled)]];
+        if (totalReturned > 0) {
+          rows.push([t('مرجوعی ثبت‌شده', 'Returns'), money(totalReturned)]);
+          if (totalRefunded > 0) rows.push([t('عودت وجه مرجوعی', 'Refunded'), money(totalRefunded)]);
+          if (totalCredit > 0) rows.push([t('اعتبار مرجوعی', 'Return credit'), money(totalCredit)]);
+        } else if (coverage.returned > 0) {
+          rows.push([t('مرجوعی', 'Returned'), money(coverage.returned)]);
+        }
+        rows.push([t('مانده', 'Balance'), money(Number(invoice.total_amount || 0) - coverage.settled - (coverage.returned || 0))]);
+        return rows;
+      })()],
     description: [invoice.description, invoice.installments && installmentSummary(invoice.installments, invoice.currency)].filter(Boolean).join('\n'), footer: brand.footer || '',
   };
 }
@@ -51496,6 +51640,7 @@ function refreshInvoiceExport() {
   const frame = document.getElementById('invoice-preview-frame');
   const paper = document.getElementById('invoice-paper')?.value;
   if (frame && _invoiceExport) frame.srcdoc = _invoiceDocumentHtml(_invoiceExport.view, paper);
+  window._fullpageModalDirty = false;
 }
 
 function printInvoiceExport() {
@@ -52127,7 +52272,36 @@ function _buildSaleOrderReceiptData(pkg) {
     };
   });
   const total = order.reduce((s, r) => s + Number(r.total_amount || 0) + Number(r.initial_cost || 0), 0);
-  const paid = order.reduce((s, r) => s + Number(r.current_payment || 0), 0);
+  const currency = _moneyCurrency(first.currency);
+  let remaining = null;
+  let pendingCheque = 0;
+  if (stu && typeof _saleBalances === 'function') {
+    const orderIds = new Set(order.map(r => String(r.id)));
+    const balById = new Map(_saleBalances(stu, currency).map(item => [String(item.p.id), Math.max(0, Number(item.left || 0))]));
+    let remSum = 0;
+    let foundAny = false;
+    for (const r of order) {
+      if (balById.has(String(r.id))) {
+        remSum += balById.get(String(r.id));
+        foundAny = true;
+      } else {
+        remSum += Number(r.total_amount || 0) + Number(r.initial_cost || 0);
+      }
+    }
+    if (foundAny) remaining = Math.round(remSum * 100) / 100;
+    for (const pay of (_rowsForStudent ? _rowsForStudent('payments', stu.id) : (_db.payments || []))) {
+      if (String(pay.student_id) !== String(stu.id)) continue;
+      if (pay.cheque && Number(pay.cheque.status) === 0 && _moneyCurrency(pay.currency) === currency &&
+          pay.package_id != null && orderIds.has(String(pay.package_id))) {
+        pendingCheque += Number(pay.cheque.amount || 0);
+      }
+    }
+    pendingCheque = Math.round(pendingCheque * 100) / 100;
+  }
+  const paid = remaining != null
+    ? Math.max(0, Math.round((total - remaining) * 100) / 100)
+    : order.reduce((s, r) => s + Number(r.current_payment || 0), 0);
+  const finalRemaining = remaining != null ? remaining : Math.max(0, Math.round((total - paid) * 100) / 100);
   const timeStr = first.created_at && !Number.isNaN(Date.parse(first.created_at))
     ? new Date(first.created_at).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' })
     : '';
@@ -52138,10 +52312,12 @@ function _buildSaleOrderReceiptData(pkg) {
     time: timeStr,
     studentId: pkg.student_id,
     customer: stu ? `${stu.name || ''} ${stu.lname || ''}`.trim() : `${pkg.name || ''} ${pkg.lname || ''}`.trim(),
-    currency: _moneyCurrency(first.currency),
+    currency,
     lines,
     total,
     paid,
+    remaining: finalRemaining,
+    pendingCheque,
     publicNote: first.public_note || '',
   };
 }
@@ -52154,9 +52330,9 @@ function _canRefundMoney() {
 function _computeSaleReturnPlan(pkg, rawReturnQty, mode = 'exchange') {
   if (!pkg) return null;
   const oldQty = _packageQuantity(pkg);
-  const reqQty = Math.max(0, Number(typeof enDigits === 'function' ? enDigits(String(rawReturnQty || 0)) : rawReturnQty) || 0);
-  const returnQty = Math.min(oldQty, Math.max(0, reqQty));
-  if (!(returnQty > 0)) return null;
+  const reqQty = Number(typeof enDigits === 'function' ? enDigits(String(rawReturnQty || 0)) : rawReturnQty);
+  if (!Number.isFinite(reqQty) || !(reqQty > 0) || reqQty > oldQty + 1e-9) return null;
+  const returnQty = Math.min(oldQty, reqQty);
   const oldTotal = Math.max(0, Number(pkg.total_amount || 0));
   const unitPrice = Number(pkg.unit_price || 0) > 0
     ? Number(pkg.unit_price)
@@ -52191,7 +52367,11 @@ function _onSaleReturnFormChange(pkgId) {
         ? ` (${_numToPersianWords(plan.refundAmount)} ${cur})` : '';
       amtEl.innerHTML = `مبلغ مرجوعی: <strong>${fmt(plan.refundAmount)} ${escapeHtml(cur)}</strong><small>${escapeHtml(words)}</small>`;
     } else {
-      amtEl.textContent = 'تعداد معتبر وارد کنید';
+      const oldQty = _packageQuantity(pkg);
+      const reqQty = Number(typeof enDigits === 'function' ? enDigits(String(qtyEl?.value || 0)) : qtyEl?.value);
+      amtEl.textContent = Number.isFinite(reqQty) && reqQty > oldQty
+        ? `⚠️ تعداد مرجوعی نمی‌تواند بیشتر از تعداد فروخته‌شده (${fa(oldQty)}) باشد`
+        : 'تعداد معتبر وارد کنید';
     }
   }
   const refundBox = document.getElementById('ret-refund-account-box');
@@ -52288,7 +52468,14 @@ async function saveSaleReturn(pkgId) {
   if (!pkg || pkg.invoice_id) return;
   const mode = document.querySelector('input[name="ret-mode"]:checked')?.value || 'exchange';
   if (mode === 'refund' && !_canRefundMoney()) { showToast('پس دادن پول به مشتری فقط با مدیر است', 'error'); return; }
-  const plan = _computeSaleReturnPlan(pkg, document.getElementById('ret-qty')?.value, mode);
+  const rawQtyVal = document.getElementById('ret-qty')?.value;
+  const oldQty = _packageQuantity(pkg);
+  const reqQty = Number(typeof enDigits === 'function' ? enDigits(String(rawQtyVal || 0)) : rawQtyVal);
+  if (Number.isFinite(reqQty) && reqQty > oldQty + 1e-9) {
+    showToast(`تعداد مرجوعی نمی‌تواند بیشتر از تعداد فروخته‌شده (${fa(oldQty)}) باشد`, 'error');
+    return;
+  }
+  const plan = _computeSaleReturnPlan(pkg, rawQtyVal, mode);
   if (!plan) { showToast('تعداد مرجوعی معتبر نیست', 'error'); return; }
   const reason = (document.getElementById('ret-reason')?.value || '').trim();
   const pt = (_db.package_types || []).find(t => Number(t.id) === Number(pkg.type_id));
@@ -52485,7 +52672,8 @@ function openSaleOrderDetail(pkgId) {
   if (!pkg) { showToast('فروش پیدا نشد', 'error'); return; }
   const data = _buildSaleOrderReceiptData(pkg);
   const receiptNo = _formatReceiptNo(data.receiptNo);
-  const remaining = Math.max(0, data.total - data.paid);
+  const remaining = data.remaining != null ? data.remaining : Math.max(0, data.total - data.paid);
+  const pendingNote = data.pendingCheque > 0 ? ` <small style="color:var(--amber)">(چک در جریان: ${fmt(data.pendingCheque)})</small>` : '';
   const rowsHtml = data.lines.map((line, i) => `
     <div class="detail-row${Number(line.id) === Number(pkgId) ? ' is-final-total' : ''}">
       <span>${fa(i + 1)}. <strong>${escapeHtml(line.name)}</strong> <small style="color:var(--text2)">(${fa(line.quantity)} × ${fmt(line.unit_price)})</small></span>
@@ -52496,7 +52684,7 @@ function openSaleOrderDetail(pkgId) {
       <div><span>مشتری</span><strong>${escapeHtml(data.customer || '—')}</strong></div>
       <div><span>تاریخ و ساعت</span><strong>${escapeHtml(data.date)}${data.time ? ' · ' + escapeHtml(data.time) : ''}</strong></div>
       <div><span>جمع کل سفارش</span><strong>${fmt(data.total)} ${escapeHtml(data.currency)}</strong></div>
-      <div><span>پرداخت‌شده / مانده</span><strong>${fmt(data.paid)} / ${remaining > 0 ? fmt(remaining) : 'تسویه ✓'}</strong></div>
+      <div><span>پرداخت‌شده / مانده</span><strong>${fmt(data.paid)} / ${remaining > 0 ? fmt(remaining) : 'تسویه ✓'}${pendingNote}</strong></div>
     </div>
     <div class="detail-section">
       <h3>اقلام ثبت‌شده در این خرید (${fa(data.lines.length)} قلم)</h3>
