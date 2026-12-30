@@ -2588,18 +2588,42 @@ async function _fillInvoiceFromPhoto(unit) {
 // نام یکسان با فرق رقم فارسی/لاتین یا فاصله هم همان کالاست؛ اگر دو کالا این‌طور یکی شوند، انتخاب با کاربر است.
 function _invoicePhotoProducts(strict = false) {
   const types = _db.package_types || [];
+  const normSku = v => (typeof _normalizeCatalogSku === 'function' ? _normalizeCatalogSku(v) : String(v || '').trim().toUpperCase().replace(/\s+/g, ''));
+  const normBar = v => (typeof _normalizeCatalogBarcode === 'function' ? _normalizeCatalogBarcode(v) : String(v || '').trim().replace(/\s+/g, ''));
+  const bySku = new Map();
+  const byBar = new Map();
+  for (const type of types) {
+    const sku = normSku(type.sku);
+    if (sku) bySku.set(sku, bySku.has(sku) ? null : type);
+    const bar = normBar(type.barcode);
+    if (bar && bar.length >= 3) byBar.set(bar, byBar.has(bar) ? null : type);
+  }
+  const matchCode = raw => {
+    const s = String(raw || '').trim();
+    if (!s) return null;
+    const directSku = bySku.get(normSku(s));
+    if (directSku) return directSku;
+    const directBar = byBar.get(normBar(s));
+    if (directBar) return directBar;
+    const tokens = s.split(/[\s,،:;/()\[\]]+/).filter(t => t.length >= 3);
+    for (const tok of tokens) {
+      const hit = bySku.get(normSku(tok)) || byBar.get(normBar(tok));
+      if (hit) return hit;
+    }
+    return null;
+  };
   if (strict) {
     const matches = new Map();
     for (const type of types) {
       const key = _serviceLabelKey(type.label);
       matches.set(key, matches.has(key) ? null : type);
     }
-    return name => name ? matches.get(_serviceLabelKey(name)) || null : null;
+    return name => name ? (matchCode(name) || matches.get(_serviceLabelKey(name)) || null) : null;
   }
   const exact = new Map(types.map(type => [_serviceMergeKey(type.label), type]));
   const loose = new Map();
   types.forEach(type => { const key = _invoiceSearchKey(type.label); loose.set(key, loose.has(key) ? null : type); });
-  return name => exact.get(_serviceMergeKey(name)) || loose.get(_invoiceSearchKey(name)) || null;
+  return name => matchCode(name) || exact.get(_serviceMergeKey(name)) || loose.get(_invoiceSearchKey(name)) || null;
 }
 
 // تاریخ بی‌سال، نزدیک‌ترین گذشته است؛ تاریخ نادرست خالی می‌ماند.

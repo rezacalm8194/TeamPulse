@@ -198,3 +198,29 @@ test('supplier default margin rule, price-list age staleness, and supplier date 
   assert.equal(sup.default_margin_pct, null);
   assert.equal(updates.length, 2);
 });
+
+test('post-purchase sale price suggestions apply brand margin or preserve previous margin and flag loss risk', () => {
+  const types = [
+    { id: 1, label: 'مته ۸', buy_price: 10000, price: 12000 },
+    { id: 2, label: 'دریل', buy_price: 100000, price: 110000 },
+    { id: 3, label: 'پیچ', buy_price: 5000, price: 8000 },
+  ];
+  const withBrand = runtime._purchaseSalePriceSuggestions(
+    [{ type_id: 1, unit_price: 12000 }, { type_id: 3, unit_price: 5000 }],
+    { default_margin_pct: 25, default_margin_round: 1000 },
+    types
+  );
+  assert.equal(withBrand.length, 1);
+  assert.equal(withBrand[0].type_id, 1);
+  assert.equal(withBrand[0].suggested, 15000);
+  assert.equal(withBrand[0].lossRisk, true);
+
+  const keepMargin = runtime._purchaseSalePriceSuggestions(
+    [{ type_id: 2, unit_price: 120000 }],
+    {},
+    types
+  );
+  assert.equal(keepMargin.length, 1);
+  assert.equal(keepMargin[0].suggested, 132000);
+  assert.equal(keepMargin[0].lossRisk, true);
+});
