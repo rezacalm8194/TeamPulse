@@ -121,7 +121,7 @@ test('current assets, fixed assets, debts and net worth are exact and no money i
   assert.deepEqual(sums(report, 'chequesOut'), { تومان: 680 });
   assert.deepEqual(sums(report, 'loans'), { تومان: 200 }); // ۲ قسط ۱۰۰۰ ریالی
   assert.deepEqual(sums(report, 'customerCredit'), { تومان: 250 });
-  assert.deepEqual(totals(report), { تومان: [21800, 1780, 20020], دلار: [600, 0, 600], EUR: [0, 40, -40] });
+  assert.deepEqual(totals(report), { تومان: [21800, 2030, 19770], دلار: [600, 0, 600], EUR: [0, 40, -40] });
   const shares = plain(report.totals[0].parts);
   assert.deepEqual(shares.map(row => row.key), ['cash', 'stock', 'cheques', 'receivables', 'fixed']);
   assert.ok(Math.abs(shares.reduce((sum, row) => sum + row.share, 0) - 100) < 1e-9);
@@ -138,7 +138,7 @@ test('clearing a cheque moves money between rows and leaves the net worth alone'
 test('personal assets stay out of the business view', () => {
   const { c, run, calls } = runtime();
   assert.deepEqual(totals(c._computeNetWorth('personal')), { تومان: [90000, 0, 90000] });
-  assert.equal(totals(c._computeNetWorth('all')).تومان[2], 20020 + 90000);
+  assert.equal(totals(c._computeNetWorth('all')).تومان[2], 19770 + 90000);
   run("setNetWorthScope('business')");
   assert.doesNotMatch(calls.content.at(-1), /خانه/);
   run("setNetWorthScope('personal')");
@@ -277,7 +277,7 @@ test('the assistant answers net worth on the device, with finance access only, a
   const turn = owner.run('_tpGuideTurns().at(-1)');
   assert.equal(turn.state, 'query');
   const stats = Object.fromEntries(turn.query.view.stats.map(row => [row.label, Object.fromEntries(row.money)]));
-  assert.deepEqual([stats['ارزش خالص'].تومان, stats['کل دارایی‌ها'].تومان, stats['کل بدهی‌ها'].تومان], [20020, 21800, 1780]);
+  assert.deepEqual([stats['ارزش خالص'].تومان, stats['کل دارایی‌ها'].تومان, stats['کل بدهی‌ها'].تومان], [19770, 21800, 2030]);
   assert.match(turn.query.view.notes.join(), /دارایی‌های شخصی/);
   assert.doesNotMatch(turn.a, /\d|[۰-۹]/, 'the sentence for the voice service has no figure');
   const staff = setup(['payments']);

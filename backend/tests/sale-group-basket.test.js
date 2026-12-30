@@ -37,7 +37,8 @@ test('multi-item sales with sale_group_id collapse into one row with summed tota
   assert.equal(grouped[0].saleGroupRows.length, 3);
   assert.equal(grouped[0].total_amount, 9000000);
   assert.equal(grouped[0].initial_cost, 500000);
-  assert.equal(grouped[0].quantity, 4);
+  assert.equal(grouped[0].quantity, 1);
+  assert.equal(grouped[0].unit_price, 0);
   assert.equal(grouped[1].id, 104);
   assert.equal(grouped[1].saleGroupRows, undefined);
 

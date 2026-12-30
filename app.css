@@ -3584,6 +3584,7 @@ body.light mark { background: rgba(251,191,36,.5); }
 .bottom-sheet-overlay.open { opacity: 1; pointer-events: all; }
 .bottom-sheet {
   position: fixed; bottom: 0; left: 0; right: 0;
+  max-block-size: 88dvh; overflow-y: auto; overscroll-behavior: contain;
   background: var(--bg2);
   border-radius: 20px 20px 0 0;
   border-top: 1px solid var(--border2);
