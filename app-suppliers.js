@@ -1895,7 +1895,10 @@ async function _renderSuppliersCatalogTab(search) {
   const activeCategory = (_suppliersCatalogCategory === '__none__' || categories.includes(_suppliersCatalogCategory))
     ? _suppliersCatalogCategory
     : '';
+  const priceSuppliers = showBuys && !_teamAccessSession() ? _suppliersForFinance({}) : [];
+  if (!priceSuppliers.some(s => String(s.id) === _priceSupplierFilter)) _priceSupplierFilter = '';
   const filtered = _sortCatalogEntries(enriched.filter(row => {
+    if (_priceSupplierFilter && String(row.pt.supplier_id) !== _priceSupplierFilter) return false;
     if (q) {
       const hay = `${row.pt.label || ''} ${row.pt.sku || ''} ${row.pt.barcode || ''} ${row.pt.category || ''}`.toLowerCase();
       if (!hay.includes(q) && !(qCode.length >= 3 && hay.includes(qCode))) return false;
@@ -2091,6 +2094,7 @@ async function _renderSuppliersCatalogTab(search) {
       const notes = [
         supInfo && showSupplierMeta ? `🏭 ${escapeHtml(supInfo.mostFrequent.name)}` : buySup ? `🏭 ${escapeHtml(buySup)}` : '',
         canFinance && supInfo?.cheapest && String(supInfo.cheapest.supplierId) !== String(supInfo.mostFrequent.supplierId) ? `ارزان‌ترین: ${escapeHtml(supInfo.cheapest.name)} (${fmt(supInfo.cheapest.minPrice)})` : '',
+        priceSuppliers.length && pt.supplier_id ? escapeHtml(supplierNameById(pt.supplier_id)) : '',
         pt.sku ? `کد: <bdi>${escapeHtml(pt.sku)}</bdi>` : '',
         pt.barcode ? `بارکد: <bdi>${escapeHtml(pt.barcode)}</bdi>` : '',
         slowChip,
@@ -2153,6 +2157,8 @@ async function _renderSuppliersCatalogTab(search) {
           <span class="tp-money-words sup-cat-field-words"${_pkgTypePrice(pt.partner_price) && typeof _tpFormatMoneyWords === 'function' ? '' : ' hidden'}>${_pkgTypePrice(pt.partner_price) && typeof _tpFormatMoneyWords === 'function' ? escapeHtml(_tpFormatMoneyWords(pt.partner_price)) : ''}</span>
         </div>
         <input class="form-input sup-cat-inline" list="sup-cat-categories-list" maxlength="40" placeholder="دسته (اختیاری)" title="دسته‌بندی (اختیاری)" value="${escapeHtml(pt.category || '')}" onchange="saveServiceProductCategory(${pt.id}, this.value)">
+        ${priceSuppliers.length && pt.item_kind !== 'service' ? `<select class="form-select sup-cat-inline" aria-label="تأمین‌کننده اصلی" onchange="saveCatalogSupplier(${pt.id}, this.value)">
+          <option value="">بدون تأمین‌کننده اصلی</option>${_supplierPickerOptionsHtml(pt.supplier_id, pt.supplier_id)}</select>` : ''}
         <span class="sup-sku-inline-wrap">
           <input class="form-input sup-sku-inline" dir="ltr" maxlength="40" placeholder="کد کالا (اختیاری)" title="کد کالا / SKU (اختیاری)" value="${escapeHtml(pt.sku || '')}" onchange="saveServiceProductSku(${pt.id}, this.value)">
           ${!pt.sku ? `<button type="button" class="sup-sku-inline-gen" title="پیشنهاد کد بعدی" aria-label="پیشنهاد کد بعدی" onclick="generateSmartSkuForCatalogItem(${pt.id})">✨</button>` : ''}
@@ -2237,7 +2243,9 @@ async function _renderSuppliersCatalogTab(search) {
     <div class="table-card sup-cat-card">
       <div class="sup-cat-head">
         <div class="chip-bar sup-cat-chips">${filterChips}</div>
+        ${_priceUndoAvailable() ? '<button class="btn btn-ghost price-undo" onclick="undoSupplierPrices()">↩ بازگردانی آخرین آپدیت لیست قیمت</button>' : ''}
         <div class="sup-cat-tools">
+          ${priceSuppliers.length ? `<select class="form-select sup-cat-catfilter" aria-label="فیلتر تأمین‌کننده" onchange="setPriceSupplierFilter(this.value)"><option value="">همه تأمین‌کننده‌ها</option>${_supplierPickerOptionsHtml(_priceSupplierFilter)}</select>` : ''}
           ${categories.length ? `<select class="form-select sup-cat-catfilter" aria-label="فیلتر دسته‌بندی" onchange="_setSuppliersCatalogCategory(this.value)">
             <option value="">همه دسته‌ها</option>
             ${categories.map(c => `<option value="${escapeHtml(c)}"${activeCategory === c ? ' selected' : ''}>📁 ${escapeHtml(c)}</option>`).join('')}
@@ -2248,6 +2256,7 @@ async function _renderSuppliersCatalogTab(search) {
           <div class="sup-tools-menu" id="sup-cat-tools-menu">
             <button type="button" class="btn btn-ghost btn-sm sup-tools-trigger" aria-haspopup="true" aria-expanded="false" onclick="_toggleSupCatToolsMenu(event)">⋯ ابزارها ▾</button>
             <div class="sup-tools-popover" role="menu" hidden>
+              ${priceSuppliers.length ? '<button type="button" class="sup-tools-item" role="menuitem" onclick="openSupplierPrices()">📄 ورود و آپدیت از لیست قیمت تأمین‌کننده</button>' : ''}
               ${canFinance ? `<div class="sup-tools-group-label">قیمت‌گذاری</div>
               <button type="button" class="sup-tools-item sup-ai-advisor-btn" role="menuitem" onclick="_closeSupCatToolsMenu();openCatalogAiAdvisor()">✨ مشاور قیمت‌گذاری AI</button>
               ${typeof openRenewalPriceIncrease === 'function' ? '<button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openRenewalPriceIncrease()">📈 افزایش تمدیدها</button>' : ''}` : ''}
@@ -6270,4 +6279,582 @@ function _catalogInsightsHtml(r, { canMoney, complete = true, currency = 'توم
     ${complete ? '' : '<div class="svc-imp-warn-banner">⚠️ همه فروش‌ها یا خریدها هنوز از سرور نرسیده‌اند؛ عددها ممکن است ناقص باشند.</div>'}
     ${canMoney && r.totals.revenue > 0 ? `<div class="sup-cat-facts"><div class="sup-cat-fact"><span>فروش (${e(range)})</span><b>${money(r.totals.revenue)}</b></div>${showProfit ? `<div class="sup-cat-fact"><span>سود تقریبی</span><b>${r.totals.profit < 0 ? '−' : ''}${money(Math.abs(r.totals.profit))}</b></div>` : ''}</div>` : ''}
     ${top}${hot}${dead}`;
+}
+
+// لیست قیمت تأمین‌کننده
+var _priceSupplierFilter = '';
+var _priceUndo = null;
+var _priceSession = null;
+
+async function saveCatalogSupplier(id, value) {
+  if (!_priceAllowed() || (value && !_isSupplierAvailableForEntry(value))) return;
+  const pt = _db.package_types.find(item => String(item.id) === String(id));
+  if (!pt || pt.item_kind === 'service') return;
+  if (value) pt.supplier_id = Number(value);
+  else delete pt.supplier_id;
+  pt.updated_at = new Date().toISOString();
+  await _stockAfterChange('تأمین‌کننده اصلی ذخیره شد');
+}
+
+function setPriceSupplierFilter(value) {
+  _priceSupplierFilter = value;
+  _suppliersListRenderKey = '';
+  renderSuppliers(currentSuppliersSearch());
+}
+
+function _priceAllowed() {
+  return !_teamAccessSession() && _suppliersModuleOn() && _canViewFinanceMargin();
+}
+
+function _priceUndoAvailable() {
+  return _priceAllowed() && _priceUndo?.workspace === window._activeDBKey && _priceUndo?.db === _db;
+}
+
+function _priceName(value) {
+  return _serviceLabelKey(value).replace(/[۰-۹٠-٩]/g, digit => String(digit.charCodeAt(0) & 15));
+}
+
+function _priceSku(value) {
+  return _normalizeCatalogSku(value).toLowerCase();
+}
+
+function _priceMatch(row, types, supplier) {
+  const sku = _priceSku(row.sku);
+  const name = _priceName(row.name);
+  const products = types.filter(pt => !pt.archived && pt.item_kind !== 'service');
+  const codes = sku ? products.filter(pt => _priceSku(pt.sku) === sku) : [];
+  const names = products.filter(pt => _priceName(pt.label) === name);
+  const matches = codes.length ? codes : names;
+  const own = matches.filter(pt => String(pt.supplier_id) === String(supplier));
+  const candidates = own.length ? own : matches;
+  const match = candidates.length === 1 ? candidates[0] : null;
+  const conflict = !match || (codes.length > 1 && own.length !== 1) || (match.supplier_id && String(match.supplier_id) !== String(supplier))
+    || (sku && match.sku && _priceSku(match.sku) !== sku)
+    || (codes.length && names.length && !names.includes(match));
+  const words = name.split(' ').filter(word => word.length > 1);
+  const similar = products.find(pt => String(pt.supplier_id) === String(supplier)
+    && words.some(word => _priceName(pt.label).includes(word)))
+    || products.find(pt => words.some(word => _priceName(pt.label).includes(word)));
+  return { match: conflict ? null : match, suggestion: match || candidates[0] || similar,
+    reason: codes.length ? 'کد دقیق' : names.length ? 'نام دقیق' : 'پیشنهاد مشابه' };
+}
+
+function _priceAmount(value, from, to) {
+  const text = String(value ?? '').trim().replace(/[۰-۹٠-٩]/g, digit => String(digit.charCodeAt(0) & 15));
+  if (!/^(?:\d+|\d{1,3}(?:[,٬، ]\d{3})+)$/.test(text)) return 0;
+  const amount = Number(text.replace(/[,٬، ]/g, ''));
+  if (!Number.isSafeInteger(amount)) return 0;
+  const result = from === to ? amount : from === 'rial' ? amount / 10 : amount * 10;
+  return Number.isSafeInteger(result) && result > 0 && result <= 1e13 ? result : 0;
+}
+
+function _pricePlan(row, pt, options) {
+  const amount = _priceAmount(row.price, options.currency, options.account);
+  const purchase = options.kind === 'buy';
+  const oldBuy = Number(pt?.buy_price) || 0;
+  const oldSale = Number(pt?.price) || 0;
+  const buy = purchase ? amount : oldBuy;
+  let sale = purchase ? oldSale : amount;
+  const warnings = [];
+  if (row.unsure) warnings.push('خواندن نام، کد یا قیمت نیاز به بررسی دارد');
+  if (pt && !pt.supplier_id) warnings.push('تأمین‌کننده اصلی برای این کالا ثبت می‌شود');
+  if (pt && _priceName(row.name) !== _priceName(pt.label)) warnings.push('نام فایل با نام فعلی فرق دارد');
+  if (pt && row.sku && !pt.sku) warnings.push('کد فایل روی کالا ثبت می‌شود');
+  if (row.currency && row.currency !== 'unknown' && row.currency !== options.currency)
+    warnings.push('واحد پول روی فایل با انتخاب شما فرق دارد');
+  if (purchase && options.auto) {
+    const factor = options.auto === 'keep' ? oldSale / oldBuy : 1 + options.profit / 100;
+    sale = Math.round(buy * factor / options.round) * options.round;
+  }
+  const old = purchase ? oldBuy : oldSale;
+  const change = old ? (amount / old - 1) * 100 : null;
+  if (old && (amount > old * 1.5 || amount < old * 0.5)) warnings.push('تغییر بیش از ۵۰٪');
+  if (old && (amount >= old * 9 || amount <= old / 9)) warnings.push('احتمال اشتباه ریال و تومان یا صفر اضافه');
+  if (pt && !old) warnings.push('قیمت قبلی ثبت نشده');
+  if (pt && purchase && options.auto && oldSale && (sale > oldSale * 1.5 || sale < oldSale / 2))
+    warnings.push('تغییر فروش بیش از ۵۰٪');
+  if (pt && row.unit && pt.unit) {
+    const unit = _svcImportUnit(row.unit);
+    if (unit.unit !== pt.unit || (unit.unit === 'custom' && unit.unit_label !== pt.unit_label))
+      warnings.push('واحد کالا را بررسی کن');
+  }
+  if (pt?.supplier_id && String(pt.supplier_id) !== String(options.supplier))
+    warnings.push('تأمین‌کننده اصلی عوض می‌شود');
+  if (pt && row.sku && pt.sku && _priceSku(row.sku) !== _priceSku(pt.sku))
+    warnings.push('کد متفاوت است. کد فعلی حفظ می‌شود');
+  const error = !amount ? 'مبلغ نامعتبر یا تبدیل غیردقیق'
+    : !row.name || row.sku.length > 40 || row.kind === 'service' ? 'نام، کد یا نوع کالا را بررسی کن'
+    : !Number.isSafeInteger(sale) || sale > 1e13 || (options.auto && sale <= 0)
+      ? 'قیمت فروش قابل محاسبه نیست. سود دلخواه را انتخاب کن' : '';
+  return { buy, sale, change, warnings, error };
+}
+
+function _pricePrepare(items, types, options) {
+  const counts = new Map();
+  const rows = items.map(item => {
+    const row = { ...item, name: String(item.name ?? '').trim(), sku: String(item.sku ?? '').trim() };
+    if (typeof item.sku === 'number' && (!Number.isSafeInteger(item.sku) || row.sku.length > 15))
+      row.unsure = true;
+    const { match, suggestion, reason } = _priceMatch(row, types, options.supplier);
+    const target = match ? String(match.id) : '';
+    if (target) counts.set(target, (counts.get(target) || 0) + 1);
+    return { ...row, target, reason, suggestion, plan: _pricePlan(row, match, options) };
+  });
+  for (const row of rows) {
+    if (counts.get(row.target) > 1) row.plan.warnings.push('چند ردیف برای همین کالا');
+    row.checked = !!row.target && !row.plan.error && !row.plan.warnings.length;
+  }
+  return rows;
+}
+
+function _priceApply(types, rows, options, nextId, stamp) {
+  const before = new Map();
+  const after = new Map();
+  const names = new Set(types.map(pt => _serviceMergeKey(pt.label)));
+  const codes = new Set(types.flatMap(pt => [_skuKey(pt.sku), _skuKey(pt.barcode)]).filter(Boolean));
+  for (const row of rows.filter(row => row.checked)) {
+    const old = types.find(pt => String(pt.id) === row.target);
+    const plan = _pricePlan(row, old, options);
+    if (plan.error || (row.target && (!old || old.archived || old.item_kind === 'service')))
+      throw Error(plan.error || 'کالای انتخاب‌شده در دسترس نیست');
+    if (old && before.has(row.target)) throw Error('برای هر کالا فقط یک ردیف انتخاب کن');
+    const code = _skuKey(row.sku);
+    if (!old && !_serviceMergeKey(row.name)) throw Error('نام کالا معتبر نیست');
+    if (!old && names.has(_serviceMergeKey(row.name))) throw Error('نام تکراری است. کالای موجود را انتخاب کن');
+    if (code && !old?.sku && codes.has(code) && _skuKey(old?.barcode) !== code) throw Error('کد تکراری است. کالای موجود را انتخاب کن');
+    const id = old ? old.id : nextId();
+    const pt = old ? { ...old } : {
+      id, key: 'pt' + id, label: row.name, color: '#7c6af7', item_kind: 'product',
+      unit: 'count', ..._svcImportUnit(row.unit || 'عدد'), price: 0
+    };
+    if (old) before.set(String(id), structuredClone(old));
+    if (!pt.sku && row.sku) pt.sku = _normalizeCatalogSku(row.sku);
+    if (code) codes.add(code);
+    names.add(_serviceMergeKey(pt.label));
+    pt.supplier_id = options.supplier;
+    if (options.kind === 'buy') pt.buy_price = plan.buy;
+    if (options.kind === 'sale' || options.auto) {
+      _recordPkgPriceHistory(pt, pt.price, plan.sale, 'لیست تأمین‌کننده');
+      pt.price = plan.sale;
+    }
+    if (row.image) pt.image = row.image;
+    pt.updated_at = stamp;
+    after.set(String(id), pt);
+  }
+  const result = types.map(pt => after.get(String(pt.id)) || pt);
+  for (const [id, pt] of after) if (!before.has(id)) result.push(pt);
+  return { result, before, after: structuredClone(after) };
+}
+
+function _priceRestore(types, undo, stamp) {
+  const removed = [];
+  const result = [];
+  for (const pt of types) {
+    const id = String(pt.id);
+    if (!undo.after.has(id)) result.push(pt);
+    else if (undo.before.has(id)) result.push({ ...undo.before.get(id), updated_at: stamp });
+    else removed.push(pt.id);
+  }
+  for (const [id, saved] of undo.after) {
+    if (JSON.stringify(types.find(pt => String(pt.id) === id)) !== JSON.stringify(saved))
+      throw Error('کالا بعد از ثبت تغییر کرده است. ابتدا تغییرات را بررسی کن');
+  }
+  return { result, removed };
+}
+
+function _priceActive(session) {
+  return session && session === _priceSession && session.db === _db &&
+    session.workspace === window._activeDBKey && _priceAllowed() && session.box.isConnected;
+}
+
+function _priceMessage(text) {
+  showToast(text, 'error');
+}
+
+async function openSupplierPrices() {
+  if (!_priceAllowed()) return;
+  _closeSupCatToolsMenu();
+  const db = _db;
+  try {
+    await _tpEnsureChunk('app-finance.js');
+    if (!await _ensureDocumentParts(['package_types']) || !_tpPartLoaded('package_types') ||
+        db !== _db || !_priceAllowed() || window._initialServerLoadPending) throw Error();
+  } catch {
+    return _priceMessage('کاتالوگ کامل بارگیری نشد. دوباره تلاش کن');
+  }
+  const currency = _mainCurrency();
+  if (!['ریال', 'تومان'].includes(currency)) return _priceMessage('واحد حساب باید تومان یا ریال باشد');
+  openModal('📄 ورود و آپدیت از لیست قیمت تأمین‌کننده', `<div id="price-import" class="price-import">
+    <div class="price-fields">
+      <label>تأمین‌کننده<select name="supplier" class="form-select"><option value="">انتخاب کن</option>${_supplierPickerOptionsHtml(_priceSupplierFilter)}</select></label>
+      <label>واحد پول فایل<select name="currency" class="form-select"><option value="">انتخاب کن</option><option value="toman">تومان</option><option value="rial">ریال</option></select></label>
+      <label>قیمت فایل<select name="kind" class="form-select"><option value="buy">قیمت خرید</option><option value="sale">قیمت فروش</option></select></label>
+      <label>فایل<input type="file" name="file" class="form-input" accept=".pdf,.jpg,.jpeg,.png,.webp,.xlsx,.csv"></label>
+    </div>
+    <div class="price-fields" data-sale>
+      <label>آپدیت خودکار قیمت فروش<select name="auto" class="form-select"><option value="">خاموش</option><option value="keep">حفظ حاشیه سود قبلی</option><option value="profit">درصد سود روی خرید</option></select></label>
+      <label>درصد سود<input type="text" name="profit" inputmode="decimal" data-num min="0" value="20" class="form-input"></label>
+      <label>گرد کردن به ${currency}<select name="round" class="form-select"><option value="1000">۱٬۰۰۰</option><option value="5000">۵٬۰۰۰</option><option value="10000">۱۰٬۰۰۰</option></select></label>
+    </div>
+    <div data-source></div>
+    <p>واحد حساب ${currency} است. برای خواندن عکس و PDF، تصویر صفحه‌های انتخابی به هوش مصنوعی ارسال می‌شود.</p>
+    <button class="btn btn-primary" data-preview>پیش‌نمایش</button>
+    <div data-list></div>
+  </div>`, [{ label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' }]);
+  const box = document.getElementById('price-import');
+  const session = _priceSession = { box, db, workspace: window._activeDBKey, currency };
+  const observer = new MutationObserver(() => {
+    if (box.isConnected) return;
+    observer.disconnect();
+    session.pdf?.destroy();
+    if (_priceSession === session) _priceSession = null;
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
+  const field = name => box.querySelector(`[name="${name}"]`);
+  session.field = field;
+  const list = box.querySelector('[data-list]');
+  const source = box.querySelector('[data-source]');
+  const button = box.querySelector('[data-preview]');
+  const refresh = () => {
+    list.replaceChildren();
+    session.rows = null;
+    box.querySelector('[data-sale]').hidden = field('kind').value === 'sale';
+    field('profit').disabled = field('auto').value !== 'profit';
+    field('round').disabled = !field('auto').value;
+  };
+  box.onchange = event => {
+    if (list.contains(event.target)) return;
+    refresh();
+    if (event.target === field('file')) {
+      source.replaceChildren();
+      session.file = field('file').files[0];
+      session.pdf?.destroy();
+      session.pdf = null;
+      session.sheets = null;
+      if (session.file) _priceReadSource(session, source, button);
+    }
+    if (event.target.name === 'sheet') _priceColumns(session, source);
+  };
+  button.onclick = async () => {
+    if (!_priceActive(session) || button.disabled) return;
+    refresh();
+    const supplier = field('supplier').value;
+    const currency = field('currency').value;
+    const kind = field('kind').value;
+    const auto = kind === 'buy' ? field('auto').value : '';
+    if (!supplier || !_isSupplierAvailableForEntry(supplier) || !currency || !session.file)
+      return _priceMessage('تأمین‌کننده، واحد پول و فایل را انتخاب کن');
+    const profit = enDigits(field('profit').value.trim()).replace(/[٠-٩]/g, digit => String(digit.charCodeAt(0) & 15)).replace('٫', '.');
+    if (auto === 'profit' && (!/^\d+(?:\.\d+)?$/.test(profit) || Number(profit) > 1000))
+      return _priceMessage('درصد سود را بررسی کن');
+    session.options = { supplier: Number(supplier), currency, kind, auto, profit: Number(profit),
+      round: Number(field('round').value), account: session.currency === 'ریال' ? 'rial' : 'toman' };
+    button.disabled = true;
+    const controls = [...box.querySelectorAll('input,select')].filter(el => !el.disabled);
+    controls.forEach(el => { el.disabled = true; });
+    try {
+      const items = session.sheets ? _priceSheetRows(session) : await _priceImages(session, button);
+      if (!_priceActive(session)) return;
+      if (!items.length) throw Error('ردیفی برای بررسی پیدا نشد');
+      if (items.length > 2000) throw Error('حداکثر ۲۰۰۰ ردیف در هر نوبت. فایل را به چند بخش تقسیم کن');
+      session.snapshot = JSON.stringify(_db.package_types);
+      session.rows = _pricePrepare(items, _db.package_types, session.options);
+      _pricePreview(session, list);
+    } catch (error) {
+      _priceMessage(error.importText || error.message || 'خواندن فایل ممکن نشد');
+    } finally {
+      button.disabled = false;
+      button.textContent = 'پیش‌نمایش';
+      controls.forEach(el => { el.disabled = false; });
+    }
+  };
+  refresh();
+}
+
+async function _priceReadSource(session, source, button) {
+  const file = session.file;
+  button.disabled = true;
+  try {
+    if (file.size > 12 * 1024 * 1024) throw Error('حداکثر حجم فایل ۱۲ مگابایت است');
+    if (/\.pdf$/i.test(file.name)) {
+      const pdfjs = await import(_tpFileUrl('pdf.min.mjs'));
+      pdfjs.GlobalWorkerOptions.workerSrc = _tpFileUrl('pdf.worker.min.mjs');
+      const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer(), isEvalSupported: false,
+        useWasm: false, useSystemFonts: true }).promise;
+      if (!_priceActive(session) || file !== session.file) return pdf.destroy();
+      session.pdf = pdf;
+      source.innerHTML = `<label>صفحه‌های دلخواه از ${fa(pdf.numPages)} صفحه (مثلاً ۲-۴، ۷)
+        <input class="form-input" name="pages" dir="ltr" placeholder="2-4,7"></label>`;
+    } else if (/\.(xlsx|csv)$/i.test(file.name)) {
+      const { sheets } = await _importReadFiles([file], _svcImportHeaderMap);
+      if (!_priceActive(session) || file !== session.file) return;
+      session.sheets = sheets;
+      source.innerHTML = `<label>برگه<select class="form-select" name="sheet">${sheets.map((sheet, i) =>
+        `<option value="${i}">${escapeHtml(sheet.name)}</option>`).join('')}</select></label><div class="price-fields" data-columns></div>`;
+      _priceColumns(session, source);
+    } else if (!/\.(jpe?g|png|webp)$/i.test(file.name)) throw Error('فرمت فایل پشتیبانی نمی‌شود');
+  } catch (error) {
+    if (session.file === file) {
+      session.file = null;
+      _priceMessage(error.importText || error.message || 'فایل خوانده نشد');
+    }
+  } finally {
+    if (session.file === file || !session.file) button.disabled = false;
+  }
+}
+
+function _priceColumns(session, source) {
+  const rows = session.sheets[Number(session.field('sheet').value)].rows;
+  const index = Math.max(0, _svcImportHeaderIndex(rows));
+  const header = rows[index] || [];
+  const map = _svcImportHeaderMap(header) || {};
+  if (map.price < 0 && map.buy_price >= 0) map.price = map.buy_price;
+  const priceColumns = [map.price, map.buy_price, map.partner_price].filter(i => i >= 0);
+  if (new Set(priceColumns).size > 1) map.price = -1;
+  session.data = rows.slice(index + 1);
+  source.querySelector('[data-columns]').innerHTML = [['name', 'نام کالا'], ['sku', 'کد فنی'], ['price', 'مبلغ'], ['unit', 'واحد کالا']]
+    .map(([key, title]) => `<label>${title}<select class="form-select" name="${key}"><option value="">انتخاب ستون</option>
+      ${header.map((cell, i) => `<option value="${i}" ${map[key] === i ? 'selected' : ''}>${escapeHtml(String(cell || i + 1))}</option>`).join('')}</select></label>`).join('');
+}
+
+function _priceSheetRows(session) {
+  const fields = ['name', 'sku', 'price', 'unit'];
+  const columns = fields.map(key => session.field(key).value);
+  const selected = columns.filter(Boolean);
+  if (!columns[0] || !columns[2] || new Set(selected).size !== selected.length)
+    throw Error('ستون نام و مبلغ را جداگانه انتخاب کن');
+  return session.data.map(row => Object.fromEntries(fields.map((key, i) => [key, row[columns[i]] ?? ''])))
+    .filter(row => String(row.name).trim() || row.sku || row.price);
+}
+
+function _pricePages(input, count) {
+  const pages = new Set();
+  const text = input.trim().replace(/[۰-۹٠-٩]/g, digit => String(digit.charCodeAt(0) & 15));
+  for (const part of text.split(/[,،]/)) {
+    const range = /^(\d+)(?:\s*[-–]\s*(\d+))?$/.exec(part.trim());
+    const start = Number(range?.[1]);
+    const end = Number(range?.[2] || start);
+    if (!start || end < start || end > count) throw Error('شماره صفحه‌ها را بررسی کن');
+    for (let page = start; page <= end; page++) {
+      pages.add(page);
+      if (pages.size > 10) throw Error('در هر نوبت حداکثر ۱۰ صفحه انتخاب کن');
+    }
+  }
+  return [...pages];
+}
+
+async function _pricePageCanvas(session, number) {
+  const canvas = document.createElement('canvas');
+  if (session.pdf) {
+    const page = await session.pdf.getPage(number);
+    const size = page.getViewport({ scale: 1 });
+    const viewport = page.getViewport({ scale: 2400 / Math.max(size.width, size.height) });
+    canvas.width = Math.ceil(viewport.width);
+    canvas.height = Math.ceil(viewport.height);
+    await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+    page.cleanup();
+  } else {
+    const image = await createImageBitmap(session.file);
+    const scale = Math.min(1, 2400 / Math.max(image.width, image.height));
+    canvas.width = Math.max(1, Math.round(image.width * scale));
+    canvas.height = Math.max(1, Math.round(image.height * scale));
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+    image.close();
+  }
+  return canvas;
+}
+
+async function _priceImages(session, button) {
+  const pages = session.pdf ? _pricePages(session.field('pages').value, session.pdf.numPages) : [1];
+  await _tpEnsureChunk('app-ai.js');
+  const items = [];
+  for (const page of pages) {
+    if (!_priceActive(session)) return [];
+    button.textContent = `خواندن صفحه ${fa(page)}…`;
+    const canvas = await _pricePageCanvas(session, page);
+    const image = canvas.toDataURL('image/jpeg', 0.9);
+    if (!_priceActive(session)) return [];
+    const result = await _aiJob('/catalog-from-image', { image }, () => _priceActive(session));
+    if (!result.ok || !result.body?.items?.length) throw Error(`صفحه ${fa(page)} خوانده نشد. دوباره تلاش کن`);
+    items.push(...result.body.items.map(row => ({ ...row, page, currency: result.body.currency })));
+  }
+  return items;
+}
+
+function _pricePreview(session, list) {
+  const types = _db.package_types.filter(pt => !pt.archived && pt.item_kind !== 'service');
+  const targets = document.createElement('select');
+  targets.className = 'form-select';
+  targets.setAttribute('aria-label', 'مقصد ردیف');
+  targets.innerHTML = '<option value="">ثبت به‌عنوان کالای جدید</option>' + types.map(pt =>
+    `<option value="${pt.id}">آپدیت ${escapeHtml(pt.label)} · ${escapeHtml(pt.sku || 'بدون کد')}</option>`).join('');
+  list.innerHTML = `<h3>پیش‌نمایش به ${session.currency}</h3>
+    <p>کالاهای جدید و ردیف‌های زرد را بعد از بررسی تیک بزن. برای تغییر مقصد، کالا را از فهرست انتخاب کن.</p>
+    <div class="price-table">${session.rows.map((row, i) => `<article data-row="${i}">
+      <label><input type="checkbox" data-check> <strong>${escapeHtml(row.name)}</strong> · <bdi>${escapeHtml(row.sku || 'بدون کد')}</bdi>
+        ${escapeHtml(row.unit || '')} ${row.page ? ' · صفحه ' + fa(row.page) : ''}</label>
+      <label>مبلغ فایل<input class="form-input" inputmode="numeric" data-amount value="${escapeHtml(String(row.price ?? ''))}"></label>
+      <button class="btn btn-ghost" data-target>تغییر مقصد</button>
+      <div data-info></div>
+      ${row.page ? '<button class="btn btn-ghost" data-crop hidden>📷 انتخاب عکس از صفحه</button><img hidden alt="تصویر انتخاب‌شده">' : ''}
+    </article>`).join('')}</div>
+    <button class="btn btn-primary" data-apply>تأیید و ثبت موارد انتخاب‌شده</button>`;
+  for (const article of list.querySelectorAll('article')) {
+    const row = session.rows[Number(article.dataset.row)];
+    const check = article.querySelector('[data-check]');
+    const amount = article.querySelector('[data-amount]');
+    const target = article.querySelector('[data-target]');
+    const crop = article.querySelector('[data-crop]');
+    const info = article.querySelector('[data-info]');
+    check.checked = row.checked;
+    const update = () => {
+      const pt = types.find(pt => String(pt.id) === row.target);
+      const plan = row.plan = _pricePlan(row, pt, session.options);
+      if (session.rows.some(other => other !== row && row.target && row.target === other.target))
+        plan.warnings.push('چند ردیف برای همین کالا');
+      check.disabled = !!plan.error;
+      if (check.disabled) check.checked = false;
+      row.checked = check.checked;
+      if (crop) crop.hidden = !row.checked;
+      const change = plan.change == null ? '' : ` · ${fa(Number(plan.change.toFixed(1)))}٪`;
+      const suggestion = !pt && row.suggestion ? ' · پیشنهاد برای بررسی ' + escapeHtml(row.suggestion.label) : '';
+      info.innerHTML = `<strong>${pt ? '🟡 کالای موجود · ' + escapeHtml(pt.label) + ' · ' + escapeHtml(pt.sku || 'بدون کد') : '🟢 کالای جدید'}${suggestion}</strong>
+        <div>خرید ${fmt(pt?.buy_price || 0)} ← ${fmt(plan.buy)} · فروش ${fmt(pt?.price || 0)} ← ${fmt(plan.sale)}${change}</div>
+        ${plan.error || plan.warnings.length ? `<div class="price-warning">⚠️ ${[plan.error, ...plan.warnings].filter(Boolean).join(' · ')}</div>` : ''}`;
+    };
+    check.onchange = update;
+    amount.oninput = () => {
+      row.price = amount.value;
+      check.checked = false;
+      update();
+    };
+    target.onclick = () => {
+      const picker = targets.cloneNode(true);
+      picker.value = row.target;
+      picker.onchange = () => {
+        row.target = picker.value;
+        check.checked = false;
+        update();
+      };
+      target.replaceWith(picker);
+      picker.focus();
+    };
+    if (crop) crop.onclick = () => _priceCrop(session, row, article);
+    update();
+  }
+  list.querySelector('[data-apply]').onclick = () => _priceCommit(session);
+}
+
+async function _priceCrop(session, row, article) {
+  if (!_priceActive(session) || !row.checked) return;
+  const dialog = document.createElement('dialog');
+  dialog.className = 'price-crop';
+  dialog.innerHTML = '<p>روی عکس کالا کادر بکش</p><div></div><button class="btn btn-primary" disabled>تأیید برش</button> <button class="btn btn-ghost">انصراف</button>';
+  const [accept, cancel] = dialog.querySelectorAll('button');
+  cancel.onclick = () => dialog.close();
+  dialog.onclose = () => dialog.remove();
+  session.box.append(dialog);
+  dialog.showModal();
+  try {
+    const canvas = await _pricePageCanvas(session, row.page);
+    const area = dialog.querySelector('div');
+    const outline = document.createElement('span');
+    area.append(canvas, outline);
+    let start, rect;
+    const point = event => {
+      const bounds = canvas.getBoundingClientRect();
+      return [Math.max(0, Math.min(bounds.width, event.clientX - bounds.left)),
+        Math.max(0, Math.min(bounds.height, event.clientY - bounds.top))];
+    };
+    canvas.onpointerdown = event => {
+      canvas.setPointerCapture(event.pointerId);
+      start = point(event);
+      accept.disabled = true;
+    };
+    canvas.onpointermove = event => {
+      if (!start) return;
+      const [x, y] = point(event);
+      rect = [Math.min(x, start[0]), Math.min(y, start[1]), Math.abs(x - start[0]), Math.abs(y - start[1])];
+      const [left, top, width, height] = rect;
+      Object.assign(outline.style, { left: left + 'px', top: top + 'px', width: width + 'px', height: height + 'px' });
+      accept.disabled = width < 8 || height < 8;
+    };
+    canvas.onpointerup = canvas.onpointercancel = () => { start = null; };
+    accept.onclick = async () => {
+      accept.disabled = true;
+      const scale = canvas.width / canvas.getBoundingClientRect().width;
+      const [x, y, width, height] = rect.map(value => Math.round(value * scale));
+      const cut = document.createElement('canvas');
+      cut.width = width;
+      cut.height = height;
+      cut.getContext('2d').drawImage(canvas, x, y, width, height, 0, 0, width, height);
+      try {
+        const blob = await new Promise(resolve => cut.toBlob(resolve, 'image/jpeg', 0.94));
+        const image = await _compressCatalogItemImage(blob);
+        if (!_priceActive(session) || !dialog.open || !row.checked) return;
+        row.image = image;
+        const thumb = article.querySelector('img');
+        thumb.src = image;
+        thumb.hidden = false;
+        dialog.close();
+      } catch {
+        accept.disabled = false;
+        _priceMessage('برش عکس انجام نشد');
+      }
+    };
+  } catch {
+    dialog.close();
+    _priceMessage('صفحه باز نشد');
+  }
+}
+
+async function _priceCommit(session) {
+  if (!_priceActive(session) || !session.rows) return;
+  const count = session.rows.filter(row => row.checked).length;
+  if (!count) return _priceMessage('حداقل یک ردیف را انتخاب کن');
+  if (!await tpConfirm(`قیمت و مشخصات ${fa(count)} کالا طبق پیش‌نمایش ثبت شود؟`)) return;
+  if (!_priceActive(session) || !session.rows || !_isSupplierAvailableForEntry(session.options.supplier)
+    || session.currency !== _mainCurrency() || session.snapshot !== JSON.stringify(_db.package_types))
+    return _priceMessage('کاتالوگ یا تنظیمات تغییر کرده است. پیش‌نمایش تازه بگیر');
+  try {
+    const undo = _priceApply(_db.package_types, session.rows, session.options,
+      () => _nextId('package_types'), new Date().toISOString());
+    _priceUndo = { ...undo, db: _db, workspace: session.workspace };
+    _db.package_types = undo.result;
+    delete _priceUndo.result;
+    _priceSession = null;
+    closeModal();
+    await _stockAfterChange(`${fa(count)} کالا ثبت شد`);
+  } catch (error) {
+    _priceMessage(error.message);
+  }
+}
+
+async function undoSupplierPrices() {
+  if (!_priceUndoAvailable()) return;
+  const undo = _priceUndo;
+  try {
+    const parts = ['packages', 'purchases', 'invoices', 'stock_moves'];
+    if (undo.after.size > undo.before.size && _sbUser) {
+      if (!await _ensureDocumentParts(parts)) throw Error('سوابق کالا کامل بارگیری نشد');
+      await _ensureCompleteBusinessParts(parts);
+      if (!parts.every(key => _tpPartLoaded(key) && _businessPartCompleteAndFresh(key)))
+        throw Error('سوابق کالا کامل بارگیری نشد');
+    }
+    if (!_priceUndoAvailable() || undo !== _priceUndo) return;
+    const { result, removed } = _priceRestore(_db.package_types, undo, new Date().toISOString());
+    const ids = new Set(removed.map(String));
+    const used = row => ids.has(String(row.type_id)) || (row.items || []).some(item => ids.has(String(item.type_id)));
+    if (ids.size && parts.some(key => (_db[key] || []).some(used)))
+      throw Error('برای کالای تازه سابقه ثبت شده است. بازگردانی متوقف شد');
+    _recordDeletedItems('package_types', removed);
+    _db.package_types = result;
+    _priceUndo = null;
+    await _stockAfterChange('آخرین آپدیت لیست قیمت بازگردانده شد');
+  } catch (error) {
+    _priceMessage(error.message);
+  }
 }
