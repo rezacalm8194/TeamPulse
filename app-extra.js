@@ -1397,7 +1397,16 @@ function _cashForecast(days = 30, { excludeExpenseId, draftCheque, draftPurchase
       { kind: 'purchase', purchaseId: row.id, supplierId: row.supplier_id, category: 'پرداخت تامین‌کننده' });
   }
 
-  const reminders = (_db.reminders || []).filter(r => !r.done && _isPaymentReminder(r) && !_reminderPausedByArchive(r))
+  const scheduled = typeof installmentDocuments === 'function' ? installmentDocuments(_db).filter(isMain) : [];
+  const scheduledIds = new Set(scheduled.flatMap(doc => (doc.package_ids || [doc.id]).map(String)));
+  const scheduledInvoices = new Set(scheduled.filter(doc => doc.package_ids).map(doc => String(doc.id)));
+  const due = scheduled.flatMap(doc => installmentLedger(doc, _db.payments || [], refJalali, currency, true)
+    .filter(row => row.remaining > 0).map(row => ({
+      student_id: doc.student_id, currency, due_date_jalali: row.dueDate, amount: row.remaining,
+      title: 'قسط ' + row.index, source: 'installment',
+    })));
+  const reminders = [...(_db.reminders || []).filter(r => !r.done && _isPaymentReminder(r) && !_reminderPausedByArchive(r))
+    .filter(r => !scheduledIds.has(String(r.package_id)) && !scheduledInvoices.has(String(r.invoice_id))), ...due]
     .map(row => ({ row, date: _forecastDate(row.due_date_jalali) }))
     .filter(r => r.date)
     .sort((a, b) => _jalaliKey(a.date) - _jalaliKey(b.date));
@@ -1416,7 +1425,9 @@ function _cashForecast(days = 30, { excludeExpenseId, draftCheque, draftPurchase
       promise.left -= moved;
       remaining -= moved;
     }
-    if (row.invoice_id) {
+    if (row.source === 'installment') {
+      // دریافت و چک متصل در دفترچه کسر شده‌اند.
+    } else if (row.invoice_id) {
       remaining -= useCredit(settledByInvoice, String(row.invoice_id), remaining);
       remaining -= useCredit(reservedByInvoice, String(row.invoice_id), remaining);
     } else {
@@ -1492,7 +1503,7 @@ const _CASH_FORECAST_DOCUMENT_PARTS = ['financial_accounts', 'staff', 'staff_pay
   'staff_adjustments', 'staff_monthly', 'staff_roles', 'staff_role_entries'];
 
 // بخش‌هایی که پیش‌بینی را کامل‌تر می‌کنند ولی نبودنشان (حساب قدیمی، دسترسی محدود) نباید آن را متوقف کند.
-const _COMMITMENT_EXTRA_PARTS = ['loans', 'expense_reminders', 'financial_budgets', 'account_transfers'];
+const _COMMITMENT_EXTRA_PARTS = ['invoices', 'loans', 'expense_reminders', 'financial_budgets', 'account_transfers'];
 
 // آمادگی هر تعهد: پول امروز به ترتیب سررسید خرج می‌شود و روی دریافتی‌های نامطمئن حساب نمی‌شود.
 // state: ready = پولش هست، depends = فقط اگر دریافتی‌های قبل از آن روز برسد، short = با همه دریافتی‌ها هم کم است.

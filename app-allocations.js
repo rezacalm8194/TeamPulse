@@ -487,6 +487,84 @@ function calculateInstallmentPlan({
   };
 }
 
+// مبلغ سند مبناست. نرخ سیاست مالی برای پیشنهاد قیمت به کار می‌رود.
+function buildInstallmentSchedule(total, initial, options, addDays) {
+  const count = Number(options?.count);
+  const intervalDays = Number(options?.intervalDays);
+  const first = options?.first;
+  const principal = total - initial;
+  if (![total, initial, count, intervalDays].every(Number.isSafeInteger) ||
+      initial < 0 || count < 2 || count > 36 || principal < count ||
+      intervalDays < 1 || intervalDays > 365 || !first || financeDateKey(addDays(first, 0)) !== financeDateKey(first)) return null;
+  const base = Math.floor(principal / count);
+  const rows = Array.from({ length: count }, (_, i) => ({
+    index: i + 1,
+    dueDate: addDays(first, i * intervalDays),
+    amount: base + (i < principal % count ? 1 : 0),
+  }));
+  return rows.every(row => row.dueDate) ? { count, intervalDays, first, initial, rows } : null;
+}
+
+function installmentLedger(document, payments, today, mainCurrency, reserveCheques = false) {
+  const plan = document.installments;
+  if (!plan?.rows?.length || (document.status && document.status !== 'final')) return [];
+  const invoice = Array.isArray(document.package_ids);
+  const total = Number(document.total_amount) + Number(document.initial_cost || 0);
+  let balance = Math.max(0, total - (invoice ? invoiceReturnedCredit(document) : 0));
+  const rows = plan.rows.map(row => ({ ...row, paid: 0, remaining: row.amount }));
+  const receipts = [];
+  for (const payment of payments) {
+    if (String(payment.student_id) !== String(document.student_id) ||
+        (payment.currency || mainCurrency) !== (document.currency || mainCurrency)) continue;
+    const pending = payment.cheque && Number(payment.cheque.status) === 0;
+    if (payment.cheque && Number(payment.cheque.status) !== 1 && !(pending && reserveCheques)) continue;
+    const linked = invoice ? paymentInvoiceShare(payment, document) : String(payment.package_id) === String(document.id);
+    if (!linked) continue;
+    const amount = pending ? Number(payment.cheque.amount) :
+      invoice && !payment.package_id ? linked : Number(payment.amount);
+    balance -= amount;
+    if (amount > 0) receipts.push({ amount, target: Number(payment.installment_index) });
+  }
+  // دریافتی‌های بدون شماره ابتدا پیش‌پرداخت را پوشش می‌دهند.
+  let initial = plan.initial;
+  for (const receipt of receipts) {
+    if (receipt.target) continue;
+    const used = Math.min(initial, receipt.amount);
+    initial -= used;
+    receipt.amount -= used;
+  }
+  for (const receipt of receipts) {
+    const target = rows[receipt.target - 1];
+    if (!target) continue;
+    const used = Math.min(target.remaining, receipt.amount);
+    target.paid += used;
+    target.remaining -= used;
+    receipt.amount -= used;
+  }
+  let rest = receipts.reduce((sum, receipt) => sum + receipt.amount, 0);
+  for (const row of rows) {
+    const used = Math.min(row.remaining, rest);
+    row.paid += used;
+    row.remaining -= used;
+    rest -= used;
+  }
+  // مرجوعی از آخرین مانده‌ها کم می‌شود. در صورت حذف پیش‌پرداخت، کسری به قسط اول برمی‌گردد.
+  let left = Math.max(0, balance);
+  rows[0].remaining += initial;
+  for (const row of rows) {
+    row.remaining = Math.min(left, row.remaining);
+    left -= row.remaining;
+    row.status = !row.remaining ? (row.paid >= row.amount ? 'paid' : 'closed') :
+      financeDateKey(row.dueDate) < financeDateKey(today) ? 'overdue' : row.paid ? 'partial' : 'waiting';
+  }
+  return rows;
+}
+
+function installmentDocuments(data) {
+  return [...(data.packages || []), ...(data.invoices || [])].filter(row => row.installments &&
+    (!row.status || row.status === 'final'));
+}
+
 function formatInstallmentPlanText({
   plan,
   currency = 'تومان',
@@ -1812,7 +1890,7 @@ if (typeof module !== 'undefined' && module.exports) {
     roundUpToStep,
     shouldShowCreditCalc,
     calculateDeferredSale,
-    calculateInstallmentPlan,
+    calculateInstallmentPlan, buildInstallmentSchedule, installmentLedger, installmentDocuments,
     formatInstallmentPlanText,
     calculateDiscountExtraSalesPct,
     calculateProductMargin,

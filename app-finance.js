@@ -6505,6 +6505,7 @@ async function renderReminders(search = '', embedded = false, contentPrefix = ''
     `);
   }
   await _ensureCompleteBusinessParts(['students', 'reminders', 'payments', 'packages']);
+  if (_moduleEnabled('invoices') && _teamPerm('payments')) await _ensureCompleteBusinessParts(['invoices']);
   _reconcileOverdueRemindersForSettledCustomers();
   try{_runAutomationScans();}catch(e){}
   const reminderPaging = _businessPagingState('reminders');
@@ -6559,7 +6560,8 @@ async function renderReminders(search = '', embedded = false, contentPrefix = ''
   const reminderSlice = _visiblePaymentsSlice('reminders', quickFiltered);
   const showRepeat = quickFiltered.some(row => Number(row.repeat_months) > 0);
 
-  let html = `${contentPrefix}${incomeQuickFilterHtml('reminders')}<div class="table-card tbl-responsive customer-reminders-table">${header}
+  const dueInstallments = typeof installmentBooks === 'function' ? installmentBooks(null, null, true, search) : '';
+  let html = `${contentPrefix}${dueInstallments ? '<details open class="installment-book"><summary>اقساط معوق و نزدیک · تا ۷ روز آینده</summary>' + dueInstallments + '</details>' : ''}${incomeQuickFilterHtml('reminders')}<div class="table-card tbl-responsive customer-reminders-table">${header}
     <table>
       <thead><tr><th>${_entityWord()}</th><th>${t('بابت', 'For')}</th><th>${t('سررسید', 'Due date')}</th><th>${t('مانده', 'Balance')}</th>${showRepeat ? `<th>${t('تکرار', 'Repeats')}</th>` : ''}<th>${t('وضعیت', 'Status')}</th><th>${t('عملیات', 'Actions')}</th></tr></thead>
       <tbody>`;
