@@ -93,27 +93,28 @@ test('theme follows the device until the user chooses, and keeps toggle state in
   assert.ok(!savedLight.classes.has('light'), 'first toggle from a saved light theme switches to dark');
   assert.equal(savedLight.saved(), 'dark');
 
-  // 3-mode cycle: system (dark) -> light -> dark -> system
+  // 2-mode toggle: dark <-> light (from dark OS default)
   const cycDark = run({ saved: null, systemLight: false });
   assert.equal(cycDark.sandbox.window.getThemeMode(), 'system');
   cycDark.sandbox.window.cycleThemeMode();
   assert.equal(cycDark.sandbox.window.getThemeMode(), 'light');
-  assert.ok(cycDark.classes.has('light'), 'first click visibly flips dark system to light');
+  assert.ok(cycDark.classes.has('light'), 'first click visibly flips dark to light');
   cycDark.sandbox.window.cycleThemeMode();
   assert.equal(cycDark.sandbox.window.getThemeMode(), 'dark');
   assert.ok(!cycDark.classes.has('light'));
   cycDark.sandbox.window.cycleThemeMode();
-  assert.equal(cycDark.sandbox.window.getThemeMode(), 'system');
+  assert.equal(cycDark.sandbox.window.getThemeMode(), 'light');
+  assert.ok(cycDark.classes.has('light'));
 
-  // 3-mode cycle: system (light) -> dark -> light -> system
+  // 2-mode toggle: light <-> dark (from light OS default)
   const cycLight = run({ saved: null, systemLight: true });
   cycLight.sandbox.window.cycleThemeMode();
   assert.equal(cycLight.sandbox.window.getThemeMode(), 'dark');
-  assert.ok(!cycLight.classes.has('light'), 'first click visibly flips light system to dark');
+  assert.ok(!cycLight.classes.has('light'), 'first click visibly flips light to dark');
   cycLight.sandbox.window.cycleThemeMode();
   assert.equal(cycLight.sandbox.window.getThemeMode(), 'light');
+  assert.ok(cycLight.classes.has('light'));
   cycLight.sandbox.window.cycleThemeMode();
-  assert.equal(cycLight.sandbox.window.getThemeMode(), 'system');
-  cycLight.fire(false);
-  assert.ok(!cycLight.classes.has('light'), 'returning to system follows live OS changes again');
+  assert.equal(cycLight.sandbox.window.getThemeMode(), 'dark');
+  assert.ok(!cycLight.classes.has('light'));
 });
