@@ -2,7 +2,7 @@
 
 const { paymentAllocationParts, paymentInvoiceShare, detachPaymentInvoice, invoiceReturnState, invoiceReturnAmount,
   invoiceReturnTax, invoiceReturnedCredit, invoiceTaxAmount, normalizeInvoiceTaxRate, customerTaxIds,
-  sanitizeFinancePolicy, customerCreditPosition, evaluateCreditLimit } = require('../../app-allocations');
+  buildInstallmentSchedule, sanitizeFinancePolicy, customerCreditPosition, evaluateCreditLimit } = require('../../app-allocations');
 const { randomUUID, createHash } = require('node:crypto');
 const { loadWorkspaceDocument, writeWorkspaceDocument } = require('./documentStore');
 const { upsertRows, deleteRows } = require('./businessStore');
@@ -883,6 +883,17 @@ function transactInvoice(db, storageKey, actorId, action, input, { recordStock =
         (!account || (account.currency || data.meta.mainCurrency || 'تومان') !== currency)) invalid('invalid_invoice_account');
     const method = input.payment_method || 'نقدی';
     if (payment && !['کارت‌به‌کارت', 'کارت‌خوان', 'نقدی', 'کارت', 'انتقال', 'چک', 'سایر'].includes(method)) invalid('invalid_invoice_payment_method');
+    let installments;
+    if (input.installments) {
+      const first = invoiceDate(input.installments.first, true);
+      const initial = integer(input.installments.initial);
+      installments = buildInstallmentSchedule(totals.total_amount, initial,
+        { ...input.installments, first }, shiftJalaliDays);
+      if (!installments || first < date_jalali || due_date_jalali || action === 'quote' ||
+          (action === 'final' && (initial !== payment || (payment && method === 'چک')))) {
+        invalid('invalid_invoice_payment');
+      }
+    }
     const cheque = payment && method === 'چک'
       ? sanitizeInvoiceCheque(input.cheque, payment, date_jalali, data.payments)
       : null;
@@ -902,6 +913,7 @@ function transactInvoice(db, storageKey, actorId, action, input, { recordStock =
       ...(taxIds.economic_code ? { customer_economic_code: taxIds.economic_code } : {}),
       branding: resolved.branding,
       ...(resolved.profile_id !== 'default' ? { profile_id: resolved.profile_id, profile_label: resolved.profile_label } : {}),
+      ...(installments ? { installments } : {}),
       date_jalali, due_date_jalali, currency, ...totals, ...(exempt ? { tax_exempt: true } : {}), package_ids: [],
       internal_note: String(input.internal_note || '').slice(0, 4000),
       description: String(input.description || '').slice(0, 4000),
@@ -912,7 +924,7 @@ function transactInvoice(db, storageKey, actorId, action, input, { recordStock =
       if (creditOverride) invoice.credit_override = creditOverride;
       if (source) invoice.source_quote_id = source.id;
       data.packages ||= [];
-      let unallocated = cheque ? 0 : payment;
+      let unallocated = cheque || installments ? 0 : payment;
       for (const row of invoice.lines) {
         const id = nextRowId(data, 'packages');
         invoice.package_ids.push(id);
@@ -976,6 +988,12 @@ function transactInvoice(db, storageKey, actorId, action, input, { recordStock =
             });
           }
         }
+      }
+      if (installments && payment) {
+        data.payments ||= [];
+        data.payments.push({ id: nextRowId(data, 'payments'), invoice_id: invoice.id, student_id: customer.id,
+          allocations: [{ invoice_id: invoice.id, amount: payment }], amount: payment,
+          account_id: account?.id ?? null, currency, date_jalali, method, created_at: now, updated_at: now });
       }
       if (due_date_jalali) {
         data.reminders ||= [];

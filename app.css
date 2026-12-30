@@ -1,3 +1,22 @@
+/* دفترچه اقساط */
+.installment-book {
+  padding-block: 12px;
+  padding-inline: 12px;
+  margin-block: 10px;
+  border: 1px solid var(--border2);
+  border-radius: 12px;
+}
+.installment-book summary { cursor: pointer; font-weight: bold; }
+.installment-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-block: 10px;
+  border-block-start: 1px solid var(--border2);
+}
+.installment-row strong { flex: 1 1 180px; }
+
 /* ── Variables ──────────────────────────────────────────── */
 @font-face {
   font-family: 'Vazirmatn';
@@ -12377,4 +12396,46 @@ label.fin-lock-line { cursor: pointer; align-items: flex-start; }
 @media (max-width: 440px) {
   .auth-card { padding: 16px; }
   .auth-row-2 { grid-template-columns: 1fr; }
+}
+
+/* ── فرم مینیمال افزودن و ویرایش شاگرد / مشتری ── */
+.stu-form-compact { gap: 10px; }
+.stu-role-pills {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 2px;
+}
+.stu-role-pill {
+  display: flex; align-items: center; gap: 8px;
+  padding: 9px 12px; border-radius: 11px; cursor: pointer;
+  background: var(--bg3); border: 1px solid var(--border2);
+  transition: border-color .15s, background .15s;
+}
+.stu-role-pill:hover { border-color: var(--accent); }
+.stu-role-pill:has(input:checked) {
+  border-color: var(--accent); background: rgba(124,106,247,.12);
+}
+.stu-role-pill input { width: 15px; height: 15px; flex-shrink: 0; cursor: pointer; accent-color: var(--accent); }
+.stu-role-body { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.stu-role-body b { font-size: 12.5px; color: var(--text); font-weight: 600; }
+.stu-role-body small { font-size: 10.5px; color: var(--text3); }
+.stu-more-box {
+  border: 1px solid var(--border2); border-radius: 11px;
+  background: var(--bg3); padding: 8px 12px;
+}
+.stu-more-summary {
+  cursor: pointer; font-size: 12px; font-weight: 600; color: var(--text2);
+  list-style: none; display: flex; align-items: center; gap: 6px; user-select: none;
+}
+.stu-more-summary::-webkit-details-marker { display: none; }
+.stu-more-summary::before { content: '◂'; font-size: 11px; color: var(--text3); transition: transform .15s; }
+.stu-more-box[open] > .stu-more-summary::before { transform: rotate(-90deg); }
+.stu-more-grid { margin-top: 10px; gap: 10px; }
+.stu-combo-row { display: flex; align-items: stretch; gap: 4px; }
+.stu-combo-add {
+  flex-shrink: 0; min-inline-size: 34px; padding-inline: 0;
+  justify-content: center; font-size: 16px; font-weight: 700;
+  border: 1px solid var(--border2); background: var(--bg2);
+}
+.stu-combo-add:hover { border-color: var(--accent); color: var(--accent2); }
+@media (max-width: 480px) {
+  .stu-role-pills { grid-template-columns: 1fr; }
 }
