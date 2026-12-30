@@ -12733,9 +12733,86 @@ label.fin-lock-line { cursor: pointer; align-items: flex-start; }
   .sales-sums {
     display: flex; flex-wrap: nowrap; overflow-x: auto; gap: 10px;
     scrollbar-width: none; font-size: 11px; white-space: nowrap;
+    inline-size: 100%; padding-inline-end: 8px;
   }
   .sales-sums::-webkit-scrollbar { display: none; }
   .sales-sums > *, .sale-open-sums { display: inline-flex; gap: 10px; flex-shrink: 0; }
   .sale-state { display: inline-flex; align-items: center; gap: 4px; margin-block-start: 0; }
   .sales-list-card, .table-card:has(#sale-open-sums) { padding-block-end: 88px; }
+}
+
+/* ── بهینه‌سازی مینیمال بخش مطالبات (یادآوری‌ها و مانده حساب‌ها) روی موبایل ── */
+.family-add-mobile-btn { display: none; }
+@media (max-width: 768px) {
+  .customer-reminders-table { padding-block-end: 78px; }
+  .customer-reminders-table .sales-header { gap: 6px; padding: 8px 10px; }
+  .customer-reminders-table .sales-header > .title { display: none; }
+  .customer-reminders-table .sales-header .sales-add { margin-inline-start: auto; }
+  .customer-reminders-table tbody tr {
+    display: flex !important; flex-wrap: wrap; align-items: center;
+    gap: 4px 8px; padding: 10px 12px !important; margin-block-end: 8px; border-radius: 12px;
+  }
+  .customer-reminders-table tbody td {
+    display: block !important; width: auto; min-block-size: 0 !important;
+    padding: 0 !important; border: 0 !important; text-align: start;
+  }
+  .customer-reminders-table tbody td::before { display: none !important; }
+  .customer-reminders-table td[data-label="مشتری"] {
+    flex: 1 1 100%; order: 1; padding-inline-end: 118px !important;
+    font-size: 13.5px; font-weight: 600; margin-block-end: 2px;
+  }
+  .customer-reminders-table td[data-label="بابت"] {
+    flex: 1 1 52%; order: 2; font-size: 12.5px; min-inline-size: 0;
+  }
+  .customer-reminders-table td[data-label="مانده"] {
+    flex: 0 1 auto; order: 3; margin-inline-start: auto;
+    text-align: end; font-size: 13px; font-weight: 600;
+  }
+  .customer-reminders-table td[data-label="مانده"] .reminder-amount {
+    align-items: flex-end; gap: 1px;
+  }
+  .customer-reminders-table td[data-label="مانده"] .reminder-note {
+    font-size: 10.5px; line-height: 1.35;
+  }
+  .customer-reminders-table td[data-label="وضعیت"] {
+    order: 4; margin-block-start: 2px;
+  }
+  .customer-reminders-table td[data-label="سررسید"] {
+    order: 5; font-size: 11.5px; color: var(--text2); margin-block-start: 2px;
+  }
+  .customer-reminders-table td[data-label="تکرار"] {
+    order: 6; font-size: 11px; color: var(--text3); margin-block-start: 2px;
+  }
+  .customer-reminders-table td[data-label="عملیات"] {
+    inset-block-start: 9px;
+  }
+  .customer-reminders-table td[data-label="عملیات"] .btn {
+    min-block-size: 30px; padding-inline: 9px; font-size: 11.5px;
+  }
+
+  .account-tabs-toolbar .family-add-btn { display: none !important; }
+  .family-add-mobile-btn {
+    display: inline-flex; align-items: center; min-block-size: 32px;
+    padding-inline: 9px; font-size: 11.5px; white-space: nowrap;
+  }
+  .stu-status-chips {
+    flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
+    padding-block-end: 2px; padding-inline-end: 6px;
+  }
+  .stu-status-chips::-webkit-scrollbar { display: none; }
+  .stu-status-chips .chip { flex-shrink: 0; }
+  .mstu-card .stu-quick-receipt {
+    background: rgba(124, 108, 252, .12);
+    color: var(--accent2, #a599ff);
+    border: 1px solid rgba(124, 108, 252, .32);
+    box-shadow: none;
+    min-block-size: 30px;
+    padding-inline: 9px;
+    font-size: 11.5px;
+  }
+  .mstu-card .stu-quick-stmt {
+    min-block-size: 30px;
+    padding-inline: 7px;
+  }
+  .stu-mobile-list { padding-block-end: 78px; }
 }
