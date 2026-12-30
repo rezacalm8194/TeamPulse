@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpb7db4e6010';
+const TP_ASSET_V = 'tp80451df521';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp3eca0ae1f8','app-allocations.js':'tpdb88645b6b','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp465c17c0be','app-finance.js':'tpeed8453f2b','app-guide.js':'tpb1aa80bd1b','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tpba67ce0a46','app-suppliers.js':'tpec12fbe8ca','app-todos.js':'tp74e8e7d194','app.css':'tp94fc28353b','i18n-en.js':'tp864aac3631','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp9279bd3028','app-allocations.js':'tpdb88645b6b','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp465c17c0be','app-finance.js':'tp8f3ccd13a8','app-guide.js':'tp3867b387ed','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tpba67ce0a46','app-suppliers.js':'tp68e75b3298','app-todos.js':'tp74e8e7d194','app.css':'tp62031a02e8','i18n-en.js':'tp8e1e6db2e2','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -1764,7 +1764,13 @@ function _isTomanCurrency(v) {
 // ردیف «مرجوعی» فاکتور: تعداد و مبلغش منفی است تا جمع فروش، سود و مانده خودبه‌خود درست بماند.
 function _packageQuantity(p) {
   if (p?.sale_return) return Number(p.quantity) || 0;
-  const n = p?.invoice_id ? Number(p.quantity) : Math.round(Number(p?.quantity));
+  const raw = typeof p?.quantity === 'string'
+    ? (typeof enDigits === 'function' ? enDigits(p.quantity) : p.quantity)
+        .replace(/[٠-٩]/g, d => String(d.charCodeAt(0) & 15))
+        .replace(/٫/g, '.')
+        .replace(/[\s,٬،]/g, '')
+    : p?.quantity;
+  const n = Math.round(Number(raw) * 1000) / 1000;
   return Number.isFinite(n) && n > 0 ? n : 1;
 }
 function _packageQtyPersist(p, prev) {
@@ -18602,7 +18608,7 @@ function _npServiceRowHtml(pt, preset = {}, selectedId = '') {
       </label>
       <div class="np-qty-stepper">
         <button type="button" class="np-qty-btn" aria-label="کم کردن تعداد" onclick="_stepNewPurchaseQty(this,-1)">−</button>
-        <input class="form-input np-svc-qty" type="text" data-num min="1" step="1" inputmode="numeric" value="${on && Number(preset.quantity) > 0 ? Number(preset.quantity) : 1}" title="تعداد" aria-label="تعداد" onfocus="_onNewPurchaseInputFocus(this)" oninput="onNewPurchaseServiceField(this)">
+        <input class="form-input np-svc-qty" type="text" data-num min="0.001" step="any" inputmode="decimal" value="${on && Number(preset.quantity) > 0 ? Number(preset.quantity) : 1}" title="تعداد" aria-label="تعداد" onfocus="_onNewPurchaseInputFocus(this)" oninput="onNewPurchaseServiceField(this)">
         <button type="button" class="np-qty-btn" aria-label="زیاد کردن تعداد" onclick="_stepNewPurchaseQty(this,1)">+</button>
       </div>
       <div class="np-svc-amount-wrap">
@@ -19931,10 +19937,16 @@ async function saveNewPurchase(studentId, reminderId = 0, openChequeAfter = fals
   }
   closeModal();
   const units = services.reduce((sum, svc) => sum + _packageQuantity(svc), 0);
+  const firstPt = services.length === 1 && services[0]?.type_id != null
+    ? (_db.package_types || []).find(t => String(t.id) === String(services[0].type_id))
+    : null;
+  const firstUnitLbl = firstPt && typeof _stockUnitLabel === 'function' ? _stockUnitLabel(firstPt) : 'عدد';
   showToast(
-    units > 1
-      ? `${fa(units)} فروش ثبت شد ✓`
-      : (paymentDueDate ? (repeat_months > 0 ? 'خرید ثبت شد و یادآوری دوره بعد ساخته شد ✓' : 'خرید ثبت شد و یادآوری سررسید ساخته شد ✓') : 'خرید جدید ثبت شد ✓'),
+    services.length > 1
+      ? `${fa(services.length)} قلم فروش ثبت شد ✓`
+      : units > 1
+        ? `فروش ثبت شد (${fa(units)} ${firstUnitLbl}) ✓`
+        : (paymentDueDate ? (repeat_months > 0 ? 'خرید ثبت شد و یادآوری دوره بعد ساخته شد ✓' : 'خرید ثبت شد و یادآوری سررسید ساخته شد ✓') : 'خرید جدید ثبت شد ✓'),
     'success'
   );
   if (openChequeAfter && firstPkgId != null) {

@@ -187,7 +187,7 @@ test('client gross agrees with server thousandths and old package quantity round
   }
   assert.ok(Number.isNaN(context.invoiceLineGross('۲٫۵', 101, 'count')));
   assert.equal(context._packageQuantity({ invoice_id: 'invoice', quantity: 2.5 }), 2.5);
-  assert.equal(context._packageQuantity({ quantity: 2.5 }), 3);
+  assert.equal(context._packageQuantity({ quantity: 2.5 }), 2.5);
 });
 
 test('public print, text and share HTML omit internal fields and support 1, 20 and 100 lines', () => {

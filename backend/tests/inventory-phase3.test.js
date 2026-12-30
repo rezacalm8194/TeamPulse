@@ -123,7 +123,7 @@ test('phase3: wiring — buttons, scanner camera release, hardware scanner, pres
   assert.match(suppliers, /onclick="_suppliersScanBarcode\(\)"/);
   assert.match(suppliers, /onclick="scanSupplierPurchaseBarcode\(\)"/);
   assert.match(suppliers, /Array\.isArray\(preset\?\.items\) && preset\.items\.length/);
-  assert.match(suppliers, /openSupplierPurchaseModal\(group\.supplierId, null, \{ items \}\)/);
+  assert.match(suppliers, /openSupplierPurchaseModal\(group\.supplierId, null, \{ items/);
   assert.match(suppliers, /ref_type: 'stocktake', ref_id: batchId/);
   assert.match(app, /onclick="scanInvoiceBarcode\(\)"/);
   assert.match(app, /getUserMedia\(\{ video: \{ facingMode: 'environment' \}/);
