@@ -4645,7 +4645,7 @@ async function openDailyRegisterModal(range = 'today') {
     <div class="dreg-kpi-grid">
       <div class="dreg-kpi"><span>فروش کل</span><strong>${fmt(r.salesTotal)} <small>${escapeHtml(r.cur)}</small></strong><em>${fa(r.salesCount)} سفارش${r.returnsTotal > 0 ? ` · پس از کسر ${fmt(r.returnsTotal)} مرجوعی` : ''}</em></div>
       <div class="dreg-kpi is-green"><span>وصولی نقد و کارت</span><strong>${fmt(r.receivedTotal)} <small>${escapeHtml(r.cur)}</small></strong><em>دریافتی قطعی${r.handoffChequeTotal > 0 ? ` · چک واگذارشده (غیرنقدی): ${fmt(r.handoffChequeTotal)}` : ''}</em></div>
-      <div class="dreg-kpi is-amber"><span>چک در جریان / نسیه</span><strong>${fmt(r.pendingChequeTotal || r.creditOrUnpaid)} <small>${escapeHtml(r.cur)}</small></strong><em>${r.pendingChequeCount ? `${fa(r.pendingChequeCount)} چک در جریان` : 'مانده فروش این بازه'}</em></div>
+      <div class="dreg-kpi is-amber"><span>${r.pendingChequeTotal > 0 ? 'چک در جریان' : 'مانده نسیه بازه'}</span><strong>${fmt(r.pendingChequeTotal || r.creditOrUnpaid)} <small>${escapeHtml(r.cur)}</small></strong><em>${r.pendingChequeCount ? `${fa(r.pendingChequeCount)} چک در جریان${r.creditOrUnpaid > 0 ? ` · نسیه بازه: ${fmt(r.creditOrUnpaid)}` : ''}` : 'مانده فروش این بازه'}</em></div>
       <div class="dreg-kpi ${r.netRegister >= 0 ? 'is-net' : 'is-red'}"><span>خالص دخل صندوق</span><strong>${fmt(r.netRegister)} <small>${escapeHtml(r.cur)}</small></strong><em>${r.expenseTotal || r.refundTotal ? `پس از کسر ${fmt(r.expenseTotal + r.refundTotal)}` : 'بدون هزینه/استرداد'}</em></div>
       ${profitCardHtml}
     </div>
@@ -10130,7 +10130,7 @@ function _computeManagerCommandDeck(refJalali = _formatJalali(..._todayJalali())
     margin === null ? (current.sales ? 'قیمت خرید کالاهای فروخته‌شده را ثبت کن.' : 'برای این ماه هنوز فروشی ثبت نشده است.')
       : 'پس از تخفیف و با ' + _costMethodLabel() + ' تا روز فروش' + (target != null ? ' · هدف ' + pct(target) : '') +
         (previous.margin != null ? ' · ماه قبل ' + pct(previous.margin) : '') +
-        (current.missing ? ' · ' + fa(current.missing) + ' قلم بدون قیمت خرید' : ''),
+        (current.missing ? ' · ' + fa(current.missing) + ' قلم/خدمت بدون قیمت خرید (بها صفر فرض شده)' : ''),
     { current, previous, target, drop });
   const aging = _managerDeckAging(date, currency);
   const lastWeek = new Date(Date.parse(jalaliStrToISO(date) + 'T00:00:00Z') - 7 * 86400000);
@@ -10276,6 +10276,7 @@ const NW_STALE_DAYS = 90;
 const NW_LABELS = {
   cash: ['🏦', 'موجودی نقد و حساب‌های مالی'], stock: ['📦', 'ارزش موجودی انبار'], cheques: ['🧾', 'چک‌های دریافتی وصول‌نشده'],
   receivables: ['👤', 'طلب از مشتریان'], payables: ['🏭', 'بدهی به تأمین‌کنندگان'], chequesOut: ['🧾', 'چک‌های پرداختی وصول‌نشده'], loans: ['🏦', 'مانده وام‌ها و اقساط'],
+  customerCredit: ['💳', 'بستانکاری مشتریان'],
 };
 const NW_SEGMENTS = [['cash', 'نقدینگی'], ['stock', 'موجودی انبار'], ['cheques', 'چک‌های دریافتی'], ['receivables', 'طلب مشتریان'], ['fixed', 'دارایی‌های ثابت']];
 const _nwView = { scope: 'business', workspace: '', report: null };
@@ -10382,7 +10383,7 @@ function _computeNetWorth(scope = 'business', today = _todayJalaliStr()) {
   fixed.forEach(row => add(money.fixed, row.currency, row.amount));
   const round = value => Math.round(value * 100) / 100;
   const sum = (keys, cur) => round(keys.reduce((total, key) => total + (money[key].get(cur) || 0), 0));
-  const assetKeys = NW_SEGMENTS.map(([key]) => key), debtKeys = ['payables', 'chequesOut', 'loans'];
+  const assetKeys = NW_SEGMENTS.map(([key]) => key), debtKeys = ['payables', 'chequesOut', 'loans', 'customerCredit'];
   const currencies = [...new Set([main, ...[...assetKeys, ...debtKeys].flatMap(key => [...money[key].keys()])])];
   const totals = currencies.map(currency => {
     const assets = sum(assetKeys, currency), debts = sum(debtKeys, currency);
@@ -10408,7 +10409,6 @@ function _nwNotes(report) {
     info.stockMissing && `${fa(info.stockMissing)} کالای موجود قیمت خرید ندارد و در ارزش انبار نیامده است.`,
     !info.accounts && 'هنوز حساب مالی ثبت نشده؛ موجودی نقد صفر حساب شده است.',
     info.handedOff && `${fa(info.handedOff)} چک واگذارشده تا وصول، هم در طلب مشتری و هم در بدهی تأمین‌کننده است و ارزش خالص را عوض نمی‌کند.`,
-    money.customerCredit.size && `${credit('customerCredit')} بستانکاری مشتریان (پیش‌پرداخت، کیف پول یا چک بیشتر از مانده) در این بدهی‌ها حساب نشده است.`,
     money.supplierCredit.size && `${credit('supplierCredit')} پیش‌پرداخت به تأمین‌کنندگان در این دارایی‌ها حساب نشده است.`,
   ].filter(Boolean);
 }
@@ -10423,6 +10423,7 @@ function _nwHint(report, key) {
     payables: info.creditors ? `${fa(info.creditors)} تأمین‌کننده${info.chequesOut ? '، بدون مبلغ چک‌های در جریان' : ''}` : 'بدهی بازی نیست',
     chequesOut: info.chequesOut ? `${fa(info.chequesOut)} چک در جریان` : 'چکی در جریان نیست',
     loans: info.loans ? `${fa(info.loans)} وام فعال` : 'وام فعالی نیست',
+    customerCredit: report.money.customerCredit.size ? 'اعتبار و پیش‌پرداخت مشتریان نزد ما' : 'بستانکاری بازی نیست',
   }[key];
 }
 const NW_GO = {
@@ -10430,6 +10431,7 @@ const NW_GO = {
   stock: () => _moduleEnabled('suppliers') && _teamCan('suppliers'),
   cheques: () => _teamCan('payments'), receivables: () => _teamCan('payments'), chequesOut: () => _teamCan('payments'),
   payables: () => _canSeeSupplierDebts(), loans: () => _teamCan('expenses'),
+  customerCredit: () => _teamCan('payments'),
 };
 async function openNetWorthSource(key) {
   if (!_canSeeNetWorth() || !NW_GO[key]?.()) return;
@@ -10457,8 +10459,9 @@ function _nwBarHtml(total) {
 }
 function _nwHeroHtml(report) {
   const label = NW_SCOPES.find(([key]) => key === report.scope)[1];
-  return `<section class="nw-hero" aria-label="ارزش خالص">
-    <header><h2>💎 ارزش خالص</h2><small>${label} · ${escapeHtml(DateService.disp(report.today))}</small></header>
+  const heroTitle = report.scope === 'personal' ? '💎 جمع دارایی شخصی' : '💎 ارزش خالص';
+  return `<section class="nw-hero" aria-label="${heroTitle}">
+    <header><h2>${heroTitle}</h2><small>${label} · ${escapeHtml(DateService.disp(report.today))}</small></header>
     ${report.totals.map(total => `<div class="nw-total">
       <strong class="${total.net < 0 ? 'is-negative' : ''}"><bdi>${escapeHtml(_nwMoney(total.net, total.currency))}</bdi></strong>
       ${report.scope === 'personal' ? '' : `<p>کل دارایی‌ها <b>${escapeHtml(_nwMoney(total.assets, total.currency))}</b> − کل بدهی‌ها <b>${escapeHtml(_nwMoney(total.debts, total.currency))}</b></p>`}
@@ -10494,8 +10497,9 @@ function _nwFixedHtml(report, printing = false) {
 }
 function _nwSectionsHtml(report, printing = false) {
   const auto = report.scope !== 'personal';
+  const debtList = ['payables', 'chequesOut', 'loans', ...(report.money.customerCredit.size ? ['customerCredit'] : [])];
   return (auto ? _nwAutoHtml(report, 'دارایی‌های جاری', ['cash', 'stock', 'cheques', 'receivables'], printing) : '')
-    + _nwFixedHtml(report, printing) + (auto ? _nwAutoHtml(report, 'بدهی‌ها', ['payables', 'chequesOut', 'loans'], printing) : '');
+    + _nwFixedHtml(report, printing) + (auto ? _nwAutoHtml(report, 'بدهی‌ها', debtList, printing) : '');
 }
 
 // 'fresh' تازه از سرور · 'offline' نسخه کامل روی دستگاه · '' ناقص؛ عدد ناقص نشان داده نمی‌شود.

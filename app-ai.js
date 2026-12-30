@@ -2026,17 +2026,27 @@ async function applyExpenseVoice(button) {
       const offsets = { 'پریروز': -2, 'دیروز': -1, 'امروز': 0, 'فردا': 1 };
       const off = offsets[exp.date.replace(/‌/g, ' ')];
       const val = Number.isInteger(off) ? _formatJalali(..._addDays(...todayJalali(), off)) : exp.date.trim();
-      if (/^[0-9۰-۹]{4}[/.-][0-9۰-۹]{1,2}[/.-][0-9۰-۹]{1,2}$/.test(val)) dateEl.value = val;
+      if (/^[0-9۰-۹]{4}[/.-][0-9۰-۹]{1,2}[/.-][0-9۰-۹]{1,2}$/.test(val)) {
+        dateEl.value = val;
+        dateEl.dispatchEvent(new Event('change', { bubbles: true }));
+      }
     }
     const catEl = document.getElementById('expense-category');
-    if (catEl && exp.category) catEl.value = exp.category;
+    if (catEl && exp.category) {
+      catEl.value = exp.category;
+      catEl.dispatchEvent(new Event('change', { bubbles: true }));
+    }
     const metEl = document.getElementById('expense-method');
     if (metEl && exp.payment_method) metEl.value = exp.payment_method;
     const accEl = document.getElementById('expense-account');
     if (accEl && exp.account) {
       const match = (_db?.financial_accounts || []).find(a => a?.name === exp.account);
-      if (match) accEl.value = String(match.id);
+      if (match) {
+        accEl.value = String(match.id);
+        accEl.dispatchEvent(new Event('change', { bubbles: true }));
+      }
     }
+    if (amtEl && exp.amount > 0) amtEl.dispatchEvent(new Event('input', { bubbles: true }));
     const descEl = document.getElementById('expense-description');
     if (descEl && exp.description) descEl.value = exp.description;
     if (box) { box.value = ''; if (typeof _updateQuickExpensePreview === 'function') _updateQuickExpensePreview(); }

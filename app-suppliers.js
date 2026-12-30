@@ -3538,12 +3538,22 @@ function _bindOutgoingChequeLiquidity(expenseId) {
       amount, dueDay, todayDay, monthKey: DateService.monthKey(month),
       expenseId, outgoingCheques, forecast: _cashForecast(Math.max(0, dueIn), { excludeExpenseId: expenseId, draftCheque }),
     });
+    const selectedAccId = String(field('account')?.value || '').trim();
+    const selectedAcc = selectedAccId ? (_db.financial_accounts || []).find(a => String(a.id) === selectedAccId) : null;
+    const selectedAccBal = selectedAcc && typeof _financialAccountBalance === 'function' ? Number(_financialAccountBalance(selectedAcc) || 0) : null;
+    const selectedAccShort = selectedAcc && selectedAccBal != null && amount > selectedAccBal + 0.005 ? Math.round((amount - selectedAccBal) * 100) / 100 : 0;
+    const effectiveLevel = selectedAccShort > 0 && result.level === 'ok' ? 'warn' : result.level;
     const title = result.level === 'danger' ? `کسری پیش‌بینی‌شده: ${money(result.shortfall)}`
+      : selectedAccShort > 0 ? `⚠️ کسری ${money(selectedAccShort)} در حساب منتخب «${escapeHtml(selectedAcc.name)}»`
       : result.level === 'ok' ? 'مانده پیش‌بینی‌شده مثبت است'
       : result.conservative < 0 ? 'پوشش پرداخت به وصول دریافتی‌ها وابسته است'
       : result.clustered ? 'چند چک نزدیک این سررسید است' : 'با این چک مانده محافظه‌کارانه صفر می‌شود';
-    panel.classList.add('is-' + result.level);
+    const accShortHtml = selectedAccShort > 0
+      ? `<p style="color:var(--amber);margin:4px 0">موجودی فعلی «${escapeHtml(selectedAcc.name)}»: <b>${money(selectedAccBal)}</b> — برای پاس شدن این چک، <b>${money(selectedAccShort)}</b> کم دارد (از حساب دیگر انتقال دهید یا حساب دیگری انتخاب کنید).</p>`
+      : '';
+    panel.classList.add('is-' + effectiveLevel);
     panel.innerHTML = `<strong>${title}</strong>
+      ${accShortHtml}
       <p>پیش‌بینی تا ${escapeHtml(DateService.disp(due))}</p>
       <div class="cheque-liquidity-balances">
         <span>موجودی فعلی <b>${money(result.cash)}</b></span>

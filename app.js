@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp2dc8009e9b';
+const TP_ASSET_V = 'tp206e7d1830';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp9279bd3028','app-allocations.js':'tpdb88645b6b','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp465c17c0be','app-finance.js':'tpd4a89c884f','app-guide.js':'tp3867b387ed','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tpba67ce0a46','app-suppliers.js':'tp1a3699e385','app-todos.js':'tp74e8e7d194','app.css':'tp62031a02e8','i18n-en.js':'tp8e1e6db2e2','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp2bffc90728','app-allocations.js':'tpdb88645b6b','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tpb0a65b7fd2','app-finance.js':'tpf4dd340782','app-guide.js':'tp3867b387ed','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tpba67ce0a46','app-suppliers.js':'tpcd8f64f8e1','app-todos.js':'tp74e8e7d194','app.css':'tp5f1e514a11','i18n-en.js':'tp8e1e6db2e2','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -16482,7 +16482,7 @@ function filterAccountStudents(students, search) {
     const over = new Map(filtered.filter(s => s.credit_limit != null).map(s => [s.id, _creditOverAmount(s)]));
     filtered = filtered.filter(s => over.get(s.id) > 0).sort((a, b) => over.get(b.id) - over.get(a.id));
   }
-  else if (stuChip === 'paid') filtered = filtered.filter(s => !_customerOwes(s) && !s.archived);
+  else if (stuChip === 'paid') filtered = filtered.filter(s => !_customerOwes(s) && Number(s.balance || 0) === 0 && !(s.fxBooks || []).some(b => Math.abs(Number(b?.balance || 0)) > 0.005) && !s.archived);
   else if (stuChip === 'groups') filtered = filtered.filter(s => !!s.family_id);
   else if (stuChip && stuChip !== 'all') {
     const chipKey = _serviceMergeKey(stuChip);
@@ -16589,7 +16589,8 @@ function _tpFocusDebtorsFromCard() {
 
 function studentAccountRowMenuHtml(s, menuId, accountBalanceView = false, canAddSession = false) {
   const fullName = escapeHtml(`${s.name || ''} ${s.lname || ''}`.trim());
-  const primaryBtns = (accountBalanceView && Number(s.balance) > 0)
+  const owes = typeof _customerOwes === 'function' ? _customerOwes(s) : (Number(s.balance) > 0);
+  const primaryBtns = (accountBalanceView && owes)
     ? `<button type="button" class="btn btn-primary btn-sm stu-quick-receipt" onclick="_tpStuQuickReceipt(event,${s.id})" title="ثبت دریافت برای ${fullName}">💳 دریافت</button>
        <button type="button" class="btn btn-ghost btn-sm stu-quick-stmt" onclick="_tpStuQuickStatement(event,${s.id})" title="صورتحساب و یادآوری ${fullName}" aria-label="صورتحساب">📑</button>`
     : `<button type="button" class="btn btn-ghost btn-sm stu-quick-buy" onclick="_tpStuQuickBuy(event,${s.id})" title="ثبت خرید برای ${fullName}">🛍 خرید</button>`;
@@ -16656,7 +16657,7 @@ function studentAccountTableRowsHtml(filtered, menuPrefix, financeReady = true, 
   return filtered.map((s, i) => {
     const tableMenuId = `${menuPrefix}-table-menu-${s.id}`;
     const balanceTd = financeReady
-      ? `${studentAccountBalanceHtml(s.balance)}${fxBooksHtml(s.fxBooks, 'balance')}`
+      ? `${Number(s.balance || 0) === 0 && (s.fxBooks || []).some(b => Math.abs(Number(b?.balance || 0)) > 0.005) ? '' : studentAccountBalanceHtml(s.balance)}${fxBooksHtml(s.fxBooks, 'balance')}`
       : '—';
     const walletTd = showWalletColumn
       ? `<td>${financeReady ? (s.wallet > 0 ? `<span class="wallet-badge">👛 ${fmt(s.wallet)}</span>` : '<span class="wallet-badge empty">—</span>') : '—'}</td>`
@@ -31996,7 +31997,15 @@ function openFinanceTools() {
   document.body.appendChild(overlay);
   overlay.querySelectorAll('.finance-tool').forEach(btn=>{
     const idx = Number(btn.dataset.toolIdx);
-    btn.addEventListener('click',()=>{overlay.remove();tools[idx][2]();});
+    btn.addEventListener('click',()=>{
+      overlay.remove();
+      try {
+        const res = tools[idx]?.[2]?.();
+        if (res && typeof res.catch === 'function') res.catch(err => showToast(err?.message || 'این بخش الان باز نشد', 'error'));
+      } catch (err) {
+        showToast(err?.message || 'این بخش الان باز نشد', 'error');
+      }
+    });
   });
   requestAnimationFrame(()=>overlay.classList.add('open'));
 }

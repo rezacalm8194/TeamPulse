@@ -39,7 +39,8 @@ const payment = { id: '1-8', installment_no: 8, account_id: 9, amount: 125,
 
 test('running loan, Jalali month end, final settlement and duplicate protection', () => {
   const { ctx, loan } = setup();
-  assert.deepEqual({ ...ctx.loanSummary(loan) }, { paid: 7, remaining: 3, balance: 300 });
+  const sum = ctx.loanSummary(loan);
+  assert.deepEqual({ paid: sum.paid, remaining: sum.remaining, balance: sum.balance }, { paid: 7, remaining: 3, balance: 300 });
   assert.equal(ctx.loanDueDate({ ...loan, interval_months: 3 }, 1), '۱۴۰۵/۰۹/۳۰');
   const first = ctx.applyLoanPayment(loan, payment);
   assert.equal(first.next_due_date, '۱۴۰۵/۰۷/۳۰');
