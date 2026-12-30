@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpfd9568ac0f';
+const TP_ASSET_V = 'tp8faa693708';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp3eca0ae1f8','app-allocations.js':'tpdb88645b6b','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp465c17c0be','app-finance.js':'tpeed8453f2b','app-guide.js':'tp4994416deb','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tpba67ce0a46','app-suppliers.js':'tpf5ab522dee','app-todos.js':'tp3f2542ea1f','app.css':'tp34e3539f46','i18n-en.js':'tp864aac3631','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp3eca0ae1f8','app-allocations.js':'tpdb88645b6b','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp465c17c0be','app-finance.js':'tpeed8453f2b','app-guide.js':'tp4994416deb','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tpba67ce0a46','app-suppliers.js':'tpf5ab522dee','app-todos.js':'tp74e8e7d194','app.css':'tp34e3539f46','i18n-en.js':'tp864aac3631','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -40801,6 +40801,7 @@ function _paintTodoCheckedFast(id) {
   if (!rows.length) return false;
   rows.forEach(el => {
     el.classList.add('todo-row-tick-complete');
+    if (el.classList.contains('tp-rt-chip')) el.classList.add('is-done');
     const button = el.querySelector('[data-todo-complete]');
     if (!button) return;
     button.classList.remove('todo-tick-press');
@@ -40808,6 +40809,15 @@ function _paintTodoCheckedFast(id) {
     button.textContent = '✓';
     button.setAttribute('aria-pressed', 'true');
     button.title = 'برداشتن تیک';
+    const fold = el.classList.contains('tp-rt-chip') ? el.closest('.tp-routine-fold') : null;
+    if (fold) {
+      const chips = fold.querySelectorAll('.tp-rt-chip');
+      const doneN = fold.querySelectorAll('.tp-rt-chip.is-done').length;
+      const b = fold.querySelector('.tp-rt-head b');
+      if (b) b.textContent = `${typeof fa === 'function' ? fa(doneN) : doneN} از ${typeof fa === 'function' ? fa(chips.length) : chips.length}`;
+      const bar = fold.querySelector('.tp-rt-bar i');
+      if (bar && chips.length) bar.style.width = `${Math.round((doneN / chips.length) * 100)}%`;
+    }
   });
   _scheduleTodoListReconcile();
   return true;

@@ -13120,8 +13120,8 @@ function _tpTodoRoutineGroupHtml(items, renderFn) {
   const open = _tpTodoLsGet('tp_todo_routine_open') === '1';
   const done = items.filter(t => t.done).length;
   const sorted = items.slice().sort((a, b) => (a.done - b.done) || _sortByTime(a, b));
-  const chips = sorted.map(t => `<span class="tp-rt-chip${t.done ? ' is-done' : ''}${t._isRepeatPreview ? ' is-preview' : ''}">
-      ${t._isRepeatPreview ? '<span class="tp-rt-tick" aria-hidden="true"></span>' : `<button type="button" class="tp-rt-tick" onclick="event.preventDefault();event.stopPropagation();_completeTodoFromList(${t.id})" aria-pressed="${t.done ? 'true' : 'false'}" aria-label="${t.done ? 'برداشتن تیک' : 'انجام شد'}: ${escapeHtml(t.title || '')}">${t.done ? '✓' : ''}</button>`}
+  const chips = sorted.map(t => `<span class="tp-rt-chip${t.done ? ' is-done' : ''}${t._isRepeatPreview ? ' is-preview' : ''}" data-todo-id="${t.id}">
+      ${t._isRepeatPreview ? '<span class="tp-rt-tick" aria-hidden="true"></span>' : `<button type="button" class="tp-rt-tick" data-todo-complete onclick="event.preventDefault();event.stopPropagation();_completeTodoFromList(${t.id})" aria-pressed="${t.done ? 'true' : 'false'}" aria-label="${t.done ? 'برداشتن تیک' : 'انجام شد'}: ${escapeHtml(t.title || '')}">${t.done ? '✓' : ''}</button>`}
       <span class="tp-rt-title">${escapeHtml(t.title || '')}</span>${t.time ? `<span class="tp-rt-time" dir="ltr">${escapeHtml(t.time)}</span>` : ''}
     </span>`).join('');
   const pct = items.length ? Math.round((done / items.length) * 100) : 0;
