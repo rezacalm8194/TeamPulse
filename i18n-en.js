@@ -1120,7 +1120,6 @@
     "انتخاب نشده": "Not selected",
     "فقط روی اولین خدمت تومانی می‌نشیند": "Applies only to the first Toman service",
     "پرداخت الآن (نقد/کارت)": "Paid now (cash/card)",
-    "برای فروش چکی، دکمه «ثبت فروش + چک» را بزنید تا چک دریافتی بلافاصله به همین فروش وصل شود.": "Paid by cheque? Use “Record sale + cheque” to link the cheque to this sale right away.",
     "ثبت فروش + چک": "Record sale + cheque",
     "فروش ثبت شد و این چک به همان فروش وصل می‌شود. شناسه صیادی و سررسید را وارد کن (یا با عکس چک / ویس پر کن).": "The sale is saved and this cheque will be linked to it. Enter the Sayad ID and due date (or fill them from a cheque photo or by voice).",
     "بین اقلام همان واحد پول تقسیم می‌شود.": "Split between items in the same currency.",

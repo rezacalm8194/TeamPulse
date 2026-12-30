@@ -12501,8 +12501,7 @@ label.fin-lock-line { cursor: pointer; align-items: flex-start; }
 .student-pinned-note.is-compact {
   display: flex; align-items: center; justify-content: space-between;
   gap: 10px; flex-wrap: wrap;
-  padding-block: 9px;
-  padding-inline: 12px;
+  padding-block: 9px; padding-inline: 12px;
   border: 1px solid var(--border2);
   border-inline-start: 3px solid var(--amber);
   background: rgba(251,191,36,.06);
@@ -12548,4 +12547,38 @@ label.fin-lock-line { cursor: pointer; align-items: flex-start; }
 .stu-resume-list {
   margin: 0; padding-inline-start: 18px; font-size: 12px; color: var(--text2);
   display: flex; flex-direction: column; gap: 4px;
+}
+
+.warehouse-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-block: 10px;
+}
+.warehouse-actions .form-input, .warehouse-actions .form-select {
+  flex: 1 1 120px;
+  min-inline-size: 0;
+}
+.warehouse-actions small { flex: 1 1 100%; }
+#transfer-error { color: var(--red); }
+#transfer-lines { margin-block: 10px; }
+
+/* ── مینیمال‌سازی نهایی فرم فروش و دریافت ── */
+.np-step-actions { display: flex; align-items: center; gap: 6px; margin-inline-start: auto; }
+.np-new-head-btn { cursor: pointer; font-size: 11.5px; }
+.np-new-head-btn:has(input:checked) { border-color: var(--accent); color: var(--accent2); background: rgba(124,106,247,.12); }
+.np-svc-row:not(.is-on) .np-kind-ic,
+.np-svc-row:not(.is-on) .np-svc-add-ic { display: none; }
+.tp-receipt-quick-btns .tp-receipt-photo-btn,
+.tp-receipt-quick-btns .tp-receipt-sms-btn {
+  border: 1px solid var(--border2);
+  background: var(--bg3);
+  color: var(--text2);
+}
+.tp-receipt-quick-btns .tp-receipt-photo-btn:hover,
+.tp-receipt-quick-btns .tp-receipt-sms-btn:hover {
+  border-color: var(--accent);
+  color: var(--text);
+  background: rgba(124,106,247,.10);
 }

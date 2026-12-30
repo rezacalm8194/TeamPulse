@@ -3589,7 +3589,6 @@ async function openGeneralPaymentModal(chequeOnly = false, prefill = null) {
         <select class="form-select" id="gp-pkg" onchange="onReceiptSaleChange('gp')"></select>
         ${_receiptSaleFillBtnHtml('gp')}
       </div>
-      ${fromSale ? '' : newPurchaseHintHtml()}
       ${quickNewPackageFieldsHtml('gp')}
       <div class="form-group full">
         <label class="form-label" for="gp-amount" id="gp-amount-label">مبلغ دریافتی الان *</label>
@@ -3639,12 +3638,15 @@ async function openGeneralPaymentModal(chequeOnly = false, prefill = null) {
         <span class="tp-field-warn" id="gp-account-warn" hidden></span>
         ${_receiptChequeHintHtml('gp')}
       </div>
-      <div class="form-group full">
-        <label class="form-label">🔒 یادداشت داخلی</label>
+      ${chequeOnly ? `<div class="form-group full">
+        <label class="form-label">یادداشت داخلی</label>
         <input class="form-input" id="gp-note" placeholder="مثلاً: دریافت نقدی امروز" value="${escapeHtml(prefill?.note || '')}">
-        <span class="tp-field-hint">فقط برای خودتان؛ در صورتحساب، چاپ و لینک به مشتری نمی‌رود</span>
-      </div>
-      ${chequeOnly ? '</div></details>' : ''}
+      </div></div></details>` : `<details class="form-group full stu-more-box" ${prefill?.note ? 'open' : ''}>
+        <summary class="stu-more-summary">یادداشت داخلی (اختیاری)</summary>
+        <div style="margin-top:8px">
+          <input class="form-input" id="gp-note" placeholder="فقط برای خودتان — در رسید مشتری نمی‌رود" value="${escapeHtml(prefill?.note || '')}">
+        </div>
+      </details>`}
       ${_receiptMessageToggleHtml('gp')}
     </div>
   `, [
