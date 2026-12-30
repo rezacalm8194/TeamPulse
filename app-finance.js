@@ -5656,7 +5656,7 @@ function _paymentHistoryMobileCardHtml(p, showAccountColumn) {
 }
 
 function familyAddButtonHtml() {
-  return !_isTeamGuest() ? '<button class="btn btn-primary tp-mobile-fab" onclick="openNewFamily()">+ گروه جدید</button>' : '';
+  return !_isTeamGuest() ? '<button class="btn btn-primary family-add-btn" onclick="openNewFamily()">+ گروه جدید</button>' : '';
 }
 
 function accountCustomerTopbarHtml(tab, search = '') {
