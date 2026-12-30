@@ -12725,3 +12725,17 @@ label.fin-lock-line { cursor: pointer; align-items: flex-start; }
   .archive-mobile-list { padding-block-start: 6px; }
   .archive-mobile-card { padding: 9px 10px; margin-block-end: 7px; gap: 4px; }
 }
+
+/* ── بهینه‌سازی مینیمال صفحه فروش و دریافت روی موبایل ── */
+@media (max-width: 768px) {
+  .sales-summary { gap: 5px; margin-block-end: 6px; }
+  .sales-summary-item { min-block-size: 38px; padding-block: 5px; padding-inline: 8px; }
+  .sales-sums {
+    display: flex; flex-wrap: nowrap; overflow-x: auto; gap: 10px;
+    scrollbar-width: none; font-size: 11px; white-space: nowrap;
+  }
+  .sales-sums::-webkit-scrollbar { display: none; }
+  .sales-sums > *, .sale-open-sums { display: inline-flex; gap: 10px; flex-shrink: 0; }
+  .sale-state { display: inline-flex; align-items: center; gap: 4px; margin-block-start: 0; }
+  .sales-list-card, .table-card:has(#sale-open-sums) { padding-block-end: 88px; }
+}
