@@ -138,8 +138,8 @@ test('important deletes use undo', () => {
   const extra = read('app-extra.js');
   const todos = read('app-todos.js');
   assert.match(app, /async function deleteStudent\(id\) \{[\s\S]{0,1400}if \(!await tpConfirm[\s\S]{0,200}await _tpUndoableDelete\(/);
-  assert.match(finance, /async function deletePayment\(id, context\) \{[\s\S]{0,750}_tpUndoableDelete\(/);
-  assert.match(finance, /async function deletePackage\(id\) \{[\s\S]{0,1800}await _tpUndoableDelete\(/);
-  assert.match(extra, /async function deleteExpense\(id\) \{[\s\S]{0,700}_tpUndoableDelete\([\s\S]{0,700}commit:async\(\)=>\{ try\{await _IDB\.deleteMany\(receiptIds\)/);
+  assert.match(finance, /async function deletePayment\(id, context\) \{[\s\S]{0,850}_tpUndoableDelete\(/);
+  assert.match(finance, /async function deletePackage\(id\) \{[\s\S]{0,2200}await _tpUndoableDelete\(/);
+  assert.match(extra, /async function deleteExpense\(id\) \{[\s\S]{0,800}_tpUndoableDelete\([\s\S]{0,700}commit:async\(\)=>\{ try\{await _IDB\.deleteMany\(receiptIds\)/);
   assert.match(todos, /_tpUndoableDelete\(\{\s*label: 'کار حذف شد'/);
 });

@@ -26,6 +26,7 @@ const {
   writeWorkspaceDocument,
   deleteWorkspaceDocumentsForAccount,
 } = require('../utils/documentStore');
+const { recordFinanceRestore } = require('../utils/financeAudit');
 const { configureWebPush } = require('../utils/vapid');
 const { isValidBaleBotToken, maskSecret } = require('../utils/balePayCore');
 const { encryptSecret, decryptSecret, canEncryptSecrets } = require('../utils/secretBox');
@@ -215,12 +216,13 @@ function cleanImportedAppData(data) {
   return clean;
 }
 
-function saveAdminImportedData(accountId, data) {
+function saveAdminImportedData(accountId, data, adminId) {
   const existing = loadWorkspaceDocument(db, accountId);
   if (existing) {
     saveVersionSnapshot(db, accountId, serializeWorkspaceDocument(db, accountId), { force: true });
   }
   writeWorkspaceDocument(db, accountId, data, { replaceAll: true });
+  recordFinanceRestore(db, accountId, { id: adminId }, 'بازیابی پشتیبان توسط پشتیبانی تیم‌پالس');
 }
 
 // بازیابی یک کاربر فقط وقتی پذیرفته می‌شود که شناسه و ایمیل داخل فایل
@@ -241,7 +243,7 @@ router.post('/backup/users/:id/import', auth, adminOnly, (req, res) => {
     if (backupId !== String(account.id) || !backupEmail || backupEmail !== String(account.email).trim().toLowerCase()) {
       return res.status(409).json({ error: 'backup_account_mismatch' });
     }
-    const run = db.transaction(() => saveAdminImportedData(targetId, data));
+    const run = db.transaction(() => saveAdminImportedData(targetId, data, req.user.id));
     run();
     res.json({ success: true, account_id: targetId });
   } catch(e) {
@@ -278,7 +280,7 @@ router.post('/backup/all/import', auth, adminOnly, (req, res) => {
       if (data) imports.push({ accountId, data });
     }
     const run = db.transaction(() => {
-      for (const item of imports) saveAdminImportedData(item.accountId, item.data);
+      for (const item of imports) saveAdminImportedData(item.accountId, item.data, req.user.id);
     });
     run();
     res.json({ success: true, imported_users: imports.length });

@@ -47,7 +47,7 @@ router.post('/import', auth, async (req, res) => {
       () => withPersistLock(workspaceStorageKey(accountId, id), next), restore);
     const imported = await lockedRestore();
     res.json({ success: true, imported });
-  } catch (e) { res.status(500).json({ error: e.message }); }
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 });
 
 module.exports = router;

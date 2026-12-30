@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpeae5b6bb8f';
+const TP_ASSET_V = 'tp46e9a255b7';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp3eca0ae1f8','app-allocations.js':'tp7e1c25d14a','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tpa9702155ec','app-finance.js':'tp07de776e34','app-guide.js':'tp0af01ab8fc','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp568e283e28','app-suppliers.js':'tpbc01abc18c','app-todos.js':'tp8b2fe30293','app.css':'tp99b7c2bfe2','i18n-en.js':'tp50869d9c13','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp3eca0ae1f8','app-allocations.js':'tp306eeb2287','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp92b2287f45','app-finance.js':'tpf7b431ef02','app-guide.js':'tpf3728eb695','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp568e283e28','app-suppliers.js':'tp65de12b0b7','app-todos.js':'tp3f2542ea1f','app.css':'tpce2b9a7aad','i18n-en.js':'tpf3630d7823','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -40,7 +40,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
 [
   'renderDashboard', 'renderFinancialTransactions', 'renderExpenses', 'openBudgetManager', 'toggleTopEarners', 'showMoreDashboardDebtors', 'showMoreFinancialTransactions',
   'openDashboardStaffAccount', 'openDashboardCustomerAccount', 'openCashForecast', 'openBudgetForm',
-  'saveFinancialBudget', 'deleteFinancialBudget', 'openFinancialAccounts', 'openFiscalYearClosing',
+  'saveFinancialBudget', 'deleteFinancialBudget', 'openFinancialAccounts', 'openFiscalYearClosing', 'openFinanceAuditLog', 'openFinanceLockForm', '_faDocLogOpen',
   'openExpenseManager', 'openFinanceImportModal', 'openExpenseForm', 'openProfitLossReport', 'openAccountReconcile', 'openAccountTransfer',
   'changeDashboardTrendRange', 'selectDashboardTrendMonth', 'openDashboardCommitments',
   'renderReports', '_rpRepaint', 'runDashboardAlertAction', 'openDashboardAllAlerts', 'openBulkFollowup',
@@ -6643,6 +6643,7 @@ function _packagesUpdateRow(p) {
     quantity: qty.quantity,
     unit_price: qty.unit_price,
     currency: qty.currency,
+    ...(p.credit_override ? { credit_override: p.credit_override } : {}),
     repeat_months: p.repeat_months ?? pkg.repeat_months,
     start_date: p.start_date ?? pkg.start_date,
     payment_due_date: paymentDue,
@@ -7123,6 +7124,7 @@ window.api = {
           _db.packages.push(target);
         }
         if (target) {
+          if (pkg.credit_override) target.credit_override = pkg.credit_override;
           target.updated_at = new Date().toISOString();
           _enqueueDurableBusinessDelta('packages', target, 'upsert');
         }
@@ -7153,7 +7155,7 @@ window.api = {
       const pkgId=_nextId('packages');
       const startDate = p.date || _formatJalali(..._todayJalali());
       const qty=_packageQtyPersist(p);
-      const newPackage={id:pkgId,student_id:p.student_id,type_id:_coercePackageTypeId(p.type_id),staff_id:p.staff_id||null,total_amount:qty.total_amount,initial_cost:p.initial_cost||0,quantity:qty.quantity,unit_price:qty.unit_price,currency:qty.currency,repeat_months:p.repeat_months||0,start_date:startDate,payment_due_date:_packagePaymentDueDate(p),note:p.note||'',public_note:String(p.public_note||'').trim(),created_at:new Date().toISOString(),...(p.sale_group_id?{sale_group_id:String(p.sale_group_id)}:{}),..._packageDeferPersist(p)};
+      const newPackage={id:pkgId,student_id:p.student_id,type_id:_coercePackageTypeId(p.type_id),staff_id:p.staff_id||null,total_amount:qty.total_amount,initial_cost:p.initial_cost||0,quantity:qty.quantity,unit_price:qty.unit_price,currency:qty.currency,repeat_months:p.repeat_months||0,start_date:startDate,payment_due_date:_packagePaymentDueDate(p),note:p.note||'',public_note:String(p.public_note||'').trim(),created_at:new Date().toISOString(),...(p.sale_group_id?{sale_group_id:String(p.sale_group_id)}:{}),...(p.credit_override?{credit_override:p.credit_override}:{}),..._packageDeferPersist(p)};
       const duplicate=_db.packages.find(existing=>{
         const age=Date.now()-(Date.parse(existing.created_at||'')||0);
         return age>=0&&age<=15000&&_packageExactKey(existing)===_packageExactKey(newPackage);
@@ -7627,7 +7629,7 @@ window.api = {
           if (!accId) return {ok:false,error:'حساب کاربری مشخص نیست'};
           const res = await _apiFetch('/api/data/' + encodeURIComponent(accId) + '/versions/' + encodeURIComponent(ref) + '/restore' + _workspaceQuery(), {method:'POST',body:'{}'});
           const payload = await res.json().catch(()=>({}));
-          if (!res.ok) return {ok:false,error:res.status===403?'فقط صاحب حساب می‌تواند نسخه قبلی را بازیابی کند':'نسخه سرور بازیابی نشد'};
+          if (!res.ok) return {ok:false,error:res.status===403?'فقط صاحب حساب می‌تواند نسخه قبلی را بازیابی کند':payload.error==='finance_period_locked'?'این نسخه اسناد دوره مالی قفل‌شده را عوض می‌کند؛ اول قفل را از «گزارش تغییرات مالی» باز کنید':'نسخه سرور بازیابی نشد'};
           const creds = {
             _gdrive_client_id:_db._gdrive_client_id,_gdrive_token:_db._gdrive_token,_gdrive_token_expiry:_db._gdrive_token_expiry,
             _gdrive_file_id:_db._gdrive_file_id,_gdrive_enabled:_db._gdrive_enabled,
@@ -13011,6 +13013,7 @@ const TEAM_ACCESS_SECTIONS = [
   {key:'archive', label:'سرنخ‌ها و بایگانی', icon:'🗃️', desc:'سرنخ‌ها، ورود از اکسل و افراد بایگانی‌شده'},
   {key:'families', label:'حساب مشتری', icon:'👨‍👩‍👧', desc:'پرونده مالی مشتریان، مانده حساب و گروه‌های مشترک'},
   {key:'payments', label:'فروش و دریافت', icon:'🛒', desc:'فروش، دریافت، یادآوری و حساب مشتری'},
+  {key:'credit_limit', label:'تعیین سقف اعتبار مشتری', icon:'🛡️', desc:'تعیین و تغییر سقف نسیه هر مشتری در پرونده‌اش؛ دسترسی «امور مشتریان» هم لازم است'},
   {key:'reminders', label:'یادآوری', icon:'🔔', desc:'یادآوری‌های مالی و سررسیدها'},
   {key:'dashboard', label:'مدیریت مالی', icon:'📊', desc:'گزارش‌های مالی و خلاصه درآمد'},
   {key:'suppliers', label:'کالا و خدمات', icon:'📦', desc:'کالاها و خدمات، تامین‌کنندگان، خرید و بدهی'},
@@ -14794,12 +14797,148 @@ window.addEventListener('unhandledrejection', (e) => {
     e.preventDefault();
     return;
   }
+  if (e.reason?.financeLock) { e.preventDefault(); return; } // پیام قفل دوره مالی همان لحظه نشان داده شده
   console.error('Unhandled promise rejection:', e.reason);
   let quietTodoTick = false;
   try { quietTodoTick = !!(window._todoDeltaChain || _isTodoDeltaPendingReason()); } catch(err) {}
   if (quietTodoTick) return;
   showToast('خطایی رخ داد — اگر چیزی کار نکرد، لطفاً دوباره تلاش کن', 'error');
 });
+
+// ── قفل دوره مالی ──
+// تاریخ قفل روی سرور است و با هر بررسی وضعیت به دستگاه می‌رسد؛ اینجا فقط پیش از ذخیره خبر می‌دهد. حرف آخر با سرور است
+// (financeAudit.js)، و قاعده «این سند قفل است؟» در app-allocations.js بین هر دو مشترک است.
+function _financeLockStoreKey() { return 'tp_finance_lock_' + (window._activeDBKey || DB_KEY || 'local'); }
+function _financeLockDate() {
+  try { return localStorage.getItem(_financeLockStoreKey()) || ''; } catch (e) { return ''; }
+}
+function _setFinanceLockDate(date) {
+  if (typeof date !== 'string') return;
+  try {
+    if (date) localStorage.setItem(_financeLockStoreKey(), date);
+    else localStorage.removeItem(_financeLockStoreKey());
+  } catch (e) {}
+}
+// تاریخ قفل از سرور با رقم لاتین می‌آید.
+function _financeLockDay(date = _financeLockDate()) { return _faDigits(DateService.disp(date) || date || ''); }
+// خط بازشوی ته فرم یک سند. همان‌جا باز می‌شود تا نوشته‌های ذخیره‌نشده فرم از دست نرود؛ فقط صاحب حساب می‌بیند.
+function _financeDocHistoryHtml(...docs) {
+  const list = docs.filter(([type, id]) => type && /^[\w-]{1,100}$/.test(String(id ?? ''))).map(([type, id]) => type + ':' + id);
+  if (!list.length || !_sbUser?.id || _teamAccessSession()) return '';
+  return `<details class="fa-doc-log" data-docs="${list.join(',')}" ontoggle="_faDocLogOpen(this)"><summary>🕘 ${_invoiceText('تاریخچه این سند', 'History of this document')}</summary><div class="fa-doc-log-list" aria-live="polite"></div></details>`;
+}
+function _financeLockMessage() {
+  const until = `اسناد مالی تا ${_financeLockDay()} قفل است و ثبت، ویرایش یا حذف آن‌ها ممکن نیست.`;
+  return until + (_teamAccessSession() ? ' تاریخ بعد از آن را انتخاب کن یا به مدیر بگو قفل را باز کند.'
+    : ' تاریخ بعد از آن را انتخاب کن، یا از «مدیریت مالی ← ابزارها ← گزارش تغییرات مالی» قفل را باز کن.');
+}
+// هر تغییر: [بخش، سند قبلی یا null، سند بعدی یا null]. true یعنی قفل است و پیامش نشان داده شد.
+function _financeLockStopsAny(changes) {
+  const key = financeDateKey(_financeLockDate());
+  if (!key || !changes.some(([collection, before, after]) => financeEditLocked(collection, before, after, key))) return false;
+  if (!window._financeLockAlertOpen) {
+    window._financeLockAlertOpen = true;
+    Promise.resolve(tpAlert(_financeLockMessage(), { title: '🔒 دوره مالی قفل است' })).finally(() => { window._financeLockAlertOpen = false; });
+  }
+  return true;
+}
+function _financeLockStops(collection, before, after) { return _financeLockStopsAny([[collection, before || null, after || null]]); }
+
+// همه فرم‌ها، فروش سریع، دستیار و کارها از window.api رد می‌شوند؛ پس یک نگهبان کافی است و فرم باز می‌ماند.
+function _installFinanceLockGuards(api) {
+  const find = (collection, id) => (_db[collection] || []).find(row => String(row?.id) === String(id)) || null;
+  const today = () => _formatJalali(..._todayJalali());
+  const defined = source => Object.fromEntries(Object.entries(source).filter(([, value]) => value !== undefined));
+  const guard = (group, method, changesOf) => {
+    const run = api[group]?.[method];
+    if (typeof run !== 'function') return;
+    api[group][method] = function (...args) {
+      let changes = [];
+      if (_financeLockDate()) { try { changes = changesOf(...args) || []; } catch (e) { console.warn('[TeamPulse] finance lock check skipped:', e.message); } }
+      if (changes.length && _financeLockStopsAny(changes)) return Promise.reject(Object.assign(new Error(_financeLockMessage()), { financeLock: true }));
+      return run.apply(this, args);
+    };
+  };
+  const editRow = (collection, id, fields) => { const old = find(collection, id); return old ? [[collection, old, { ...old, ...defined(fields) }]] : []; };
+  const removeRow = collection => id => { const old = find(collection, id); return old ? [[collection, old, null]] : []; };
+  guard('payments', 'add', p => [['payments', null, { ...p, date_jalali: p.date }]]);
+  guard('payments', 'update', p => editRow('payments', p.id, { amount: p.amount, currency: p.currency, date_jalali: p.date, method: p.method, note: p.note, cheque: p.cheque || undefined, account_id: p.account_id }));
+  guard('payments', 'delete', removeRow('payments'));
+  guard('packages', 'add', p => [['packages', null, { start_date: p.date || today() }]]);
+  guard('packages', 'update', p => editRow('packages', p.id, { total_amount: p.total_amount, initial_cost: p.initial_cost, quantity: p.quantity, currency: p.currency, start_date: p.start_date, note: p.note }));
+  guard('packages', 'delete', removeRow('packages'));
+  guard('purchases', 'add', p => [['purchases', null, { date_jalali: p.date || p.date_jalali || today() }]]);
+  guard('purchases', 'update', p => editRow('purchases', p.id, { total_amount: p.total_amount, currency: p.currency, supplier_id: p.supplier_id, date_jalali: p.date ?? p.date_jalali, invoice_no: p.invoice_no, note: p.note }));
+  guard('purchases', 'delete', removeRow('purchases'));
+  guard('staffPayments', 'add', p => [['staff_payments', null, { date_jalali: p.date }]]);
+  guard('staffPayments', 'update', p => editRow('staff_payments', p.id, { amount: p.amount, date_jalali: p.date, note: p.note, account_id: p.account_id }));
+  guard('staffPayments', 'delete', removeRow('staff_payments'));
+  guard('staffMonthly', 'add', p => (p.mark_paid && p.paid_date ? [['staff_payments', null, { date_jalali: p.paid_date }]] : []));
+  guard('staffMonthly', 'markPaid', p => [['staff_payments', null, { date_jalali: p.date }]]);
+  guard('staffMonthly', 'delete', id => (_db.staff_payments || []).filter(row => String(row.monthly_id) === String(id)).map(row => ['staff_payments', row, null]));
+  guard('reminders', 'markPaid', p => (p.record_payment && p.amount > 0 ? [['payments', null, { date_jalali: p.date || find('reminders', p.id)?.due_date_jalali }]] : []));
+  // حذف پرونده، همه سندهایش را هم می‌برد.
+  const ofPeople = ids => {
+    const people = new Set((Array.isArray(ids) ? ids : [ids]).map(String));
+    return [['payments', 'student_id'], ['packages', 'student_id'], ['purchases', 'supplier_id'], ['expenses', 'supplier_id']].flatMap(([collection, field]) =>
+      (_db[collection] || []).filter(row => row?.[field] != null && people.has(String(row[field]))).map(row => [collection, row, null]));
+  };
+  guard('students', 'delete', ofPeople);
+  guard('students', 'bulkArchiveAction', p => (p?.action === 'delete' ? ofPeople(p.ids || []) : []));
+  const saleDate = (item, p) => [['packages', null, { start_date: item.start_date || p.date }]];
+  guard('students', 'add', p => (p.packages || []).flatMap(item => saleDate(item, p)));
+  guard('students', 'update', p => {
+    if (!Array.isArray(p.packages) && !Array.isArray(p.keep_package_ids)) return [];
+    const form = new Map((p.packages || []).filter(item => item.id).map(item => [String(item.id), item]));
+    const keep = new Set((p.keep_package_ids || []).map(String));
+    return [...(p.packages || []).filter(item => !item.id).flatMap(item => saleDate(item, p)),
+      ...(_db.packages || []).filter(row => String(row.student_id) === String(p.id) && !row.invoice_id && !keep.has(String(row.id))).map(row => {
+        const item = form.get(String(row.id));
+        return ['packages', row, item ? { ...row, total_amount: item.total_amount || 0, initial_cost: item.initial_cost || 0, start_date: item.start_date || row.start_date } : null];
+      })];
+  });
+}
+_installFinanceLockGuards(window.api);
+
+const _FINANCE_LOCK_DOC_NAMES = { payments: 'دریافت', expenses: 'هزینه', packages: 'فروش', purchases: 'خرید', account_transfers: 'انتقال بین حساب‌ها',
+  sale_returns: 'مرجوعی فروش', staff_payments: 'پرداخت حقوق', loans: 'قسط وام' };
+// سندی که سرور به‌خاطر قفل نپذیرفته (مثلاً ثبت آفلاین پیش از رسیدن خبر قفل) روی همین دستگاه هم به حالت سرور برمی‌گردد
+// و به کاربر گفته می‌شود؛ وگرنه عدد این دستگاه با بقیه فرق می‌کرد.
+function _applyFinanceLockAnswer(answer) {
+  if (typeof answer?.finance_lock !== 'string') return;
+  _setFinanceLockDate(answer.finance_lock);
+  const waiting = new Set(_readDurableBusinessDeltaQueue().map(entry => entry?.collection + '|' + entry?.id));
+  // ویرایشی که وسط راه انجام شده، خودش دوباره فرستاده و بررسی می‌شود.
+  const rejected = (Array.isArray(answer.finance_rejected) ? answer.finance_rejected : []).filter(item => item?.collection && !waiting.has(item.collection + '|' + item.id));
+  if (!rejected.length) return;
+  const settled = {}, lines = [];
+  for (const { collection, id, row, action, related } of rejected) {
+    const key = String(id);
+    const rows = Array.isArray(_db[collection]) ? _db[collection] : [];
+    const index = rows.findIndex(item => String(item?.id) === key);
+    const shown = row || rows[index];
+    if (!related && shown) {
+      const amount = Number(shown.amount || shown.total_amount || shown.cheque?.amount) || 0;
+      lines.push(`${action === 'create' ? 'ثبت' : action === 'delete' ? 'حذف' : 'ویرایش'} ${_FINANCE_LOCK_DOC_NAMES[collection] || 'سند'}${amount ? ` ${fmt(amount)} ${_moneyCurrency(shown.currency)}` : ''} · ${_financeLockDay(shown.date_jalali || shown.start_date)}`);
+    }
+    if (row && index >= 0) rows[index] = row;
+    else if (row) rows.push(row);
+    else if (index >= 0) rows.splice(index, 1);
+    _db[collection] = rows;
+    if (row && _db._deletedItems?.[collection]) delete _db._deletedItems[collection][key];
+    const change = settled[collection] ||= { upsert: [], delete: [] };
+    if (row) change.upsert.push(row); else change.delete.push(key);
+  }
+  _writePartialServerSyncBaseline({ collections: settled }, window._serverDataEtag);
+  if (settled.stock_moves && typeof _reconcileStockFromMoves === 'function') _reconcileStockFromMoves(_db);
+  if (typeof _invalidateStudentRelIndex === 'function') _invalidateStudentRelIndex();
+  try { _persistDatabaseSnapshot(window._activeDBKey || DB_KEY, _db); } catch (e) {}
+  if (lines.length) {
+    const more = lines.length > 5 ? `\n… و ${fa(lines.length - 5)} مورد دیگر` : '';
+    void tpAlert(`این موارد تاریخ دوره قفل‌شده را داشت و انجام نشد؛ عددها به حالت قبل برگشت:\n${lines.slice(0, 5).map(line => '• ' + line).join('\n')}${more}\n\n${_financeLockMessage()}`, { title: '🔒 دوره مالی قفل است' });
+  }
+  if (typeof _canAutoRefresh === 'function' && _canAutoRefresh()) renderPage();
+}
 
 // ── Navigation ────────────────────────────────────────────────────────────────
 // ── Electron: inject missing window.api.instructions if not present ──────────
@@ -16061,6 +16200,15 @@ function _accountOverdueStudentIds() {
 function _customerOwes(s) {
   return s.balance > 0 || (s.fxBooks || []).some(book => Number(book.balance) > 0);
 }
+// چقدر بیشتر از سقف اعتبارش نسیه دارد؛ بدون سقف یا بدون دسترسی به مبلغ‌ها صفر.
+function _creditOverAmount(s) {
+  if (s.credit_limit == null || !_teamCanSeeFinanceAmounts()) return 0;
+  return _creditLimitState(s.id)?.over || 0;
+}
+function creditOverBadgeHtml(s) {
+  const over = _creditOverAmount(s);
+  return over > 0 ? ` <span class="stu-level is-over-limit">⛔ ${escapeHtml(_moneyLabel(over, _mainCurrency()))} ${_invoiceText('بیشتر از سقف', 'over limit')}</span>` : '';
+}
 function filterAccountStudents(students, search) {
   let filtered = search
     ? students.filter(s => _tpStudentSearchMatches(s, search))
@@ -16079,6 +16227,11 @@ function filterAccountStudents(students, search) {
     const overdueIds = _accountOverdueStudentIds();
     filtered = filtered.filter(s => s.balance > 0 && overdueIds.has(String(s.id)));
   }
+  else if (stuChip === 'overlimit') {
+    // بدون مرتب‌سازی دستی، کسی که بیشتر از سقف رد شده اول می‌آید.
+    const over = new Map(filtered.filter(s => s.credit_limit != null).map(s => [s.id, _creditOverAmount(s)]));
+    filtered = filtered.filter(s => over.get(s.id) > 0).sort((a, b) => over.get(b.id) - over.get(a.id));
+  }
   else if (stuChip === 'paid') filtered = filtered.filter(s => !_customerOwes(s) && !s.archived);
   else if (stuChip === 'groups') filtered = filtered.filter(s => !!s.family_id);
   else if (stuChip && stuChip !== 'all') {
@@ -16091,7 +16244,7 @@ function _studentActiveAdvancedFilters() {
   const t = _invoiceText;
   const hasLevelData = window._customerLevelData && _teamCanSeeFinanceAmounts();
   return [
-    stuChip && !['all', 'debt', 'overdue', 'paid', 'groups'].includes(stuChip) ? stuChip : '',
+    stuChip && !['all', 'debt', 'overdue', 'overlimit', 'paid', 'groups'].includes(stuChip) ? stuChip : '',
     stuCatFilter,
     hasLevelData && stuLevelFilter ? _customerLevelLabel(stuLevelFilter) : '',
     hasLevelData && stuQuietDays ? t(`${fa(stuQuietDays)} روز بی‌ارتباط`, `No contact ${stuQuietDays}+ days`) : '',
@@ -16100,7 +16253,7 @@ function _studentActiveAdvancedFilters() {
 // Says how many people are shown and why, with the way back next to it.
 function studentFilterSummaryHtml(students, filtered, advanced = _studentActiveAdvancedFilters()) {
   const t = _invoiceText;
-  const status = { debt: t('بدهکار', 'In debt'), overdue: t('عقب‌افتاده', 'Overdue'), paid: t('تسویه', 'Settled'), groups: t('گروه‌ها و پروژه‌ها', 'Groups & projects') };
+  const status = { debt: t('بدهکار', 'In debt'), overdue: t('عقب‌افتاده', 'Overdue'), overlimit: t('از سقف اعتبار رد شده', 'Over credit limit'), paid: t('تسویه', 'Settled'), groups: t('گروه‌ها و پروژه‌ها', 'Groups & projects') };
   const active = [Object.hasOwn(status, stuChip) ? status[stuChip] : '', ...advanced].filter(Boolean);
   if (!active.length) return '';
   const followup = !isCustomerAccountTab() && filtered.length && _canCreateFollowups()
@@ -16123,6 +16276,7 @@ function studentAccountChipBarHtml(students, filtered = students, accountBalance
   const debtorCount = students.filter(_customerOwes).length;
   const overdueIds = _accountOverdueStudentIds();
   const overdueCount = students.filter(s => s.balance > 0 && overdueIds.has(String(s.id))).length;
+  const overLimitCount = students.filter(s => s.credit_limit != null && _creditOverAmount(s) > 0).length;
   const groupCount = students.filter(s => !!s.family_id).length;
   const openFollowups = accountBalanceView ? 0 : _myOpenCustomerFollowupsCount(students);
   const advancedFilters = studentLevelChipsHtml(students) + studentCategoryChipsHtml(students) + (topTypes.length ?
@@ -16136,6 +16290,7 @@ function studentAccountChipBarHtml(students, filtered = students, accountBalance
           <button class="chip ${unfiltered ? 'active' : ''}" onclick="clearStuFilters()">همه</button>
           <button class="chip ${stuChip==='debt'?'active':''}" onclick="setStuChip('debt')">🔴 بدهکار${debtorCount ? ` <span class="chip-count">${fa(debtorCount)}</span>` : ''}</button>
           ${overdueCount > 0 || stuChip === 'overdue' ? `<button class="chip ${stuChip==='overdue'?'active':''}" onclick="setStuChip('overdue')">⏰ عقب‌افتاده <span class="chip-count">${fa(overdueCount)}</span></button>` : ''}
+          ${overLimitCount > 0 || stuChip === 'overlimit' ? `<button class="chip ${stuChip==='overlimit'?'active':''}" onclick="setStuChip('overlimit')">⛔ از سقف رد شده <span class="chip-count">${fa(overLimitCount)}</span></button>` : ''}
           <button class="chip ${stuChip==='paid'?'active':''}" onclick="setStuChip('paid')">🟢 تسویه</button>
           ${groupCount > 0 || stuChip === 'groups' ? `<button class="chip ${stuChip==='groups'?'active':''}" onclick="setStuChip('groups')">👥 گروه‌ها <span class="chip-count">${fa(groupCount)}</span></button>` : ''}
         </div>
@@ -16224,7 +16379,7 @@ function studentAccountNameCellHtml(s, i) {
   return `<div class="name-cell">
             ${avatar(s.name, i)}
             <div>
-              <div style="font-weight:500">${escapeHtml(s.name)} ${escapeHtml(s.lname)}${customerLevelBadgeHtml(s.id)}${s.archived ? ' <span class="tag" style="font-size:10px;opacity:.9">بایگانی‌شده</span>' : ''}</div>
+              <div style="font-weight:500">${escapeHtml(s.name)} ${escapeHtml(s.lname)}${customerLevelBadgeHtml(s.id)}${s.credit_limit == null ? '' : creditOverBadgeHtml(s)}${s.archived ? ' <span class="tag" style="font-size:10px;opacity:.9">بایگانی‌شده</span>' : ''}</div>
               ${studentAccountMetaHtml(s)}
               ${fam ? `<div class="name-cell-sub"><button type="button" class="family-badge is-clickable" onclick="_tpStopEvt(event);openFamilySummaryStatement(${fam.id})" title="صورتحساب تجمیعی پروژه‌ها">👥 ${escapeHtml(fam.name)}${fam.members?.length > 1 ? ` · ${fa(fam.members.length)}` : ''}</button></div>` : ''}
             </div>
@@ -16280,7 +16435,7 @@ function studentAccountMobileHtml(filtered, menuPrefix, financeReady = true, { a
           ${roleSelect ? _stuBulkRoleCheckHtml(s) : ''}
           ${avatar(s.name, i)}
           <div class="mstu-name-wrap">
-            <div class="mstu-name">${escapeHtml(s.name)} ${escapeHtml(s.lname)}${customerLevelBadgeHtml(s.id)}${s.archived ? ' <span class="tag" style="font-size:10px;opacity:.9">بایگانی‌شده</span>' : ''}</div>
+            <div class="mstu-name">${escapeHtml(s.name)} ${escapeHtml(s.lname)}${customerLevelBadgeHtml(s.id)}${s.credit_limit == null ? '' : creditOverBadgeHtml(s)}${s.archived ? ' <span class="tag" style="font-size:10px;opacity:.9">بایگانی‌شده</span>' : ''}</div>
             ${studentAccountMetaHtml(s)}
             ${accountBalanceView ? '' : customerFollowupSummary(s)}
             ${fam ? `<button type="button" class="mstu-family family-badge is-clickable" onclick="_tpStopEvt(event);openFamilySummaryStatement(${fam.id})">👥 ${escapeHtml(fam.name)}${fam.members?.length > 1 ? ` · ${fa(fam.members.length)} پروژه` : ''}</button>` : ''}
@@ -18362,6 +18517,7 @@ function updateNewPurchaseSummary() {
     }
   }
   _syncNewPurchaseProductMode(allProducts, state);
+  if (typeof _renderSaleCreditLimit === 'function') _renderSaleCreditLimit(state);
   if (typeof _refreshNewPurchaseStockHints === 'function') _refreshNewPurchaseStockHints();
   const btn = document.querySelector('#modal-overlay .modal-actions .btn-primary');
   if (btn) {
@@ -18564,6 +18720,7 @@ function _npSelectStudent(id, { walkIn = false } = {}) {
     window._npAutoPayFull = false;
     void _fillCustomerGlance(glance, Number(s.id), 'purchase');
   }
+  if (typeof _renderSaleCreditLimit === 'function') _renderSaleCreditLimit();
 }
 
 function _npClearStudent() {
@@ -18576,6 +18733,7 @@ function _npClearStudent() {
   if (searchEl) { searchEl.value = ''; searchEl.focus(); }
   if (clearBtn) clearBtn.hidden = true;
   if (glance) glance.innerHTML = '';
+  if (typeof _renderSaleCreditLimit === 'function') _renderSaleCreditLimit();
   _npRenderStudentPickerResults('');
 }
 
@@ -18584,6 +18742,7 @@ function _npOnStudentSearchInput(query, suggestions) {
   const clearBtn = document.getElementById('np-student-clear');
   if (hiddenEl) hiddenEl.value = '';
   if (clearBtn) clearBtn.hidden = true;
+  if (typeof _renderSaleCreditLimit === 'function') _renderSaleCreditLimit();
   _npRenderStudentPickerResults(query, suggestions);
 }
 
@@ -18814,6 +18973,7 @@ async function openNewPurchase(studentId, preset = {}) {
           <span>🖨 چاپ فیش حرارتی بلافاصله بعد از ثبت فروش</span>
         </label></div>` : ''}
       </div>
+      <div id="np-credit-limit" aria-live="polite" hidden></div>
       <div class="np-cart-summary is-empty" id="np-cart-summary"></div>
     </div>
   `, [
@@ -19099,6 +19259,9 @@ async function saveNewPurchase(studentId, reminderId = 0, openChequeAfter = fals
       payments = lineDues; // هر قلم کامل و به ارز خودش تسویه می‌شود
     }
   }
+  const newUnpaid = services.reduce((sum, svc, i) => _isTomanCurrency(svc.currency) ? sum + lineDues[i] - (Number(payments[i]) || 0) : sum, 0);
+  const credit = typeof _guardCreditLimit === 'function' ? await _guardCreditLimit(studentId, newUnpaid) : { ok: true };
+  if (!credit.ok) return;
   const saleNote = document.getElementById('np-sale-note')?.value || '';
   const wantReceipt = !!printReceiptAfter || !!document.getElementById('np-auto-print-receipt')?.checked;
   let reminderPkgId = 0, firstPkgId = null;
@@ -19126,6 +19289,7 @@ async function saveNewPurchase(studentId, reminderId = 0, openChequeAfter = fals
       defer_until_due: deferUntilDue,
       skip_reminder: skipReminder,
       ...(saleGroupId ? { sale_group_id: saleGroupId } : {}),
+      ...(credit.override && i === 0 ? { credit_override: credit.override } : {}),
     });
     if (skipReminder) reminderPkgId = res?.id;
     firstPkgId ??= res?.id ?? null;
@@ -19772,12 +19936,28 @@ async function saveStudentEdit(id) {
   const taxIdError = _taxIdFieldsError({ national_id: edited.national_id, economic_code: edited.economic_code });
   if (taxIdError) { showToast(taxIdError, 'error'); return; }
   if ('phone' in edited && !await _tpConfirmDuplicatePhone(edited.phone, id)) return;
+  // خدمت‌های این فرم هم فروش‌اند؛ فقط مقداری که به بدهی اضافه می‌شود با سقف اعتبار سنجیده می‌شود.
+  let creditOverride = null;
+  const current = _db.students.find(x => x.id === id);
+  if (current && typeof _guardCreditLimit === 'function') {
+    const next = _studentFormPackages(current, start);
+    const due = row => _isTomanCurrency(row.currency) ? (Number(row.total_amount) || 0) + (Number(row.initial_cost) || 0) : 0;
+    const inForm = new Set(next.packages.map(row => String(row.id)));
+    const kept = new Set(next.keep_package_ids.map(String));
+    const replaced = (_db.packages || []).filter(row => row.student_id === id && !row.invoice_id && (inForm.has(String(row.id)) || !kept.has(String(row.id))));
+    const added = next.packages.reduce((sum, row) => sum + due(row) - (Number(row.current_payment) || 0), 0) - replaced.reduce((sum, row) => sum + due(row), 0);
+    const credit = await _guardCreditLimit(id, added, { notice: true });
+    if (!credit.ok) return;
+    creditOverride = credit.override || null;
+  }
   if ('family_id' in edited) edited.family_id = await resolveFamilyId();
   // Only what this form changed is written; the rest comes from the row as it is now, which may
   // hold a colleague's edit that arrived while the form was open.
   const live = _db.students.find(x => x.id === id);
   if (!live) { closeModal(); showToast('این پرونده دیگر وجود ندارد', 'error'); return; }
   if ('relationship_status' in edited && _moduleEnabled('suppliers') && !roles.is_client) delete edited.relationship_status;
+  const packageForm = _studentFormPackages(live, start);
+  if (creditOverride && packageForm.packages.length) packageForm.packages[0].credit_override = creditOverride;
   await window.api.students.update({
     id,
     name: live.name, lname: live.lname, phone: live.phone, date: live.date_jalali,
@@ -19785,7 +19965,7 @@ async function saveStudentEdit(id) {
     note: live.note, family_id: live.family_id,
     ...edited,
     archive_data: { ...(live.archive_data || {}), ..._tpChangedFields(start?.extra, collectArchiveExtraData('student')) },
-    ..._studentFormPackages(live, start),
+    ...packageForm,
   });
 
   closeModal();
@@ -20306,7 +20486,11 @@ async function savePayment(studentId) {
   let packageId = allocations || pkgId === '__general__' ? null : +pkgId;
   if (!allocations && pkgId === '__new__') {
     const newTotal = +(document.getElementById('f-new-total')?.value || 0) || amount;
+    const paidNow = (!cheque || cheque.cleared) && _isTomanCurrency(document.getElementById('f-pay-currency')?.value) ? amount : 0;
+    const credit = typeof _guardCreditLimit === 'function' ? await _guardCreditLimit(studentId, newTotal - paidNow, { notice: true }) : { ok: true };
+    if (!credit.ok) return;
     const res = await window.api.packages.add({
+      ...(credit.override ? { credit_override: credit.override } : {}),
       student_id: studentId,
       type_id: +(document.getElementById('f-new-type')?.value || 0),
       total_amount: newTotal,
@@ -21835,6 +22019,7 @@ function saveFinancePolicySettings() {
     min_margin_pct: document.getElementById('set-fp-min-margin')?.value ?? '',
     fixed_monthly_cost: document.getElementById('set-fp-fixed-cost')?.value ?? '',
     cost_method: document.getElementById('set-fp-cost-method')?.value ?? '',
+    credit_limit_mode: document.getElementById('set-fp-credit-mode')?.value ?? '',
   };
   const parsed = parseFinancePolicyInput(fields);
   if (!parsed.ok) {
@@ -23170,6 +23355,14 @@ async function renderSettings() {
             <option value="average"${fp.cost_method === 'average' ? ' selected' : ''}>${t('میانگین موزون خریدها', 'Weighted average of purchases')}</option>
           </select>
           <div class="tp-desc" style="font-size:11px;color:var(--text3);margin-top:5px;line-height:1.7">${t('اگر یک کالا را با چند قیمت می‌خری، «میانگین موزون» قیمت خریدهایی را که هنوز در انبار مانده به نسبت تعداد حساب می‌کند. فقط سود گزارش‌ها و ارزش انبار عوض می‌شود؛ هشدار سود هنگام فروش و قیمت پیشنهادی همچنان با آخرین خرید است.', 'If you buy the same product at different prices, the weighted average prices the stock you still hold in proportion to quantity. Only report profits and stock value change; margin warnings while selling and suggested prices still use the last purchase.')}</div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="set-fp-credit-mode">${t('وقتی نسیه از سقف اعتبار مشتری رد شد', 'When a sale goes above the customer credit limit')}</label>
+          <select class="form-select" id="set-fp-credit-mode">
+            <option value="warn"${fp.credit_limit_mode !== 'block' ? ' selected' : ''}>${t('فقط هشدار قرمز نشان بده', 'Only show a red warning')}</option>
+            <option value="block"${fp.credit_limit_mode === 'block' ? ' selected' : ''}>${t('برای پرسنل قفل کن؛ مدیر با نوشتن دلیل ثبت کند', 'Block staff; the owner may approve with a reason')}</option>
+          </select>
+          <div class="tp-desc" style="font-size:11px;color:var(--text3);margin-block-start:5px;line-height:1.7">${t('سقف هر مشتری در پرونده خودش تعیین می‌شود. مشتری بدون سقف هیچ محدودیتی ندارد.', 'Set each limit in the customer file. Customers without one are not restricted.')}</div>
         </div>
       </div>
       <p id="set-fp-error" class="tp-fp-error" role="alert"></p>
@@ -30821,6 +31014,7 @@ async function openStaffShifts(staff, before) {
 
 function closeModal() {
   if (typeof _instrEdLeaving === 'function') _instrEdLeaving(null);
+  const bankRecBack = typeof _bankRecReturning === 'function' && _bankRecReturning();
   if (typeof closeBarcodeScanner === 'function' && document.getElementById('tp-scan-overlay')) closeBarcodeScanner();
   window._tpMigWizardOpen = false;
   window._tpModalBackStack = [];
@@ -30838,6 +31032,7 @@ function closeModal() {
   _unlockModalPageScroll(true);
   _scheduleTodoUiRefreshAfterEditing();
   if (typeof _instrEdReturn === 'function') _instrEdReturn();
+  if (bankRecBack) _bankRecReturn();
   if (window._tpDeferredAssetReload) {
     const want = window._tpDeferredAssetReload;
     setTimeout(() => {
@@ -30998,6 +31193,7 @@ function _financeToolLiveMeta() {
     'پیش‌بینی نقدینگی': 'موجودی ماه‌های بعد',
     '۵ تصمیم مهم این هفته': 'پیشنهادهای هوشمند',
     'بستن سال مالی': 'بایگانی و گزارش پایان سال',
+    'گزارش تغییرات مالی': typeof _financeLockDate === 'function' && _financeLockDate() ? `🔒 قفل تا ${_financeLockDay()}` : 'چه کسی چه چیزی را عوض کرد',
   };
 }
 // آیکون‌های خطی «ابزارهای مالی»، هم‌سبک نوار بالای مالی
@@ -31018,6 +31214,7 @@ const _FINANCE_TOOL_ICONS = {
   gem: '<path d="M7 4h10l4 5.5L12 20.5 3 9.5zM3 9.5h18M7 4l5 16.5L17 4M9 9.5 12 4l3 5.5"/>',
   forecast: '<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M8 3v4m8-4v4M3.5 10h17M8 17l2.7-2.7 2.2 1.7L16 13"/>',
   sparkle: '<path d="m11 4 1.9 5.1L18 11l-5.1 1.9L11 18l-1.9-5.1L4 11l5.1-1.9zM18.5 16v4m-2-2h4"/>',
+  history: '<path d="M4 5v4.5h4.5M4.6 9.5a8 8 0 1 1-.4 4.5M12 8v4.5l3 2"/>',
   flag: '<path d="M5.5 21V4h12.5l-3 4.25 3 4.25H5.5"/>',
 };
 function _financeToolIcon(name) {
@@ -31030,7 +31227,7 @@ function _canImportFinance() {
 function openFinanceTools() {
   document.getElementById('finance-tools-sheet')?.remove();
   const overlay=document.createElement('div');overlay.id='finance-tools-sheet';overlay.className='bottom-sheet-overlay';
-  const tools=[['bank','حساب‌های مالی',()=>openFinancialAccounts()],...(_teamCan('payments') ? [['drawer','صندوق امروز (گزارش روزانه)',()=>openDailyRegisterModal('today')],['cheque','چک‌ها',()=>openFinanceDestination('cheques')],['folder','پروژه‌ها و گروه‌های حساب',()=>openFinanceDestination('families')]] : []),...(_teamCan('payments')||_teamCan('dashboard') ? [['sms','ثبت از پیامک بانک',()=>openBankSms()]] : []),['ledger','تراکنش‌ها',()=>{currentPage='transactions';location.hash='transactions';renderPage();}],...(_teamCan('staff') ? [['people','حقوق و پرسنل',()=>{window._staffHubTab='members';currentPage='staff';location.hash='staff';renderPage();}]] : []),...(_teamCan('reports') ? [['report','مرکز گزارش‌ها',()=>{currentPage='reports';location.hash='reports';renderPage();}]] : []),['profit','گزارش سود و زیان',()=>openProfitLossReport('this_month')],...(_teamCan('assets') ? [['gem','دارایی‌ها و ارزش خالص',()=>{currentPage='assets';location.hash='assets';renderPage();}]] : []),['target','بودجه‌بندی',()=>openBudgetManager()],...(_teamCan('suppliers') || _teamCan('dashboard') ? [['box','تحلیل فروش و کالاهای راکد',()=>openCatalogInsightsModal()]] : []),...(_teamCan('dashboard') ? [['forecast','پیش‌بینی نقدینگی',()=>openCashForecast()]] : []),...(_canViewFinanceMargin() ? [['sparkle','۵ تصمیم مهم این هفته',()=>openWeeklyFinanceBrief()]] : []),['flag','بستن سال مالی',()=>openFiscalYearClosing()]];
+  const tools=[['bank','حساب‌های مالی',()=>openFinancialAccounts()],...(_teamCan('payments') ? [['drawer','صندوق امروز (گزارش روزانه)',()=>openDailyRegisterModal('today')],['cheque','چک‌ها',()=>openFinanceDestination('cheques')],['folder','پروژه‌ها و گروه‌های حساب',()=>openFinanceDestination('families')]] : []),...(_teamCan('payments')||_teamCan('dashboard') ? [['sms','ثبت از پیامک بانک',()=>openBankSms()]] : []),['ledger','تراکنش‌ها',()=>{currentPage='transactions';location.hash='transactions';renderPage();}],...(_teamCan('staff') ? [['people','حقوق و پرسنل',()=>{window._staffHubTab='members';currentPage='staff';location.hash='staff';renderPage();}]] : []),...(_teamCan('reports') ? [['report','مرکز گزارش‌ها',()=>{currentPage='reports';location.hash='reports';renderPage();}]] : []),['profit','گزارش سود و زیان',()=>openProfitLossReport('this_month')],...(_teamCan('assets') ? [['gem','دارایی‌ها و ارزش خالص',()=>{currentPage='assets';location.hash='assets';renderPage();}]] : []),['target','بودجه‌بندی',()=>openBudgetManager()],...(_teamCan('suppliers') || _teamCan('dashboard') ? [['box','تحلیل فروش و کالاهای راکد',()=>openCatalogInsightsModal()]] : []),...(_teamCan('dashboard') ? [['forecast','پیش‌بینی نقدینگی',()=>openCashForecast()]] : []),...(_canViewFinanceMargin() ? [['sparkle','۵ تصمیم مهم این هفته',()=>openWeeklyFinanceBrief()]] : []),['flag','بستن سال مالی',()=>openFiscalYearClosing()],...(!_teamAccessSession() ? [['history','گزارش تغییرات مالی',()=>openFinanceAuditLog()]] : [])];
   if (_canViewFinanceMargin() && _teamCanSeeFinanceAmounts()) {
     tools.unshift(['deck','اتاق فرمان ۵ عددی مدیر',()=>openManagerCommandDeckModal()]);
   }
@@ -31039,7 +31236,7 @@ function openFinanceTools() {
   const tierOf = label => {
     if (label === 'اتاق فرمان ۵ عددی مدیر') return 'daily';
     if (['ثبت از پیامک بانک', 'حساب‌های مالی', 'چک‌ها', 'ورود داده‌های مالی از اکسل', 'تراکنش‌ها', 'حقوق و پرسنل'].includes(label)) return 'daily';
-    if (label === 'بستن سال مالی') return 'period';
+    if (label === 'بستن سال مالی' || label === 'گزارش تغییرات مالی') return 'period';
     return 'plan';
   };
   const indexed = tools.map((t, idx) => ({ icon: t[0], label: t[1], fn: t[2], idx, sub: meta[t[1]] || '', tier: tierOf(t[1]) }));
@@ -31052,8 +31249,8 @@ function openFinanceTools() {
     if (!items.length) return '';
     return `<div class="finance-tools-group">
       <div class="finance-tools-group-title">${title}</div>
-      <div class="finance-tools-grid${key === 'period' ? ' is-single' : ''}">${items.map(item =>
-        `<button type="button" class="finance-tool${item.icon === 'deck' ? ' manager-deck-tool' : ''}${key === 'period' ? ' is-caution' : ''}" data-tool-idx="${item.idx}"><span class="finance-tool-ic">${_financeToolIcon(item.icon)}</span><span class="finance-tool-text"><b>${item.label}</b>${item.sub ? `<small>${escapeHtml(item.sub)}</small>` : ''}</span></button>`
+      <div class="finance-tools-grid${items.length === 1 ? ' is-single' : ''}">${items.map(item =>
+        `<button type="button" class="finance-tool${item.icon === 'deck' ? ' manager-deck-tool' : ''}${item.icon === 'flag' ? ' is-caution' : ''}" data-tool-idx="${item.idx}"><span class="finance-tool-ic">${_financeToolIcon(item.icon)}</span><span class="finance-tool-text"><b>${item.label}</b>${item.sub ? `<small>${escapeHtml(item.sub)}</small>` : ''}</span></button>`
       ).join('')}</div>
     </div>`;
   }).join('');
@@ -33789,6 +33986,7 @@ async function _refreshServerDataEtag(accId) {
     if (statusRes.ok) {
       const status = await statusRes.json();
       if (status?.etag) window._serverDataEtag = status.etag;
+      window._setFinanceLockDate?.(status?.finance_lock);
       if (status?.part_hashes) _applyServerPartHashes(status.part_hashes);
     }
   } catch (e) {}
@@ -35270,6 +35468,7 @@ async function _syncToServerOnce(conflictAttempt = 0, todoCollisionAttempt = 0) 
       window._avoidFullDocumentSync = false;
       window._serverPayloadTooLargeRetried = false;
       _confirmDurableBusinessDeltas(queueAtSend, cappedPatch);
+      window._applyFinanceLockAnswer?.(responseData);
       window._serverSyncRetryAttempt = 0;
       clearTimeout(window._serverSyncRetryTimer);
       window._serverSyncRetryTimer = null;
@@ -36307,6 +36506,7 @@ async function _pollServerStatus({ fromResume = false } = {}) {
     const ct = res.headers.get('content-type') || '';
     if (!ct.includes('application/json')) return false;
     const status = await res.json();
+    window._setFinanceLockDate?.(status.finance_lock);
     if (status.part_hashes) _applyServerPartHashes(status.part_hashes);
     window._serverTodoKey = status.todo_key || null;
     const responseHighWater = _todoSafeNumericId(status.todo_id_high_water);
@@ -47389,11 +47589,15 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
   marginSummary.addEventListener('click', event => {
     if (event.target.closest?.('[data-margin-action="open-policy"]')) void openFinancePolicySettings();
   });
+  const limitBox = document.createElement('div');
+  limitBox.id = 'invoice-credit-limit';
+  limitBox.setAttribute('aria-live', 'polite');
+  limitBox.hidden = true;
   const creditBox = document.createElement('details');
   creditBox.id = 'invoice-credit-calc';
   creditBox.className = 'invoice-credit-calc';
   creditBox.hidden = true;
-  totalWords.after(marginSummary, creditBox);
+  totalWords.after(limitBox, marginSummary, creditBox);
   _initInvoiceCreditCalc(creditBox, document.querySelector('.invoice-form-modal .modal-body'));
   if (typeof _bindInvoiceAccountDefaults === 'function') _bindInvoiceAccountDefaults(!!(row && !copy));
   initDatePickers();
@@ -47701,6 +47905,7 @@ function _renderInvoiceCustomerMeta() {
   if (!sid) { box.hidden = true; box.innerHTML = ''; return; }
   const summary = typeof _resolveStudentFinanceSummary === 'function' ? _resolveStudentFinanceSummary(+sid) : null;
   const lastInv = _lastCustomerSaleInvoice(sid);
+  if (typeof _scheduleInvoiceCreditCalc === 'function') _scheduleInvoiceCreditCalc();
   const parts = [];
   if (summary) {
     parts.push(`<span class="invoice-cust-bal">${_invoiceText('مانده فعلی:', 'Current balance:')} ${balanceHtml(summary.balance || 0)}</span>`);
@@ -48369,6 +48574,7 @@ function _invoiceCustomerHistory(studentId) {
   const delayDays = metric.delay != null && Number.isFinite(metric.delay) ? metric.delay : null;
   const hasHistory = delayDays != null || bouncedCheques > 0 || openBalance > 0 ||
     (summary?.packages?.length || 0) > 0 || studentPayments.length > 0;
+  const credit = student.credit_limit === undefined ? null : _creditLimitState(sid);
   return {
     studentId: sid,
     customerName: [student.name, student.lname].filter(Boolean).join(' '),
@@ -48376,7 +48582,195 @@ function _invoiceCustomerHistory(studentId) {
     bouncedCheques,
     openBalance,
     hasHistory,
+    ...(credit ? { creditLimit: credit.limit, creditPosition: credit } : {}),
   };
+}
+
+// ── سقف اعتبار (نسیه مجاز) هر مشتری ──
+// محاسبه در app-allocations.js است و سرور هنگام قطعی‌کردن فاکتور همان را دوباره حساب می‌کند.
+function _canEditCreditLimit() {
+  return !_isTeamGuest() || (_teamPerm('credit_limit') && _teamCanWriteOwnerStudents());
+}
+
+function _creditCustomer(studentId) {
+  const same = row => String(row?.id) === String(studentId);
+  return (_db.students || []).find(same) || (allStudents || []).find(same) || null;
+}
+
+// null یعنی این مشتری سقف ندارد و هیچ چیزی نشان داده یا بررسی نمی‌شود.
+function _creditLimitState(studentId, newUnpaid = 0) {
+  const customer = _creditCustomer(studentId);
+  const limit = sanitizeCreditLimit(customer?.credit_limit);
+  if (limit === undefined) return null;
+  const position = customerCreditPosition({ wallet: customer.wallet, packages: _rowsForStudent('packages', customer.id),
+    payments: _rowsForStudent('payments', customer.id), isMain: _isTomanCurrency, isChargeable: _isPackageChargeable });
+  return evaluateCreditLimit({ limit, position, newUnpaid, mode: _financePolicy()?.credit_limit_mode, isStaff: _isTeamGuest() });
+}
+
+function _creditBreakdownParts(state) {
+  const t = _invoiceText;
+  return [
+    [t('سقف اعتبار', 'Credit limit'), state.limit],
+    [t('بدهی باز', 'Open debt'), state.openDebt],
+    ...(state.pendingCheques > 0 ? [[t('چک وصول‌نشده', 'Uncleared cheques'), state.pendingCheques]] : []),
+    ...(state.notDueYet > 0 ? [[t('فروش با سررسید آینده', 'Sales not due yet'), state.notDueYet]] : []),
+    ...(state.net < 0 ? [[t('بستانکاری مشتری', 'Customer credit'), -state.net]] : []),
+    ...(state.newUnpaid > 0 ? [[t('نسیه همین فروش', 'Unpaid part of this sale'), state.newUnpaid]] : []),
+  ].map(([label, amount]) => `${label}: ${_moneyLabel(amount, _mainCurrency())}`);
+}
+
+function _creditLimitHtml(state) {
+  const t = _invoiceText;
+  const money = amount => escapeHtml(_moneyLabel(amount, _mainCurrency()));
+  if (!state.exceeded) {
+    return `<div class="tp-credit-limit">🛡️ ${t('سقف اعتبار', 'Credit limit')}: ${money(state.limit)} · ${state.over > 0
+      ? t('از قبل پر شده است', 'already used up') : `${t('باقی‌مانده', 'left')}: <b>${money(state.remaining)}</b>`}</div>`;
+  }
+  const next = {
+    warn: t('این فقط هشدار است و جلوی ثبت را نمی‌گیرد.', 'This is only a warning; you can still save.'),
+    block: t('ثبت نسیه بیشتر از سقف برای شما بسته است؛ مبلغ بیشتری نقد بگیر یا به مدیر بگو.', 'You cannot sell on credit above the limit. Take more cash or ask the owner.'),
+    override: t('هنگام ثبت، تأیید و دلیل شما پرسیده می‌شود.', 'You will be asked to approve and give a reason.'),
+  }[state.action];
+  return `<div class="tp-credit-limit is-over">
+    <strong>⛔ ${t(`${money(state.over)} بیشتر از سقف اعتبار این مشتری`, `${money(state.over)} above this customer's credit limit`)}</strong>
+    <span>${_creditBreakdownParts(state).map(escapeHtml).join(' · ')}</span>
+    <span>${next}</span>
+  </div>`;
+}
+
+// اول با داده همین دستگاه؛ اگر فروش و دریافت‌ها کامل نرسیده باشند، بعد از رسیدن یک بار تازه می‌شود.
+function _showCreditLimit(box, studentId, newUnpaid, refresh) {
+  const sid = String(studentId || '');
+  const state = sid ? _creditLimitState(sid, newUnpaid) : null;
+  const html = state ? _creditLimitHtml(state) : '';
+  if (box.dataset.html !== html) box.innerHTML = box.dataset.html = html;
+  box.hidden = !html;
+  if (!state || box.dataset.sid === sid) return;
+  box.dataset.sid = sid;
+  _ensureCompleteBusinessParts(['packages', 'payments']).then(() => { if (box.isConnected) refresh(); }).catch(() => {});
+}
+
+function _renderSaleCreditLimit(state = null) {
+  const box = document.getElementById('np-credit-limit');
+  if (!box) return;
+  const cart = state || newPurchaseCartState();
+  const main = _mainCurrency();
+  // همان قاعده ذخیره: بدهی قبلی روی اولین قلم ارز اصلی می‌نشیند.
+  const total = cart.byCur.has(main) ? cart.byCur.get(main) + (cart.initial || 0) : 0;
+  _showCreditLimit(box, document.getElementById('np-student-id')?.value,
+    total - (cart.payCurrency === main ? cart.paid : 0), () => _renderSaleCreditLimit());
+}
+
+// چک وصول‌نشده پول نقد نیست؛ پس همان مبلغ هنوز جزو نسیه این فاکتور است.
+function _invoiceNewUnpaid(snap) {
+  if (!snap.valid || snap.currency !== snap.mainCurrency) return 0;
+  const uncleared = snap.draft.payment_method === 'چک' && Number(snap.draft.cheque?.status || 0) !== 1;
+  return snap.invoiceTotal - (uncleared ? 0 : snap.initialPayment);
+}
+
+function _renderInvoiceCreditLimit() {
+  const box = document.getElementById('invoice-credit-limit');
+  if (!box) return;
+  const snap = _invoiceCreditSnapshot();
+  _showCreditLimit(box, snap.draft.student_id, _invoiceNewUnpaid(snap), _renderInvoiceCreditLimit);
+}
+
+// دلیل استثنای مدیر؛ رشته خالی یعنی منصرف شد و به فرم برگشت.
+async function _askCreditOverride(state) {
+  const t = _invoiceText;
+  const message = `${_creditBreakdownParts(state).join('\n')}\n${t('بیشتر از سقف', 'Above the limit')}: ${_moneyLabel(state.over, _mainCurrency())}`;
+  for (;;) {
+    const answer = await _tpDialog({
+      title: t('این نسیه از سقف اعتبار مشتری بیشتر است', 'This sale is above the customer’s credit limit'), message,
+      input: { value: '', placeholder: t('دلیل استثنا را بنویس (لازم)', 'Reason for the exception (required)') },
+      okText: t('ثبت با مسئولیت مدیر', 'Save on owner’s responsibility'), cancelText: t('بازگشت به فرم', 'Back to form'),
+    });
+    if (answer == null) return '';
+    const reason = String(answer).replace(/\s+/g, ' ').trim().slice(0, 300);
+    if (reason) return reason;
+    showToast(t('دلیل استثنا را بنویس', 'Write the reason first'), 'error');
+  }
+}
+
+// پیش از ثبت هر فروش تکی. ok=false یعنی فرم باز می‌ماند و چیزی ذخیره نمی‌شود.
+// notice: فرم‌هایی که کادر زنده سقف را ندارند، در حالت هشدار یک پیام می‌گیرند.
+async function _guardCreditLimit(studentId, newUnpaid, { notice = false } = {}) {
+  if (!(newUnpaid > 0) || !_creditLimitState(studentId, newUnpaid)) return { ok: true };
+  const t = _invoiceText;
+  const parts = ['packages', 'payments'];
+  try { await _ensureCompleteBusinessParts(parts); } catch (_) {}
+  const state = _creditLimitState(studentId, newUnpaid);
+  if (!state) return { ok: true };
+  if (_isTeamGuest() && _financePolicy()?.credit_limit_mode === 'block' && !parts.every(key => _businessPartCompleteAndFresh(key))) {
+    await tpAlert(t('این مشتری سقف اعتبار دارد و مانده‌اش هنوز کامل نرسیده؛ برای ثبت نسیه به اینترنت وصل شو و دوباره بزن.', 'This customer has a credit limit and the balance has not fully loaded. Connect and try again.'));
+    return { ok: false };
+  }
+  const overText = _moneyLabel(state.over, _mainCurrency());
+  if (state.action === 'block') {
+    await tpAlert(`${_creditBreakdownParts(state).join('\n')}\n\n${t('ثبت نسیه بیشتر از سقف فقط با مدیر است. مبلغ بیشتری نقد بگیر یا از مدیر بخواه خودش ثبت کند.', 'Only the owner can go above the limit. Take more cash or ask the owner to record it.')}`,
+      { title: t(`${overText} بیشتر از سقف اعتبار`, `${overText} above the credit limit`) });
+    return { ok: false };
+  }
+  if (state.action === 'override') {
+    const reason = await _askCreditOverride(state);
+    return reason ? { ok: true, override: { reason, by: String(_sbUser?.id || ''), at: new Date().toISOString(), limit: state.limit, after: state.after } } : { ok: false };
+  }
+  if (notice && state.action === 'warn') {
+    showToast(t(`⚠️ ${overText} بیشتر از سقف اعتبار این مشتری`, `⚠️ ${overText} above this customer's credit limit`), 'warning');
+  }
+  return { ok: true };
+}
+
+function _creditOverrideHtml(override) {
+  if (!override?.reason) return '';
+  return `<p class="tp-credit-override">🛡️ ${_invoiceText('بیشتر از سقف اعتبار، با مسئولیت مدیر', 'Above the credit limit, approved by the owner')} · ${escapeHtml(override.reason)}</p>`;
+}
+
+function _studentCreditLimitHtml(studentId) {
+  const customer = _creditCustomer(studentId);
+  if (!customer) return '';
+  const t = _invoiceText;
+  const editable = _canEditCreditLimit();
+  const state = _creditLimitState(studentId);
+  if (!state && !editable) return '';
+  const money = amount => escapeHtml(_moneyLabel(amount, _mainCurrency()));
+  const usage = state ? `<div class="tp-credit-limit${state.over > 0 ? ' is-over' : ''}">
+      <strong>${state.over > 0 ? `⛔ ${money(state.over)} ${t('بیشتر از سقف', 'above the limit')}` : `${t('باقی‌مانده اعتبار', 'Credit left')}: ${money(state.remaining)}`}</strong>
+      <span>${_creditBreakdownParts(state).map(escapeHtml).join(' · ')}</span>
+    </div>` : '';
+  return `<div class="tp-credit-limit-edit">
+    ${editable ? `<label class="form-label" for="student-credit-limit">${t('سقف اعتبار (نسیه مجاز)', 'Credit limit')} (${escapeHtml(_curLabel())})</label>
+    <div class="tp-credit-limit-row">
+      <input class="form-input amount-input" id="student-credit-limit" type="text" inputmode="numeric" data-num value="${state ? state.limit : ''}" placeholder="${t('خالی = بدون سقف', 'Empty = no limit')}">
+      <button type="button" class="btn btn-ghost btn-sm" onclick="saveStudentCreditLimit(${Number(customer.id)})">${t('ذخیره سقف', 'Save limit')}</button>
+    </div>
+    <span class="tp-field-hint">${t('خالی یعنی بدون سقف؛ صفر یعنی فقط نقدی.', 'Empty means no limit; zero means cash only.')}</span>` : ''}
+    ${usage}
+  </div>`;
+}
+
+function saveStudentCreditLimit(studentId) {
+  if (!_canEditCreditLimit()) return;
+  const t = _invoiceText;
+  const input = document.getElementById('student-credit-limit');
+  const student = (_db.students || []).find(row => Number(row.id) === Number(studentId));
+  if (!input || !student) return;
+  const parsed = parseCreditLimitInput(input.value);
+  if (!parsed.ok) {
+    showToast(t('سقف اعتبار باید یک عدد صحیح صفر یا بیشتر باشد', 'The limit must be a whole number of 0 or more'), 'error');
+    input.focus();
+    return;
+  }
+  const before = _studentBeforeEdit(student);
+  if (parsed.value === undefined) delete student.credit_limit;
+  else student.credit_limit = parsed.value;
+  student.updated_at = new Date().toISOString();
+  _stampStudentEdit(student, before);
+  _queueStudentRow(student);
+  _save(true, { urgent: true });
+  showToast(parsed.value === undefined ? t('سقف اعتبار برداشته شد ✓', 'Credit limit removed ✓') : t('سقف اعتبار ذخیره شد ✓', 'Credit limit saved ✓'), 'success');
+  const section = document.getElementById('student-credit-terms');
+  if (section) section.outerHTML = _studentCreditTermsSectionHtml(studentId);
 }
 
 function _customerCreditAdviceHtml(hist, currency = _mainCurrency()) {
@@ -48394,6 +48788,9 @@ function _customerCreditAdviceHtml(hist, currency = _mainCurrency()) {
     strict: t('فقط نقد یا پیش‌پرداخت ٪۵۰', 'Cash only or 50% upfront'),
   };
   const reasonParts = advice.reasons.map(r => {
+    if (r.kind === 'limit') {
+      return t(`${escapeHtml(_moneyLabel(r.over, currency))} بیشتر از سقف اعتبار`, `${escapeHtml(_moneyLabel(r.over, currency))} above the credit limit`);
+    }
     if (r.kind === 'bounced') {
       return t(`${fmt(r.count)} چک برگشتی`, `${fmt(r.count)} bounced cheque(s)`);
     }
@@ -48418,14 +48815,16 @@ function _customerCreditAdviceHtml(hist, currency = _mainCurrency()) {
 }
 
 function _studentCreditTermsSectionHtml(studentId) {
-  if (typeof _canViewFinanceMargin === 'function' && !_canViewFinanceMargin()) return '';
-  const hist = _invoiceCustomerHistory(studentId);
-  if (!hist) return '';
+  const canView = typeof _canViewFinanceMargin !== 'function' || _canViewFinanceMargin();
+  const limitHtml = typeof _studentCreditLimitHtml === 'function' && (canView || _canEditCreditLimit()) ? _studentCreditLimitHtml(studentId) : '';
+  if (!canView && !limitHtml) return '';
+  const hist = canView ? _invoiceCustomerHistory(studentId) : null;
   const t = _invoiceText;
-  const adviceHtml = _customerCreditAdviceHtml(hist, _mainCurrency());
-  if (!adviceHtml) return '';
+  const adviceHtml = hist ? _customerCreditAdviceHtml(hist, _mainCurrency()) : '';
+  if (!adviceHtml) return limitHtml ? `<div class="detail-section" id="student-credit-terms"><h3>${t('سقف اعتبار مشتری', 'Customer credit limit')}</h3>${limitHtml}</div>` : '';
   return `<div class="detail-section" id="student-credit-terms">
     <h3>${t('شرایط پیشنهادی فروش مدت‌دار', 'Suggested deferred sale terms')}</h3>
+    ${limitHtml}
     ${adviceHtml}
     <p class="tp-credit-advice-note">${t('فقط پیشنهاد بر اساس سابقه پرداخت مشتری است و مانع ثبت فروش یا فاکتور نمی‌شود.', 'Suggestion based on customer payment history only; does not block sales or invoices.')}</p>
   </div>`;
@@ -48491,6 +48890,7 @@ async function _copyInvoiceInstallmentPlan() {
 }
 
 function _renderInvoiceCreditCalc() {
+  if (typeof _renderInvoiceCreditLimit === 'function') _renderInvoiceCreditLimit();
   const box = document.getElementById('invoice-credit-calc');
   if (!box || !box.isConnected) return;
   const snap = _invoiceCreditSnapshot();
@@ -48678,7 +49078,13 @@ async function _requestInvoiceAction(action, input) {
     method: 'POST', body: JSON.stringify({ ...input, action }),
   });
   const result = await response.json();
-  if (!response.ok) throw new Error(result.error);
+  // سقف اعتبار را سرور با آخرین داده می‌سنجد؛ اگر استثنای مدیر لازم باشد، دلیل پرسیده و همان درخواست دوباره فرستاده می‌شود.
+  if (result.error === 'invoice_credit_override_required' && result.credit && !input.credit_override) {
+    const reason = await _askCreditOverride(result.credit);
+    if (!reason) throw new Error('invoice_credit_cancelled');
+    return _requestInvoiceAction(action, { ...input, credit_override: { reason } });
+  }
+  if (!response.ok) throw Object.assign(new Error(result.error), result.credit ? { credit: result.credit } : {});
   return result;
 }
 
@@ -48693,9 +49099,13 @@ function _invoiceError(error) {
     invoice_refund_exceeds_receipts: t('از این مشتری به این اندازه پول دریافت نشده؛ عودت وجه ممکن نیست.', 'This is more than what was received from the customer.'),
     invoice_refund_owner_only: t('پس دادن پول به مشتری و لغو آن فقط با مدیر است.', 'Only the owner can refund money or cancel a refund.'),
     invoice_return_not_found: t('این مرجوعی پیدا نشد؛ فاکتور را دوباره باز کنید.', 'Return not found. Reopen the invoice.'),
+    invoice_credit_limit_exceeded: t('این فاکتور از سقف اعتبار مشتری بیشتر است و قطعی‌کردنش فقط با مدیر است. دریافت نقدی اولیه را بیشتر کن یا پیش‌نویس را ذخیره کن تا مدیر قطعی کند.', 'This invoice is above the customer’s credit limit; only the owner can finalize it. Take a larger cash payment or save a draft for the owner.')
+      + (error.credit ? ` (${t('بیشتر از سقف', 'Above the limit')}: ${_moneyLabel(error.credit.over, _mainCurrency())})` : ''),
+    invoice_credit_cancelled: t('فاکتور قطعی نشد؛ از سقف اعتبار مشتری بیشتر است.', 'Not finalized: it is above the customer’s credit limit.'),
     invoice_not_final: t('این فاکتور دیگر قطعی نیست.', 'This invoice is no longer final.'),
     invoice_due_already_set: t('این فاکتور از قبل سررسید دارد.', 'This invoice already has a due date.'),
     forbidden: t('دسترسی ندارید.', 'Access denied.'),
+    finance_period_locked: t('این سند در دوره مالی قفل‌شده است. تاریخ بعد از قفل را انتخاب کن یا صاحب حساب قفل را باز کند. مرجوعی فاکتور قدیمی با تاریخ امروز ممکن است.', 'This document falls in a locked financial period. Choose a later date, or ask the owner to unlock it.'),
     invalid_invoice_date: t('تاریخ فروش یا سررسید نامعتبر است.', 'Check the sale and due dates.'),
     invalid_invoice_account: t('حساب دریافت باید هم‌ارز فاکتور باشد.', 'Select a receipt account in the invoice currency.'),
     invalid_invoice_payment: t('مبلغ دریافت اولیه نامعتبر است.', 'Check the initial receipt amount.'),
@@ -49067,7 +49477,9 @@ async function openInvoiceDetail(id) {
       `<button class="btn btn-ghost btn-sm" onclick="openInvoiceDetail('${ref}')">${t('مشاهده سند مرتبط', 'View linked document')}</button>`).join('')}
     ${invoice.description ? `<p>${escapeHtml(invoice.description)}</p>` : ''}
     ${invoice.internal_note ? `<p>${t('یادداشت داخلی', 'Internal note')} · ${escapeHtml(invoice.internal_note)}</p>` : ''}
+    ${invoice.credit_override ? _creditOverrideHtml(invoice.credit_override) : ''}
     ${invoice.void_reason ? `<p>${t('دلیل ابطال', 'Void reason')} · ${escapeHtml(invoice.void_reason)}</p>` : ''}
+    ${invoice.status !== 'draft' && typeof _financeDocHistoryHtml === 'function' ? _financeDocHistoryHtml(['invoices', id], ...(invoice.returns || []).map(row => ['invoice_returns', row.id])) : ''}
     ${moreMenuHtml}
     <div id="invoice-void-controls" data-invoice="${id}"></div>`, actions, { fullPage: true });
 }
@@ -51147,6 +51559,7 @@ async function cancelSaleReturn(id) {
   let row = find();
   if (!row) return;
   if (!_canCancelSaleReturn(row)) { showToast(_teamPerm('payments') ? 'لغو مرجوعی‌ای که پولش پس داده شده فقط با مدیر است' : 'دسترسی لغو مرجوعی ندارید', 'error'); return; }
+  if (window._financeLockStops?.('sale_returns', row, { ...row, cancelled_at: 'now' })) return;
   const money = `${fmt(row.amount)} ${_moneyCurrency(row.currency)}`;
   const effect = row.mode === 'refund' && row.payment_id != null
     ? `ثبت استرداد ${money} هم حذف می‌شود؛ اگر این پول واقعاً به مشتری داده شده، لغو نکنید.`

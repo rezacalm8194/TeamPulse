@@ -240,11 +240,12 @@ function _bankSmsDuplicates(toman, dateText) {
 }
 
 // مشتری‌هایی که سررسید باز یا مانده‌ی بدهی‌شان دقیقاً همین مبلغ است.
-function _bankSmsSuggestions(toman) {
+function _bankSmsSuggestions(toman, currency = 'تومان') {
+  const sameCurrency = value => (currency === 'تومان' ? _isTomanCurrency(value) : value === currency);
   const rows = [];
   const clients = new Map(_studentsForFinance().map(student => [String(student.id), student]));
   (_db.reminders || []).filter(row => !row.done && _isPaymentReminder(row) && Number(row.amount) === toman &&
-    _isTomanCurrency(row.currency || _mainCurrency()) && clients.has(String(row.student_id)))
+    sameCurrency(row.currency || _mainCurrency()) && clients.has(String(row.student_id)))
     .sort((a, b) => _jalaliKey(a.due_date_jalali) - _jalaliKey(b.due_date_jalali))
     .forEach(row => {
       if (rows.some(item => item.sid === Number(row.student_id))) return;
@@ -314,9 +315,9 @@ async function _bankSmsChoose(kind) {
 
 function _bankSmsPickCustomer(state) {
   if (!_studentsForFinance().length) { showToast('ابتدا مشتری اضافه کنید', 'error'); return; }
-  state.suggestions = _bankSmsSuggestions(state.toman);
+  state.suggestions = _bankSmsSuggestions(state.toman, state.currency);
   openModal('💰 دریافتی از کدام مشتری؟', `
-    <div class="bank-sms-card"><div class="bank-sms-amount">${fmt(state.toman)} <small>تومان</small></div>
+    <div class="bank-sms-card"><div class="bank-sms-amount">${fmt(state.toman)} <small>${escapeHtml(state.currency || 'تومان')}</small></div>
       <div class="bank-sms-meta">${DateService.disp(state.dateText)}</div></div>
     ${state.suggestions.length ? `<div class="bank-sms-question">با این مبلغ جور است:</div>
       <div class="bank-sms-suggestions">${state.suggestions.map((row, index) =>
@@ -348,15 +349,24 @@ function _bankSmsFill(id, value) {
 }
 
 function _bankSmsOpenPayment(state, studentId, reminder) {
-  closeModal();
+  if (!state.fromFile) closeModal();
   // سررسید انتخاب‌شده بعد از ذخیره بسته می‌شود؛ مثل «ثبت دریافت» در بُرد جلسات.
   window._tpPayTargetReminder = reminder
     ? { sid: studentId, reminderId: reminder.id, due: reminder.due_date_jalali, at: Date.now() } : null;
   const linked = reminder?.package_id != null && (_db.packages || []).some(row => String(row.id) === String(reminder.package_id))
     ? reminder.package_id : null;
-  openAddPayment(studentId, linked, 'تومان', state.toman);
+  openAddPayment(studentId, linked, state.currency || 'تومان', state.toman);
+  if (state.pos) selectReceiptMethodChip('f-pay', 'کارت‌خوان');
+  if (state.tracking) _bankSmsFill('f-pay-track', state.tracking);
   _bankSmsFill('f-pay-date', state.dateText);
   if (state.accountId) _bankSmsFill('f-pay-account', state.accountId);
+}
+
+// ردیف واریزِ فایل بانک (مغایرت‌گیری): همان انتخاب مشتری و همان فرم دریافت.
+async function openBankRowReceipt({ amount, currency, dateText, accountId, tracking, pos }) {
+  const state = _bankSms = { toman: amount, currency, dateText, accountId, tracking, pos, fromFile: true };
+  try { await _ensureCompleteBusinessParts(['students', 'packages', 'payments', 'reminders']); } catch (e) {}
+  if (_bankSms === state && document.getElementById('bank-rec')) _bankSmsPickCustomer(state);
 }
 
 async function _bankSmsOpenExpense(state) {

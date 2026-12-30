@@ -8361,6 +8361,19 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
 .tp-credit-advice-title { overflow-wrap: anywhere; }
 .tp-credit-advice-reason { margin-block-start: 2px; font-size: 11.5px; color: var(--text2); overflow-wrap: anywhere; }
 .tp-credit-advice-note { margin: 6px 0 0; font-size: 11px; color: var(--text3); line-height: 1.65; }
+/* سقف اعتبار مشتری */
+.tp-credit-limit { display: flex; flex-direction: column; gap: 2px; padding-block: 7px; padding-inline: 10px; border-radius: 8px; background: var(--bg3); border: 1px solid var(--border); font-size: 12px; line-height: 1.75; color: var(--text2); text-align: start; overflow-wrap: anywhere; }
+#np-credit-limit .tp-credit-limit:not(.is-over), #invoice-credit-limit .tp-credit-limit:not(.is-over) { display: block; }
+.tp-credit-limit.is-over { border-color: var(--red); background: rgba(239,68,68,.12); color: var(--text); }
+.tp-credit-limit.is-over strong { color: var(--red); font-size: 13px; }
+#np-credit-limit { grid-column: 1 / -1; }
+#invoice-credit-limit { flex-basis: 100%; }
+#np-credit-limit[hidden], #invoice-credit-limit[hidden] { display: none; }
+.tp-credit-limit-edit { margin-block-end: 10px; }
+.tp-credit-limit-edit .tp-credit-limit { margin-block-start: 8px; }
+.tp-credit-limit-row { display: flex; gap: 8px; align-items: center; }
+.tp-credit-limit-row .form-input { flex: 1; min-inline-size: 0; }
+.tp-credit-override { grid-column: 1 / -1; margin: 0; font-size: 12px; color: var(--amber); overflow-wrap: anywhere; }
 .supplier-insights { margin-block-start: 12px; display: flex; flex-direction: column; gap: 8px; font-size: 12.5px; text-align: start; }
 .supplier-insight-highlight { margin: 0; padding-block: 7px; padding-inline: 10px; border-radius: 8px; background: rgba(52,211,153,.10); border-inline-start: 3px solid var(--green); color: var(--text); line-height: 1.7; }
 .supplier-insight-stat { color: var(--text2); font-size: 12px; }
@@ -8768,6 +8781,7 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
 /* Customer levels and group follow-up */
 .stu-level { display: inline-block; padding: 0 7px; border-radius: 999px; background: var(--bg3); color: var(--text2); font-size: 10.5px; font-weight: 600; line-height: 1.9; white-space: nowrap; }
 .stu-level.is-gold { background: rgba(234, 179, 8, .16); }
+.stu-level.is-over-limit { background: rgba(239, 68, 68, .14); color: var(--red); white-space: normal; }
 .stu-level-tools { display:flex; align-items:center; flex-wrap:wrap; gap:6px; min-inline-size:0; }
 .stu-filter-summary { display:flex; align-items:center; flex-wrap:wrap; gap:6px; min-inline-size:0; font-size:12px; color:var(--text2); }
 .stu-filter-summary .stu-followup { margin-inline-start: auto; }
@@ -9097,6 +9111,35 @@ th.stu-col-extra small { display:block; font-size:9.5px; font-weight:400; opacit
 .fa-rec-history summary { cursor: pointer; font-weight: 700; color: var(--text2); }
 .fa-rec-history-list { display: flex; flex-direction: column; gap: 6px; margin-block-start: 8px; }
 .fa-rec-log-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px; color: var(--text2); border-block-start: 1px solid var(--border); padding-block-start: 6px; }
+.btn.bank-rec-entry { inline-size: 100%; min-block-size: 48px; margin-block-end: 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; white-space: normal; text-align: start; }
+.bank-rec-entry small { font-weight: 400; color: var(--text2); }
+.bank-rec { display: grid; gap: 12px; }
+.bank-rec > * { min-inline-size: 0; margin-block: 0; }
+.bank-rec-file { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 13px; }
+.bank-rec-file b { overflow-wrap: anywhere; }
+.bank-rec-file small { margin-inline-start: 8px; color: var(--text2); }
+.bank-rec .finance-import-fields { align-items: start; }
+.bank-rec .finance-import-fields > label { font-size: 12px; color: var(--text2); }
+.bank-rec .finance-import-fields .form-select, .bank-rec .finance-import-fields .form-input { margin-block-start: 4px; }
+.bank-rec .finance-import-fields small { display: block; margin-block-start: 3px; font-size: 11px; line-height: 1.7; }
+.bank-rec-setup summary { cursor: pointer; font-size: 12.5px; color: var(--text2); padding-block: 6px; }
+.bank-rec-setup > .finance-import-fields { margin-block-start: 8px; }
+.bank-rec-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.bank-rec-tabs .btn { flex: 1 1 auto; justify-content: center; min-block-size: 40px; }
+.bank-rec-tabs .btn[aria-pressed="true"] { border-color: var(--accent); color: var(--text); background: var(--bg3); }
+.bank-rec-list { list-style: none; padding: 0; display: grid; }
+.bank-rec-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; align-items: start; padding-block: 10px; border-block-end: 1px solid var(--border); }
+.bank-rec-main { display: grid; gap: 2px; font-size: 13px; overflow-wrap: anywhere; }
+.bank-rec-main small { font-size: 11.5px; line-height: 1.8; color: var(--text2); }
+.bank-rec-main .bank-rec-note { color: var(--text); }
+.bank-rec-members { font-size: 11.5px; color: var(--text2); }
+.bank-rec-members summary { cursor: pointer; padding-block: 4px; }
+.bank-rec-members div { display: flex; justify-content: space-between; gap: 10px; padding-block: 3px; }
+.bank-rec-row strong { font-size: 14px; white-space: nowrap; }
+.bank-rec-row .is-in { color: var(--green); }
+.bank-rec-row .is-out { color: var(--red); }
+.bank-rec-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
+@media (max-width: 768px) { .bank-rec-actions .btn { min-block-size: 40px; } }
 .pl-wrap { display: flex; flex-direction: column; gap: 12px; }
 .pl-periods { display: flex; flex-wrap: wrap; gap: 6px; }
 .exp-period-chip { min-block-size: 32px; padding-block: 4px; padding-inline: 12px; border: 1px solid var(--border); border-radius: 999px; background: transparent; color: var(--text2); font-family: var(--font); font-size: 12px; cursor: pointer; white-space: nowrap; }
@@ -12187,4 +12230,42 @@ tr.is-role-selected > td { background:rgba(124,106,247,.1); }
   .nw-tools { flex: 1 1 100%; }
   .nw .btn-sm { min-block-size: 38px; }
   .nw-actions { padding-inline-start: 0; }
+}
+
+/* ── گزارش تغییرات مالی و قفل دوره ── */
+.fa-log { display: grid; gap: 12px; line-height: 1.75; }
+.fin-lock-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; border: 1px solid var(--border2); border-radius: 12px; background: var(--bg2); padding-block: 10px; padding-inline: 12px; font-size: 13px; }
+.fin-lock-line > span { flex: 1 1 200px; min-inline-size: 0; }
+.fin-lock-line small { display: block; color: var(--text2); font-size: 12px; }
+label.fin-lock-line { cursor: pointer; align-items: flex-start; }
+.fin-lock-line input { flex: 0 0 auto; inline-size: 18px; block-size: 18px; margin-block-start: 3px; accent-color: var(--accent); }
+.fa-log-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.fa-log-filters label > span { display: block; color: var(--text2); font-size: 12px; margin-block-end: 3px; }
+.fa-log-dates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) auto; align-items: end; gap: 8px; }
+.fa-log-dates[hidden] { display: none; }
+.fa-log-dates .btn { min-block-size: 40px; justify-content: center; text-align: center; }
+#fa-log-list { display: grid; gap: 8px; }
+.fa-log-row { border: 1px solid var(--border2); border-inline-start: 3px solid var(--border2); border-radius: 10px; background: var(--bg2); padding-block: 9px; padding-inline: 12px; min-inline-size: 0; }
+.fa-log-row.is-good { border-inline-start-color: var(--green); }
+.fa-log-row.is-warn { border-inline-start-color: var(--amber); }
+.fa-log-row.is-bad { border-inline-start-color: var(--red); }
+.fa-log-row > header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; font-size: 13.5px; }
+.fa-log-title { font-size: 13px; overflow-wrap: anywhere; }
+.fa-log-row > small { display: block; color: var(--text2); font-size: 12px; margin-block-start: 3px; }
+.fa-log-diff { list-style: none; margin-block: 4px; padding: 0; font-size: 12.5px; }
+.fa-log-diff li { display: flex; flex-wrap: wrap; gap: 2px 8px; }
+.fa-log-diff li > span { color: var(--text2); min-inline-size: 78px; }
+.fa-log-diff b { font-weight: 600; min-inline-size: 0; overflow-wrap: anywhere; }
+.fa-log-diff del { color: var(--text2); font-weight: 400; }
+.fa-log-diff ins { text-decoration: none; }
+.fa-doc-log { margin-block-start: 14px; border-block-start: 1px solid var(--border); padding-block-start: 6px; line-height: 1.75; }
+.fa-doc-log > summary { cursor: pointer; color: var(--text2); font-size: 13px; padding-block: 8px; }
+.fa-doc-log-list { display: grid; gap: 8px; }
+.fa-log-more > summary { cursor: pointer; color: var(--accent2); font-size: 12.5px; padding-block: 5px; }
+@media (max-width: 560px) {
+  .fa-log-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fa-log-filters label:first-child { grid-column: 1 / -1; }
+  .fa-log-dates { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fa-log-dates .btn { grid-column: 1 / -1; }
+  .fin-lock-line .btn { min-block-size: 40px; }
 }

@@ -110,6 +110,7 @@ async function openEditPackage(id) {
         ${calendarDateFieldHtml('ep-start', p.start_date||'', 'تاریخ فروش')}
       </div>
       ${isSettledWithoutDue ? '' : dueFieldHtml}
+      ${p.credit_override ? _creditOverrideHtml(p.credit_override) : ''}
       <details class="form-group full np-adv-fields" ${hasAdvanced ? 'open' : ''}>
         <summary class="np-adv-summary">گزینه‌های بیشتر و یادداشت‌ها (مجری، تکرار، بدهی قبلی، یادداشت${isSettledWithoutDue ? '، سررسید' : ''})</summary>
         <div class="form-grid np-adv-grid">
@@ -148,6 +149,7 @@ async function openEditPackage(id) {
         </div>
       </details>
     </div>
+    ${window._financeDocHistoryHtml?.(['packages', id], ...(_db.sale_returns || []).filter(row => String(row.package_id) === String(id)).map(row => ['sale_returns', row.id])) || ''}
   `, [
     { label: 'ذخیره', cls: 'btn-primary', action: `saveEditPackage(${id}, ${p.student_id})` },
     ...(canPay ? [{ label: '💳 ثبت دریافت', cls: 'btn-ghost', action: `openSaleReceipt(${id})` }] : []),
@@ -174,7 +176,17 @@ async function saveEditPackage(id, studentId) {
   const parseNum = raw => Number(String(typeof enDigits === 'function' ? enDigits(raw) : (raw ?? '')).replace(/[,٬\s]/g, '')) || 0;
   const quantity = _packageQuantity({ quantity: document.getElementById('ep-qty')?.value });
   const total_amount = parseNum(document.getElementById('ep-total')?.value);
+  let credit = { ok: true };
+  if (typeof _guardCreditLimit === 'function') {
+    // فقط مقداری که این ویرایش به بدهی اضافه می‌کند با سقف اعتبار سنجیده می‌شود.
+    const old = (_db.packages || []).find(row => row.id === id);
+    const due = (currency, total, initial) => _isTomanCurrency(currency) ? (Number(total) || 0) + (Number(initial) || 0) : 0;
+    credit = await _guardCreditLimit(studentId, due(document.getElementById('ep-currency')?.value, total_amount, parseNum(document.getElementById('ep-initial')?.value))
+      - due(old?.currency, old?.total_amount, old?.initial_cost), { notice: true });
+    if (!credit.ok) return;
+  }
   await window.api.packages.update({
+    ...(credit.override ? { credit_override: credit.override } : {}),
     id, type_id: +(document.getElementById('ep-type')?.value||0),
     staff_id: document.getElementById('ep-staff')?.value || null,
     quantity,
@@ -208,6 +220,7 @@ async function deletePackage(id) {
   const studentIdOfPackage = (_db.packages || []).find(p => String(p.id) === String(id))?.student_id;
   const relatedPayments = (_db.payments || []).filter(p => String(p.package_id) === String(id));
   if (relatedPayments.some(_isLockedRefund)) return showToast('این فروش استرداد وجه دارد؛ حذفش فقط با مدیر است', 'error');
+  if (window._financeLockStops?.('packages', (_db.packages || []).find(p => String(p.id) === String(id)), null)) return;
   let deletePayments = false;
   if (relatedPayments.length) {
     const payTotal = relatedPayments.reduce((sum, p) => sum + Number(p.amount || 0), 0);
@@ -221,6 +234,7 @@ async function deletePackage(id) {
     });
     if (choice !== 'both' && choice !== 'pkg_only') return;
     deletePayments = choice === 'both';
+    if (deletePayments && window._financeLockStopsAny?.(relatedPayments.map(p => ['payments', p, null]))) return;
   }
   const collections = deletePayments ? ['packages', 'reminders', 'payments'] : ['packages', 'reminders'];
   const relatedIds = deletePayments ? relatedPayments.map(p => p.id) : [];
@@ -953,6 +967,7 @@ async function openEditPayment(id, split = false) {
         <span class="tp-field-hint">فقط برای خودتان؛ در صورتحساب، چاپ و لینک به مشتری نمی‌رود</span>
       </div>
     </div>
+    ${window._financeDocHistoryHtml?.(['payments', id]) || ''}
   `, [
     { label: 'ذخیره', cls: 'btn-primary', action: `savePaymentEdit(${id})` },
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
@@ -999,9 +1014,11 @@ async function savePaymentEdit(id) {
     note: document.getElementById('ep-note')?.value,
   });
   try { await _syncToServer(); } catch (e) {}
+  const fromBankRec = typeof _bankRecReturning === 'function' && _bankRecReturning();
   closeModal();
   showToast('ذخیره شد ✓', 'success');
   if (currentPage === 'payments') await renderPayments();
+  else if (fromBankRec) await renderPage(); // از مغایرت‌گیری باز شده؛ به همان فهرست برمی‌گردد
   else { allStudents = await window.api.students.getAll(); await openStudentDetail(p.student_id); }
 }
 
@@ -1011,6 +1028,7 @@ async function deletePayment(id, context) {
   const payments = await window.api.payments.getAll();
   const p = payments.find(x => x.id === id);
   if (_isLockedRefund(p)) return showToast('حذف استرداد وجه فقط با مدیر است', 'error');
+  if (window._financeLockStops?.('payments', p, null)) return;
   if (p?.cheque?.handed_off || p?.cheque?.handoff_status) { showToast('این دریافت به سابقه واگذاری چک متصل است', 'error'); return; }
   const rerender = async () => {
     if (context === 'payments') await renderPayments();
@@ -3756,7 +3774,11 @@ async function saveGeneralPayment() {
     }
     if (!allocations && pkgId === '__new__') {
       const newTotal = +(document.getElementById('gp-new-total')?.value || 0) || amount;
+      const paidNow = (!cheque || cheque.cleared) && _isTomanCurrency(payment.currency) ? amount : 0;
+      const credit = typeof _guardCreditLimit === 'function' ? await _guardCreditLimit(studentId, newTotal - paidNow, { notice: true }) : { ok: true };
+      if (!credit.ok) return;
       const res = await window.api.packages.add({
+        ...(credit.override ? { credit_override: credit.override } : {}),
         student_id: studentId,
         type_id: +(document.getElementById('gp-new-type')?.value || 0),
         total_amount: newTotal,
@@ -6744,7 +6766,10 @@ async function _saveCyclePurchase(spec) {
     showToast('تاریخ سررسید معتبر نیست؛ تاریخ را اصلاح کنید', 'error');
     return false;
   }
+  const credit = typeof _guardCreditLimit === 'function' ? await _guardCreditLimit(spec.student_id, Number(spec.amount) || 0, { notice: true }) : { ok: true };
+  if (!credit.ok) return false;
   const res = await window.api.packages.add({
+    ...(credit.override ? { credit_override: credit.override } : {}),
     student_id: spec.student_id,
     type_id: spec.type_id,
     staff_id: spec.staff_id || null,
@@ -9627,6 +9652,7 @@ async function applyPartyImport() {
   }
   if (_importNeedsSource('party')) return;
   if (_importBlockedByUnknown('party')) return;
+  if ((t.debit || t.credit) && window._financeLockStops?.('packages', null, { start_date: readCalendarDateField('party-import-date') || _formatJalali(..._todayJalali()) })) return;
   if (!await tpConfirm(`${t.unread ? `⚠️ مانده ${fa(t.unread)} نفر خوانده نشد و ثبت نمی‌شود. ` : ''}${fa(t.newCount)} شخص جدید (${_partyImportPeopleText(t)}) ثبت شود و مانده اول دوره (بدهکار ${fmt(t.debit)} · بستانکار ${fmt(t.credit)} ${_curLabel()}) وارد شود؟`)) return;
   window._partyImportSaving = true;
   if (_partyImportFile?.money) window._tpMigMoney = _partyImportFile.money;
@@ -11078,6 +11104,10 @@ async function _sbiReview() {
     if (!Object.keys(preview.add).length && !Object.keys(preview.update).length && !Object.keys(preview.remove).length && !Object.keys(preview.scalars).length) {
       await tpAlert('چیز تازه‌ای برای انتقال نیست؛ همه موارد انتخاب‌شده از قبل در این حساب هست.'); return;
     }
+    const known = key => new Map((_db[key] || []).map(row => [String(row?.id), row]));
+    if (window._financeLockStopsAny?.(Object.keys(_FINANCE_LOCK_DOC_NAMES).flatMap(key => { const now = known(key); return [
+      ...(preview.add[key] || []).map(row => [key, null, row]), ...(preview.update[key] || []).map(row => [key, now.get(String(row.id)) || null, row]),
+      ...(preview.remove[key] || []).map(row => [key, row, null])]; }))) return;
     const extra = _sbiExtraLines(preview.report);
     const text = (lines.map(line => line + ' می‌شود').join('\n') || 'فقط تنظیمات منتقل می‌شود') + (extra.length ? '\n\n' + extra.join('\n') : '') + '\n\nپیش از ثبت، یک نسخه ایمنی از وضعیت فعلی روی سرور ذخیره می‌شود.';
     if (!await tpConfirm(text, { title: 'نتیجه انتقال', danger: false, okText: job.mode === 'replace' ? 'ادامه' : 'انتقال بده' }) || stopped()) return;
