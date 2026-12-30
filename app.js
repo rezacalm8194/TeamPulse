@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp13174dfa7d';
+const TP_ASSET_V = 'tpc985d856b5';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp3eca0ae1f8','app-allocations.js':'tp0a86dc0e1a','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tpbf531e65be','app-finance.js':'tp4d462a64e7','app-guide.js':'tp59bea7e62f','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp013e13a216','app-suppliers.js':'tp65de12b0b7','app-todos.js':'tp3f2542ea1f','app.css':'tp3d8ec4a08a','i18n-en.js':'tpf3630d7823','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp3eca0ae1f8','app-allocations.js':'tp0a86dc0e1a','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp101e754ca2','app-finance.js':'tp4d462a64e7','app-guide.js':'tp59bea7e62f','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp013e13a216','app-suppliers.js':'tp65de12b0b7','app-todos.js':'tp3f2542ea1f','app.css':'tp0a15dd41e2','i18n-en.js':'tp2ad6c4392b','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -19640,17 +19640,21 @@ async function refreshFamiliesAndOpenStudentModal(editing, s, id) {
     </div>
 
     <div ${_clientOnly('block')}>
-    <div class="form-section">این شخص از چه خدماتی استفاده می‌کند؟</div>
-    <div id="pkg-selected-summary" style="margin-bottom:8px"></div>
-    <div class="pkg-row" id="pkg-rows-container" style="flex-direction:column;align-items:stretch;gap:10px">
-      ${PKG_TYPES.length === 0 ? `
-        <div style="text-align:center;padding:16px;background:var(--bg3);border-radius:8px">
-          <p style="font-size:12.5px;color:var(--text2);margin-bottom:8px">هنوز هیچ خدمتی تعریف نکرده‌ای</p>
-          <button class="btn btn-primary btn-sm" onclick="closeModal();switchToSettingsServices()">➕ ساخت اولین خدمت</button>
+    <details class="stu-more-box" style="margin-top:10px" ${editing && s?.packages?.length ? 'open' : ''}>
+      <summary class="stu-more-summary">این شخص از چه خدماتی استفاده می‌کند؟${editing && s?.packages?.length ? ` (${fa(s.packages.length)})` : ' (اختیاری)'}</summary>
+      <div style="margin-top:10px">
+        <div id="pkg-selected-summary" style="margin-bottom:8px"></div>
+        <div class="pkg-row" id="pkg-rows-container" style="flex-direction:column;align-items:stretch;gap:10px">
+          ${PKG_TYPES.length === 0 ? `
+            <div style="text-align:center;padding:16px;background:var(--bg2);border-radius:8px">
+              <p style="font-size:12.5px;color:var(--text2);margin-bottom:8px">هنوز هیچ خدمتی تعریف نکرده‌ای</p>
+              <button class="btn btn-primary btn-sm" onclick="closeModal();switchToSettingsServices()">➕ ساخت اولین خدمت</button>
+            </div>
+          ` : pkgRows}
         </div>
-      ` : pkgRows}
-    </div>
-    <p class="tp-desc" style="font-size:11px;color:var(--text3);margin-top:6px">می‌توانید چند خدمت را همزمان فعال کنید؛ مانده حساب از مجموع همه آن‌ها محاسبه می‌شود.</p>
+        <p class="tp-desc" style="font-size:11px;color:var(--text3);margin-top:6px">می‌توانید چند خدمت را همزمان فعال کنید؛ مانده حساب از مجموع همه آن‌ها محاسبه می‌شود.</p>
+      </div>
+    </details>
 
     <div class="form-section">حساب مشترک (اختیاری)</div>
     <div class="form-grid">
