@@ -680,7 +680,6 @@ async function renderSessions(search = '') {
       <input placeholder="جستجوی ${_entityWord()}..." oninput="queueRenderSessions(this.value)" value="${escapeHtml(search)}">
     </div>
     ${sessionsBoardFilterHtml(boardFilter)}
-    <button type="button" class="btn btn-primary" onclick="openStudentModal()" style="flex-shrink:0">+ <span class="mob-hide">افزودن </span>${_entityWord()}</button>
   `);
   const _pendingFocusSid = window._sessFocusStudentId != null ? Number(window._sessFocusStudentId) : null;
   const _keepFocus = window._sessFocusKeep && Date.now() < Number(window._sessFocusKeep.until || 0)
@@ -709,7 +708,12 @@ async function renderSessions(search = '') {
   const groups = await window.api.sessions.getAll();
   const keyOnes = await window.api.sessions.keyOnes();
 
-  let html = studentSectionNav('sessions');
+  let html = `<div class="tp-page-head-bar">
+    ${studentSectionNav('sessions')}
+    <div class="tp-page-actions">
+      ${typeof _teamCanWriteOwnerStudents !== 'function' || _teamCanWriteOwnerStudents() ? `<button type="button" class="btn btn-primary tp-mobile-fab" onclick="openStudentModal()">+ ${_entityWord()} جدید</button>` : ''}
+    </div>
+  </div>`;
 
   // ── Board: students as vertical columns, in stable user-defined order ────
   const savedOrder = await window.api.sessions.getOrder();
