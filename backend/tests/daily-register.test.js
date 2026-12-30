@@ -5,6 +5,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
+const { createCostBook } = require('../../app-allocations');
+
 const root = path.resolve(__dirname, '../..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8').replace(/\r\n/g, '\n');
 const appSrc = read('app.js');
@@ -64,6 +66,7 @@ test('_computeDailyRegisterReport accurately computes sales, payment mix, refund
     fmt: n => Number(n).toLocaleString('en-US'),
     fa: String,
     _thermalReceiptBrand: () => ({ name: 'فروشگاه ایمنی' }),
+    _costBook: () => createCostBook({ types: db.package_types, packages: db.packages, purchases: db.purchases, dayOf: d => ctx._jalaliKey(d) || null }),
   });
 
   vm.runInContext([

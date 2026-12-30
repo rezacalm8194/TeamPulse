@@ -2229,7 +2229,7 @@ function exportProfitLossCsv() {
 // مانده مشتری (_studentsForFinance)، موجودی حساب و پیش‌بینی نقدینگی (_cashForecast).
 const RP_PERIODS = [['days30', '۳۰ روز اخیر'], ['this_month', 'این ماه'], ['last_month', 'ماه قبل'], ['quarter', '۳ ماه اخیر'], ['this_year', 'امسال'], ['all', 'همه'], ['custom', 'دلخواه']];
 const RP_PRIOR = 'بدهی قبلی و مانده اول دوره';
-const _rp = { period: 'days30', from: '', to: '', salesBy: 'item', due: false, open: new Set(), all: new Set(), rows: new Set(), models: null };
+const _rp = { period: 'days30', from: '', to: '', salesBy: 'item', due: false, open: new Set(), all: new Set(), rows: new Set(), why: new Set(), models: null };
 
 function _rpDay(date) {
   const clean = _forecastDate(date);
@@ -2335,7 +2335,7 @@ function _rpSalesLines(has) {
     const inv = p.invoice_id ? invById.get(String(p.invoice_id)) : null;
     const profileId = inv?.profile_id && inv.profile_id !== 'default' ? String(inv.profile_id) : (p.invoice_id ? 'default' : 'single');
     const profileLabel = inv?.profile_label || (p.invoice_id ? 'فاکتور پیش‌فرض' : 'فروش تکی');
-    const base = { date, item, pt, customer, customerId: p.student_id, profileId, profileLabel, ...(p.sale_return ? { back: true } : {}) };
+    const base = { date, item, pt, customer, customerId: p.student_id, profileId, profileLabel, ...(p.sale_return ? { back: true, invoiceId: p.invoice_id } : {}) };
     if (gross - prior > 0 || p.sale_return) lines.push({ ...base, itemKey: pt ? `t${pt.id}` : `n${item}`, amount: gross - prior, qty: _packageQuantity(p), ...(tax ? { tax } : {}) });
     if (prior > 0) lines.push({ ...base, item: RP_PRIOR, amount: prior, qty: 0, prior: true });
   }
@@ -2427,44 +2427,25 @@ function _rpPayables() {
     sections: [{ title: 'باید بپردازیم', groups: group(forecast.outgoing) }, { title: 'چک‌های دریافتی در انتظار وصول', groups: group(forecast.cheques) }] };
 }
 
-// هزینه هر فروش = قیمت خرید همان روز (آخرین خرید تا روز فروش)، نه قیمت امروز؛ وگرنه با گران شدن خرید، سود گذشته عوض می‌شد.
-function _rpCosts() {
-  const byName = new Map((_db.package_types || []).map(row => [_serviceMergeKey(row.label), row]));
-  const history = new Map();
-  for (const row of _sortPurchasesNewestFirst(_db.purchases || [])) {
-    if (row.status === 'cancelled' || !_rpMain(row)) continue;
-    for (const item of row.items || []) {
-      const price = Number(item?.unit_price) || 0;
-      const type = item?.type_id ? _resolvePackageType(item.type_id) : byName.get(_serviceMergeKey(item?.name));
-      if (!type || price <= 0) continue;
-      const key = String(type.id);
-      if (!history.has(key)) history.set(key, []);
-      history.get(key).push({ day: _rpDay(row.date_jalali), price });
-    }
-  }
-  return (pt, date) => {
-    if (!pt) return null;
-    const list = history.get(String(pt.id)) || [];
-    const day = _rpDay(date);
-    const before = day === null ? list[0] : list.find(x => x.day !== null && x.day <= day);
-    if (before) return { price: before.price };
-    if (Number(pt.buy_price) > 0) return { price: Number(pt.buy_price) };
-    return list.length ? { price: list[list.length - 1].price, later: true } : null;
-  };
+// هزینه هر فروش = بهای همان روز (آخرین خرید تا روز فروش، یا میانگین موزون تا آن روز)، نه قیمت امروز؛ وگرنه با گران شدن خرید، سود گذشته عوض می‌شد.
+// مرجوعی فاکتور (invoiceId) با بهای روز خود فروش برمی‌گردد.
+function _rpCosts(book = _costBook(_rpDay)) {
+  return (pt, date, invoiceId = null) => (pt ? book.saleCost({ type_id: pt.id, start_date: date, sale_return: !!invoiceId, invoice_id: invoiceId }) : null);
 }
 
 function _rpProfit(range) {
-  const costOf = _rpCosts();
+  const book = _costBook(_rpDay);
+  const costOf = _rpCosts(book);
   const build = has => {
     const priced = [], unpriced = [];
     let later = 0;
     for (const l of _rpSalesLines(has).filter(x => !x.prior)) {
-      const unit = costOf(l.pt, l.date);
+      const unit = costOf(l.pt, l.date, l.invoiceId);
       const base = { ...l, key: l.itemKey, group: l.item, sale: l.amount };
       if (!unit) { unpriced.push({ ...base, text: l.customer }); continue; }
       if (unit.later) later++;
       const cost = Math.round(unit.price * l.qty);
-      priced.push({ ...base, cost, amount: l.amount - cost, text: `${l.customer} · ${l.back ? 'مرجوعی' : 'فروش'} ${fmt(Math.abs(l.amount))} · خرید ${fmt(Math.abs(cost))}` });
+      priced.push({ ...base, cost, unit, amount: l.amount - cost, text: `${l.customer} · ${l.back ? 'مرجوعی' : 'فروش'} ${fmt(Math.abs(l.amount))} · خرید ${fmt(Math.abs(cost))}` });
     }
     return { priced, unpriced, later };
   };
@@ -2474,7 +2455,8 @@ function _rpProfit(range) {
   const pct = (part, whole) => fa(whole ? Math.round(part / whole * 100) : 0);
   const groups = _rpGroups(now.priced).map(g => { const sold = sum(g.lines, 'sale'); return { ...g, meta: `فروش ${fmt(sold)} · ${g.amount < 0 ? 'ضرر' : 'سود'} ${pct(Math.abs(g.amount), sold)}٪` }; });
   const losing = groups.filter(g => g.amount < 0).length;
-  const sections = [{ title: 'سود هر کالا', groups }];
+  const sections = [{ title: 'سود هر کالا', groups,
+    why: g => _profitWhyHtml(explainProductProfit({ lines: g.lines, book, profit: g.amount }), { unit: _pkgTypeUnitLabel(g.lines[0].pt) || 'عدد' }) }];
   if (now.priced.some(l => l.profileId && l.profileId !== 'default' && l.profileId !== 'single')) {
     const profileGroups = _rpGroups(now.priced.map(l => ({
       ...l, key: l.profileId, group: l.profileLabel, text: `${l.customer} · ${l.item}`,
@@ -2491,7 +2473,7 @@ function _rpProfit(range) {
     sub: now.priced.length ? `${profit < 0 ? 'ضرر، ' : ''}${pct(Math.abs(profit), sale)}٪ از ${fmt(sale)} فروشی که قیمت خرید دارد${losing ? ` · ${fa(losing)} کالا با ضرر` : ''}`
       : missing ? 'برای کالاهای فروخته‌شده قیمت خرید ثبت نشده' : 'در این بازه فروشی ثبت نشده',
     previous: range.before ? sum(build(range.before).priced) : null,
-    notes: ['سود = مبلغ فروش منهای قیمت خرید همان زمان. اجاره، حقوق و هزینه‌های دیگر از آن کم نشده؛ برای سود نهایی «سود و زیان» را ببین.',
+    notes: [`سود = مبلغ فروش منهای ${book.method === 'average' ? 'میانگین موزون خریدها تا' : 'قیمت خرید'} همان زمان. روی عدد سود هر کالا بزن تا ریز محاسبه‌اش را ببینی.`, 'اجاره، حقوق و هزینه‌های دیگر از آن کم نشده؛ برای سود نهایی «سود و زیان» را ببین.',
       now.later ? `${fa(now.later)} فروش پیش از اولین خرید ثبت‌شده بوده و با قیمت همان اولین خرید حساب شده است.` : ''],
     sections };
 }
@@ -2499,8 +2481,7 @@ function _rpProfit(range) {
 function _rpStock() {
   const tracked = (_db.package_types || []).filter(pt => pt && pt.track_stock === true);
   if (!tracked.length) return null;
-  const prices = new Map(_lastPurchasePrices());
-  tracked.forEach(pt => { if (!prices.has(String(pt.id)) && Number(pt.buy_price) > 0) prices.set(String(pt.id), { price: Number(pt.buy_price) }); });
+  const prices = _stockCostPrices(tracked);
   const summary = _stockSummary(tracked, prices);
   const lastSale = new Map();
   for (const p of _db.packages || []) {
@@ -2518,8 +2499,8 @@ function _rpStock() {
     const sold = lastSale.get(id);
     const idle = -(sold ?? firstMove.get(id) ?? 0);
     const unit = pt.unit_label || pt.unit || 'عدد';
-    return { key: id, label: pt.label || 'بدون نام', amount: Math.max(0, qty) * price, qty, idle, lines: [], status: _stockStatus(pt),
-      meta: `موجودی ${fa(qty)} ${unit} · ${price ? `قیمت خرید ${fmt(price)}` : 'قیمت خرید ندارد'}`,
+    return { key: id, label: pt.label || 'بدون نام', amount: Math.round(Math.max(0, qty) * price), qty, idle, lines: [], status: _stockStatus(pt),
+      meta: `موجودی ${fa(qty)} ${unit} · ${price ? `${_costMethod() === 'average' ? 'میانگین خرید' : 'قیمت خرید'} ${fmt(Math.round(price))}` : 'قیمت خرید ندارد'}`,
       idleText: sold === undefined ? `${fa(idle)} روز در انبار، بدون فروش` : `آخرین فروش ${fa(idle)} روز پیش` };
   }).sort((a, b) => b.amount - a.amount);
   const slow = rows.filter(r => r.qty > 0 && r.idle >= 90).map(r => ({ ...r, meta: `${r.idleText} · موجودی ${fa(r.qty)}` }));
@@ -2528,7 +2509,7 @@ function _rpStock() {
   return { id: 'stock', icon: '📦', title: 'ارزش انبار و کالای کم‌فروش', scope: 'تا امروز', value: summary.value, tone: 'is-accent',
     sub: `${fa(summary.tracked)} کالا${summary.low + summary.out ? ` · ${fa(summary.low + summary.out)} رو به اتمام یا ناموجود` : ''}`,
     chips: asleep ? [['خوابیده در کالای کم‌فروش', asleep]] : [], warnChip: 'خوابیده در کالای کم‌فروش',
-    notes: ['ارزش با آخرین قیمت خرید حساب می‌شود، مثل صفحه انبار.', summary.priced < summary.tracked ? `${fa(summary.tracked - summary.priced)} کالا قیمت خرید ندارد و در ارزش انبار نیامده.` : ''],
+    notes: [`ارزش با ${_costMethodLabel()} حساب می‌شود، مثل صفحه انبار.`, summary.priced < summary.tracked ? `${fa(summary.tracked - summary.priced)} کالا قیمت خرید ندارد و در ارزش انبار نیامده.` : ''],
     sections: [{ title: 'کم‌فروش: ۹۰ روز یا بیشتر بدون فروش', groups: slow, flat: true }, { title: 'رو به اتمام و ناموجود', groups: short, flat: true }, { title: 'ارزش هر کالا', groups: rows, flat: true }] };
 }
 
@@ -2614,9 +2595,11 @@ function _rpSectionHtml(report, section, index) {
     ${rows.length ? rows.map((g, i) => {
       const key = `${id}-${section.due ? Number(g.studentId) : i}`;
       const open = _rp.rows.has(key);
-      const head = `<span class="sup-cat-mini-text"><b>${escapeHtml(g.label)}</b>${g.meta ? `<small>${escapeHtml(g.meta)}</small>` : ''}${g.follow ? `<small class="${g.follow.late ? 'rp-down' : ''}">${escapeHtml(g.follow.text)}</small>` : ''}</span><span class="sup-cat-mini-price${g.amount < 0 ? ' rp-down' : ''}">${g.display || _rpMoney(g.amount)}</span>`;
+      const head = `<span class="sup-cat-mini-text"><b>${escapeHtml(g.label)}</b>${g.meta ? `<small>${escapeHtml(g.meta)}</small>` : ''}${g.follow ? `<small class="${g.follow.late ? 'rp-down' : ''}">${escapeHtml(g.follow.text)}</small>` : ''}</span>${section.why ? '' : `<span class="sup-cat-mini-price${g.amount < 0 ? ' rp-down' : ''}">${g.display || _rpMoney(g.amount)}</span>`}`;
       if (section.flat) return `<div class="sup-mini-row"><div class="sup-cat-toggle rp-flat">${head}</div></div>`;
-      return `<div class="sup-mini-row"><button type="button" class="sup-cat-toggle" aria-expanded="${open}" onclick="_rpToggle('rows','${key}')">${head}<span class="sup-cat-mini-arrow" aria-hidden="true">▾</span></button>
+      const why = !!section.why && _rp.why.has(key);
+      return `<div class="sup-mini-row${section.why ? ' rp-profit' : ''}"><button type="button" class="sup-cat-toggle" aria-expanded="${open}" onclick="_rpToggle('rows','${key}')">${head}<span class="sup-cat-mini-arrow" aria-hidden="true">▾</span></button>
+        ${section.why ? _profitNumHtml(_rpMoney(g.amount), { open: why, bad: g.amount < 0, action: `_rpToggle('why','${key}')` }) : ''}${why ? section.why(g) : ''}
         ${open ? `<div class="sup-mini-body">${g.lines.slice(0, 30).map(l => `<div class="rp-line"><span>${escapeHtml([l.date ? fa(DateService.disp(l.date)) : 'بدون تاریخ', l.text, l.days > 0 ? `${fa(l.days)} روز گذشته` : ''].filter(Boolean).join(' · '))}</span><b>${_rpMoney(l.amount)}</b></div>`).join('')}
           ${g.lines.length > 30 ? `<small>و ${fa(g.lines.length - 30)} مورد دیگر؛ همه در فایل اکسل هست.</small>` : ''}
           ${g.follow?.last ? `<small>آخرین ارتباط: ${escapeHtml(g.follow.last)}</small>` : ''}
@@ -2791,6 +2774,7 @@ function _rpToggle(kind, key) {
 function setReportPeriod(period) {
   _rp.period = period;
   _rp.rows.clear();
+  _rp.why.clear();
   _rp.models = _rpBuild();
   _paintReports();
 }

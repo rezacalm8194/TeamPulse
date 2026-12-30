@@ -3948,22 +3948,8 @@ function _computeDailyRegisterReport(range = 'today', refJalali = null) {
   const isMain = c => !c || _moneyCurrency(c) === mainCur;
   const ptById = new Map(((_db.package_types || [])).map(t => [String(t.id), t]));
   const accById = new Map(((_db.financial_accounts || [])).map(a => [String(a.id), a]));
-  // آخرین قیمت خرید هر کالا: اول از خریدهای تأمین‌کننده (جدیدترین)، بعد از buy_price ثبت‌شده روی کالا
-  const unitCostByType = new Map();
-  const sortedBuys = (_db.purchases || []).slice().sort((a, b) => _jalaliKey(b.date_jalali || b.date) - _jalaliKey(a.date_jalali || a.date));
-  for (const buy of sortedBuys) {
-    if (!buy || !isMain(buy.currency)) continue;
-    for (const it of (buy.items || [])) {
-      const tid = String(it?.type_id || '');
-      const up = Number(it?.unit_price || 0);
-      if (tid && up > 0 && !unitCostByType.has(tid)) unitCostByType.set(tid, up);
-    }
-  }
-  for (const pt of (_db.package_types || [])) {
-    const tid = String(pt?.id || '');
-    const bp = Number(pt?.buy_price || 0);
-    if (tid && bp > 0 && !unitCostByType.has(tid)) unitCostByType.set(tid, bp);
-  }
+  // بهای هر فروش از روز خودش و مرجوعی با بهای روز همان فروش؛ همان محاسبه مرکز گزارش‌ها و تحلیل فروش.
+  const book = _costBook();
 
   // 1) فروش‌ها: فاکتورهای قطعی + فروش‌های تکی بدون فاکتور
   const invoices = (_db.invoices || []).filter(inv => inv && inv.status === 'final' && !inv.voided_at && isMain(inv.currency) && scope.match(inv.date_jalali || inv.date));
@@ -3976,13 +3962,13 @@ function _computeDailyRegisterReport(range = 'today', refJalali = null) {
   let pricedItemsCount = 0;
   let unpricedItemsCount = 0;
   const itemStats = new Map();
-  const addItemStat = (name, qty, amount, typeId = '') => {
+  const addItemStat = (name, qty, amount, typeId = '', source = {}) => {
     const key = String(name || 'کالا/خدمت').trim() || 'کالا/خدمت';
     const cur = itemStats.get(key) || { name: key, qty: 0, total: 0 };
     cur.qty += Number(qty || 1);
     cur.total += Number(amount || 0);
     itemStats.set(key, cur);
-    const cost = typeId ? (unitCostByType.get(String(typeId)) || 0) : 0;
+    const cost = typeId ? book.saleCost({ ...source, type_id: typeId })?.price || 0 : 0;
     if (cost > 0) {
       cogsTotal += Math.round(Number(qty || 1) * cost);
       pricedSalesTotal += Math.round(Number(amount || 0));
@@ -3997,7 +3983,7 @@ function _computeDailyRegisterReport(range = 'today', refJalali = null) {
     salesCount += 1;
     for (const line of (inv.lines || [])) {
       const net = Number(line.net ?? ((Number(line.quantity || 1) * Number(line.unit_price || 0)) - Number(line.discount || 0)));
-      addItemStat(line.name || ptById.get(String(line.type_id))?.label, Number(line.quantity || 1), net, line.type_id);
+      addItemStat(line.name || ptById.get(String(line.type_id))?.label, Number(line.quantity || 1), net, line.type_id, { date: inv.date_jalali || inv.date });
     }
   }
   // گروه‌بندی فروش‌های تکی هم‌زمان به عنوان یک سفارش (اگر created_at نزدیک باشد)
@@ -4008,7 +3994,7 @@ function _computeDailyRegisterReport(range = 'today', refJalali = null) {
     const orderKey = p.created_at ? `${p.student_id}|${String(p.created_at).slice(0, 16)}` : `p-${p.id}`;
     if (!seenSingleOrders.has(orderKey)) { seenSingleOrders.add(orderKey); salesCount += 1; }
     const label = p.type_name || p.type_label || ptById.get(String(p.type_id))?.label || 'کالا/خدمت';
-    addItemStat(label, _packageQuantity(p), Number(p.total_amount || 0), p.type_id);
+    addItemStat(label, _packageQuantity(p), Number(p.total_amount || 0), p.type_id, p);
   }
 
   // مرجوعی فاکتورها به تاریخ مرجوعی از فروش و سود همین بازه کم می‌شود؛ فاکتور روز فروش عوض نمی‌شود.
@@ -4019,7 +4005,7 @@ function _computeDailyRegisterReport(range = 'today', refJalali = null) {
     if (!p?.sale_return || !isMain(p.currency) || !scope.match(p.start_date)) continue;
     returnsTotal -= Math.round(Number(p.total_amount || 0));
     if (!seenReturns.has(p.invoice_return_id)) { seenReturns.add(p.invoice_return_id); returnsCount += 1; }
-    addItemStat(ptById.get(String(p.type_id))?.label || p.type_label, _packageQuantity(p), Number(p.total_amount || 0) - Number(p.tax_amount || 0), p.type_id);
+    addItemStat(ptById.get(String(p.type_id))?.label || p.type_label, _packageQuantity(p), Number(p.total_amount || 0) - Number(p.tax_amount || 0), p.type_id, p);
   }
   salesTotal -= returnsTotal;
 
@@ -4462,6 +4448,7 @@ async function openDailyRegisterModal(range = 'today') {
     return;
   }
   _dailyRegisterRange = ['today', 'yesterday', 'week', 'month'].includes(range) ? range : 'today';
+  await _ensureCostParts();
   const canSettle = typeof _teamPerm !== 'function' || _teamPerm('payments');
   await _ensureCompleteBusinessParts(['packages', 'payments', 'expenses', 'invoices', 'purchases', ...(canSettle ? ['students'] : [])]);
   const r = _computeDailyRegisterReport(_dailyRegisterRange);
@@ -8968,9 +8955,7 @@ function _migrationSteps() {
 function _migrationSummary() {
   const types = _db.package_types || [];
   const tracked = types.filter(pt => pt.track_stock === true);
-  const prices = typeof _lastPurchasePrices === 'function' ? new Map(_lastPurchasePrices()) : new Map();
-  tracked.forEach(pt => { if (!prices.has(String(pt.id)) && Number(pt.buy_price) > 0) prices.set(String(pt.id), { price: Number(pt.buy_price) }); });
-  const stock = _stockSummary(tracked, prices);
+  const stock = _stockSummary(tracked, _stockCostPrices(tracked));
   const people = (_db.students || []).filter(s => !s.archived);
   return {
     items: types.filter(pt => pt && !pt.deleted_at).length, tracked: tracked.length, value: stock.value, priced: stock.priced,
@@ -9700,18 +9685,6 @@ async function downloadPartyTemplate() {
 function _managerDeckSales(ref, previousStart, currentStart, currency) {
   const main = row => (row.currency || currency) === currency;
   const types = new Map((_db.package_types || []).map(pt => [String(pt.id), pt]));
-  const costs = new Map(), previousCosts = new Map();
-  const purchases = (_db.purchases || []).filter(p => main(p) && _jalaliKey(p.date_jalali || p.date) <= ref);
-  purchases.sort((a, b) => _jalaliKey(a.date_jalali || a.date) - _jalaliKey(b.date_jalali || b.date) || Number(a.id) - Number(b.id));
-  for (const purchase of purchases) {
-    for (const item of purchase.items || []) {
-      if (!item.type_id || !(Number(item.unit_price) > 0)) continue;
-      costs.set(String(item.type_id), Number(item.unit_price));
-      if (_jalaliKey(purchase.date_jalali || purchase.date) < currentStart) {
-        previousCosts.set(String(item.type_id), Number(item.unit_price));
-      }
-    }
-  }
   const month = () => ({ sales: 0, cost: 0, priced: 0, missing: 0, services: 0, pricedSales: 0 });
   const current = month(), previous = month();
   const invoicePackages = new Set((_db.invoices || []).flatMap(inv => (inv.package_ids || []).map(String)));
@@ -9719,10 +9692,11 @@ function _managerDeckSales(ref, previousStart, currentStart, currency) {
     const key = _jalaliKey(date);
     return key < previousStart || key > ref ? null : key < currentStart ? previous : current;
   };
-  function add(row, item, net, quantity) {
+  const book = _costBook(); // بهای روز هر فروش، مثل بقیه گزارش‌ها
+  function add(row, item, net, quantity, source = item) {
     const id = String(item.type_id);
     const type = types.get(id);
-    const price = (row === previous ? previousCosts : costs).get(id) || Number(type?.buy_price);
+    const price = book.saleCost({ ...source, type_id: item.type_id })?.price;
     if (price > 0) {
       row.priced++;
       row.cost += quantity * price;
@@ -9742,7 +9716,7 @@ function _managerDeckSales(ref, previousStart, currentStart, currency) {
       const quantity = Number(line.quantity || 1);
       const amount = Number(line.net ?? (quantity * Number(line.unit_price || 0) - Number(line.discount || 0)));
       net += amount;
-      add(row, line, amount, quantity);
+      add(row, line, amount, quantity, { date: inv.date_jalali || inv.date });
     }
     const total = Number(inv.total_amount ?? net) - Number(inv.tax_amount || 0); // مالیات، فروش و سود نیست
     row.sales += total;
@@ -9948,7 +9922,7 @@ function _computeManagerCommandDeck(refJalali = _formatJalali(..._todayJalali())
   const profit = card('margin', 'حاشیه فروش واقعی', monthly,
     margin === null ? 'incomplete' : margin < 0 || drop > 3 ? 'danger' : drop >= 1 ? 'warn' : 'ok', margin,
     margin === null ? (current.sales ? 'قیمت خرید کالاهای فروخته‌شده را ثبت کن.' : 'برای این ماه هنوز فروشی ثبت نشده است.')
-      : 'پس از تخفیف و با آخرین قیمت خرید' + (target != null ? ' · هدف ' + pct(target) : '') +
+      : 'پس از تخفیف و با ' + _costMethodLabel() + ' تا روز فروش' + (target != null ? ' · هدف ' + pct(target) : '') +
         (previous.margin != null ? ' · ماه قبل ' + pct(previous.margin) : '') +
         (current.missing ? ' · ' + fa(current.missing) + ' قلم بدون قیمت خرید' : ''),
     { current, previous, target, drop });
@@ -10040,6 +10014,7 @@ async function openManagerCommandDeckModal() {
   const workspace = window._activeDBKey;
   try {
     await _tpEnsureExtra();
+    await _ensureCostParts();
     const parts = ['students', 'packages', 'payments', 'expenses', 'invoices', 'purchases'];
     await Promise.all([
       _ensureDocumentParts([..._CASH_FORECAST_DOCUMENT_PARTS, ..._COMMITMENT_EXTRA_PARTS, 'package_types', 'reminders']),
@@ -10130,8 +10105,7 @@ function _computeNetWorth(scope = 'business', today = _todayJalaliStr()) {
       add(money.cash, account.currency || main, _financialAccountBalance(account, { mainCurrencyOnly: true, settledOnly: true }));
     }
     const tracked = (_db.package_types || []).filter(pt => pt && pt.track_stock === true);
-    const prices = new Map(_lastPurchasePrices());
-    tracked.forEach(pt => { if (!prices.has(String(pt.id)) && Number(pt.buy_price) > 0) prices.set(String(pt.id), { price: Number(pt.buy_price) }); });
+    const prices = _stockCostPrices(tracked);
     add(money.stock, main, _stockSummary(tracked, prices).value);
     info.stockCount = tracked.length;
     info.stockMissing = tracked.filter(pt => _stockQty(pt.stock_qty) > 0 && !(prices.get(String(pt.id))?.price > 0)).length;
@@ -10237,7 +10211,7 @@ function _nwHint(report, key) {
   const { info } = report;
   return {
     cash: info.accounts ? `${fa(info.accounts)} حساب، بدون چک وصول‌نشده` : 'حسابی ثبت نشده',
-    stock: info.stockCount ? `${fa(info.stockCount)} کالا با آخرین قیمت خرید` : 'موجودی هیچ کالایی پیگیری نمی‌شود',
+    stock: info.stockCount ? `${fa(info.stockCount)} کالا با ${_costMethodLabel()}` : 'موجودی هیچ کالایی پیگیری نمی‌شود',
     cheques: info.cheques ? `${fa(info.cheques)} چک در جریان` : 'چکی در جریان نیست',
     receivables: info.debtors ? `${fa(info.debtors)} نفر${info.cheques ? '، بدون مبلغ چک‌های در جریان' : ''}` : 'کسی بدهکار نیست',
     payables: info.creditors ? `${fa(info.creditors)} تأمین‌کننده${info.chequesOut ? '، بدون مبلغ چک‌های در جریان' : ''}` : 'بدهی بازی نیست',
@@ -10326,6 +10300,7 @@ async function _nwLoad() {
   try {
     await Promise.all([_ensureDocumentParts(documents), _ensureCompleteBusinessParts(parts)]);
     for (const key of documents) if (!_tpPartLoaded(key)) await _ensureOptionalPart(key);
+    await _ensureCostParts();
   } catch (e) { /* پایین سنجیده می‌شود */ }
   if (window._initialServerLoadPending || !documents.every(_tpPartLoaded)) return '';
   if (parts.every(_sbUser ? _businessPartCompleteAndFresh : _tpPartLoaded)) return 'fresh';

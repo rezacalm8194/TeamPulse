@@ -25,7 +25,9 @@ function setup(db = {}, allowed = true) {
     app.match(/^function (?:enDigits|faDigits|_faDigits)\(.+$/gm).join('\n'),
     functions(app, ['_formatJalali', 'parseJalali', 'isoToJalaliStr', 'jalaliStrToISO', 'formatJalali',
       '_jalaliKey', '_jalaliParse', '_daysUntil', '_jalaliDaysInMonth', '_addMonths',
-      '_supplierPurchaseTotal', '_packagePaymentDueDate', '_packageQuantity']),
+      '_supplierPurchaseTotal', '_packagePaymentDueDate', '_packageQuantity', '_costMethod', '_costMethodLabel', '_costBook', '_averageCostBook',
+      '_jalaliDayNum', '_serviceMergeKey', '_serviceLabelKey', '_resolvePackageType', '_moneyCurrency', '_isKnownCurrency']),
+    app.match(/^const _ALL_CURRENCIES[\s\S]*?;$/m)[0],
     functions(extra, ['staffIsPersonnel', 'staffIsActive', '_financialAccountBalance']),
     extra.slice(extra.indexOf('function _forecastDate('), extra.indexOf('const _CASH_FORECAST_DOCUMENT_PARTS')),
     read('app-allocations.js'), finance.slice(finance.indexOf('function _managerDeckSales('))

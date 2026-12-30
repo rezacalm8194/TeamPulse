@@ -11725,6 +11725,25 @@ summary.tp-team-head::-webkit-details-marker { display:none; }
 .insight-side{flex:0 0 auto;max-inline-size:48%;font-size:13px;font-weight:700;text-align:end}
 .insight-side small{display:block;font-size:11.5px;font-weight:400;color:var(--text2)}
 .insight-good{color:var(--green)}
+.insight-side .profit-num{margin-block-start:0;padding-inline:0;min-block-size:32px}
+/* ریز محاسبه سود کالا */
+.profit-num{flex:0 0 auto;display:inline-flex;align-items:center;gap:5px;min-block-size:44px;background:none;border:0;padding-block:0;padding-inline:6px;font:inherit;font-size:13px;font-weight:700;color:var(--green);white-space:nowrap;cursor:pointer}
+.profit-num span{text-decoration:underline dotted;text-underline-offset:4px}
+.profit-num i{font-style:normal;font-weight:400;font-size:12px;color:var(--text3)}
+.profit-num.is-bad{color:var(--red)}
+.profit-num:focus-visible{outline:2px solid var(--accent);outline-offset:1px;border-radius:8px}
+.rp-profit{display:flex;flex-wrap:wrap;align-items:center;gap:0 6px}
+.rp-profit>.sup-cat-toggle{inline-size:auto;flex:1 1 0;min-inline-size:0}
+.rp-profit>.sup-mini-body,.rp-profit>.profit-why{flex:1 0 100%}
+.profit-why{margin-block:4px 8px;padding-block:8px;padding-inline:12px;border-radius:10px;background:var(--bg2);border:1px solid var(--border2);font-size:12.5px;line-height:1.9;color:var(--text2)}
+.profit-why p{margin:0}
+.profit-why small{font-size:11.5px;font-weight:400;color:var(--text2)}
+.profit-why-row,.profit-why li{display:flex;justify-content:space-between;gap:12px}
+.profit-why-row span,.profit-why li span{min-inline-size:0;overflow-wrap:anywhere}
+.profit-why b{color:var(--text);white-space:nowrap}
+.profit-why p b{white-space:normal}
+.profit-why-row.is-total{border-block-start:1px solid var(--border);margin-block:4px;padding-block-start:4px;font-weight:700;color:var(--text)}
+.profit-why ul{list-style:none;margin:0;padding:0}
 .insight-empty{margin-block:6px;font-size:12.5px;color:var(--text2)}
 @media (max-width:640px){.label-opts{grid-template-columns:minmax(0,1fr)}}
 /* بارکد کارخانه‌ای کنار کد داخلی */

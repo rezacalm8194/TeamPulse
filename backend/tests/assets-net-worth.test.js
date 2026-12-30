@@ -35,7 +35,7 @@ const APP = ['escapeHtml', 'escapeAttr', '_tpOnclickStr', 'fa', 'faDigits', '_fa
   'gregorianToJalali', 'jalaliToGregorian', '_jalaliParse', 'parseJalali', '_formatJalali', '_jalaliKey', '_jalaliDaysInMonth', '_jalaliDayNum', '_daysUntil', '_appTodayGregorianParts', '_receiptAmountNumber', '_numToPersianWords',
   '_studentRelIndex', '_studentSummaryCache', '_studentListSummaryCache', '_groupRowsByStudentId', '_studentRelMaps', '_rowsForStudent', '_studentListSummary', '_studentsForFinance', '_isClientStudent', '_isSupplierStudent', '_partyRoles',
   '_isPackageChargeable', '_packageDefersUntilDue', '_packagePaymentDueDate', '_packageQuantity', '_fxBooksFrom', '_resolvePackageType', '_packageTypeDisplayFields', 'PACKAGE_TYPE_ORPHAN_LABEL', 'PACKAGE_TYPE_ORPHAN_COLOR',
-  '_supplierPurchaseTotal', '_rowsForSupplier', '_supplierListSummary', '_suppliersForFinance', '_sortPurchasesNewestFirst', '_lastPurchasePrices', '_serviceMergeKey', '_serviceLabelKey',
+  '_supplierPurchaseTotal', '_rowsForSupplier', '_supplierListSummary', '_suppliersForFinance', '_sortPurchasesNewestFirst', '_lastPurchasePrices', '_costMethod', '_costMethodLabel', '_costBook', '_averageCostBook', '_stockCostPrices', '_ensureCostParts', '_financePolicy', '_serviceMergeKey', '_serviceLabelKey',
   '_stockQty', '_stockStatus', '_stockSummary', '_financialAccountBalance', 'loanSummary', 'loanAmountIn', 'loanDebit', 'chequeQueueRows', '_recordDeletedItems', '_tpIdsOf',
   '_canViewFinanceMargin', '_teamCanSeeFinanceAmounts', '_normalizeTeamPermissions', '_teamCan', '_teamPerm', '_isTeamGuest', '_teamAccessSession'];
 const CODE = APP.map(pick).sort((a, b) => a.at - b.at).map(row => row.code).join('\n');

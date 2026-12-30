@@ -28,7 +28,7 @@ function load(db) {
       monthRange: ym => [1, 30].map(d => `${ym.y}/${String(ym.m).padStart(2, '0')}/${String(d).padStart(2, '0')}`),
     },
   };
-  Object.assign(sb, { studentIsoJalali: s => s, META: {}, currentPage: 'reports', _serviceMergeKey: s => String(s || '').trim(), _moneyCurrency: c => c || 'تومان', _canViewFinanceMargin: () => true, _teamCan: () => true, CHEQUE_STATUS: ['در انتظار', 'وصول', 'برگشتی'], _staffReminderSettlement: r => ({ remaining: r.left || 0 }) });
+  Object.assign(sb, { studentIsoJalali: s => s, META: {}, currentPage: 'reports', _serviceMergeKey: s => String(s || '').trim(), _moneyCurrency: c => c || 'تومان', _canViewFinanceMargin: () => true, _jalaliDayNum: s => { const n = day(s); return Number.isNaN(n) ? null : n; }, _financePolicy: () => sb._db.meta?.finance_policy, _pkgTypeUnitLabel: () => 'عدد', _tpPartLoaded: () => true, _teamCan: () => true, CHEQUE_STATUS: ['در انتظار', 'وصول', 'برگشتی'], _staffReminderSettlement: r => ({ remaining: r.left || 0 }) });
   sb.DateService.monthLabel = ym => `${ym.y}/${ym.m}`;
   sb.DateService.monthNames = () => Array.from({ length: 12 }, (_, i) => `ماه ${i + 1}`);
   sb._rowsForStudent = (key, id) => sb._db[key].filter(r => String(r.student_id) === String(id));
@@ -38,7 +38,7 @@ function load(db) {
     return { ...s, wallet: s.wallet || 0, balance: due - paid - (s.wallet || 0) };
   });
   vm.createContext(sb);
-  vm.runInContext(['_sortPurchasesNewestFirst', '_supplierPurchaseTotal', '_lastPurchasePrices', '_stockQty', '_stockStatus', '_stockSummary', '_packagePaymentDueDate', '_packageDefersUntilDue', '_packageChargeDate', '_isPackageChargeable', '_saleBalances'].map(n => fn(app, n)).join('\n')
+  vm.runInContext(['_sortPurchasesNewestFirst', '_supplierPurchaseTotal', '_lastPurchasePrices', '_costMethod', '_costMethodLabel', '_costBook', '_averageCostBook', '_stockCostPrices', '_profitNumHtml', '_profitWhyHtml', '_stockQty', '_stockStatus', '_stockSummary', '_packagePaymentDueDate', '_packageDefersUntilDue', '_packageChargeDate', '_isPackageChargeable', '_saleBalances'].map(n => fn(app, n)).join('\n')
     + read('app-allocations.js') + ['_plInPeriod', '_plPeriodLabel', '_computeProfitLossReport', '_expensePrevMonth'].map(n => fn(extra, n)).join('\n').replace(/^/, "\nconst PL_PERIOD_OPTIONS = [];\n") + block, sb);
   sb.get = code => vm.runInContext(code, sb);
   return sb;

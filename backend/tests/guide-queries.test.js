@@ -153,7 +153,7 @@ function pick(name) {
 }
 const NEEDS = ['escapeHtml', 'fa', 'faDigits', 'fmt', 'DateService', 'GMONTHS', 'JMONTHS', '_tpSearchNormalize', '_formatJalali', '_isClientStudent', '_mainCurrency', '_todayJalaliStr', 'chequeQueueRows', '_plPeriodLabel', '_moneyCurrency', '_addDays', '_partyRoles', '_isKnownCurrency', '_jalaliKey', 'chequeQueueDueDate', 'salesSummaryFigures', 'jalaliToGregorian', '_studentSummary', '_ALL_CURRENCIES', '_jalaliParse', 'parseJalali', '_plInPeriod', 'div', '_studentSummaryCache', '_studentsForFinance', '_todoCanView', 'enDigits', '_receiptState', '_normalizeQuickTodoText', '_numToPersianWords', '_isSupplierStudent', 'mod', '_studentRelMaps', '_studentListSummary', '_todoBelongsToActiveAccount', '_jalaliDaysInMonth', '_faNumWordAlt', 'gregorianToJalali', '_studentRelIndex', '_studentListSummaryCache', '_todoActiveOwnerId', '_daysUntil', '_FA_NUM_WORDS', 'jalaliWeekdayName', '_groupRowsByStudentId', '_rowsForStudent', '_todoIsMineScope', '_appTodayGregorianParts', '_quickTodoDayWordsToDigits', 'JWEEKDAY_FULL', '_resolvePackageType', '_todoIsOwnAssigned', '_timeZoneParts', '_quickTodoDayWordRe', '_packageTypeDisplayFields', '_teamEmail', '_appTimeZone', '_QUICK_TODO_ALL_MONTHS', '_QUICK_TODO_MONTHS', '_QUICK_TODO_GREGORIAN_NAMES', '_QUICK_TODO_GREGORIAN_MONTHS', 'PACKAGE_TYPE_ORPHAN_LABEL', '_todoOwnStaffIds', 'sortChequeQueueRows', '_QUICK_TODO_MONTH_END', 'PACKAGE_TYPE_ORPHAN_COLOR', '_todoOwnIdsCache', '_faDigits', '_isPackageChargeable', '_packagePaymentDueDate', '_todoSessionStaff', '_packageDefersUntilDue', '_todoCurrentTeamMember', '_packageQuantity', '_isTomanCurrency', '_todoIsStaffAssignedTask', '_fxBooksFrom', '_todoIsOverdue', '_jalaliToday', '_customerOwes', '_todoScheduledDate', '_tpTodoItemsForDay', '_homeIsAutoTodo', '_tpTodoWeekStartOf', '_expensePrevMonth'];
 NEEDS.push('_canViewFinanceMargin', '_stockQty', '_stockStatus', '_computeCatalogInsights', '_salesPaceMap',
-  '_jalaliDayNum', '_lastPurchasePrices', '_sortPurchasesNewestFirst', '_serviceMergeKey', '_serviceLabelKey',
+  '_jalaliDayNum', '_lastPurchasePrices', '_costMethod', '_costMethodLabel', '_costBook', '_averageCostBook', '_stockCostPrices', '_ensureCostParts', '_financePolicy', '_sortPurchasesNewestFirst', '_serviceMergeKey', '_serviceLabelKey',
   '_financialAccountBalance', 'loanDebit', 'loanAmountIn', '_computeProfitLossReport', '_rpCosts', '_rpMain',
   '_rpDay', '_forecastDate');
 const APP = NEEDS.map(pick).sort((a, b) => a.at - b.at).map(row => row.code).join('\n');
@@ -205,7 +205,7 @@ function runtime({ perms = null, modules = {}, complete = true, data = DATA() } 
     openStudentDetail: opener('student'), openFinanceDestination: opener('finance'), _homeNavigate: opener('page'),
   });
   context.window = { api: { students: { getAll: async () => data.students } } };
-  vm.runInContext([APP, '_todayJalali = () => [1405, 10, 5]; _nowMinutes = () => 600; _appTodayGregorianParts = () => ({ year: 2026, month: 12, day: 26 });', read('app-guide.js')].join('\n'), context);
+  vm.runInContext([APP, '_todayJalali = () => [1405, 10, 5]; _nowMinutes = () => 600; _appTodayGregorianParts = () => ({ year: 2026, month: 12, day: 26 });', read('app-allocations.js'), read('app-guide.js')].join('\n'), context);
   const r = { context, calls, run: source => vm.runInContext(source, context) };
   r.query = async (query, params, issues = []) => {
     context.__turn = { q: 'x', a: '', topics: [], state: 'query', query: { type: query, params, issues, view: null } };
