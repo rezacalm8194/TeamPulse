@@ -221,13 +221,15 @@ test('trend and accountant package reconcile with the reports and keep other cur
   const trend = plain(sb.get('_rpTrend()'));
   assert.deepEqual([trend.length, trend[5].inn, trend[5].out, trend[4].inn], [6, 800, 400, 40]);
   const sheets = Object.fromEntries(plain(sb.get('_rpAccountantSheets(_rpBuild())')));
-  const column = (name, i, currency, at) => sheets[name].slice(1).filter(r => r[at] === currency).reduce((n, r) => n + r[i], 0);
-  assert.equal(column('فروش', 5, 'تومان', 7), 1700);
-  assert.equal(column('فروش', 6, 'تومان', 7), 970);
-  assert.equal(column('فروش', 5, 'دلار', 7), 50);
-  assert.equal(column('هزینه و پرداخت', 4, 'تومان', 5), 400);
-  assert.equal(sheets['خرید'].length, 2, 'a cancelled purchase is left out');
-  assert.equal(sheets['چک‌ها'].length, 2);
+  const docs = name => sheets[name].slice(1).filter(r => /^[A-Z]+-/.test(r[0] || ''));
+  const column = (name, title, currency) => { const head = sheets[name][0];
+    return docs(name).filter(r => r[head.indexOf('ارز')] === currency).reduce((n, r) => n + r[head.indexOf(title)], 0); };
+  assert.equal(column('فروش', 'مبلغ خالص', 'تومان'), 1700);
+  assert.equal(column('فروش', 'بدهی قبلی', 'تومان'), 970);
+  assert.equal(column('فروش', 'مبلغ خالص', 'دلار'), 50);
+  assert.equal(column('هزینه و پرداخت', 'مبلغ', 'تومان'), 400);
+  assert.equal(docs('خرید').length, 1, 'a cancelled purchase is left out');
+  assert.equal(docs('چک‌ها').length, 1);
   for (const name of Object.keys(sheets)) assert.ok(name.length <= 31 && !/[\\/?*[\]:]/.test(name));
 });
 

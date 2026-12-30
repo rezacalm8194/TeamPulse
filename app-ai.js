@@ -2578,6 +2578,9 @@ async function _fillInvoiceFromPhoto(unit) {
   const discountField = document.getElementById('invoice-discount');
   if (discountField) discountField.value = fmt(Math.round(invoice.discount / divisor));
   _fillInvoicePhotoHead(invoice);
+  // کاغذ مبناست: اگر مالیات ندارد، تیک فرم هم برداشته می‌شود.
+  const taxBox = document.getElementById('invoice-tax');
+  if (taxBox) taxBox.checked = invoice.tax > 0;
   refreshInvoiceTotals();
   _renderInvoicePhotoPanel();
 }
@@ -2791,7 +2794,9 @@ function _renderInvoicePhotoPanel() {
   const missing = document.querySelectorAll('#invoice-lines .invoice-photo-product').length;
   const totals = refreshInvoiceTotals();
   const written = invoice.total === null ? null : invoice.total / divisor;
-  const now = totals ? totals.total_amount + invoice.tax / divisor : null;
+  // وقتی فرم خودش مالیات را حساب کرده، مالیات عکس دوباره جمع نمی‌شود.
+  const formTax = totals?.tax_amount;
+  const now = totals ? totals.total_amount + (formTax === undefined ? invoice.tax / divisor : 0) : null;
   const amount = value => fmt(Math.round(value)) + ' ' + _invoicePhotoCurrency();
   // گرد کردن ریال به تومان در هر ردیف کمتر از یک واحد اثر دارد.
   const sum = invoice.issues.includes('words')
@@ -2805,7 +2810,9 @@ function _renderInvoicePhotoPanel() {
     ${invoice.handwritten ? '<p class="bad">این فاکتور دست‌نویس است و احتمال اشتباه زیاد است. این فقط یک پیش‌نویس است؛ هر ردیف را با کاغذ مقایسه و تأیید کن.</p>' : ''}
     <p class="${sum[0]}">${sum[1]}</p>
     ${checks ? `<p class="bad">${fa(checks)} ردیف علامت‌دار باید بررسی شود.</p>` : ''}
-    ${invoice.issues.includes('tax') ? `<p class="bad">در عکس ${money(invoice.tax)} مالیات هست، ولی این فرم مالیات جدا ندارد.</p>` : ''}
+    ${invoice.issues.includes('tax') && formTax === undefined ? `<p class="bad">در عکس ${money(invoice.tax)} مالیات هست، ولی در این فاکتور حساب نشده. اگر لازم است، در تنظیمات فاکتور «محاسبه مالیات بر ارزش افزوده» را روشن کن.</p>`
+      : invoice.issues.includes('tax') && Math.abs(formTax - invoice.tax / divisor) > lines.length ? `<p class="bad">مالیات روی عکس ${money(invoice.tax)} است، ولی فرم با نرخ تنظیمات ${amount(formTax)} حساب کرده.</p>`
+      : !invoice.tax && document.getElementById('invoice-tax-row')?.hidden === false && formTax === undefined ? '<p>روی عکس مالیات نبود؛ تیک «مالیات بر ارزش افزوده» برداشته شد. اگر لازم است دوباره بزن.</p>' : ''}
     ${invoice.issues.includes('too_many_lines') ? '<p class="bad">فقط ۲۰۰ ردیف اول وارد شد.</p>' : ''}
     ${customer?.value && !customer.dataset.selected ? '<p>مشتری در فهرستت پیدا نشد؛ انتخابش کن یا «مشتری جدید» را بزن.</p>' : ''}
     ${missing ? `<p>${fa(missing)} ردیف کالای تازه دارد. ${_teamAccessSession() ? 'از فهرست انتخابشان کن.' : ''}</p>` : ''}
@@ -3990,7 +3997,7 @@ function _buildCatalogAdvisorPayload() {
     if (!key) continue;
     const prev = salesMap.get(key) || { count: 0, total: 0 };
     if (!pkg.sale_return) prev.count += 1;
-    prev.total += Number(pkg.total_amount || 0);
+    prev.total += Number(pkg.total_amount || 0) - Number(pkg.tax_amount || 0);
     salesMap.set(key, prev);
   }
 

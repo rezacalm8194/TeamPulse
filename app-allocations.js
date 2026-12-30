@@ -29,7 +29,7 @@ function paymentInvoiceShare(payment, invoice) {
 
 /* مرجوعی فاکتور قطعی: فاکتور و قلم‌هایش عوض نمی‌شوند؛ هر مرجوعی یک سند در invoice.returns است. سرور و برنامه از همین محاسبه استفاده می‌کنند. */
 function invoiceReturnState(invoice) {
-  const lines = (invoice?.lines || []).map(line => ({ sold: Math.round((Number(line.quantity) || 0) * 1000), returned: 0, amount: 0 }));
+  const lines = (invoice?.lines || []).map(line => ({ sold: Math.round((Number(line.quantity) || 0) * 1000), returned: 0, amount: 0, tax: 0 }));
   for (const entry of invoice?.returns || []) {
     if (entry.cancelled_at) continue; // مرجوعیِ لغوشده فقط در تاریخچه می‌ماند
     for (const row of entry.lines || []) {
@@ -37,18 +37,56 @@ function invoiceReturnState(invoice) {
       if (!line) continue;
       line.returned += Math.round((Number(row.quantity) || 0) * 1000);
       line.amount += Number(row.amount) || 0;
+      line.tax += Number(row.tax) || 0;
     }
   }
   return lines.map(line => ({ quantity: line.sold / 1000, returned: line.returned / 1000,
-    remaining: Math.max(0, line.sold - line.returned) / 1000, amount: line.amount }));
+    remaining: Math.max(0, line.sold - line.returned) / 1000, amount: line.amount, tax: line.tax }));
 }
 
-// مبلغ از خالص قلم (پس از همه تخفیف‌ها) و به شکل تجمعی حساب می‌شود تا جمع چند مرجوعی دقیقاً همان مبلغ فروش شود.
-function invoiceReturnAmount(line, state, quantity) {
+// سهم مرجوعی از یک مبلغ قلم، به شکل تجمعی؛ تا جمع چند مرجوعی دقیقاً همان مبلغ فروش شود.
+function _invoiceReturnShare(line, state, quantity, total, done) {
   const sold = BigInt(Math.round((Number(line?.quantity) || 0) * 1000));
   if (sold <= 0n) return 0;
   const back = BigInt(Math.round(state.returned * 1000) + Math.round(quantity * 1000));
-  return Number((BigInt(Number(line.net) || 0) * back + sold / 2n) / sold) - state.amount;
+  return Number((BigInt(Number(total) || 0) * back + sold / 2n) / sold) - done;
+}
+
+// سهم مالیات بر ارزش افزوده قلم برگشتی؛ فاکتور بدون مالیات صفر می‌دهد.
+function invoiceReturnTax(line, state, quantity) {
+  return _invoiceReturnShare(line, state, quantity, line?.tax, state.tax || 0);
+}
+
+// مبلغ مرجوعی = خالص قلم (پس از همه تخفیف‌ها) + سهم مالیاتش.
+function invoiceReturnAmount(line, state, quantity) {
+  return _invoiceReturnShare(line, state, quantity, line?.net, state.amount - (state.tax || 0)) + invoiceReturnTax(line, state, quantity);
+}
+
+/* مالیات بر ارزش افزوده فاکتور: نرخ درصد است، حداکثر با دو رقم اعشار. فرم و سرور از همین محاسبه استفاده می‌کنند. */
+function normalizeInvoiceTaxRate(value) {
+  const text = _fpNormalizeDigits(value).replace(/[٫/]/g, '.').replace(/[%٪\s]/g, '');
+  if (!/^\d{1,3}(?:\.\d{1,2})?$/.test(text)) return null;
+  const rate = Number(text);
+  return rate > 0 && rate <= 100 ? rate : null;
+}
+
+function invoiceTaxAmount(base, rate) {
+  if (!Number.isSafeInteger(base) || base <= 0 || !(Number(rate) > 0)) return 0;
+  return Number((BigInt(base) * BigInt(Math.round(Number(rate) * 100)) + 5000n) / 10000n);
+}
+
+/* کد ملی/شناسه ملی و کد اقتصادی طرف حساب؛ اگر خانه‌اش خالی است، از ستون اختصاصی اکسلِ واردشده خوانده می‌شود. */
+function customerTaxIds(person) {
+  const digits = value => {
+    const text = _fpNormalizeDigits(value).replace(/[\s-]/g, '');
+    return /^\d{8,16}$/.test(text) ? text : '';
+  };
+  const extra = pattern => digits((Object.entries(person?.archive_data || {})
+    .find(([key]) => pattern.test(String(key).replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/[\s\u200c_/-]/g, ''))) || [])[1]);
+  return {
+    national_id: digits(person?.national_id) || extra(/^(?:کد|شناسه|شماره)ملی/),
+    economic_code: digits(person?.economic_code) || extra(/^(?:کد|شناسه|شماره)اقتصادی/),
+  };
 }
 
 // بخشی از مرجوعی‌ها که از مانده خود فاکتور کم شده؛ اعتبار و عودت وجه در آن نیست.
@@ -906,7 +944,7 @@ function planBudgetPurchase({
       if (sold && today - day < windowDays) {
         const qty = Math.min(sold.qty, -qtyOf(sale));
         sold.qty -= qty;
-        if (inMain(sale)) { sold.amount = Math.max(0, sold.amount + Number(sale.total_amount)); sold.pricedQty = Math.max(0, sold.pricedQty - qty); }
+        if (inMain(sale)) { sold.amount = Math.max(0, sold.amount + Number(sale.total_amount) - (Number(sale.tax_amount) || 0)); sold.pricedQty = Math.max(0, sold.pricedQty - qty); }
       }
       continue;
     }
@@ -917,7 +955,7 @@ function planBudgetPurchase({
       entry.qty += qtyOf(sale);
       entry.count += 1;
       if (inMain(sale) && Number(sale.total_amount) > 0) {
-        entry.amount += Number(sale.total_amount);
+        entry.amount += Number(sale.total_amount) - (Number(sale.tax_amount) || 0);
         entry.pricedQty += qtyOf(sale);
       }
     }
@@ -1463,6 +1501,10 @@ if (typeof module !== 'undefined' && module.exports) {
     paymentInvoiceShare,
     invoiceReturnState,
     invoiceReturnAmount,
+    invoiceReturnTax,
+    normalizeInvoiceTaxRate,
+    invoiceTaxAmount,
+    customerTaxIds,
     invoiceReturnedCredit,
     detachPaymentInvoice,
     sanitizeFinancePolicy,

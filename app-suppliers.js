@@ -1824,7 +1824,7 @@ async function _renderSuppliersCatalogTab(search) {
     if (!key) continue;
     const prev = salesStats.get(key) || { count: 0, total: 0, paid: 0, qty: 0, qty90: 0, month: 0, lastDay: null, lastPrice: 0, buyers: new Set() };
     const inMain = _moneyCurrency(pkg.currency) === mainCur;
-    const amount = inMain ? Number(pkg.total_amount || 0) : 0;
+    const amount = inMain ? Number(pkg.total_amount || 0) - Number(pkg.tax_amount || 0) : 0; // مالیات، فروش نیست
     const day = _jalaliDayNum(pkg.start_date);
     if (pkg.sale_return) { // مرجوعی از تعداد و مبلغ فروش کم می‌شود ولی خودش فروش یا «آخرین فروش» نیست
       const back = Number(pkg.quantity) || 0;
@@ -3958,6 +3958,7 @@ function openSupplierForm(id) {
         <label class="form-label">توضیحات</label>
         <textarea class="form-textarea" id="sf-desc" rows="2" placeholder="آدرس، کالاهای اصلی، شماره حساب یا هر نکته‌ای">${escapeHtml(s?.description || '')}</textarea>
       </div>
+      ${_taxIdFieldsHtml('sf', s)}
       <div class="form-group">
         <label class="form-label">شخصیت و خوش‌قولی</label>
         <select class="form-select" id="sf-rating">${ratingOpts}</select>
@@ -3985,6 +3986,7 @@ function _readSupplierForm() {
     payment_terms: document.getElementById('sf-terms')?.value || 'نقدی',
     supplier_rating: Number(document.getElementById('sf-rating')?.value) || 0,
     description: (document.getElementById('sf-desc')?.value || '').trim(),
+    ..._readTaxIdFields('sf'),
     is_supplier: true,
     is_client: !!document.getElementById('sf-is-client')?.checked,
   };
@@ -3994,6 +3996,8 @@ async function saveSupplierForm(id) {
   if (!name) { showToast('نام تامین‌کننده را وارد کنید', 'error'); return; }
   const fields = _readSupplierForm();
   const start = id != null && window._tpSupplierForm?.id === String(id) ? window._tpSupplierForm.fields : null;
+  const taxIdError = _taxIdFieldsError(fields);
+  if (taxIdError) { showToast(taxIdError, 'error'); return; }
   if ((!start || start.phone !== fields.phone) && !await _tpConfirmDuplicatePhone(fields.phone, id)) return;
   let added = null;
   if (id == null) {
@@ -5842,7 +5846,7 @@ function _computeCatalogInsights({ types = [], packages = [], purchases = [], co
     if (sale.sale_return) {
       if (!days || (ago != null && ago < days)) {
         row.qty += Number(sale.quantity) || 0;
-        if (inMain(sale)) { row.revenue += Number(sale.total_amount) || 0; row.pricedQty += Number(sale.quantity) || 0; }
+        if (inMain(sale)) { row.revenue += (Number(sale.total_amount) || 0) - (Number(sale.tax_amount) || 0); row.pricedQty += Number(sale.quantity) || 0; }
       }
       continue;
     }
@@ -5853,7 +5857,7 @@ function _computeCatalogInsights({ types = [], packages = [], purchases = [], co
     row.qty += qty;
     row.count += 1;
     // فروش بدون مبلغ یا با ارز دیگر در سود نمی‌آید؛ وگرنه قیمت خریدش زیان ساختگی می‌سازد.
-    if (inMain(sale) && Number(sale.total_amount) > 0) { row.revenue += Number(sale.total_amount); row.pricedQty += qty; }
+    if (inMain(sale) && Number(sale.total_amount) > 0) { row.revenue += Number(sale.total_amount) - (Number(sale.tax_amount) || 0); row.pricedQty += qty; }
   }
   for (const buy of purchases) {
     if (!buy || buy.deleted_at || buy.status === 'cancelled') continue;
