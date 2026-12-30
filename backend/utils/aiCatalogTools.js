@@ -67,13 +67,14 @@ function readJson(reply) {
 
 const IMAGE_PROMPT = [
   'این عکس یک لیست قیمت، کاتالوگ کالا/خدمات یا تعرفه فارسی است (چاپی، اسکرین‌شات یا دست‌نویس). آن را دقیق بخوان و فقط یک شیء JSON برگردان:',
-  '{"is_price_list":true,"currency":"rial|toman|unknown","items":[{"name":"","price":"","unit":"","kind":"","sku":""}]}',
+  '{"is_price_list":true,"currency":"rial|toman|unknown","items":[{"name":"","price":"","unit":"","kind":"","sku":"","unsure":false}]}',
   'قواعد:',
   '- هر کالا یا خدمت یک عضو items است، به همان ترتیب. چیزی از خودت اضافه نکن و ردیف‌های خالی را نیاور.',
   '- price را فقط با رقم لاتین و بدون جداکننده هزارگان بنویس، دقیقاً همان که در عکس است. ریال و تومان را به هم تبدیل نکن.',
   '- currency: اگر در عکس «ریال» نوشته rial، اگر «تومان» نوشته toman، وگرنه unknown.',
   '- unit: واحد اگر نوشته شده (عدد، کیلو، بسته، ساعت، جلسه...)، وگرنه رشته خالی.',
   '- kind: اگر مشخصاً خدمت است "service"، اگر کالای فیزیکی است "product"، وگرنه "".',
+  '- unsure: اگر در نام، کد، واحد یا مبلغ تردید داری true بگذار. متن نام و کد را دقیقاً حفظ کن.',
   '- sku: کد کالا اگر جداگانه در ستون کد نوشته شده، وگرنه "".',
   '- شماره تلفن، آدرس، شماره کارت و نام اشخاص را اصلاً نیاور.',
   '- اگر عکس اصلاً لیست قیمت یا جدول کالا/خدمات نیست: {"is_price_list":false}.',
@@ -92,7 +93,8 @@ function parseCatalogImageReply(reply) {
     const rawKind = clean(row?.kind, 16).toLowerCase();
     const kind = VALID_KINDS.has(rawKind) ? rawKind : '';
     const sku = clean(row?.sku, 40);
-    return { name, price, unit, kind, sku };
+    const unsure = row?.unsure === true || !price || name.length === 120 || sku.length === 40;
+    return { name, price, unit, kind, sku, unsure };
   }).filter(row => row.name);
 
   if (!items.length) throw new AiError('no_catalog_items', 422);

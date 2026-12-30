@@ -148,7 +148,8 @@ CREATE TABLE IF NOT EXISTS user_data (
   account_id TEXT PRIMARY KEY,
   data TEXT NOT NULL,
   data_etag TEXT,
-  updated_at TEXT DEFAULT (datetime('now'))
+  updated_at TEXT DEFAULT (datetime('now')),
+  FOREIGN KEY (account_id) REFERENCES accounts(id)
 );
 
 CREATE TABLE IF NOT EXISTS task_history (

@@ -16,13 +16,13 @@
   <link rel="apple-touch-icon" href="/app-icon-192-v3.png?v=3">
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=1">
   <link rel="preload" href="/fonts/Vazirmatn-Regular.woff2?v=tp402" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="/app.css?v=tp34e3539f46" as="style">
+  <link rel="preload" href="/app.css?v=tp94fc28353b" as="style">
     <link rel="preload" href="/tp-inline-bind.js?v=tpe43527fa51" as="script">
-  <link rel="preload" href="/app.js?v=tp07ae435de1" as="script">
-  <link rel="stylesheet" href="/app.css?v=tp34e3539f46">
+  <link rel="preload" href="/app.js?v=tpb7db4e6010" as="script">
+  <link rel="stylesheet" href="/app.css?v=tp94fc28353b">
   <script src="/tp-inline-bind.js?v=tpe43527fa51" defer></script>
   <script src="/app-allocations.js?v=tpdb88645b6b" defer></script>
-  <script src="/app.js?v=tp07ae435de1" defer></script>
+  <script src="/app.js?v=tpb7db4e6010" defer></script>
 
 </head>
 <body>
@@ -34,7 +34,7 @@
   <aside class="sidebar" id="sidebar">
     <div class="sidebar-logo">
       <button class="sidebar-close-btn" data-tp-onclick="closeSidebar()" title="بستن منو">✕</button>
-      <button type="button" id="sidebar-theme-btn" class="sidebar-theme-btn" data-tp-onclick="cycleThemeMode()" title="پوسته: خودکار (سیستم) — کلیک برای تغییر" aria-label="تغییر پوسته (تیره، روشن یا سیستم)"><span id="sidebar-theme-icon" class="topbar-theme-icon" aria-hidden="true"></span></button>
+      <button type="button" id="sidebar-theme-btn" class="sidebar-theme-btn" data-tp-onclick="cycleThemeMode()" title="تغییر پوسته (تیره / روشن)" aria-label="تغییر پوسته (تیره یا روشن)"><span id="sidebar-theme-icon" class="topbar-theme-icon" aria-hidden="true"></span></button>
       <img src="logo.png" id="logo-icon" style="width:40px;height:40px;border-radius:10px;flex-shrink:0;object-fit:cover" alt="TeamPulse">
       <div><h1 id="app-title">TeamPulse</h1><p id="app-subtitle">مدیریت مشتریان</p></div>
     </div>
@@ -91,7 +91,7 @@
       <button type="button" class="topbar-back-btn" id="topbar-back-btn" data-tp-onclick="_tpGoBackPage()" title="بازگشت به صفحه قبل" aria-label="بازگشت به صفحه قبل" hidden><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5l5 5-5 5"/></svg></button>
       <h2 class="page-title" id="page-title">امور مشتریان</h2>
       <div class="topbar-actions" id="topbar-actions"></div>
-      <button type="button" id="topbar-theme-btn" class="topbar-theme-btn tp-hover-bg3" data-tp-onclick="cycleThemeMode()" title="پوسته: خودکار (سیستم) — کلیک برای تغییر" aria-label="تغییر پوسته (تیره، روشن یا سیستم)">
+      <button type="button" id="topbar-theme-btn" class="topbar-theme-btn tp-hover-bg3" data-tp-onclick="cycleThemeMode()" title="تغییر پوسته (تیره / روشن)" aria-label="تغییر پوسته (تیره یا روشن)">
         <span id="topbar-theme-icon" class="topbar-theme-icon" aria-hidden="true"></span>
       </button>
       <!-- Auth buttons - shown when NOT logged in -->

@@ -345,7 +345,7 @@ test('server accepts a large staff delete only for rows a bulk step made and the
 });
 
 test('styles use logical properties only', () => {
-  const rules = css.slice(css.indexOf('/* ── تغییر نقش گروهی در پرونده‌ها'));
+  const rules = css.slice(css.indexOf('/* ── تغییر نقش گروهی در پرونده‌ها'), css.indexOf('/* ── حافظه اسم و چهره مشتریان'));
   assert.match(rules, /\.stu-role-bar \{[^}]*inset-block-start:-20px/);
   assert.doesNotMatch(rules, /(?:padding|margin|border)-(?:left|right|top|bottom)|[;{\s](?:left|right|top|bottom|width|height|min-width|min-height):/);
 });

@@ -26,7 +26,7 @@ function client(overrides = {}) {
   });
   for (const name of [
     'escapeHtml', '_moduleEnabled', '_aiReviewAllowed', '_tpStuQuickSession', 'studentAccountRowMenuHtml',
-    'studentAccountTableRowsHtml', 'studentAccountMobileHtml', 'studentPinnedNoteHtml', 'openStudentDetail',
+    'studentAccountTableRowsHtml', 'studentAccountMobileHtml', 'studentPinnedNoteHtml', 'studentMemoryCueHtml', 'openStudentDetail',
   ]) {
     const source = app.match(new RegExp(`^(?:async )?function ${name}\\([^\\r\\n]*(?:\\}\\r?$|[\\s\\S]*?^\\}\\r?$)`, 'm'))?.[0];
     assert.ok(source, name);

@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp07ae435de1';
+const TP_ASSET_V = 'tpb7db4e6010';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp3eca0ae1f8','app-allocations.js':'tpdb88645b6b','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp465c17c0be','app-finance.js':'tpeed8453f2b','app-guide.js':'tp4994416deb','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tpba67ce0a46','app-suppliers.js':'tpf5ab522dee','app-todos.js':'tp3f2542ea1f','app.css':'tp34e3539f46','i18n-en.js':'tp864aac3631','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp3eca0ae1f8','app-allocations.js':'tpdb88645b6b','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp465c17c0be','app-finance.js':'tpeed8453f2b','app-guide.js':'tpb1aa80bd1b','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tpba67ce0a46','app-suppliers.js':'tpec12fbe8ca','app-todos.js':'tp74e8e7d194','app.css':'tp94fc28353b','i18n-en.js':'tp864aac3631','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -7231,7 +7231,7 @@ window.api = {
         if (typeof p.is_supplier === 'boolean') s.is_supplier = p.is_supplier;
         if (typeof p.supplier_archived === 'boolean') s.supplier_archived = p.supplier_archived;
         if (p.supplierProfile === true) {
-          for (const key of ['name', 'lname', 'supplier_category', 'payment_terms', 'supplier_rating']) {
+          for (const key of ['name', 'lname', 'supplier_category', 'payment_terms', 'supplier_rating', 'default_margin_pct', 'default_margin_round', 'price_list_updated_at', 'price_list_updated_jalali']) {
             if (p[key] !== undefined) s[key] = p[key];
           }
           if (p.phone !== undefined) s.phone = _tpPhoneCanonical(p.phone);
@@ -13263,7 +13263,7 @@ function _taxIdFieldsError(ids) {
 function _newStudentRow(p, id, createdAt) {
   const description = p.description || p.address || p.main_need || '';
   const roles = _partyRoles({ is_supplier: !!p.is_supplier, is_client: p.is_client });
-  return {id,...(p.default_price_tier?{default_price_tier:p.default_price_tier}:{}),name:p.name,lname:p.lname,phone:_tpPhoneCanonical(p.phone),email:String(p.email||'').trim().toLowerCase(),date_jalali:p.date||'',customer_category:p.customer_category||'شخصی',referral_source:p.referral_source||'متفرقه',organization_name:p.organization_name||'',description,address:description,main_need:'',relationship_status:p.relationship_status===''?'':(p.relationship_status||'مشتری شد'),next_activity_type:'',next_activity_date:'',next_activity_note:'',last_activity_at:'',loss_reason:String(p.loss_reason||'').trim().slice(0,200),archive_data:{...(p.archive_data||{})},pinned_note:String(p.pinned_note||'').trim().slice(0,500),converted_from_archive_at:'',note_updated_at:p.note?createdAt:'',pinned_note_updated_at:p.pinned_note?createdAt:'',note:p.note||'',family_id:p.family_id||null,is_supplier:roles.is_supplier,is_client:roles.is_client,supplier_category:String(p.supplier_category||'').trim(),payment_terms:String(p.payment_terms||'').trim(),supplier_rating:Number(p.supplier_rating)||0,supplier_note:String(p.supplier_note||'').trim(),contact_name:String(p.contact_name||'').trim().slice(0,120),wallet:0,wallet_base:0,created_at:createdAt,updated_at:createdAt,...(p.national_id?{national_id:String(p.national_id).slice(0,20)}:{}),...(p.economic_code?{economic_code:String(p.economic_code).slice(0,20)}:{})};
+  return {id,...(p.default_price_tier?{default_price_tier:p.default_price_tier}:{}),name:p.name,lname:p.lname,phone:_tpPhoneCanonical(p.phone),email:String(p.email||'').trim().toLowerCase(),date_jalali:p.date||'',customer_category:p.customer_category||'شخصی',referral_source:p.referral_source||'متفرقه',organization_name:p.organization_name||'',description,address:description,main_need:'',relationship_status:p.relationship_status===''?'':(p.relationship_status||'مشتری شد'),next_activity_type:'',next_activity_date:'',next_activity_note:'',last_activity_at:'',loss_reason:String(p.loss_reason||'').trim().slice(0,200),archive_data:{...(p.archive_data||{})},pinned_note:String(p.pinned_note||'').trim().slice(0,500),converted_from_archive_at:'',note_updated_at:p.note?createdAt:'',pinned_note_updated_at:p.pinned_note?createdAt:'',note:p.note||'',family_id:p.family_id||null,is_supplier:roles.is_supplier,is_client:roles.is_client,supplier_category:String(p.supplier_category||'').trim(),payment_terms:String(p.payment_terms||'').trim(),supplier_rating:Number(p.supplier_rating)||0,supplier_note:String(p.supplier_note||'').trim(),...(Number(p.default_margin_pct)>0?{default_margin_pct:Number(p.default_margin_pct),default_margin_round:Number(p.default_margin_round)||1000}:{}),contact_name:String(p.contact_name||'').trim().slice(0,120),wallet:0,wallet_base:0,created_at:createdAt,updated_at:createdAt,...(p.national_id?{national_id:String(p.national_id).slice(0,20)}:{}),...(p.economic_code?{economic_code:String(p.economic_code).slice(0,20)}:{})};
 }
 function _isClientStudent(s) {
   if (!_moduleEnabled('suppliers')) return true;
@@ -24144,7 +24144,6 @@ async function renderSettings() {
       <div class="theme-toggle" style="padding:2px 0;flex-wrap:wrap;gap:10px">
         <span id="theme-label">خودکار (سیستم)</span>
         <div class="tp-theme-seg" role="radiogroup" aria-label="حالت پوسته">
-          <button type="button" class="tp-theme-seg-btn" data-theme-mode="system" onclick="setThemeMode('system')" role="radio" aria-checked="false">💻 سیستم</button>
           <button type="button" class="tp-theme-seg-btn" data-theme-mode="light" onclick="setThemeMode('light')" role="radio" aria-checked="false">☀️ روشن</button>
           <button type="button" class="tp-theme-seg-btn" data-theme-mode="dark" onclick="setThemeMode('dark')" role="radio" aria-checked="false">🌙 تیره</button>
         </div>
@@ -24207,36 +24206,30 @@ async function renderSettings() {
 }
 
 function _syncThemeToggleUI() {
-  const mode = typeof getThemeMode === 'function' ? getThemeMode() : (isDark ? 'dark' : 'light');
-  const labelText = mode === 'system' ? 'خودکار (سیستم)' : (mode === 'light' ? 'حالت روشن' : 'حالت تیره');
+  const effectiveMode = isDark ? 'dark' : 'light';
+  const labelText = effectiveMode === 'light' ? 'حالت روشن' : 'حالت تیره';
   const btn = document.getElementById('theme-btn');
   if (btn) btn.classList.toggle('on', isDark);
   const lbl = document.getElementById('theme-label');
   if (lbl) lbl.textContent = labelText;
   const hint = document.getElementById('theme-mode-hint');
-  if (hint) {
-    hint.textContent = mode === 'system'
-      ? `هماهنگ با تنظیم دستگاه شما (الان ${isDark ? 'تیره' : 'روشن'})`
-      : '';
-  }
+  if (hint) hint.textContent = '';
   if (typeof document.querySelectorAll === 'function') {
     document.querySelectorAll('.tp-theme-seg-btn[data-theme-mode]').forEach(el => {
-      const active = el.getAttribute('data-theme-mode') === mode;
+      const active = el.getAttribute('data-theme-mode') === effectiveMode;
       el.classList.toggle('active', active);
       el.setAttribute('aria-checked', active ? 'true' : 'false');
     });
   }
-  const themeSvg = mode === 'system'
-    ? '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="7"/><path d="M10 3a7 7 0 0 1 0 14z" fill="currentColor" stroke="none"/></svg>'
-    : mode === 'light'
-      ? '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="3.6"/><path d="M10 2.2v1.8M10 16v1.8M2.2 10H4M16 10h1.8M4.5 4.5l1.3 1.3M14.2 14.2l1.3 1.3M15.5 4.5l-1.3 1.3M5.8 14.2l-1.3 1.3"/></svg>'
-      : '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M16.2 12.6A6.8 6.8 0 0 1 7.4 3.8a6.8 6.8 0 1 0 8.8 8.8Z"/></svg>';
+  const themeSvg = effectiveMode === 'light'
+    ? '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="3.6"/><path d="M10 2.2v1.8M10 16v1.8M2.2 10H4M16 10h1.8M4.5 4.5l1.3 1.3M14.2 14.2l1.3 1.3M15.5 4.5l-1.3 1.3M5.8 14.2l-1.3 1.3"/></svg>'
+    : '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M16.2 12.6A6.8 6.8 0 0 1 7.4 3.8a6.8 6.8 0 1 0 8.8 8.8Z"/></svg>';
   const tip = `پوسته: ${labelText} — کلیک برای تغییر`;
   for (const [btnId, iconId] of [['topbar-theme-btn', 'topbar-theme-icon'], ['sidebar-theme-btn', 'sidebar-theme-icon']]) {
     const b = document.getElementById(btnId);
     const ic = document.getElementById(iconId);
     if (b) {
-      b.setAttribute('data-mode', mode);
+      b.setAttribute('data-mode', effectiveMode);
       b.setAttribute('title', tip);
       b.setAttribute('aria-label', tip);
     }
@@ -40801,6 +40794,7 @@ function _paintTodoCheckedFast(id) {
   if (!rows.length) return false;
   rows.forEach(el => {
     el.classList.add('todo-row-tick-complete');
+    if (el.classList.contains('tp-rt-chip')) el.classList.add('is-done');
     const button = el.querySelector('[data-todo-complete]');
     if (!button) return;
     button.classList.remove('todo-tick-press');
@@ -40808,6 +40802,15 @@ function _paintTodoCheckedFast(id) {
     button.textContent = '✓';
     button.setAttribute('aria-pressed', 'true');
     button.title = 'برداشتن تیک';
+    const fold = el.classList.contains('tp-rt-chip') ? el.closest('.tp-routine-fold') : null;
+    if (fold) {
+      const chips = fold.querySelectorAll('.tp-rt-chip');
+      const doneN = fold.querySelectorAll('.tp-rt-chip.is-done').length;
+      const b = fold.querySelector('.tp-rt-head b');
+      if (b) b.textContent = `${typeof fa === 'function' ? fa(doneN) : doneN} از ${typeof fa === 'function' ? fa(chips.length) : chips.length}`;
+      const bar = fold.querySelector('.tp-rt-bar i');
+      if (bar && chips.length) bar.style.width = `${Math.round((doneN / chips.length) * 100)}%`;
+    }
   });
   _scheduleTodoListReconcile();
   return true;
@@ -44327,12 +44330,8 @@ async function importBackup() {
     }
   };
   const cycleThemeMode = () => {
-    const mode = getThemeMode();
-    const sysLight = !!mq?.matches;
-    const next = mode === 'system'
-      ? (sysLight ? 'dark' : 'light')
-      : (mode === 'light' ? (sysLight ? 'system' : 'dark') : (sysLight ? 'light' : 'system'));
-    setThemeMode(next, { notify: next === 'system' });
+    const next = isDark ? 'light' : 'dark';
+    setThemeMode(next, { notify: false });
   };
   window.getThemeMode = getThemeMode;
   window.setThemeMode = setThemeMode;
@@ -47128,6 +47127,7 @@ const _TP_SHORTCUT_DEFS = [
   { id: 'inventory', group: 'فروش و انبار', label: '🏬 رفتن به کالاها و انبار', desc: 'باز کردن بخش کالا و خدمات / انبار', combo: { alt: true, code: 'KeyS' } },
   { id: 'todo', group: 'کارها و مشتریان', label: '✅ ثبت کار جدید', desc: 'باز کردن پنجره ثبت کار سریع', combo: { alt: true, code: 'KeyT' } },
   { id: 'customer', group: 'کارها و مشتریان', label: '👤 ثبت مشتری جدید', desc: 'باز کردن فرم افزودن مشتری', combo: { alt: true, code: 'KeyC' } },
+  { id: 'save_session', group: 'کارها و مشتریان', label: '💾 ذخیره جلسه', desc: 'در پنجره ثبت یا ویرایش جلسه، جلسه را فوری ذخیره می‌کند', combo: { ctrl: true, code: 'KeyS' } },
   { id: 'search', group: 'عمومی', label: '🔍 جستجوی سراسری', desc: 'جستجو در مشتریان، کالاها، فاکتورها و کارها', combo: { ctrl: true, code: 'KeyK' }, fixed: true },
   { id: 'help', group: 'عمومی', label: '⌨️ راهنمای کلیدهای میانبر', desc: 'نمایش و تغییر کلیدهای میانبر (یا کلید ? بیرون از کادر متن)', combo: { alt: true, code: 'Slash' }, fixed: true },
 ];
@@ -47176,7 +47176,7 @@ function _shortcutCodeLabel(code) {
   if (/^Key[A-Z]$/.test(s)) return s.slice(3);
   if (/^Digit[0-9]$/.test(s)) return s.slice(5);
   if (/^F([1-9]|1[0-2])$/.test(s)) return s;
-  const map = { Slash: '/', Backslash: '\\', BracketLeft: '[', BracketRight: ']', Semicolon: ';', Comma: ',', Period: '.', Minus: '-', Equal: '=' };
+  const map = { Enter: 'Enter', Slash: '/', Backslash: '\\', BracketLeft: '[', BracketRight: ']', Semicolon: ';', Comma: ',', Period: '.', Minus: '-', Equal: '=' };
   return map[s] || s;
 }
 
@@ -47270,6 +47270,11 @@ async function _runShortcutAction(id) {
   }
   if (id === 'customer') {
     if (typeof openStudentModal === 'function') void openStudentModal();
+    return;
+  }
+  if (id === 'save_session') {
+    const btn = document.querySelector('.session-editor-modal.open .modal-footer .btn-primary, .session-editor-modal .modal-footer .btn-primary');
+    if (btn && !btn.disabled) btn.click();
     return;
   }
 }
