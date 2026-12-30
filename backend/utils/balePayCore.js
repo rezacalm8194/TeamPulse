@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const { workspaceStorageKey } = require('./teamAccessSchema');
 const { upsertRows, loadAllRows, ensureBusinessStoreSchema } = require('./businessStore');
+const { recordFinanceRow } = require('./financeAudit');
 const { logger } = require('./logger');
 const { canEncryptSecrets, encryptSecret, decryptSecret, isEncryptedSecret } = require('./secretBox');
 
@@ -424,7 +425,9 @@ function settlePaymentRequest(request, successfulPayment) {
     created_at: now,
     updated_at: now,
   };
+  // پولی که مشتری واقعاً پرداخته همیشه ثبت می‌شود، حتی اگر همین امروز قفل باشد.
   upsertRows(activeDb(), storageKey, 'payments', [paymentRow]);
+  recordFinanceRow(activeDb(), storageKey, { id: 'bale_pay', name: 'پرداخت آنلاین بله' }, 'payments', paymentRow);
 
   if (request.reminder_id) {
     try {

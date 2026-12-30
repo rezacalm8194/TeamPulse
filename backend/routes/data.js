@@ -227,6 +227,9 @@ ensureDocumentStoreSchema(db);
 ensureTodoStoreSchema(db);
 const { protectInvoiceRows, restoreInvoiceRows, transactInvoice } = require('../utils/invoices');
 const { keepOwnerRefunds } = require('../utils/teamRefundGuard');
+const { ensureFinanceAuditSchema, readFinanceLock, enforceFinanceLock, recordFinanceChanges, recordFinanceRestore } = require('../utils/financeAudit');
+ensureFinanceAuditSchema(db);
+const { keepOwnerCredit } = require('../utils/teamCreditGuard');
 
 ensureBusinessStoreSchema(db);
 
@@ -764,6 +767,8 @@ async function persistWorkspaceDocumentLocked(req, res, {
 
   let todoChanges = [];
   let savedEtag = null;
+  const financeLock = readFinanceLock(db, storageKey);
+  let financeRejected = [];
   const todoSyncBefore = patched ? beginTodoSync(req, req.params.accountId, workspace.workspaceId, storageKey) : null;
   // The client is saving on top of a version that belongs to ANOTHER
   // account's document: its memory holds someone else's data (e.g. a teammate
@@ -856,8 +861,12 @@ async function persistWorkspaceDocumentLocked(req, res, {
       resurrectPresent,
       isRestore,
     });
-    if (grant) keepOwnerRefunds(previousData, data);
+    if (grant) {
+      keepOwnerRefunds(previousData, data);
+      keepOwnerCredit(previousData, data, grant.permissions);
+    }
     protectInvoiceRows(invoiceContext, data);
+    financeRejected = enforceFinanceLock(previousData, data, financeLock, { replaceAll });
     if (data && typeof data === 'object') {
       delete data._deletedTodoIds;
       delete data._restored_at;
@@ -914,6 +923,8 @@ async function persistWorkspaceDocumentLocked(req, res, {
       replaceTodoCollection,
       replaceBusinessCollections,
     })).etag;
+    if (isRestore) recordFinanceRestore(db, storageKey, { id: req.user?.id }, 'بازگردانی داده از دستگاه یا فایل پشتیبان');
+    else recordFinanceChanges(db, storageKey, { id: req.user?.id }, previousData, data);
     db.transaction(() => {
       writeTodoHighWater(db, storageKey, data._todoIdHighWater);
       enqueueTodoAuditEvents(db, storageKey, {
@@ -944,6 +955,8 @@ async function persistWorkspaceDocumentLocked(req, res, {
     updated_at: saved?.updated_at || null,
     etag: savedEtag,
     todo_id_high_water: getTodoHighWater(db, storageKey),
+    finance_lock: financeLock?.date || '',
+    ...(financeRejected.length ? { finance_rejected: financeRejected } : {}),
     patched,
     todo_sync: todoSyncBefore ? finishTodoSync(req, req.params.accountId, workspace.workspaceId, storageKey, todoSyncBefore,
       (req.body?.collections?.todos?.upsert || []).map(todo => todo?.id).filter(id => id != null)) : undefined,
@@ -1064,6 +1077,7 @@ async function handleDocumentDelta(req, res) {
 // in the POST body instead of the query string.
 router.use(express.json({ type: 'text/plain', limit: '10mb' }));
 require('./staffShifts')(router, { db, auth, resolveWorkspace, canAccessWorkspace, getTeamGrant, loadWorkspaceMetaAsync, loadDocumentPartsAsync });
+require('./financeAudit')(router, { db, auth, resolveWorkspace });
 router.put('/:accountId', auth, handleSaveData);
 router.post('/:accountId/delta', auth, handleDocumentDelta);
 router.post('/:accountId/invoice-actions', auth, async (req, res) => {
@@ -1081,7 +1095,7 @@ router.post('/:accountId/invoice-actions', auth, async (req, res) => {
   }
   try {
     const result = await withPersistLock(workspace.storageKey, () =>
-      transactInvoice(db, workspace.storageKey, req.user.id, action, req.body, { recordStock: !isOwner, canRefund: isOwner })); // پول پس دادن فقط با مدیر
+      transactInvoice(db, workspace.storageKey, req.user.id, action, req.body, { recordStock: !isOwner, canRefund: isOwner, isStaff: !isOwner })); // پول پس دادن فقط با مدیر
     // A teammate may have finalized this invoice: the owner's app needs those stock moves
     // before it records or reverses anything for it.
     const stockRefInvoice = result.invoice || result.deleted_invoice;
@@ -1094,7 +1108,8 @@ router.post('/:accountId/invoice-actions', auth, async (req, res) => {
     return res.json(result);
   } catch (error) {
     if (!error.status) logger.error('invoice_action_failed', { error });
-    return res.status(error.status || 500).json({ error: error.status ? error.message : 'invoice_action_failed' });
+    return res.status(error.status || 500).json({ error: error.status ? error.message : 'invoice_action_failed',
+      ...(error.status && error.credit ? { credit: error.credit } : {}) });
   }
 });
 router.get('/:accountId/todos/stats', auth, async (req, res) => {
@@ -1685,6 +1700,9 @@ router.post('/:accountId/versions/:versionId/restore', auth, async (req, res) =>
       saveCurrentVersionSnapshot(storageKey, currentMeta, { force: true });
       const currentData = loadWorkspaceDocument(db, storageKey)?.data;
       restoreInvoiceRows(db, storageKey, currentData, restored, true);
+      if (enforceFinanceLock(currentData, { ...restored, _deletedItems: {} }, readFinanceLock(db, storageKey), { replaceAll: true }).length) {
+        throw Object.assign(new Error('finance_period_locked'), { status: 409 });
+      }
       settleRestoredVersion(currentData, restored);
       savedEtag = (await writeWorkspaceDocumentAsync(db, storageKey, restored, {
         replaceAll: true,
@@ -1692,9 +1710,10 @@ router.post('/:accountId/versions/:versionId/restore', auth, async (req, res) =>
         replaceBusinessCollections: BUSINESS_COLLECTIONS,
       })).etag;
       writeTodoHighWater(db, storageKey, restored._todoIdHighWater);
+      recordFinanceRestore(db, storageKey, { id: req.user.id }, 'بازگردانی نسخه قبلی');
     });
     res.json({ success: true, data: trimDocumentTodosForClient(restored), etag: savedEtag });
-  } catch(e) { res.status(500).json({ error: e.message }); }
+  } catch(e) { res.status(e.status || 500).json({ error: e.message }); }
 });
 
 router.get('/:accountId/status', auth, async (req, res) => {
@@ -1720,6 +1739,7 @@ router.get('/:accountId/status', auth, async (req, res) => {
       server_time: Date.now(),
       updated_at: meta?.updated_at || null,
       todo_id_high_water: getTodoHighWater(db, workspace.storageKey),
+      finance_lock: readFinanceLock(db, workspace.storageKey)?.date || '',
       collections,
     });
   } catch(e) { res.status(500).json({ error: e.message }); }

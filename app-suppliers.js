@@ -2944,6 +2944,7 @@ async function openSupplierPurchaseModal(supplierId, purchaseId, preset = null) 
         </label>
       </div>`}
     </div>
+    ${editing ? window._financeDocHistoryHtml?.(['purchases', purchaseId]) || '' : ''}
   `, [
     { label: 'ذخیره', cls: 'btn-primary', action: `saveSupplierPurchase(${editing ? Number(purchaseId) : 'null'})` },
     { label: '📤 ارسال سفارش', cls: 'btn-ghost btn-sm', action: 'openSupplierOrderShareModal()' },
@@ -3248,6 +3249,7 @@ saveSupplierPurchase = _tpOncePerForm(saveSupplierPurchase);
 
 async function deleteSupplierPurchase(id) {
   if (!id) return;
+  if (window._financeLockStops?.('purchases', (_db.purchases || []).find(row => String(row.id) === String(id)), null)) return;
   if (!await tpConfirm('این خرید از تامین‌کننده حذف شود؟')) return;
   const refresh = async () => {
     if (currentPage === 'suppliers') await renderSuppliers(currentSuppliersSearch());
@@ -3633,6 +3635,7 @@ async function openSupplierPaymentModal(supplierId, expenseId, chequeOnly = fals
         <input class="form-input" id="spay-note" value="${escapeHtml(expense?.note || expense?.description || prefill?.note || '')}">
       </div>
     </div>
+    ${editing ? window._financeDocHistoryHtml?.(['expenses', expenseId]) || '' : ''}
   `, [
     { label: 'ذخیره پرداخت', cls: 'btn-primary', action: `saveSupplierPayment(${editing ? Number(expenseId) : 'null'})` },
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
@@ -3670,6 +3673,7 @@ async function saveSupplierPayment(expenseId) {
     purchase_id: document.getElementById('spay-purchase')?.value || null,
     note: (document.getElementById('spay-note')?.value || '').trim(),
   };
+  if (window._financeLockStops?.('expenses', previous, { ...previous, ...payload, note: previous?.note, description: payload.note || previous?.description })) return;
   const editing = expenseId != null && expenseId !== '' && !Number.isNaN(Number(expenseId));
   if (typeof _syncSupplierPaymentExpense === 'function') {
     _syncSupplierPaymentExpense({ ...payload, expense_id: editing ? Number(expenseId) : undefined, id: editing ? Number(expenseId) : undefined });
@@ -3709,6 +3713,7 @@ async function deleteSupplierPayment(id) {
   const expense = (_db.expenses || []).find(e => String(e.id) === String(id));
   if (!expense) return;
   if (expense.cheque_handoff) return openChequeHandoff(expense.cheque_handoff.payment_id);
+  if (window._financeLockStops?.('expenses', expense, null)) return;
   if (!await tpConfirm('این پرداخت به تامین‌کننده حذف شود؟')) return;
   const refresh = async () => {
     if (currentPage === 'suppliers') await renderSuppliers(currentSuppliersSearch());

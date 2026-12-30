@@ -305,6 +305,8 @@ function sanitizeFinancePolicy(raw) {
   }
   // پیش‌فرض (آخرین قیمت خرید) ذخیره نمی‌شود تا حساب‌های موجود هیچ تغییری نکنند.
   if (raw.cost_method === 'average') out.cost_method = 'average';
+  // فقط حالت سخت‌گیرانه ذخیره می‌شود؛ نبودنش یعنی پیش‌فرض «فقط هشدار».
+  if (raw.credit_limit_mode === 'block') out.credit_limit_mode = 'block';
   return Object.keys(out).length ? out : undefined;
 }
 
@@ -361,6 +363,7 @@ function parseFinancePolicyInput(fields = {}) {
   }
   if (fields.cost_method === 'average') out.cost_method = 'average';
 
+  if (fields.credit_limit_mode === 'block') out.credit_limit_mode = 'block';
   return { ok: true, value: Object.keys(out).length ? out : undefined };
 }
 
@@ -681,7 +684,66 @@ function calculateInvoiceProfit({ lines = [], invoiceDiscount = 0, minMarginPct,
   };
 }
 
+// ── سقف اعتبار عددی مشتری ──
+// خالی = بدون سقف؛ صفر = فقط نقدی. مرورگر و سرور از همین توابع استفاده می‌کنند.
+function sanitizeCreditLimit(raw) {
+  return typeof raw === 'number' && Number.isSafeInteger(raw) && raw >= 0 ? raw : undefined;
+}
+
+function parseCreditLimitInput(raw) {
+  const text = _fpNormalizeDigits(raw).replace(/[,،٬\s]/g, '');
+  if (!text) return { ok: true, value: undefined };
+  const value = /^\d+$/.test(text) ? sanitizeCreditLimit(Number(text)) : undefined;
+  return value === undefined ? { ok: false } : { ok: true, value };
+}
+
+// چک وصول‌نشده در برنامه با مبلغ صفر ثبت می‌شود، پس مانده بدهی خودش آن را دارد؛ جمع دوباره‌اش بدهی را دو برابر نشان می‌داد.
+// اگر ردیفی قدیمی مبلغ چک وصول‌نشده را «دریافت‌شده» حساب کرده باشد، اینجا دریافت حساب نمی‌شود.
+function customerCreditPosition({ wallet = 0, packages = [], payments = [], isMain = () => true, isChargeable = () => true } = {}) {
+  let due = 0, later = 0, paid = 0, cheques = 0;
+  for (const row of packages) {
+    if (!row || !isMain(row.currency)) continue;
+    const amount = (Number(row.total_amount) || 0) + (Number(row.initial_cost) || 0);
+    due += amount;
+    if (!isChargeable(row)) later += amount;
+  }
+  for (const row of payments) {
+    if (!row || !isMain(row.currency)) continue;
+    if (!row.cheque || Number(row.cheque.status) === 1) paid += Number(row.amount) || 0;
+    else if ((Number(row.cheque.status) || 0) === 0) cheques += Number(row.cheque.amount) || Number(row.amount) || 0;
+  }
+  const net = due - paid - (Number(wallet) || 0);
+  const used = Math.max(0, net);
+  const pendingCheques = Math.min(Math.max(0, cheques), used);
+  const notDueYet = Math.min(Math.max(0, later), used - pendingCheques);
+  return { net, used, pendingCheques, notDueYet, openDebt: used - pendingCheques - notDueYet };
+}
+
+// action: ok، warn (فقط هشدار)، block (پرسنل)، override (مدیر باید با دلیل تأیید کند).
+// فروشی که چیزی به بدهی اضافه نمی‌کند (نقدی) هیچ‌وقت متوقف نمی‌شود، حتی اگر مشتری از قبل از سقف رد شده باشد.
+function evaluateCreditLimit({ limit, position, newUnpaid = 0, mode, isStaff = false } = {}) {
+  const cap = sanitizeCreditLimit(limit);
+  if (cap === undefined || !position) return null;
+  const added = Number(newUnpaid) || 0;
+  const after = Math.max(0, position.net + added);
+  const over = Math.max(0, after - cap);
+  const exceeded = added > 0 && over > 0;
+  const action = !exceeded ? 'ok' : mode !== 'block' ? 'warn' : isStaff ? 'block' : 'override';
+  return { ...position, limit: cap, newUnpaid: Math.max(0, added), after, over, exceeded, action, remaining: Math.max(0, cap - after) };
+}
+
+// اگر history سقف و وضعیت اعتبار داشته باشد، پیشنهاد هم آن را در نظر می‌گیرد؛ بدون سقف چیزی عوض نمی‌شود.
 function evaluateCustomerCreditTerms(history) {
+  const terms = _creditTermsFromHistory(history);
+  const credit = history && typeof history === 'object'
+    ? evaluateCreditLimit({ limit: history.creditLimit, position: history.creditPosition }) : null;
+  if (!credit) return terms;
+  if (!(credit.over > 0)) return { ...terms, credit };
+  const reasons = [{ kind: 'limit', limit: credit.limit, used: credit.used, over: credit.over }, ...terms.reasons.filter(row => row.kind !== 'clean')];
+  return { ...terms, level: 'strict', maxDays: 0, minUpfrontPct: 50, hasHistory: true, reasons, credit };
+}
+
+function _creditTermsFromHistory(history) {
   if (!history || typeof history !== 'object') {
     return {
       level: 'none',
@@ -1665,8 +1727,72 @@ function buildWeeklyFinanceSummary({
   };
 }
 
+/* قفل دوره مالی: برنامه پیش از ذخیره و سرور هنگام پذیرش، از همین قاعده استفاده می‌کنند تا یک سند جایی آزاد و جایی قفل نباشد. */
+const FINANCE_LOCK_DATE_FIELD = { payments: 'date_jalali', expenses: 'date_jalali', packages: 'start_date', purchases: 'date_jalali',
+  account_transfers: 'date_jalali', sale_returns: 'date_jalali', staff_payments: 'date_jalali', invoices: 'date_jalali' };
+// فقط فیلدهایی که عدد یا معنای دوره را عوض می‌کنند. وصل شدن دریافت به فاکتور، سررسید و وضعیت یادآوری در دوره قفل هم آزاد است.
+const FINANCE_LOCK_FIELDS = {
+  payments: ['amount', 'currency', 'account_id', 'student_id', 'method', 'note'],
+  expenses: ['amount', 'currency', 'account_id', 'category', 'supplier_id', 'payment_method', 'description', 'note'],
+  packages: ['total_amount', 'initial_cost', 'quantity', 'currency', 'student_id', 'note'],
+  purchases: ['total_amount', 'currency', 'supplier_id', 'invoice_no', 'note'],
+  account_transfers: ['amount', 'from_account_id', 'to_account_id', 'note'],
+  sale_returns: ['amount', 'mode', 'quantity', 'cancelled_at'],
+  staff_payments: ['amount', 'staff_id', 'account_id', 'note'],
+  invoices: ['total_amount', 'currency', 'student_id', 'status'],
+};
+const _FINANCE_NUMBER_FIELDS = new Set(['amount', 'total_amount', 'initial_cost', 'quantity']);
+
+// «۱۴۰۵/۹/۱» و «2026-11-22» → عدد شمسی قابل مقایسه (14050901)؛ تاریخ ناخوانا صفر است.
+function financeDateKey(value) {
+  const match = /^(\d{4})\D+(\d{1,2})\D+(\d{1,2})/.exec(_fpNormalizeDigits(value));
+  if (!match) return 0;
+  let [year, month, day] = match.slice(1).map(Number);
+  if (!month || month > 12 || !day || day > 31) return 0;
+  if (year > 1700) {
+    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-u-ca-persian-nu-latn', { year: 'numeric', month: 'numeric', day: 'numeric', timeZone: 'UTC' })
+      .formatToParts(new Date(Date.UTC(year, month - 1, day))).map(part => [part.type, Number(part.value)]));
+    [year, month, day] = [parts.year, parts.month, parts.day];
+  }
+  return year * 10000 + month * 100 + day;
+}
+
+function financeFieldValue(row, field) {
+  const value = row?.[field];
+  if (_FINANCE_NUMBER_FIELDS.has(field)) return Number(value ?? (field === 'quantity' ? 1 : 0)) || 0;
+  return String(value ?? '');
+}
+
+function _financeLoanPaid(loan, lockKey) {
+  return JSON.stringify((loan?.payments || []).filter(row => { const key = financeDateKey(row?.date_jalali); return key && key <= lockKey; })
+    .map(row => [Number(row.installment_no) || 0, Number(row.amount) || 0, financeDateKey(row.date_jalali), String(row.account_id ?? '')])
+    .sort((a, b) => a[0] - b[0]));
+}
+
+// before خالی یعنی سند تازه، after خالی یعنی حذف.
+function financeEditLocked(collection, before, after, lockKey) {
+  if (!lockKey) return false;
+  if (collection === 'loans') return _financeLoanPaid(before, lockKey) !== _financeLoanPaid(after, lockKey);
+  const dateField = FINANCE_LOCK_DATE_FIELD[collection];
+  // پیش‌نویس و پیش‌فاکتور سند مالی نیستند.
+  const counts = row => !!row && !(collection === 'invoices' && !['final', 'void'].includes(row.status));
+  const inside = row => { if (!counts(row)) return false; const key = financeDateKey(row[dateField]); return key > 0 && key <= lockKey; };
+  const wasIn = inside(before), isIn = inside(after);
+  if (!dateField || (!wasIn && !isIn)) return false;
+  if (!before || !after) return true;
+  if (financeDateKey(before[dateField]) === financeDateKey(after[dateField]) &&
+      FINANCE_LOCK_FIELDS[collection].every(field => financeFieldValue(before, field) === financeFieldValue(after, field))) return false;
+  // چکی که هنوز وصول نشده در جمع‌های دوره نیست؛ وصولش با تاریخ دوره باز باید ممکن بماند.
+  const waiting = row => !!row.cheque && !Number(row.amount);
+  return (wasIn && !waiting(before)) || (isIn && !waiting(after));
+}
+
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
+    FINANCE_LOCK_DATE_FIELD,
+    financeDateKey,
+    financeFieldValue,
+    financeEditLocked,
     paymentAllocationParts,
     paymentInvoiceShare,
     invoiceReturnState,
@@ -1692,6 +1818,10 @@ if (typeof module !== 'undefined' && module.exports) {
     calculateProductMargin,
     calculateInvoiceProfit,
     evaluateCustomerCreditTerms,
+    sanitizeCreditLimit,
+    parseCreditLimitInput,
+    customerCreditPosition,
+    evaluateCreditLimit,
     analyzeSupplierProfile,
     findSlowMovingProducts,
     planBudgetPurchase,

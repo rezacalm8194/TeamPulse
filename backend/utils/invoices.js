@@ -1,11 +1,13 @@
 'use strict';
 
 const { paymentAllocationParts, paymentInvoiceShare, detachPaymentInvoice, invoiceReturnState, invoiceReturnAmount,
-  invoiceReturnTax, invoiceReturnedCredit, invoiceTaxAmount, normalizeInvoiceTaxRate, customerTaxIds } = require('../../app-allocations');
+  invoiceReturnTax, invoiceReturnedCredit, invoiceTaxAmount, normalizeInvoiceTaxRate, customerTaxIds,
+  sanitizeFinancePolicy, customerCreditPosition, evaluateCreditLimit } = require('../../app-allocations');
 const { randomUUID, createHash } = require('node:crypto');
 const { loadWorkspaceDocument, writeWorkspaceDocument } = require('./documentStore');
 const { upsertRows, deleteRows } = require('./businessStore');
 const { recordTeamInvoice, recordInvoiceReturn, undoInvoiceReturn } = require('./stockLedger');
+const { ensureFinanceAuditSchema, snapshotInvoiceDocs, finishInvoiceAction } = require('./financeAudit');
 
 function invalid(code, status = 400) {
   throw Object.assign(new Error(code), { status });
@@ -319,6 +321,23 @@ function invoiceBalance(data, invoice, main) {
   }
   const owed = Number(invoice.total_amount || 0) - settled - invoiceReturnedCredit(invoice);
   return { owed: Math.max(0, owed), uncovered: Math.max(0, owed - pending) };
+}
+
+// سقف اعتبار مشتری با آخرین داده سرور سنجیده می‌شود، نه با مانده‌ای که دستگاه می‌فرستد.
+// پرسنل در حالت سخت‌گیرانه رد می‌شود؛ صاحب حساب فقط با دلیل. خروجی، سند استثناست (یا null).
+function invoiceCreditOverride(data, customer, { currency, unpaid, input, isStaff, actorId, now }) {
+  const main = data.meta?.mainCurrency || 'تومان';
+  if (currency !== main) return null;
+  const mine = row => row && sameId(row.student_id, customer.id);
+  const state = evaluateCreditLimit({ limit: customer.credit_limit, newUnpaid: unpaid, isStaff,
+    mode: sanitizeFinancePolicy(data.meta?.finance_policy)?.credit_limit_mode,
+    position: customerCreditPosition({ wallet: customer.wallet, packages: (data.packages || []).filter(mine),
+      payments: (data.payments || []).filter(mine), isMain: value => (value || main) === main }) });
+  if (state?.action === 'block') throw Object.assign(new Error('invoice_credit_limit_exceeded'), { status: 403, credit: state });
+  if (state?.action !== 'override') return null;
+  const reason = typeof input?.reason === 'string' ? input.reason.replace(/\s+/g, ' ').trim().slice(0, 300) : '';
+  if (!reason) throw Object.assign(new Error('invoice_credit_override_required'), { status: 409, credit: state });
+  return { reason, by: actorId, at: now, limit: state.limit, after: state.after };
 }
 
 const RETURN_REFUND_METHODS = ['کارت‌به‌کارت', 'کارت‌خوان', 'نقدی'];
@@ -667,10 +686,12 @@ function resolveInvoiceProfileBranding(db, storageKey, profileId) {
   return { branding: snap, profile_id: 'default', profile_label: String(root.profile_label || '') };
 }
 
-function transactInvoice(db, storageKey, actorId, action, input, { recordStock = false, canRefund = true } = {}) {
+const MONEY_ACTIONS = new Set(['quote', 'final', 'void', 'return', 'cancel-return', 'set-due', 'delete']);
+
+function transactInvoice(db, storageKey, actorId, action, input, { recordStock = false, canRefund = true, isStaff = false } = {}) {
   ensureInvoiceSchema(db);
-  return db.transaction(() => {
-    const data = loadWorkspaceDocument(db, storageKey)?.data;
+  ensureFinanceAuditSchema(db);
+  const run = data => {
     if (data?.meta?.modules?.invoices === false) invalid('invoice_module_disabled', 403);
     if (action === 'branding') {
       const branding = invoiceBranding(db, storageKey);
@@ -865,6 +886,8 @@ function transactInvoice(db, storageKey, actorId, action, input, { recordStock =
     const cheque = payment && method === 'چک'
       ? sanitizeInvoiceCheque(input.cheque, payment, date_jalali, data.payments)
       : null;
+    const creditOverride = action === 'final' ? invoiceCreditOverride(data, customer, { currency, isStaff, actorId, now,
+      unpaid: totals.total_amount - (cheque && cheque.status !== 1 ? 0 : payment), input: input.credit_override }) : null;
 
     const { number } = db.prepare(`
       INSERT INTO workspace_invoice_counters (storage_key, kind, number) VALUES (?, ?, 1)
@@ -886,6 +909,7 @@ function transactInvoice(db, storageKey, actorId, action, input, { recordStock =
     };
     if (action === 'final') {
       invoice.finalized_at = now;
+      if (creditOverride) invoice.credit_override = creditOverride;
       if (source) invoice.source_quote_id = source.id;
       data.packages ||= [];
       let unallocated = cheque ? 0 : payment;
@@ -969,6 +993,14 @@ function transactInvoice(db, storageKey, actorId, action, input, { recordStock =
     if (recordStock) recordTeamInvoice(data, invoice);
     const { etag } = writeWorkspaceDocument(db, storageKey, data);
     return { invoice, ...(source ? { source_quote: source } : {}), etag, nextIds: data._nextId };
+  };
+  return db.transaction(() => {
+    const data = loadWorkspaceDocument(db, storageKey)?.data;
+    const before = MONEY_ACTIONS.has(action) ? snapshotInvoiceDocs(data) : null;
+    const result = run(data);
+    // اگر سند در دوره قفل باشد خطا می‌دهد و همه این تراکنش، حتی شماره فاکتور، برمی‌گردد.
+    if (before) finishInvoiceAction(db, storageKey, { id: actorId }, before, data);
+    return result;
   }).immediate();
 }
 

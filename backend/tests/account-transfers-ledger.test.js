@@ -62,6 +62,7 @@ test('saveAccountTransfer validates same-account & positive amount and saves val
   let form = { from: '1', to: '1', amount: '5000000', date: '1405/09/28', note: 'تسویه کارت‌خوان' };
   const db = { account_transfers: [] };
   const ctx = vm.createContext({
+    window: {}, // نگهبان قفل دوره مالی (window._financeLockStops) اینجا خاموش است
     _db: db,
     _expenseAmountValue: (v) => Number(String(v).replace(/[^\d]/g, '')) || 0,
     _jalaliKey: (d) => /^\d{4}\/\d{2}\/\d{2}$/.test(d) ? Number(d.replace(/\//g, '')) : 0,
