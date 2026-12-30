@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpff6577f6d2';
+const TP_ASSET_V = 'tpc0aae24fd5';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp3eca0ae1f8','app-allocations.js':'tp8878cdd76b','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp5d3328f11f','app-finance.js':'tp72a38c17db','app-guide.js':'tp46f15efb70','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp013e13a216','app-suppliers.js':'tp232d11b74b','app-todos.js':'tp3f2542ea1f','app.css':'tpc8212ff226','i18n-en.js':'tp10e7c31ffe','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp3eca0ae1f8','app-allocations.js':'tp8878cdd76b','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp5d3328f11f','app-finance.js':'tp72a38c17db','app-guide.js':'tp0c369a6740','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp5d85af0959','app-suppliers.js':'tp232d11b74b','app-todos.js':'tp3f2542ea1f','app.css':'tp23bc70180a','i18n-en.js':'tp10e7c31ffe','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -7099,6 +7099,16 @@ window.api = {
         if(pin!==(s.pinned_note||'')){s.pinned_note=pin;s.pinned_note_updated_at=noteAt;s.updated_at=noteAt;}
         // A pin-only patch must never enter the full form/package replacement path.
         if(Object.keys(p).every(k=>['id','pinned_note'].includes(k))){_stampStudentEdit(s,before);_queueStudentRow(s);_save(true,{urgent:true});return _P({ok:true});}
+      }
+      if(p.pausePatch===true){
+        if(p.paused_from!==undefined)s.paused_from=String(p.paused_from||'').trim();
+        if(p.pause_reason!==undefined)s.pause_reason=String(p.pause_reason||'').trim().slice(0,160);
+        if(Array.isArray(p.pause_history))s.pause_history=p.pause_history.slice(-20);
+        s.updated_at=noteAt;
+        _stampStudentEdit(s,before);
+        _queueStudentRow(s);
+        _save(true,{urgent:true});
+        return _P({ok:true});
       }
       if(p.note!==undefined&&p.note!==(s.note||''))s.note_updated_at=noteAt;
       const description=p.description??p.address??p.main_need??s.description??s.address??s.main_need??'';
@@ -16233,7 +16243,7 @@ function filterAccountStudents(students, search) {
     if (stuLevelFilter) filtered = filtered.filter(s => window._customerLevelData.levels.get(String(s.id)) === stuLevelFilter);
     if (stuQuietDays) {
       const quiet = _customerQuietDaysIndex();
-      filtered = filtered.filter(s => _isClientStudent(s) && (quiet.get(String(s.id)) ?? Infinity) >= stuQuietDays);
+      filtered = filtered.filter(s => _isClientStudent(s) && !_studentIsPaused(s) && (quiet.get(String(s.id)) ?? Infinity) >= stuQuietDays);
     }
   }
   if (stuChip === 'debt') filtered = filtered.filter(_customerOwes);
@@ -17522,6 +17532,167 @@ function studentPinnedNoteHtml(s) {
   </section>`;
   return `<section class="detail-section student-pinned-note" aria-label="یادداشت پین‌شده"><strong>یادداشت پین‌شده</strong><p>${escapeHtml(s.pinned_note)}</p><div><button type="button" class="btn btn-ghost btn-sm" onclick="openStudentPinnedNote(${id})">ویرایش</button><button type="button" class="btn btn-ghost btn-sm" onclick="saveStudentPinnedNote(${id},true)">برداشتن پین</button></div></section>`;
 }
+
+// ── توقف موقت دوره / جلسات و از سرگیری با جابه‌جایی خودکار تمدید ──
+function _studentIsPaused(s) {
+  return !!String(s?.paused_from || '').trim();
+}
+function _studentPauseDays(fromJalali, toJalali = _todayJalaliStr()) {
+  const a = _jalaliDayNum(fromJalali);
+  const b = _jalaliDayNum(toJalali);
+  if (a === null || b === null) return 0;
+  return Math.max(0, b - a);
+}
+function _shiftJalaliByDays(jalaliStr, deltaDays) {
+  const parsed = parseJalali(jalaliStr);
+  const days = Math.round(Number(deltaDays) || 0);
+  if (!parsed || !days) return String(jalaliStr || '');
+  const [gy, gm, gd] = jalaliToGregorian(parsed[0], parsed[1], parsed[2]);
+  const d = new Date(Date.UTC(gy, gm - 1, gd + days));
+  const [jy, jm, jd] = gregorianToJalali(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
+  return _formatJalali(jy, jm, jd);
+}
+function _studentOpenRenewalReminders(studentId) {
+  return (_db.reminders || []).filter(r =>
+    r && !r.done && !r.deleted_at && !r.invoice_id &&
+    String(r.student_id) === String(studentId) &&
+    (r.source === 'auto_repeat' || Number(r.repeat_months) > 0 || /تجدید|تمدید/.test(String(r.title || '')))
+  );
+}
+function studentPauseBannerHtml(s) {
+  if (!_studentIsPaused(s)) return '';
+  const id = Number(s.id);
+  const days = _studentPauseDays(s.paused_from);
+  const fromDisp = DateService.disp(s.paused_from) || fa(s.paused_from);
+  const reason = String(s.pause_reason || '').trim();
+  return `<section class="detail-section stu-pause-banner" aria-label="توقف موقت دوره">
+    <div class="stu-pause-info">
+      <strong>⏸ توقف موقت از ${escapeHtml(fromDisp)} (${fa(days)} روز)</strong>
+      ${reason ? `<small>دلیل: ${escapeHtml(reason)}</small>` : ''}
+    </div>
+    <button type="button" class="btn btn-primary btn-sm" onclick="openStudentResumeModal(${id})">▶ از سرگیری دوره</button>
+  </section>`;
+}
+function openStudentPauseModal(id) {
+  const s = (_db.students || []).find(x => Number(x.id) === Number(id));
+  if (!s) return;
+  const today = _todayJalaliStr();
+  openModal(`⏸ توقف موقت — ${escapeHtml(`${s.name || ''} ${s.lname || ''}`.trim())}`, `
+    <div class="form-grid">
+      <div class="form-group full">
+        ${calendarDateFieldHtml('stu-pause-from', s.paused_from || today, 'تاریخ شروع توقف')}
+      </div>
+      <div class="form-group full">
+        <label class="form-label" for="stu-pause-reason">دلیل توقف (اختیاری)</label>
+        <div class="stu-pause-chips">
+          ${['عدم تسویه', 'سفر', 'مشغله شخصی'].map(txt => `<button type="button" class="btn btn-ghost btn-sm" onclick="_setStudentPauseReason('${txt}')">${txt}</button>`).join('')}
+        </div>
+        <input class="form-input" id="stu-pause-reason" maxlength="160" value="${escapeAttr(s.pause_reason || '')}" placeholder="مثلاً: عدم تسویه یا سفر">
+      </div>
+    </div>
+    <p class="tp-field-hint">در مدت توقف موقت، این پرونده در هشدارهای «بی‌جلسه ماه» و «کم‌فعالیت» نشان داده نمی‌شود و هنگام از سرگیری می‌توانید سررسید تمدید را خودکار جلو ببرید.</p>
+  `, [
+    { label: 'ثبت توقف موقت', cls: 'btn-primary', action: `saveStudentPause(${Number(id)})` },
+    { label: 'انصراف', cls: 'btn-ghost', action: `openStudentDetail(${Number(id)})` },
+  ]);
+  initDatePickers();
+}
+function _setStudentPauseReason(text) {
+  const el = document.getElementById('stu-pause-reason');
+  if (el) el.value = text;
+}
+async function saveStudentPause(id) {
+  const from = readCalendarDateField('stu-pause-from') || _todayJalaliStr();
+  if (!parseJalali(from)) { showToast('تاریخ شروع توقف معتبر نیست', 'error'); return; }
+  const reason = String(document.getElementById('stu-pause-reason')?.value || '').trim().slice(0, 160);
+  const res = await window.api.students.update({ id: Number(id), pausePatch: true, paused_from: from, pause_reason: reason });
+  if (!res?.ok) { showToast('ذخیره توقف موقت انجام نشد', 'error'); return; }
+  allStudents = await window.api.students.getAll();
+  showToast('توقف موقت ثبت شد ⏸', 'success');
+  closeModal();
+  if (currentPage === 'sessions' && typeof renderSessions === 'function') renderSessions();
+  else if (currentPage === 'students' && typeof renderStudents === 'function') renderStudents();
+  else openStudentDetail(Number(id));
+}
+function _renderStudentResumePreview(id) {
+  const s = (_db.students || []).find(x => Number(x.id) === Number(id));
+  const box = document.getElementById('stu-resume-preview');
+  const daysEl = document.getElementById('stu-resume-days-label');
+  if (!s || !box) return;
+  const to = readCalendarDateField('stu-resume-to') || _todayJalaliStr();
+  const days = _studentPauseDays(s.paused_from, to);
+  if (daysEl) daysEl.textContent = `${fa(days)} روز توقف (از ${DateService.disp(s.paused_from) || fa(s.paused_from)} تا ${DateService.disp(to) || fa(to)})`;
+  const renewals = _studentOpenRenewalReminders(id);
+  if (!renewals.length || days <= 0) {
+    box.innerHTML = renewals.length ? '' : '<p class="tp-field-hint">یادآوری تمدید بازی برای جابه‌جایی وجود ندارد.</p>';
+    return;
+  }
+  const lines = renewals.map(r => {
+    const nextDate = _shiftJalaliByDays(r.due_date_jalali, days);
+    return `<li><b>${escapeHtml(r.title || 'تمدید پکیج')}</b>: ${escapeHtml(DateService.disp(r.due_date_jalali) || fa(r.due_date_jalali))} ← <b>${escapeHtml(DateService.disp(nextDate) || fa(nextDate))}</b></li>`;
+  }).join('');
+  box.innerHTML = `<label class="stu-resume-check">
+      <input type="checkbox" id="stu-resume-shift" checked>
+      <span>سررسید تمدید پکیج هم به اندازه <b>${fa(days)} روز</b> جلو برود</span>
+    </label>
+    <ul class="stu-resume-list">${lines}</ul>`;
+}
+function openStudentResumeModal(id) {
+  const s = (_db.students || []).find(x => Number(x.id) === Number(id));
+  if (!s || !_studentIsPaused(s)) return;
+  const today = _todayJalaliStr();
+  openModal(`▶ از سرگیری دوره — ${escapeHtml(`${s.name || ''} ${s.lname || ''}`.trim())}`, `
+    <div class="form-grid">
+      <div class="form-group full">
+        <div id="stu-resume-days-label" class="stu-resume-summary"></div>
+      </div>
+      <div class="form-group full">
+        ${calendarDateFieldHtml('stu-resume-to', today, 'تاریخ از سرگیری')}
+      </div>
+      <div class="form-group full" id="stu-resume-preview"></div>
+    </div>
+  `, [
+    { label: 'تأیید و از سرگیری', cls: 'btn-primary', action: `saveStudentResume(${Number(id)})` },
+    { label: 'انصراف', cls: 'btn-ghost', action: `openStudentDetail(${Number(id)})` },
+  ]);
+  initDatePickers();
+  const dateInp = document.getElementById('stu-resume-to');
+  if (dateInp) {
+    ['input', 'change'].forEach(ev => dateInp.addEventListener(ev, () => _renderStudentResumePreview(id)));
+  }
+  _renderStudentResumePreview(id);
+}
+async function saveStudentResume(id) {
+  const s = (_db.students || []).find(x => Number(x.id) === Number(id));
+  if (!s || !_studentIsPaused(s)) return;
+  const from = s.paused_from;
+  const reason = s.pause_reason || '';
+  const to = readCalendarDateField('stu-resume-to') || _todayJalaliStr();
+  if (!parseJalali(to)) { showToast('تاریخ از سرگیری معتبر نیست', 'error'); return; }
+  const days = _studentPauseDays(from, to);
+  const shouldShift = !!document.getElementById('stu-resume-shift')?.checked && days > 0;
+  let shifted = 0;
+  if (shouldShift) {
+    const renewals = _studentOpenRenewalReminders(id);
+    for (const r of renewals) {
+      if (!r.due_date_jalali) continue;
+      r.due_date_jalali = _shiftJalaliByDays(r.due_date_jalali, days);
+      r.updated_at = new Date().toISOString();
+      if (typeof _enqueueDurableBusinessDelta === 'function') _enqueueDurableBusinessDelta('reminders', r, 'upsert');
+      shifted++;
+    }
+  }
+  const history = Array.isArray(s.pause_history) ? [...s.pause_history] : [];
+  history.push({ from, to, days, reason, shifted_reminders: shifted });
+  const res = await window.api.students.update({ id: Number(id), pausePatch: true, paused_from: '', pause_reason: '', pause_history: history });
+  if (!res?.ok) { showToast('ثبت از سرگیری انجام نشد', 'error'); return; }
+  allStudents = await window.api.students.getAll();
+  showToast(shifted ? `دوره از سر گرفته شد و ${fa(shifted)} سررسید تمدید ${fa(days)} روز جلو رفت ✓` : 'دوره از سر گرفته شد ✓', 'success');
+  closeModal();
+  if (currentPage === 'sessions' && typeof renderSessions === 'function') renderSessions();
+  else if (currentPage === 'students' && typeof renderStudents === 'function') renderStudents();
+  else openStudentDetail(Number(id));
+}
 function openStudentPinnedNote(id) {
   const s=_db.students.find(s=>s.id===id);
   if(!s)return;
@@ -17665,6 +17836,7 @@ async function openStudentDetail(id) {
       <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();${fam ? `openFamilySummaryStatement(${fam.id})` : `openQuickNewFamilyProject(0,${Number(id)})`}">📂 ${fam ? `پروژه‌ها (${fa(fam.members.length)})` : '+ پروژه'}</button>
     </div>
     <div id="student-glance"></div>
+    ${studentPauseBannerHtml(s)}
     ${studentPinnedNoteHtml(s)}
     ${customerFollowupSection(s)}
     <div class="detail-section stu-detail-info">
@@ -17714,6 +17886,7 @@ async function openStudentDetail(id) {
     actionsSuffixHtml: `<details class="stu-detail-more">
       <summary class="btn btn-ghost">⋯ بیشتر</summary>
       <div class="stu-detail-more-panel">
+        <button type="button" class="row-menu-item" onclick="closeModal();${_studentIsPaused(s) ? `openStudentResumeModal(${id})` : `openStudentPauseModal(${id})`}">${_studentIsPaused(s) ? '▶ از سرگیری دوره' : '⏸ توقف موقت دوره'}</button>
         <button type="button" class="row-menu-item" onclick="closeModal();openAddReminder(${id})">⏰ یادآوری پرداخت</button>
         <button type="button" class="row-menu-item" onclick="${statementAction}">📑 صورتحساب</button>
         ${Number(s.balance) > 0 ? `<button type="button" class="row-menu-item" onclick="closeModal();openBalePaymentRequest({student_id:${id},amount:${Math.round(Number(s.balance)||0)},title:'تسویه مانده'})">بله‌پی</button>` : ''}

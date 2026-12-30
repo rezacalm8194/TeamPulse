@@ -38,7 +38,11 @@ function sessionGroupMatchesBoardFilter(g,filter,todayParts,todayIdx){
   const fus=(g.sessions||[]).flatMap(s=>s.followups||[]);
   if(filter==='open')return fus.some(f=>!f.done);
   if(filter==='overdue')return fus.some(f=>_sessionFollowupOverdue(f));
-  if(filter==='no_month')return !(g.sessions||[]).some(s=>{const[y,m]=_jalaliParse(s.date_jalali||'');return y===ty&&m===tm;});
+  if(filter==='no_month'){
+    const stu=(_db.students||[]).find(x=>Number(x.id)===Number(g.student_id));
+    if(typeof _studentIsPaused==='function'&&_studentIsPaused(stu))return false;
+    return !(g.sessions||[]).some(s=>{const[y,m]=_jalaliParse(s.date_jalali||'');return y===ty&&m===tm;});
+  }
   if(filter==='key')return (g.sessions||[]).some(s=>s.importance==='key'||s.flagged);
   return true;
 }
@@ -795,11 +799,13 @@ async function renderSessions(search = '') {
   groupsSorted.forEach(g => {
     const openFU = followupCounts[g.student_id] || 0;
     const odFU = overdueCounts[g.student_id] || 0;
+    const _stuRow = (_db.students || []).find(x => Number(x.id) === Number(g.student_id));
+    const _isPaused = typeof _studentIsPaused === 'function' && _studentIsPaused(_stuRow);
     const _nameArg = escapeAttr((g.name) + ' ' + (g.lname));
     const _todayEntry = todayIdx.get(Number(g.student_id));
     const _floated = _sessEntryActive(_todayEntry);
     html += `
-    <div class="session-column${_floated ? ' has-today-todo' : ''}" data-student-id="${g.student_id}"${_floated ? ' data-floated="1"' : ''}>
+    <div class="session-column${_floated ? ' has-today-todo' : ''}${_isPaused ? ' is-paused' : ''}" data-student-id="${g.student_id}"${_floated ? ' data-floated="1"' : ''}>
       <div class="session-column-header">
         <div class="scn-title-row">
           <span class="scn-drag" title="${_floated ? 'امروز با این مشتری کار داری؛ برای همین اول بُرد آمده' : 'برای تغییر ترتیب، بکش و رها کن'}" aria-hidden="true">⠿</span>
@@ -815,11 +821,13 @@ async function renderSessions(search = '') {
               ${_sessFinCanSee() ? `<button type="button" onclick="_sessFinMenu(event,${g.student_id})">💰 مالی<small data-menu-hint="fin"></small></button>` : ''}
               <button type="button" onclick="openCustomerNotes(${g.student_id}, ${_nameArg})">📌 نکته‌های مهم<small data-menu-hint="notes"></small></button>
               <button type="button" onclick="openCustomerReviewMenu(${g.student_id}, ${_nameArg})">📊 مرور و ارزیابی</button>
+              <button type="button" onclick="${_isPaused ? `openStudentResumeModal(${g.student_id})` : `openStudentPauseModal(${g.student_id})`}">${_isPaused ? '▶ از سرگیری دوره' : '⏸ توقف موقت دوره'}</button>
               <button type="button" class="scn-menu-danger" onclick="archiveStudent(${g.student_id}, ${_nameArg})">📦 بایگانی این ${_entityWord()}</button>
             </div>
           </details>
         </div>
         <div class="scn-meta-row">
+          ${_isPaused ? `<button type="button" class="stu-pause-badge" onclick="openStudentResumeModal(${g.student_id})" title="${escapeAttr(_stuRow?.pause_reason || 'متوقف‌شده — برای از سرگیری کلیک کن')}">⏸ متوقف از ${escapeHtml(DateService.disp(_stuRow.paused_from) || fa(_stuRow.paused_from))}</button>` : ''}
           <span class="scn-fin-slot" data-student-id="${g.student_id}">${_sessFinChipInner(g.student_id)}</span>
           ${openFU > 0 ? `<button type="button" class="session-fu-badge${odFU>0?' is-overdue':''}" title="${fa(openFU)} اقدام باز${odFU>0 ? ' — '+fa(odFU)+' موعدگذشته' : ''} — مشاهده" onclick="openStudentFollowups(${g.student_id}, ${_nameArg})">${fa(openFU)} اقدام</button>` : ''}
         </div>
