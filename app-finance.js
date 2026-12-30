@@ -5656,7 +5656,7 @@ function _paymentHistoryMobileCardHtml(p, showAccountColumn) {
 }
 
 function familyAddButtonHtml() {
-  return !_isTeamGuest() ? '<button class="btn btn-primary tp-mobile-fab" onclick="openNewFamily()">+ گروه جدید</button>' : '';
+  return !_isTeamGuest() ? '<button class="btn btn-primary family-add-btn" onclick="openNewFamily()">+ گروه جدید</button>' : '';
 }
 
 function accountCustomerTopbarHtml(tab, search = '') {
@@ -5726,9 +5726,26 @@ async function renderPayments(search = '') {
   } else if (tab === 'purchases') {
     // Which sales are paid is only known with every receipt here.
     syncing = await _ensurePaymentsTabParts(tab, ['students', 'packages', ...(_saleFilters[window._saleFilter] ? ['payments'] : [])]);
+  } else if (tab === 'families') {
+    syncing = await _ensurePaymentsTabParts(tab, ['students', 'payments', 'families']);
+    await renderFamilies(true, search, { preloaded: true, syncing });
+    return;
   } else if (tab === 'reminders') {
-    await _ensureCompleteBusinessParts(['students', 'reminders', 'payments', 'packages']);
-    _reconcileOverdueRemindersForSettledCustomers();
+    syncing = await _ensurePaymentsTabParts(tab, [
+      'students', 'reminders', 'payments', 'packages',
+      ...(_moduleEnabled('invoices') && _teamPerm('payments') ? ['invoices'] : []),
+    ]);
+    await renderReminders(search, true, accountCustomerTabsHtml(tab, search), { preloaded: true, syncing });
+    if (search || reminderSearchFocused) {
+      requestAnimationFrame(() => {
+        if (currentPage !== 'payments' || _paymentsTab !== tab) return;
+        const sp = document.querySelector('#content .income-inline-search input') ||
+                   document.querySelector('#topbar-actions .table-search input, #tp-page-search input') ||
+                   document.querySelector('.table-search input');
+        if (sp) { sp.focus(); try { sp.setSelectionRange(search.length, search.length); } catch(e){} }
+      });
+    }
+    return;
   }
 
   allStudents = await window.api.students.getAll();
@@ -5739,11 +5756,6 @@ async function renderPayments(search = '') {
     updateReminderBadges(_pendingPaymentReminderCount(remindersForBadge));
   } catch(e) {}
   const q = search.trim().toLowerCase();
-
-  if (tab === 'families') {
-    await renderFamilies(true, search);
-    return;
-  }
 
   if (tab === 'purchases' && _currentSalesView() === 'invoices') {
     setContent(accountCustomerTabsHtml(tab, search) + invoiceListHtml(search, await window.api.packages.getAll()) + _paymentsSyncingHtml(syncing));
@@ -6056,7 +6068,8 @@ function familyGroupsSectionHtml(families, search = '', { showWalletColumn = tru
 
 
 async function renderFamilies(embedded = currentPage === 'payments', search = '') {
-  await _ensureCompleteBusinessParts(['students', 'payments', 'families']);
+  const opts = arguments[2] || {};
+  if (!opts.preloaded) await _ensureCompleteBusinessParts(['students', 'payments', 'families']);
   const familyPaging = _businessPagingState('families');
   if (!embedded) updateTopbarActions('');
   else updateTopbarActions(accountCustomerTopbarHtml('families', search));
@@ -6085,7 +6098,7 @@ async function renderFamilies(embedded = currentPage === 'payments', search = ''
     ...(familySlice ? { slice: familySlice, moreButtonHtml: _paymentsMoreButtonHtml('families', familySlice.remaining) } : {}),
   })}
   ${familyGroupsSectionHtml(FAMILIES, search, { showWalletColumn, accountBalanceView: true })}`;
-  setContent(html + (familyPaging.done ? '' :
+  setContent(html + _paymentsSyncingHtml(opts.syncing) + (familyPaging.done ? '' :
     '<button class="todo-show-more" onclick="_loadMoreBusiness(\'families\')">دریافت گروه‌های بیشتر</button>'));
 }
 
@@ -6562,6 +6575,7 @@ async function setFinancialReminderFilter(filter) {
 }
 
 async function renderReminders(search = '', embedded = false, contentPrefix = '') {
+  const opts = arguments[3] || {};
   // See renderFamilies: when embedded, renderPayments owns the counter key.
   if (!embedded) _syncPaymentsListShown('reminders', search);
   if (!embedded) {
@@ -6579,12 +6593,20 @@ async function renderReminders(search = '', embedded = false, contentPrefix = ''
       </div>
     `);
   }
-  await _ensureCompleteBusinessParts(['students', 'reminders', 'payments', 'packages']);
-  if (_moduleEnabled('invoices') && _teamPerm('payments')) await _ensureCompleteBusinessParts(['invoices']);
+  if (!opts.preloaded) {
+    await _ensureCompleteBusinessParts(['students', 'reminders', 'payments', 'packages']);
+    if (_moduleEnabled('invoices') && _teamPerm('payments')) await _ensureCompleteBusinessParts(['invoices']);
+  }
   _reconcileOverdueRemindersForSettledCustomers();
-  try{_runAutomationScans();}catch(e){}
+  if (!window._tpDeferredAutoScanTimer) {
+    window._tpDeferredAutoScanTimer = setTimeout(() => {
+      window._tpDeferredAutoScanTimer = 0;
+      try { _runAutomationScans(); } catch (e) {}
+    }, 120);
+  }
   const reminderPaging = _businessPagingState('reminders');
   allStudents = await window.api.students.getAll();
+  const studentById = new Map(allStudents.map(s => [String(s.id), s]));
   const reminders = (await window.api.reminders.getAll()).filter(r => _isPaymentReminder(r) && (r.done || !_reminderPausedByArchive(r)));
   const today = jalaliKey(formatJalali(...todayJalali()));
 
@@ -6596,7 +6618,7 @@ async function renderReminders(search = '', embedded = false, contentPrefix = ''
     : reminders).filter(r => {
       if (r.done) return true;
       if (Number(r.repeat_months || 0) > 0) return true;
-      const student = allStudents.find(s => String(s.id) === String(r.student_id));
+      const student = studentById.get(String(r.student_id));
       if (!student) return true;
       const due = jalaliKey(r.due_date_jalali);
       return !(Number(student.balance || 0) <= 0 && due && due <= today);
@@ -6651,7 +6673,7 @@ async function renderReminders(search = '', embedded = false, contentPrefix = ''
     const paid = amount > 0 && remaining === 0;
     const when = r.done || paid ? { label: t('پرداخت شد', 'Paid'), state: 'settled' } : _reminderWhen(jalaliKey(r.due_date_jalali) ? _daysUntil(r.due_date_jalali) : NaN);
     const isRenewal = !r.invoice_id && (r.source === 'auto_repeat' || /تجدید|تمدید/.test(String(r.title || '')));
-    const stuSummary = isRenewal && !r.done ? ((allStudents || []).find(x => Number(x.id) === Number(r.student_id)) || (typeof _resolveStudentFinanceSummary === 'function' ? _resolveStudentFinanceSummary(r.student_id) : null)) : null;
+    const stuSummary = isRenewal && !r.done ? (studentById.get(String(r.student_id)) || (typeof _resolveStudentFinanceSummary === 'function' ? _resolveStudentFinanceSummary(r.student_id) : null)) : null;
     const stuDebt = stuSummary && Number(stuSummary.balance) > 0 ? Number(stuSummary.balance) : 0;
     const notes = r.done ? [] : [
       isRenewal ? t('مبلغ تمدید دوره جدید', 'New cycle renewal') : '',
@@ -6685,7 +6707,7 @@ async function renderReminders(search = '', embedded = false, contentPrefix = ''
   });
 
   html += `</tbody></table>${_paymentsMoreButtonHtml('reminders', reminderSlice.remaining)}</div>`;
-  setContent(html + ((reminderSlice.remaining > 0 || reminderPaging.done) ? '' :
+  setContent(html + _paymentsSyncingHtml(opts.syncing) + ((reminderSlice.remaining > 0 || reminderPaging.done) ? '' :
     '<button class="todo-show-more" onclick="_loadMoreBusiness(\'reminders\')">دریافت یادآوری‌های بیشتر</button>'));
 }
 

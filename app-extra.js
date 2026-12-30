@@ -4500,9 +4500,9 @@ function _expensesMainTabsHtml(debtCount = 0, actions = '') {
   const badge = debtCount > 0 ? ` (${fa(debtCount)})` : '';
   return `<div class="payments-toolbar account-tabs-toolbar tp-page-head-bar">
     <div class="payments-segmented" role="tablist" aria-label="هزینه و بدهی">
-      <button type="button" class="${active === 'expenses' ? 'active' : ''}" role="tab" aria-selected="${active === 'expenses'}" onclick="_setExpensesMainTab('expenses')">🧾 هزینه‌ها</button>
-      ${canDebts ? `<button type="button" class="${active === 'debts' ? 'active' : ''}" role="tab" aria-selected="${active === 'debts'}" onclick="_setExpensesMainTab('debts')">🏭 بدهی به تأمین‌کنندگان${badge}</button>` : ''}
-      ${canLoans ? `<button type="button" role="tab" class="${active === 'loans' ? 'active' : ''}" aria-selected="${active === 'loans'}" onclick="_setExpensesMainTab('loans')">🏦 وام‌ها و اقساط${count ? ' ('+fa(count)+')' : ''}</button>` : ''}
+      <button type="button" class="${active === 'expenses' ? 'active' : ''}" role="tab" aria-selected="${active === 'expenses'}" onclick="_setExpensesMainTab('expenses')"><span class="exp-tab-ic" aria-hidden="true">🧾 </span>هزینه‌ها</button>
+      ${canDebts ? `<button type="button" class="${active === 'debts' ? 'active' : ''}" role="tab" aria-selected="${active === 'debts'}" onclick="_setExpensesMainTab('debts')"><span class="exp-tab-ic" aria-hidden="true">🏭 </span>بدهی به تأمین‌کنندگان${badge}</button>` : ''}
+      ${canLoans ? `<button type="button" role="tab" class="${active === 'loans' ? 'active' : ''}" aria-selected="${active === 'loans'}" onclick="_setExpensesMainTab('loans')"><span class="exp-tab-ic" aria-hidden="true">🏦 </span>وام‌ها و اقساط${count ? ' ('+fa(count)+')' : ''}</button>` : ''}
     </div>
     ${actions}
   </div>`;
@@ -4615,7 +4615,7 @@ async function _renderSupplierDebtsTab() {
         <button type="button" class="chip ${_supplierDebtsFilter === 'debt' ? 'active' : ''}" onclick="_setSupplierDebtsFilter('debt')">بدهی ما (${fa(debtCount)})</button>
         <button type="button" class="chip ${_supplierDebtsFilter === 'all' ? 'active' : ''}" onclick="_setSupplierDebtsFilter('all')">همه تأمین‌کنندگان (${fa(allSuppliers.length)})</button>
       </div>
-      <div class="table-search exp-search-wrap" style="flex:1;min-inline-size:180px">
+      <div class="table-search exp-search-wrap tp-list-search-source" style="flex:1;min-inline-size:180px">
         <input class="form-input" type="search" placeholder="جست‌وجوی نام یا دستهٔ تأمین‌کننده..." value="${escapeHtml(_supplierDebtsQuery)}" oninput="_setSupplierDebtsQuery(this.value)">
       </div>
     </div>
@@ -4752,7 +4752,7 @@ async function renderExpenses() {
       <button type="button" class="btn btn-sm ${f.hidePayroll ? 'btn-primary' : 'btn-ghost'} exp-payroll-toggle" onclick="toggleExpensesHidePayroll()">${f.hidePayroll ? '✓ حقوق خودکار مخفی است' : 'مخفی‌کردن حقوق خودکار'}</button>
     </div>
     <div class="exp-filter-grid">
-      <div class="table-search exp-search-wrap">
+      <div class="table-search exp-search-wrap tp-list-search-source">
         <input class="form-input" id="exp-search" type="search" value="${escapeHtml(f.query)}" placeholder="${_expIsPhone() ? 'جست‌وجو در هزینه‌ها…' : 'جست‌وجو در شرح، دسته، نام پرسنل یا حساب...'}" aria-label="جست‌وجو در شرح، دسته، نام پرسنل یا حساب" oninput="updateExpensesFilterField('query', this.value)">
       </div>
       <button type="button" class="btn btn-ghost btn-sm sales-mobile-filter-btn${foldedFilterCount ? ' is-active' : ''}" onclick="_toggleExpMobileFilters(this)" aria-expanded="${filtersOpen ? 'true' : 'false'}">🎛 فیلترها${foldedFilterCount ? ` (${fa(foldedFilterCount)})` : ''}</button>

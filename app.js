@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp8930c1de03';
+const TP_ASSET_V = 'tp07ae435de1';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp3eca0ae1f8','app-allocations.js':'tpdb88645b6b','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp5d3328f11f','app-finance.js':'tp6e926bccaf','app-guide.js':'tp4994416deb','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp041b4ff92a','app-suppliers.js':'tpf5ab522dee','app-todos.js':'tp3f2542ea1f','app.css':'tpa0bb0fcc2d','i18n-en.js':'tp864aac3631','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp3eca0ae1f8','app-allocations.js':'tpdb88645b6b','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp465c17c0be','app-finance.js':'tpeed8453f2b','app-guide.js':'tp4994416deb','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tpba67ce0a46','app-suppliers.js':'tpf5ab522dee','app-todos.js':'tp3f2542ea1f','app.css':'tp34e3539f46','i18n-en.js':'tp864aac3631','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -16489,7 +16489,9 @@ function studentAccountChipBarHtml(students, filtered = students, accountBalance
         <div class="stu-filter-controls">
           ${sort}
           <button type="button" class="btn btn-ghost btn-sm stu-filter-toggle" aria-controls="stu-adv-filters" aria-expanded="${stuAdvancedFiltersOpen}" onclick="toggleStuAdvancedFilters(this)">🎛 فیلترها${advanced.length ? ` (${fa(advanced.length)})` : ''}</button>
-          ${accountBalanceView ? '' : `<button type="button" class="btn btn-ghost btn-sm stu-my-followups" onclick="openMyCustomerFollowups()">📌 پیگیری‌های من${openFollowups > 0 ? ` <span class="stu-followup-badge">${fa(openFollowups)}</span>` : ''}</button>`}
+          ${accountBalanceView
+            ? (!_isTeamGuest() ? '<button type="button" class="btn btn-ghost btn-sm family-add-mobile-btn" onclick="openNewFamily()">+ گروه جدید</button>' : '')
+            : `<button type="button" class="btn btn-ghost btn-sm stu-my-followups" onclick="openMyCustomerFollowups()">📌 پیگیری‌های من${openFollowups > 0 ? ` <span class="stu-followup-badge">${fa(openFollowups)}</span>` : ''}</button>`}
         </div>
       </div>
       <div id="stu-adv-filters" class="stu-adv-filters"${stuAdvancedFiltersOpen ? '' : ' hidden'}>
@@ -17876,15 +17878,38 @@ function _buildNameMemoryDeck(mode = 'today') {
   const latestSession = sid => (_db.sessions || [])
     .filter(x => x && !x.deleted_at && String(x.student_id) === String(sid))
     .sort((a, b) => (_jalaliKey(b.date_jalali || '') - _jalaliKey(a.date_jalali || '')) || ((Number(b.id) || 0) - (Number(a.id) || 0)))[0];
+  const pkgTypeMap = new Map((typeof _packageTypesList === 'function' ? _packageTypesList() : (_db.package_types || [])).map(pt => [String(pt.id), pt.label || '']));
+  const maskName = (txt, s) => {
+    let out = String(txt || '').replace(/\s+/g, ' ').trim();
+    for (const part of [s.name, s.lname].filter(Boolean)) {
+      const p = String(part).trim();
+      if (p.length >= 2) out = out.split(p).join('…');
+    }
+    return out.trim();
+  };
   const cards = pool.map(s => {
     const ses = latestSession(s.id);
+    const pkgLabels = [...new Set((_db.packages || [])
+      .filter(p => p && !p.deleted_at && String(p.student_id) === String(s.id))
+      .map(p => pkgTypeMap.get(String(p.type_id)) || p.type_label || '')
+      .filter(Boolean))].slice(0, 3);
+    const todayTodo = (_db.todos || []).find(t => {
+      if (!t || t.deleted_at || t.archived || String(t.student_id) !== String(s.id)) return false;
+      const d = typeof _todoScheduledDate === 'function' ? _todoScheduledDate(t) : (t.date_jalali || t.scheduled_date || '');
+      return d === today;
+    });
+    const sesHint = ses ? maskName(ses.title || String(ses.notes || ses.note || '').slice(0, 65), s) : '';
+    const todoHint = todayTodo ? maskName(todayTodo.title || '', s) : '';
     const clues = [
       s.memory_cue ? `🧠 ${s.memory_cue}` : '',
       s.organization_name ? `🏢 ${s.organization_name}` : '',
+      pkgLabels.length ? `🛍 ${pkgLabels.join(' · ')}` : '',
+      todoHint ? `🗓 امروز${todayTodo.time ? ' (' + fa(String(todayTodo.time).slice(0, 5)) + ')' : ''}: ${todoHint}` : '',
+      sesHint ? `📅 آخرین موضوع: ${sesHint}` : '',
+      !s.memory_cue && s.pinned_note ? `📌 ${maskName(String(s.pinned_note).slice(0, 70), s)}` : '',
       s.customer_category && s.customer_category !== 'شخصی' ? `🏷 ${s.customer_category}` : '',
-      ses?.title ? `📅 آخرین موضوع: ${ses.title}` : '',
-      !s.memory_cue && !s.organization_name && s.phone ? `📞 …${fa(String(s.phone).slice(-4))}` : '',
-    ].filter(Boolean);
+      !s.memory_cue && !pkgLabels.length && !sesHint && s.phone ? `📞 …${fa(String(s.phone).slice(-4))}` : '',
+    ].filter(Boolean).slice(0, 4);
     return {
       id: Number(s.id),
       name: `${s.name || ''} ${s.lname || ''}`.trim() || 'بدون نام',
@@ -17896,7 +17921,12 @@ function _buildNameMemoryDeck(mode = 'today') {
   return { cards, usedFallback, todayCount: todayIds.size };
 }
 
-function openNameMemoryTrainer(mode = 'today') {
+async function openNameMemoryTrainer(mode = 'today') {
+  try {
+    if (typeof _ensureBusinessPartLoaded === 'function') {
+      await Promise.all(['students', 'sessions', 'packages'].map(k => _ensureBusinessPartLoaded(k)));
+    }
+  } catch (_) {}
   const { cards, usedFallback, todayCount } = _buildNameMemoryDeck(mode);
   window._tpMemTrainer = { mode, queue: cards, index: 0, revealed: false, known: 0, total: cards.length, usedFallback, todayCount };
   _paintNameMemoryTrainer();
@@ -22369,13 +22399,13 @@ async function deleteEditFollowup(sessionId, itemId) {
 
 function _sesEditFollowupRowHtml(sessionId, f) {
   return `
-    <div class="session-fu-edit-row" style="display:flex;align-items:center;gap:6px;padding:5px 8px;background:var(--bg3);border-radius:6px;margin-bottom:4px;font-size:12px;flex-wrap:wrap">
-      <input type="checkbox" ${f.done ? 'checked' : ''} onchange="toggleEditFollowup(${sessionId}, ${f.id}, this)" style="width:15px;height:15px;accent-color:var(--accent2)">
-      <span style="flex:1;${f.done ? 'text-decoration:line-through;color:var(--text3)' : ''}">${escapeHtml(f.text)}</span>
+    <div class="session-fu-edit-row">
+      <input type="checkbox" ${f.done ? 'checked' : ''} onchange="toggleEditFollowup(${sessionId}, ${f.id}, this)" style="width:15px;height:15px;accent-color:var(--accent2);flex-shrink:0">
+      <span class="ses-fu-text${f.done ? ' is-done' : ''}">${escapeHtml(f.text)}</span>
       ${sessionFollowupDueHtml(f)}
       <div class="session-fu-due-field">${calendarDateFieldHtml('f-edit-fu-due-'+f.id, f.due_date_jalali||'', 'موعد', false)}</div>
-      <button type="button" class="btn btn-ghost btn-sm" onclick="saveEditFollowupDue(${sessionId}, ${f.id})">ذخیره موعد</button>
-      <button class="x-close-sm" onclick="deleteEditFollowup(${sessionId}, ${f.id})">✕</button>
+      <button type="button" class="btn btn-ghost btn-sm ses-fu-save-due" title="ذخیره موعد" aria-label="ذخیره موعد" onclick="saveEditFollowupDue(${sessionId}, ${f.id})">✓</button>
+      <button type="button" class="x-close-sm" title="حذف اقدام" aria-label="حذف اقدام" onclick="deleteEditFollowup(${sessionId}, ${f.id})">✕</button>
     </div>`;
 }
 
@@ -24939,9 +24969,9 @@ function richToolbar(textareaId, opts = {}) {
   return `
   <div class="rich-toolbar${compact ? ' rich-toolbar-compact' : ''}">
     ${mainStickers.map(s => `<button type="button" class="rt-btn rt-sticker" onclick="insertAtCursor('${textareaId}','${s}')">${s}</button>`).join('')}
-    <button type="button" class="rt-btn" title="هایلایت" onclick="wrapSelection('${textareaId}','==','==')">🖍️</button>
+    <button type="button" class="rt-btn" title="هایلایت" aria-label="هایلایت" onclick="wrapSelection('${textareaId}','==','==')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/></svg></button>
     <span class="rt-sep"></span>
-    <button type="button" class="rt-btn" title="پیش‌نمایش Markdown" aria-label="پیش‌نمایش Markdown" onclick="_toggleRichPreview('${textareaId}',this)">👁️</button>
+    <button type="button" class="rt-btn" title="پیش‌نمایش Markdown" aria-label="پیش‌نمایش Markdown" onclick="_toggleRichPreview('${textareaId}',this)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button>
     <button type="button" class="rt-btn rt-focus-btn" title="حالت تمرکز" onclick="_focusTextarea('${textareaId}')" aria-label="حالت تمرکز">⛶</button>
     <span class="rt-sep"></span>
     <button type="button" class="rt-btn" title="ابزارهای بیشتر" onclick="_toggleToolbarMore('${moreId}')">+</button>
@@ -25795,7 +25825,7 @@ function paintArchiveRows(rows) {
     ${archiveColumns.map(c=>`<td class="${archiveColumnClass(c)}">${archiveTableCellHtml(s,c)}</td>`).join('')}
     <td class="archive-operation-col" onclick="event.stopPropagation()">${archiveActivityHtml(s)}<div class="archive-actions">${tel?`<a class="btn btn-ghost btn-sm" href="tel:${escapeHtml(tel)}" title="تماس">☎</a>`:''}<button class="btn btn-ghost btn-sm" onclick="markArchiveFollowup(${s.id})">پیگیری</button><button class="btn btn-primary btn-sm" onclick="convertArchiveToCustomer(${s.id})">✓ تبدیل به مشتری</button><button class="btn btn-ghost btn-sm" onclick="openArchivePersonModal(${s.id})">✏️</button><button class="btn btn-danger btn-sm" onclick="deleteArchivePerson(${s.id})">🗑</button></div></td></tr>`;}).join('')
     :`<tr><td colspan="${archiveColumns.length+3}"><div class="empty"><span>📦</span>${archiveEmptyMessage()}</div></td></tr>`;
-  if(mobile)mobile.innerHTML=rows.length?rows.map(s=>{const fullName=`${escapeHtml(s.name||'')} ${escapeHtml(s.lname||'')}`.trim()||'بدون نام',city=archiveColumnValue(s,'شهر')||'—',category=s.customer_category||'—',referral=s.referral_source||'متفرقه',startDate=DateService.disp(s.date_jalali)||'—',phone=_tpPhoneCanonical(s.phone),tel=_tpPhoneCanonical(phone).split('، ')[0].replace(/[^\d+]/g,'');return `<article class="archive-mobile-card${archiveSelectedIds.has(Number(s.id))?' selected':''}" data-archive-mobile-id="${s.id}"><div class="archive-mobile-head">${archiveRowCheckboxHtml(s.id)}<div class="archive-mobile-title">${escapeHtml(fullName)}</div>${archiveInlineSelectHtml(s.id,'relationship_status',s.relationship_status,archiveStatusOptions)}</div>${archiveActivityHtml(s)}<div class="archive-mobile-sub">${escapeHtml(s.organization_name||'بدون نام مجموعه')}</div><div class="archive-mobile-phone">☎ ${escapeHtml(phone||'—')}</div><div class="archive-mobile-meta">${escapeHtml(category)} · ${escapeHtml(city)} · ${escapeHtml(referral)}</div><button type="button" class="archive-details-toggle" aria-expanded="false" onclick="toggleArchiveMobileCard(${s.id},this)">جزئیات <span class="archive-details-chevron">⌄</span></button><div class="archive-mobile-quick-actions">${tel?`<a class="btn btn-ghost btn-sm" href="tel:${escapeHtml(tel)}">☎ تماس</a>`:'<button class="btn btn-ghost btn-sm" disabled>☎ تماس</button>'}<button type="button" class="btn btn-ghost btn-sm" onclick="markArchiveFollowup(${s.id})">پیگیری</button><button type="button" class="btn btn-ghost btn-sm" onclick="convertArchiveToCustomer(${s.id})">تبدیل به مشتری</button><button type="button" class="btn btn-ghost btn-sm archive-more-btn" aria-label="عملیات بیشتر" onclick="openArchiveMobileMore(${s.id})">⋮</button></div><div class="archive-mobile-expand"><div class="archive-mobile-grid"><div class="archive-mobile-field"><small>نحوه آشنایی</small><span>${escapeHtml(referral)}</span></div><div class="archive-mobile-field"><small>تاریخ شروع همکاری</small><span>${escapeHtml(startDate)}</span></div><div class="archive-mobile-field full"><small>توضیحات</small><span title="${escapeHtml(s.description||'')}">${escapeHtml(s.description||'—')}</span></div>${archiveColumns.filter(c=>!archiveFieldForHeader(c)&&!ARCHIVE_DEFAULT_COLUMNS.includes(c)).map(c=>{const v=archiveColumnValue(s,c);return v?`<div class="archive-mobile-field"><small>${escapeHtml(c)}</small><span>${escapeHtml(v)}</span></div>`:'';}).join('')}</div><div class="archive-mobile-actions"><button class="btn btn-ghost btn-sm" onclick="openArchivePersonModal(${s.id})">✏️ ویرایش اطلاعات</button></div></div></article>`;}).join(''):`<div class="empty"><span>📦</span>${archiveEmptyMessage()}</div>`;
+  if(mobile)mobile.innerHTML=rows.length?rows.map(s=>{const fullName=`${escapeHtml(s.name||'')} ${escapeHtml(s.lname||'')}`.trim()||'بدون نام',city=archiveColumnValue(s,'شهر')||'',category=s.customer_category||'',referral=s.referral_source||'',startDate=DateService.disp(s.date_jalali)||'—',phone=_tpPhoneCanonical(s.phone),tel=_tpPhoneCanonical(phone).split('، ')[0].replace(/[^\d+]/g,''),metaParts=[category,city,referral].filter(v=>v&&v!=='—').join(' · ');return `<article class="archive-mobile-card${archiveSelectedIds.has(Number(s.id))?' selected':''}" data-archive-mobile-id="${s.id}"><div class="archive-mobile-head">${archiveRowCheckboxHtml(s.id)}<div class="archive-mobile-title">${escapeHtml(fullName)}</div>${archiveInlineSelectHtml(s.id,'relationship_status',s.relationship_status,archiveStatusOptions)}</div>${archiveActivityHtml(s)}${s.organization_name?`<div class="archive-mobile-sub">${escapeHtml(s.organization_name)}</div>`:''}${phone?`<div class="archive-mobile-phone">☎ ${escapeHtml(phone)}</div>`:''}${metaParts?`<div class="archive-mobile-meta">${escapeHtml(metaParts)}</div>`:''}<button type="button" class="archive-details-toggle" aria-expanded="false" onclick="toggleArchiveMobileCard(${s.id},this)">جزئیات <span class="archive-details-chevron">⌄</span></button><div class="archive-mobile-quick-actions">${tel?`<a class="btn btn-ghost btn-sm" href="tel:${escapeHtml(tel)}">☎ تماس</a>`:'<button class="btn btn-ghost btn-sm" disabled>☎ تماس</button>'}<button type="button" class="btn btn-ghost btn-sm" onclick="markArchiveFollowup(${s.id})">پیگیری</button><button type="button" class="btn btn-ghost btn-sm" onclick="convertArchiveToCustomer(${s.id})">تبدیل به مشتری</button><button type="button" class="btn btn-ghost btn-sm archive-more-btn" aria-label="عملیات بیشتر" onclick="openArchiveMobileMore(${s.id})">⋮</button></div><div class="archive-mobile-expand"><div class="archive-mobile-grid"><div class="archive-mobile-field"><small>نحوه آشنایی</small><span>${escapeHtml(referral||'متفرقه')}</span></div><div class="archive-mobile-field"><small>تاریخ شروع همکاری</small><span>${escapeHtml(startDate)}</span></div><div class="archive-mobile-field full"><small>توضیحات</small><span title="${escapeHtml(s.description||'')}">${escapeHtml(s.description||'—')}</span></div>${archiveColumns.filter(c=>!archiveFieldForHeader(c)&&!ARCHIVE_DEFAULT_COLUMNS.includes(c)).map(c=>{const v=archiveColumnValue(s,c);return v?`<div class="archive-mobile-field"><small>${escapeHtml(c)}</small><span>${escapeHtml(v)}</span></div>`:'';}).join('')}</div><div class="archive-mobile-actions"><button class="btn btn-ghost btn-sm" onclick="openArchivePersonModal(${s.id})">✏️ ویرایش اطلاعات</button></div></div></article>`;}).join(''):`<div class="empty"><span>📦</span>${archiveEmptyMessage()}</div>`;
   paintArchivePipeline(rows);
   updateArchiveBulkbar();
 }
@@ -44631,6 +44661,7 @@ function _setRealAppHeight() {
   window._mobileKeyboardOpen = (h < _vvBaseHeight - 150) || vvBottomGap > 150;
   if (!window._mobileKeyboardOpen && h > _vvBaseHeight) _vvBaseHeight = h;
   const hasOpenModal = !!document.querySelector('.modal-overlay.open');
+  document.body.classList.toggle('tp-keyboard-open', !!window._mobileKeyboardOpen);
   document.body.classList.toggle('modal-keyboard-open', !!(window._mobileKeyboardOpen && hasOpenModal));
 }
 _setRealAppHeight();
@@ -47054,7 +47085,7 @@ function _tpSearchEnsureMobileBtn() {
   btn.className = 'tp-search-open-btn';
   btn.setAttribute('aria-label', 'جست‌وجوی سریع');
   btn.title = 'جست‌وجو';
-  btn.textContent = '🔍';
+  btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="9" cy="9" r="6" stroke="currentColor" stroke-width="2"/><path d="M15 15l3 3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span class="tp-search-open-label">جست‌وجو…</span>';
   btn.addEventListener('click', () => { void _tpSearchOpen(); });
   if (actions && actions.parentNode === topbar) topbar.insertBefore(btn, actions);
   else topbar.appendChild(btn);

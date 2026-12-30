@@ -154,8 +154,8 @@ function _sessionTodayStripInner(sid,e){
   if(ask){
     if(ask.draft===undefined)ask.draft=_sessNoteDraftRead(sid);
     html+=`<div class="scn-today-ask" role="status"><span>${ask.manual?`یادداشت ${escapeHtml(sw)} امروز:`:`کار انجام شد. یادداشت ${escapeHtml(sw)} رو همین‌جا بنویس:`}</span>
-      <div class="scn-quick-note-box"><textarea class="form-input scn-quick-note" data-voice id="scn-quick-note-${Number(sid)}" rows="2" placeholder="چند خط از ${escapeHtml(sw)}… (اینتر = ذخیره)" oninput="_sessQuickNoteInput(this)" onkeydown="_sessQuickNoteKey(event,${Number(sid)})">${escapeHtml(ask.draft||'')}</textarea></div>
-      <div class="scn-today-ask-btns"><button type="button" class="btn btn-primary btn-sm" onclick="_sessQuickSaveSession(event,${Number(sid)})">ذخیره ${escapeHtml(sw)}</button><button type="button" class="btn btn-ghost btn-sm" onclick="_sessTodoAskSession(event,${Number(sid)})">فرم کامل</button><button type="button" class="btn btn-ghost btn-sm" onclick="_sessTodoAskDismiss(event)">نه</button></div>
+      <div class="scn-quick-note-box"><textarea class="form-input scn-quick-note" data-voice id="scn-quick-note-${Number(sid)}" rows="2" placeholder="چند خط از ${escapeHtml(sw)} بنویس یا با صدا بگو…" oninput="_sessQuickNoteInput(this)" onkeydown="_sessQuickNoteKey(event,${Number(sid)})">${escapeHtml(ask.draft||'')}</textarea></div>
+      <div class="scn-today-ask-btns"><button type="button" class="btn btn-primary btn-sm" onclick="_sessQuickSaveSession(event,${Number(sid)})">ذخیره ${escapeHtml(sw)}</button><button type="button" class="btn btn-ghost btn-sm" onclick="_sessTodoAskSession(event,${Number(sid)})">فرم کامل</button><button type="button" class="btn btn-ghost btn-sm" title="بستن" aria-label="بستن" onclick="_sessTodoAskDismiss(event)">✕</button></div>
       <button type="button" class="btn btn-ghost btn-sm ai-visit-btn" data-ai-text${_aiTextHidden()} onclick="_sessAiVisit(event,${Number(sid)})">✨ مرتبش کن و پیگیری بساز</button></div>`;
   } else if(_sessAfterSaleFor(sid,e)){
     // بعد از فروش از همین بُرد (۱۴۰۵/۰۹/۱۹): مشتری‌ای که جلسه‌ی بعدی ندارد ← پیشنهاد گذاشتن جلسه در فهرست کارها.
@@ -588,7 +588,14 @@ function _sessOpenQuickNote(ev,sid){
   const open=((e&&e.items)||[]).find(x=>(x.state==='today'||x.state==='overdue')&&!_sessTodoIsAuto(x.t));
   window._sessTodoAsk={sid,id:open?String(open.t.id):null,title:open?String(open.t.title||''):'',beforeDate:'',at:Date.now(),ready:true,manual:true,autoTickId:open?String(open.t.id):null};
   _sessionsRefreshTodayStrips();
-  setTimeout(()=>{const ta=document.getElementById('scn-quick-note-'+sid);if(ta){ta.focus();try{ta.scrollIntoView({block:'nearest'});}catch(_){}}},0);
+  setTimeout(()=>{
+    const ta=document.getElementById('scn-quick-note-'+sid);
+    if(!ta)return;
+    ta.focus();
+    const box=ta.closest('.scn-today-ask')||ta;
+    try{box.scrollIntoView({block:'center',behavior:'smooth'});}catch(_){}
+    setTimeout(()=>{if(box.isConnected){try{box.scrollIntoView({block:'center',behavior:'smooth'});}catch(_){}}},320);
+  },0);
 }
 async function _sessAutoTickTodo(id){
   try{if(typeof _tpEnsureChunk==='function')await _tpEnsureChunk('app-todos.js');}catch(_){return false;}
