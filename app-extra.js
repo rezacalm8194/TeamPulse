@@ -3766,7 +3766,8 @@ function _rpAccountantSheets({ range, list }) {
     return [`SALE-${p.id}`, date(saleDate(p)), p.invoice_number ?? '', who(p.student_id), ...ids(p.student_id, invoice),
       p.opening_balance ? RP_PRIOR : p.sale_return ? p.type_label : _resolvePackageType(p.type_id)?.label || p.type_label || '', _packageQuantity(p),
       net + discount, discount, net, p.opening_balance ? 0 : vat, p.opening_balance ? 0 : amount,
-      Number(p.initial_cost || 0) + (p.opening_balance ? amount : 0), p.currency || main, date(p.payment_due_date)];
+      Number(p.initial_cost || 0) + (p.opening_balance ? amount : 0), p.currency || main, date(p.payment_due_date),
+      invoice?.tax_exempt || p.tax_exempt || line?.tax_exempt ? 'معاف' : invoice?.tax_rate || vat ? 'مشمول' : ''];
   };
   const PARTY_IDS = [['کد ملی / شناسه ملی'], ['کد اقتصادی']];
   const chequeRows = kind => cheques.filter(([name]) => name === kind).map(([, prefix, party, r]) => [prefix + r.id, kind, who(party), ...ids(party),
@@ -3787,7 +3788,7 @@ function _rpAccountantSheets({ range, list }) {
       ['شناسه سند در هر بار خروجی همان است؛ اگر سندی را قبلاً ثبت کرده‌اید، از روی آن تکراری را پیدا کنید.'],
       ['این فایل ریز ثبت‌های تیم‌پالس است و جای دفتر رسمی یا اظهارنامه را نمی‌گیرد.']]],
     _rpSheet('فروش', [['شناسه سند'], ['تاریخ'], ['شماره فاکتور'], ['مشتری'], ...PARTY_IDS, ['کالا یا خدمت'], ['تعداد'], ['مبلغ پیش از تخفیف', 1], ['تخفیف', 1],
-      ['مبلغ خالص', 1], ['مالیات بر ارزش افزوده', 1], ['جمع کل با مالیات', 1], ['بدهی قبلی', 1], ['ارز'], ['سررسید']], sales.map(saleRow)),
+      ['مبلغ خالص', 1], ['مالیات بر ارزش افزوده', 1], ['جمع کل با مالیات', 1], ['بدهی قبلی', 1], ['ارز'], ['سررسید'], ['وضعیت مالیاتی']], sales.map(saleRow)),
     _rpSheet('دریافت', [['شناسه سند'], ['تاریخ'], ['مشتری'], ...PARTY_IDS, ['مبلغ', 1], ['ارز'], ['روش'], ['حساب'], ['شماره پیگیری'], ['وضعیت چک'], ['یادداشت']],
       inRange(_db.payments, paidDate).map(p => [`RCPT-${p.id}`, date(paidDate(p)), who(p.student_id), ...ids(p.student_id), Number(p.amount || 0), p.currency || main,
         p.method || p.payment_method || '', account(p.account_id), _rpTracking(p), chequeText(p.cheque), p.note || ''])),

@@ -1256,7 +1256,19 @@ function _openSlowProductFollowup(productId) {
   });
 }
 
+function catalogTaxExemptionHtml(pt) {
+  if (typeof _invoiceTaxRate !== 'function' || !(_invoiceTaxRate() > 0)) return '';
+  return `<label class="service-tax-exempt"><input type="checkbox" ${pt.tax_exempt === true ? 'checked' : ''}
+    onchange="saveServiceTaxExemption(${pt.id}, this.checked)">معاف از مالیات بر ارزش افزوده</label>`;
+}
+
+async function saveServiceTaxExemption(id, tax_exempt) {
+  await window.api.packageTypes.update({ id, tax_exempt });
+  PKG_TYPES = await window.api.packageTypes.getAll();
+}
+
 async function openServiceProductsCatalog() {
+  if (typeof _loadInvoiceProfiles === 'function' && _moduleEnabled('invoices')) await _loadInvoiceProfiles();
   const canFinance = typeof _canViewFinanceMargin === 'function' ? _canViewFinanceMargin() : !_teamAccessSession();
   const showBuys = _moduleEnabled('suppliers') && canFinance;
   await _ensureCompleteBusinessParts(['packages', 'reminders', 'students', ...(showBuys ? ['purchases'] : [])]);
@@ -1311,6 +1323,7 @@ async function openServiceProductsCatalog() {
         <span class="tp-money-words sup-cat-field-words"${_pkgTypePrice(pt.partner_price) && typeof _tpFormatMoneyWords === 'function' ? '' : ' hidden'}>${_pkgTypePrice(pt.partner_price) && typeof _tpFormatMoneyWords === 'function' ? escapeHtml(_tpFormatMoneyWords(pt.partner_price)) : ''}</span>
         ${buyInfo ? `<small class="tp-field-hint">${_invoiceText('آخرین خرید', 'Last bought')}: ${fmt(buyInfo.price)}</small>` : ''}
       </div>
+      ${typeof catalogTaxExemptionHtml === 'function' ? catalogTaxExemptionHtml(pt) : ''}
       ${marginState.html}
       ${slowChip}
     </div>`;
@@ -1954,6 +1967,7 @@ function _svcImportHeaderMap(row) {
   const rules = [
     // «تعداد بسته» یعنی چند جعبه داریم، نه هر جعبه چند تاست؛ عمداً شناخته نمی‌شود.
     ['pack_qty', c => (/(تعداد|مقدار|عدد).*( در | هر | داخل ).*(بسته|جعبه|کارتن|باکس)/.test(c) || /(pack[ _]?(qty|size)|(per|in) (pack|box|carton))/.test(c)) && !/(موجودی|قیمت|مبلغ)/.test(c)],
+    ['tax_exempt', c => /^(معاف از مالیات( بر ارزش افزوده)?|معافیت مالیاتی|tax[ _]?exempt)$/.test(c)],
     ['min_stock', c => /(حداقل موجودی|نقطه سفارش|min_?stock|reorder)/.test(c)],
     ['stock', c => /(موجودی|^stock|^qty$|^quantity$|on ?hand)/.test(c) && !/(ارزش|مبلغ|ریال|قیمت|value)/.test(c)],
     ['buy_price', c => /(قیمت خرید|فی خرید|مبلغ خرید|بهای تمام|آخرین خرید|buy_?price|cost)/.test(c) && !total(c)],
@@ -1972,7 +1986,7 @@ function _svcImportHeaderMap(row) {
   const map = { name: -1, price: -1, partner_price: -1, unit: -1, kind: -1, sku: -1, barcode: -1, category: -1, subcategory: -1, stock: -1, min_stock: -1, buy_price: -1, pack_qty: -1 };
   cells.forEach((c, i) => {
     if (!c) return;
-    const hit = rules.find(([key, test]) => map[key] < 0 && test(c));
+    const hit = rules.find(([key, test]) => (map[key] ?? -1) < 0 && test(c));
     if (hit) map[hit[0]] = i;
   });
   // گزارش دوره‌ای (مثل «مرور» سپیدار) چند ستون موجودی دارد؛ موجودی امروز همان پایان دوره است.
@@ -2045,7 +2059,7 @@ function _svcImportResolveCategory(mainRaw, subRaw, mode = 'sub') {
 function _svcImportFromRows(rows, mapOverride, rial = false, catMode = 'sub') {
   const clean = (rows || []).filter(r => Array.isArray(r) && r.some(c => String(c == null ? '' : c).trim() !== ''));
   if (!clean.length) return [];
-  const empty = { name: -1, price: -1, partner_price: -1, unit: -1, kind: -1, sku: -1, barcode: -1, category: -1, subcategory: -1, stock: -1, min_stock: -1, buy_price: -1, pack_qty: -1 };
+  const empty = { tax_exempt: -1, name: -1, price: -1, partner_price: -1, unit: -1, kind: -1, sku: -1, barcode: -1, category: -1, subcategory: -1, stock: -1, min_stock: -1, buy_price: -1, pack_qty: -1 };
   const headAt = _svcImportHeaderIndex(clean);
   const detected = headAt >= 0 ? _svcImportHeaderMap(clean[headAt]) : null;
   let map = mapOverride ? { ...empty, ...mapOverride } : detected;
@@ -2095,6 +2109,9 @@ function _svcImportFromRows(rows, mapOverride, rial = false, catMode = 'sub') {
     if (!barcodeCols.length && byCode.by === 'barcode') { barcode = _normalizeCatalogBarcode(sku); sku = ''; }
     const skuKey = sku ? sku.toLowerCase() : '';
     const nameKey = label ? _serviceMergeKey(label) : '';
+    const exemption = _svcImportHeadText(at(r, map.tax_exempt));
+    const tax_exempt = /^(1|بله|آری|بلی|معاف|yes|true|✓|✔)$/.test(exemption) ? true :
+      /^(0|خیر|نه|مشمول|no|false)$/.test(exemption) ? false : undefined;
     const rawPack = map.pack_qty >= 0 ? at(r, map.pack_qty) : '';
     const exByName = nameKey ? existingByName.get(nameKey) : null;
     const ex = byCode.item || exByName || null;
@@ -2112,6 +2129,7 @@ function _svcImportFromRows(rows, mapOverride, rial = false, catMode = 'sub') {
     return {
       row: i + 1, label: label || ex?.label || '', price, partner_price, unit, unit_label, item_kind, sku, fileSku: sku, barcode, fileBarcode: barcode, category, stock, min_stock, buy_price, pack_qty, badPack,
       status, priceWarn, matchedBy, hasBarcode: !!(barcode || readBarcode.bad), badBarcode: readBarcode.bad, badSku: readSku.bad, key: dedupeKey, nameKey,
+      ...(tax_exempt !== undefined ? { tax_exempt, existingTaxExempt: ex?.tax_exempt === true } : {}),
       existingId: ex?.id ?? null,
       existingLabel: ex?.label || '',
       existingPrice: ex ? safePrice(ex.price) : 0,
@@ -2144,6 +2162,7 @@ function _svcImportMergeDups(rows) {
       const same = stocks.length > 1 && stocks.every(n => n === stocks[0]);
       best.stock = Math.round((same ? stocks[0] : stocks.reduce((a, b) => a + b, 0)) * 1000) / 1000;
     }
+    if (best.tax_exempt === undefined) best.tax_exempt = list.find(r => r.tax_exempt !== undefined)?.tax_exempt;
     if (!best.pack_qty) best.pack_qty = list.find(r => r.pack_qty)?.pack_qty || 0;
     best.merged = stocks.length > 1 ? stocks.length : 0;
     list.forEach(r => { if (r !== best) { r.status = 'dup'; r.mergedInto = best.row; } });
@@ -2316,6 +2335,9 @@ function _svcImportSplitPaste(text) {
 }
 
 function openServicesBulkImport(opts = {}) {
+  if (!opts.vatLoaded && typeof _loadInvoiceProfiles === 'function' && _moduleEnabled('invoices') && _invoiceTaxRate() === undefined) {
+    return _loadInvoiceProfiles().then(() => openServicesBulkImport({ ...opts, vatLoaded: true }));
+  }
   _svcImportRows = [];
   _svcImportRaw = [];
   _svcImportMap = null;
@@ -2365,6 +2387,7 @@ function openServicesBulkImport(opts = {}) {
         <label class="svc-upd-chip"><input type="checkbox" id="svc-upd-kind" onchange="renderServicesImportPreview()"><span>نوع (خدمت/کالا)</span></label>
         <label class="svc-upd-chip"><input type="checkbox" id="svc-upd-sku" onchange="renderServicesImportPreview()"><span>کد کالا</span></label>
         <label class="svc-upd-chip"><input type="checkbox" id="svc-upd-barcode" onchange="renderServicesImportPreview()"><span>بارکد</span></label>
+        ${typeof _invoiceTaxRate === 'function' && _invoiceTaxRate() > 0 ? '<label class="svc-upd-chip"><input type="checkbox" id="svc-upd-tax" onchange="renderServicesImportPreview()"><span>معاف از مالیات</span></label>' : ''}
         <label class="svc-upd-chip"><input type="checkbox" id="svc-upd-pack" onchange="renderServicesImportPreview()"><span>تعداد در بسته</span></label>
         <label class="svc-upd-chip"><input type="checkbox" id="svc-upd-category" onchange="renderServicesImportPreview()"><span>دسته‌بندی</span></label>
         <label class="svc-upd-chip"><input type="checkbox" id="svc-upd-buy" onchange="renderServicesImportPreview()"><span>قیمت خرید</span></label>
@@ -2405,7 +2428,8 @@ async function exportServicesCatalogExcel() {
     const hasBuys = lastBuys.size > 0;
     const hasBarcodes = PKG_TYPES.some(pt => pt.barcode);
     const hasPacks = PKG_TYPES.some(_packQty);
-    const header = ['نام', 'قیمت', 'قیمت همکاری', 'واحد', 'نوع', 'دسته‌بندی', 'کد', ...(hasBarcodes ? ['بارکد'] : []), 'موجودی', 'حداقل موجودی', ...(hasBuys ? ['آخرین خرید (مرجع)'] : []), ...(hasPacks ? ['تعداد در بسته'] : [])];
+    const vat = typeof _invoiceTaxRate === 'function' && _invoiceTaxRate() > 0;
+    const header = ['نام', 'قیمت', 'قیمت همکاری', 'واحد', 'نوع', 'دسته‌بندی', 'کد', ...(hasBarcodes ? ['بارکد'] : []), 'موجودی', 'حداقل موجودی', ...(hasBuys ? ['آخرین خرید (مرجع)'] : []), ...(hasPacks ? ['تعداد در بسته'] : []), ...(vat ? ['معاف از مالیات'] : [])];
     const rows = [header];
     for (const pt of PKG_TYPES) {
       const unitStr = pt.unit === 'kg' ? 'کیلو' : pt.unit === 'count' ? 'عدد' : (pt.unit_label || '');
@@ -2424,6 +2448,7 @@ async function exportServicesCatalogExcel() {
         pt.track_stock === true && pt.min_stock ? pt.min_stock : '',
         ...(hasBuys ? [buy?.price || ''] : []),
         ...(hasPacks ? [_packQty(pt) || ''] : []),
+        ...(vat ? [pt.tax_exempt === true ? 'بله' : 'خیر'] : []),
       ]);
     }
     const wb = X.utils.book_new();
@@ -2559,6 +2584,7 @@ function _readServicesImportOptions() {
       item_kind: kindEl ? !!kindEl.checked : false,
       sku: skuEl ? !!skuEl.checked : false,
       barcode: !!document.getElementById('svc-upd-barcode')?.checked,
+      tax_exempt: !!document.getElementById('svc-upd-tax')?.checked,
       pack_qty: !!document.getElementById('svc-upd-pack')?.checked,
       category: catEl ? !!catEl.checked : false,
       buy_price: buyEl ? !!buyEl.checked : false,
@@ -2575,6 +2601,7 @@ function _svcImportRowHasSelectedChange(r, fields) {
   if (f.item_kind && r.item_kind && r.item_kind !== (r.existingKind || '')) return true;
   if (f.sku && r.sku && r.sku !== (r.existingSku || '')) return true;
   if (f.barcode && r.barcode && r.barcode !== (r.existingBarcode || '')) return true;
+  if (f.tax_exempt && typeof r.tax_exempt === 'boolean' && r.tax_exempt !== r.existingTaxExempt) return true;
   if (f.pack_qty && r.pack_qty && r.pack_qty !== r.existingPack) return true;
   if (f.category && r.category && r.category !== (r.existingCategory || '')) return true;
   if (f.buy_price && r.buy_price > 0) return true;
@@ -2718,7 +2745,7 @@ function renderServicesImportPreview(source) {
   _importList.catalog.head = `<tr><th>ردیف</th><th>نام</th><th>نوع</th><th>واحد / دسته</th><th>قیمت</th>${hasStock ? '<th>موجودی</th>' : ''}<th>وضعیت</th></tr>`;
   _importList.catalog.rowHtml = r => `<tr class="${_svcImportWillAdd(r, update, opts) ? '' : 'rpi-row-off'}">
         <td style="color:var(--text3)">${fa(r.row)}</td>
-        <td>${escapeHtml(r.label || '—')}${_importLinkHtml('catalog', r, r.apart ? 'کالای جدا ساخته می‌شود' : `همان «${escapeHtml(r.existingLabel)}»`)}${r.sku || r.barcode ? ` <small style="color:var(--text3)">(${escapeHtml([r.sku, r.barcode].filter(Boolean).join(' · '))})</small>` : ''}${r.badBarcode || r.badSku ? ` <small style="color:var(--amber)">⚠️ ${r.badBarcode ? 'بارکد' : 'کد'} در فایل خراب است</small>` : ''}${r.pack_qty ? ` <small class="svc-imp-pack">📦 هر بسته ${fields.pack_qty && update && r.existingPack && r.existingPack !== r.pack_qty ? fa(r.existingPack) + ' ← ' : ''}${fa(r.pack_qty)} تا</small>` : ''}</td>
+        <td>${escapeHtml(r.label || '—')}${typeof r.tax_exempt === 'boolean' && typeof _invoiceTaxRate === 'function' && _invoiceTaxRate() > 0 ? (r.tax_exempt ? ' · معاف' : ' · مشمول') : ''}${_importLinkHtml('catalog', r, r.apart ? 'کالای جدا ساخته می‌شود' : `همان «${escapeHtml(r.existingLabel)}»`)}${r.sku || r.barcode ? ` <small style="color:var(--text3)">(${escapeHtml([r.sku, r.barcode].filter(Boolean).join(' · '))})</small>` : ''}${r.badBarcode || r.badSku ? ` <small style="color:var(--amber)">⚠️ ${r.badBarcode ? 'بارکد' : 'کد'} در فایل خراب است</small>` : ''}${r.pack_qty ? ` <small class="svc-imp-pack">📦 هر بسته ${fields.pack_qty && update && r.existingPack && r.existingPack !== r.pack_qty ? fa(r.existingPack) + ' ← ' : ''}${fa(r.pack_qty)} تا</small>` : ''}</td>
         <td>${_importTypeCellHtml('catalog', r)}</td>
         <td>${escapeHtml([r.unit === 'kg' ? 'کیلو' : r.unit === 'count' ? 'عدد' : (r.unit_label || ''), r.category].filter(Boolean).join(' · ') || '—')}</td>
         <td style="white-space:nowrap">${priceCell(r)}</td>
@@ -2743,6 +2770,7 @@ function _recordCatalogBulkUndo(source, idsToTrack) {
       item_kind: pt.item_kind || '',
       sku: pt.sku || '',
       barcode: pt.barcode || '',
+      tax_exempt: pt.tax_exempt === true,
       pack_qty: _packQty(pt),
     }));
   if (snapshot.length) {
@@ -2764,6 +2792,7 @@ async function undoLastCatalogBulkUpdate() {
       item_kind: prev.item_kind,
       sku: prev.sku,
       ...(Object.prototype.hasOwnProperty.call(prev, 'barcode') ? { barcode: prev.barcode } : {}),
+      ...(typeof prev.tax_exempt === 'boolean' ? { tax_exempt: prev.tax_exempt } : {}),
       ...(Object.prototype.hasOwnProperty.call(prev, 'pack_qty') ? { pack_qty: prev.pack_qty } : {}),
       price_source: 'بازگشت',
     });
@@ -2816,6 +2845,7 @@ async function applyServicesImport() {
         ...(r.item_kind ? { item_kind: r.item_kind } : (r.stock != null && opts.opening ? { item_kind: 'product' } : {})),
         ...(r.sku ? { sku: r.sku } : {}),
         ...(r.barcode ? { barcode: r.barcode } : {}),
+        ...(typeof r.tax_exempt === 'boolean' ? { tax_exempt: r.tax_exempt } : {}),
         ...(r.pack_qty ? { pack_qty: r.pack_qty } : {}),
         ...(opts.fillCodes && _svcImportFills(r) ? { fill: _svcImportFills(r) } : {}),
         ...(r.apart && r.status === 'new' ? { apart: true } : {}),
@@ -6563,7 +6593,7 @@ async function renderReminders(search = '', embedded = false, contentPrefix = ''
   const dueInstallments = typeof installmentBooks === 'function' ? installmentBooks(null, null, true, search) : '';
   let html = `${contentPrefix}${dueInstallments ? '<details open class="installment-book"><summary>اقساط معوق و نزدیک · تا ۷ روز آینده</summary>' + dueInstallments + '</details>' : ''}${incomeQuickFilterHtml('reminders')}<div class="table-card tbl-responsive customer-reminders-table">${header}
     <table>
-      <thead><tr><th>${_entityWord()}</th><th>${t('بابت', 'For')}</th><th>${t('سررسید', 'Due date')}</th><th>${t('مانده', 'Balance')}</th>${showRepeat ? `<th>${t('تکرار', 'Repeats')}</th>` : ''}<th>${t('وضعیت', 'Status')}</th><th>${t('عملیات', 'Actions')}</th></tr></thead>
+      <thead><tr><th>${_entityWord()}</th><th>${t('بابت', 'For')}</th><th>${t('سررسید', 'Due date')}</th><th>${t('مبلغ / مانده', 'Amount / Balance')}</th>${showRepeat ? `<th>${t('تکرار', 'Repeats')}</th>` : ''}<th>${t('وضعیت', 'Status')}</th><th>${t('عملیات', 'Actions')}</th></tr></thead>
       <tbody>`;
 
   if (quickFiltered.length === 0) {
@@ -6575,7 +6605,12 @@ async function renderReminders(search = '', embedded = false, contentPrefix = ''
     const { amount, remaining, pending, currency } = balances.get(String(r.id));
     const paid = amount > 0 && remaining === 0;
     const when = r.done || paid ? { label: t('پرداخت شد', 'Paid'), state: 'settled' } : _reminderWhen(jalaliKey(r.due_date_jalali) ? _daysUntil(r.due_date_jalali) : NaN);
+    const isRenewal = !r.invoice_id && (r.source === 'auto_repeat' || /تجدید|تمدید/.test(String(r.title || '')));
+    const stuSummary = isRenewal && !r.done ? ((allStudents || []).find(x => Number(x.id) === Number(r.student_id)) || (typeof _resolveStudentFinanceSummary === 'function' ? _resolveStudentFinanceSummary(r.student_id) : null)) : null;
+    const stuDebt = stuSummary && Number(stuSummary.balance) > 0 ? Number(stuSummary.balance) : 0;
     const notes = r.done ? [] : [
+      isRenewal ? t('مبلغ تمدید دوره جدید', 'New cycle renewal') : '',
+      isRenewal && stuDebt > 0 && Math.round(stuDebt) !== Math.round(remaining) ? `${t('مانده فعلی پرونده', 'Current balance')}: ${_moneyLabel(stuDebt, _mainCurrency())}` : '',
       remaining < amount ? `${t('از', 'of')} ${_moneyLabel(amount, currency)}` : '',
       pending ? `${_moneyLabel(pending, currency)} ${t('چک در جریان', 'in pending cheques')}` : ''].filter(Boolean);
     const receive = r.invoice_id ? `openInvoiceReceipt('${_tpOnclickStr(r.invoice_id)}')` : `markReminderPaid(${r.id})`;
@@ -8728,7 +8763,9 @@ function _svcImportMappingHtml() {
   const first = _svcImportRaw.find(r => Array.isArray(r) && r.some(c => String(c ?? '').trim())) || [];
   const detected = _svcImportHeaderMap(first);
   const map = _svcImportMap || detected || { name: 0, price: 1, unit: 2, kind: 3, sku: 4 };
-  return _importMappingHtml(_importColumnHeaders(_svcImportRaw, detected), map, SVC_IMPORT_FIELDS, '_svcImportSetMap');
+  const fields = typeof _invoiceTaxRate === 'function' && _invoiceTaxRate() > 0
+    ? [...SVC_IMPORT_FIELDS, ['tax_exempt', 'معاف از مالیات']] : SVC_IMPORT_FIELDS;
+  return _importMappingHtml(_importColumnHeaders(_svcImportRaw, detected), map, fields, '_svcImportSetMap');
 }
 
 // ── بازگشت‌پذیری ورود گروهی (تا ۳ روز، روی همین دستگاه) ─────────────────
@@ -8789,7 +8826,7 @@ function _migrationUndoBannerHtml(all = false) {
 }
 
 function _catalogUndoFields(pt) {
-  return pt ? { price: _pkgTypePrice(pt.price), unit: pt.unit || '', unit_label: pt.unit_label || '', item_kind: pt.item_kind || '', sku: pt.sku || '', barcode: pt.barcode || '', pack_qty: _packQty(pt) } : null;
+  return pt ? { price: _pkgTypePrice(pt.price), unit: pt.unit || '', unit_label: pt.unit_label || '', item_kind: pt.item_kind || '', sku: pt.sku || '', barcode: pt.barcode || '', tax_exempt: pt.tax_exempt === true, pack_qty: _packQty(pt) } : null;
 }
 
 // فقط فیلدی برمی‌گردد که بعد از ورود دست نخورده باشد.

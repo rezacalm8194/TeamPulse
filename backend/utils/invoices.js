@@ -1,7 +1,7 @@
 'use strict';
 
 const { paymentAllocationParts, paymentInvoiceShare, detachPaymentInvoice, invoiceReturnState, invoiceReturnAmount,
-  invoiceReturnTax, invoiceReturnedCredit, invoiceTaxAmount, normalizeInvoiceTaxRate, customerTaxIds,
+  invoiceReturnTax, invoiceReturnedCredit, invoiceLineAmounts, normalizeInvoiceTaxRate, customerTaxIds,
   buildInstallmentSchedule, sanitizeFinancePolicy, customerCreditPosition, evaluateCreditLimit } = require('../../app-allocations');
 const { randomUUID, createHash } = require('node:crypto');
 const { loadWorkspaceDocument, writeWorkspaceDocument } = require('./documentStore');
@@ -35,19 +35,6 @@ function invoiceLineGross(quantity, price, unit) {
 }
 
 // یک مبلغ صحیح را به نسبت وزن‌ها پخش می‌کند (بزرگ‌ترین باقی‌مانده)؛ جمع سهم‌ها همیشه دقیقاً همان مبلغ است.
-function spreadAmount(amount, weights) {
-  const denominator = BigInt(weights.reduce((sum, weight) => sum + weight, 0) || 1);
-  const parts = weights.map((weight, index) => {
-    const product = BigInt(weight) * BigInt(amount);
-    return { index, share: Number(product / denominator), remainder: product % denominator };
-  });
-  const shares = parts.map(part => part.share);
-  const remaining = amount - shares.reduce((sum, share) => sum + share, 0);
-  parts.sort((a, b) => a.remainder === b.remainder ? a.index - b.index : a.remainder > b.remainder ? -1 : 1);
-  parts.slice(0, remaining).forEach(({ index }) => { shares[index]++; });
-  return shares;
-}
-
 // taxRate: درصد مالیات بر ارزش افزوده روی مبلغ پس از همه تخفیف‌ها. بدون نرخ، خروجی عین فاکتورهای قدیمی است.
 function calculateInvoice(lines, discount = 0, taxRate = 0) {
   if (!Array.isArray(lines) || !lines.length || lines.length > 200) invalid('invalid_invoice_lines');
@@ -59,23 +46,21 @@ function calculateInvoice(lines, discount = 0, taxRate = 0) {
     const gross = integer(Number((thousandths * BigInt(unit_price) + 500n) / 1000n));
     const discount = integer(line.discount ?? 0);
     if (discount > gross) invalid('invalid_invoice_discount');
-    return { type_id: line.type_id, quantity, unit_price, gross, discount, net: gross - discount };
+    return { type_id: line.type_id, quantity, unit_price, gross, discount, net: gross - discount,
+      ...(line.tax_exempt === true ? { tax_exempt: true } : {}) };
   });
   const subtotal = integer(rows.reduce((sum, row) => sum + row.gross, 0));
   const eligible = integer(rows.reduce((sum, row) => sum + row.net, 0));
   integer(discount);
   if (discount > eligible) invalid('invalid_invoice_discount');
-  spreadAmount(discount, rows.map(row => row.net)).forEach((share, i) => {
-    rows[i].invoice_discount = share;
-    rows[i].net -= share;
-  });
+  const rate = taxRate ? normalizeInvoiceTaxRate(taxRate) : 0;
+  if (rate === null) invalid('invalid_invoice_tax_rate');
+  const amounts = invoiceLineAmounts(rows, discount, rate);
+  rows.forEach((row, i) => Object.assign(row, amounts.rows[i]));
   const net = eligible - discount;
   const totals = { lines: rows, subtotal, line_discount: subtotal - eligible, discount, total_amount: net };
   if (!taxRate) return totals;
-  const rate = normalizeInvoiceTaxRate(taxRate);
-  if (rate === null) invalid('invalid_invoice_tax_rate');
-  const tax_amount = integer(invoiceTaxAmount(net, rate));
-  spreadAmount(tax_amount, rows.map(row => row.net)).forEach((share, i) => { rows[i].tax = share; });
+  const tax_amount = integer(amounts.tax);
   return { ...totals, tax_rate: rate, tax_amount, total_amount: integer(net + tax_amount) };
 }
 
@@ -361,6 +346,7 @@ function returnInvoiceLines(db, storageKey, data, invoice, input, actorId, now) 
     if (quantity > state[row.line].remaining) invalid('invoice_return_too_many', 409);
     const tax = integer(invoiceReturnTax(line, state[row.line], quantity));
     return { line: row.line, type_id: line.type_id, name: line.name || '', unit: line.unit, unit_label: line.unit_label || '',
+      ...(line.tax_exempt === true ? { tax_exempt: true } : {}),
       quantity, amount: integer(invoiceReturnAmount(line, state[row.line], quantity)), ...(tax ? { tax } : {}) };
   });
   if (!lines.length) invalid('invalid_invoice_return_line');
@@ -402,7 +388,7 @@ function returnInvoiceLines(db, storageKey, data, invoice, input, actorId, now) 
     left -= invoice_credit;
     return { id: nextRowId(data, 'packages'), sale_return: true, invoice_id: invoice.id, invoice_number: invoice.number, invoice_return_id: entry.id,
       invoice_credit, student_id: invoice.student_id, type_id: row.type_id, type_label: 'مرجوعی: ' + row.name, unit: row.unit, unit_label: row.unit_label,
-      quantity: -row.quantity, unit_price: Math.round((row.amount - (row.tax || 0)) / row.quantity), total_amount: -row.amount, ...(row.tax ? { tax_amount: -row.tax } : {}), currency: invoice.currency, defer_until_due: false,
+      quantity: -row.quantity, unit_price: Math.round((row.amount - (row.tax || 0)) / row.quantity), total_amount: -row.amount, ...(row.tax_exempt ? { tax_exempt: true } : {}), ...(row.tax ? { tax_amount: -row.tax } : {}), currency: invoice.currency, defer_until_due: false,
       start_date: date_jalali, payment_due_date: '', note: reason, updated_at: now, created_at: now };
   });
   data.packages.push(...packages);
@@ -866,7 +852,8 @@ function transactInvoice(db, storageKey, actorId, action, input, { recordStock =
     const lines = Array.isArray(input.lines) && input.lines.map(line => {
       const type = (data.package_types || []).find(type => sameId(type.id, line?.type_id));
       if (!type) invalid('invalid_invoice_product');
-      return { ...line, type_id: type.id, unit: type.unit || 'count', unit_label: type.unit_label || '',
+      const tax_exempt = typeof line.tax_exempt === 'boolean' ? line.tax_exempt : type.tax_exempt === true;
+      return { ...line, tax_exempt, type_id: type.id, unit: type.unit || 'count', unit_label: type.unit_label || '',
         name: type.label || type.name || '' };
     });
     // نرخ از تنظیم حساب می‌آید. اگر فرم کاربر نرخ دیگری نشان داده یا از روشن شدن مالیات خبر نداشته، مبلغی که دیده درست نیست.
@@ -932,7 +919,7 @@ function transactInvoice(db, storageKey, actorId, action, input, { recordStock =
         const due = row.net + (row.tax || 0);
         data.packages.push({ id, invoice_id: invoice.id, invoice_number: number, student_id: customer.id,
           type_id: row.type_id, type_label: row.name, unit: row.unit, unit_label: row.unit_label, quantity: row.quantity, defer_until_due: false,
-          unit_price: row.unit_price, total_amount: due, ...(row.tax ? { tax_amount: row.tax } : {}), currency, start_date: date_jalali,
+          unit_price: row.unit_price, total_amount: due, ...(row.tax_exempt ? { tax_exempt: true } : {}), ...(row.tax ? { tax_amount: row.tax } : {}), currency, start_date: date_jalali,
           payment_due_date: due_date_jalali, updated_at: now, created_at: now });
         const amount = Math.min(due, unallocated);
         if (amount > 0) {

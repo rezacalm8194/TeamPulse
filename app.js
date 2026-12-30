@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp80953900a9';
+const TP_ASSET_V = 'tp325bd4e8c3';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp3eca0ae1f8','app-allocations.js':'tp0a86dc0e1a','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tpd2bf3251c8','app-finance.js':'tp4d462a64e7','app-guide.js':'tp59bea7e62f','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp013e13a216','app-suppliers.js':'tp65de12b0b7','app-todos.js':'tp3f2542ea1f','app.css':'tp91a249ed44','i18n-en.js':'tp2ad6c4392b','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp3eca0ae1f8','app-allocations.js':'tp8878cdd76b','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp5d3328f11f','app-finance.js':'tp8bf2fe64bf','app-guide.js':'tp0c369a6740','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp5d85af0959','app-suppliers.js':'tp232d11b74b','app-todos.js':'tp3f2542ea1f','app.css':'tpe6d11d260e','i18n-en.js':'tp10e7c31ffe','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -6793,6 +6793,7 @@ window.api = {
         const imgPatch = typeof _pkgTypeImagePatch==='function'?_pkgTypeImagePatch(p):{};
         const catPatch = typeof _pkgTypeCategoryPatch==='function'?_pkgTypeCategoryPatch(p):{};
         const next={id,key:'pt'+id,label,color:p.color||'#7c6af7',price:_pkgTypePrice(p.price),...(_pkgTypePrice(p.partner_price)>0?{partner_price:_pkgTypePrice(p.partner_price)}:{}),..._pkgTypeUnitPatch(p),...(typeof _pkgTypeItemKindPatch==='function'?_pkgTypeItemKindPatch(p):{}),...(typeof _pkgTypeSkuPatch==='function'?_pkgTypeSkuPatch(p):{}),...(catPatch.category?{category:catPatch.category}:{}),...(imgPatch.image?{image:imgPatch.image}:{})};
+        if (p.tax_exempt === true) next.tax_exempt = true;
         _applyPkgTypeBarcode(next,p);
         _db.package_types.push(next);
         return next;
@@ -6865,6 +6866,10 @@ window.api = {
           if(it?.fill?.sku&&skuKey&&(!bySku.get(skuKey)||bySku.get(skuKey)===existing)&&(!existing.sku||_skuKey(existing.sku)===_skuKey(existing.barcode))){existing.sku=skuPatch.sku;bySku.set(skuKey,existing);changed=true;}
           if(it?.fill?.pack&&!_packQty(existing)&&_packQty({unit:existing.unit,pack_qty:it.pack_qty})){_applyPkgTypePack(existing,{pack_qty:it.pack_qty});changed=true;}
           if(!updateExisting){if(changed){existing.updated_at=new Date().toISOString();updated++;}else skipped++;return;}
+          if (allowField('tax_exempt') && typeof it.tax_exempt === 'boolean' && (existing.tax_exempt === true) !== it.tax_exempt) {
+            existing.tax_exempt = it.tax_exempt;
+            changed = true;
+          }
           if(allowField('category')&&catPatch.category&&(existing.category||'')!==catPatch.category){existing.category=catPatch.category;changed=true;}
           if(allowField('buy_price')&&buyPrice>0&&_pkgTypePrice(existing.buy_price)!==buyPrice){existing.buy_price=buyPrice;changed=true;}
           if(allowField('partner_price')&&partnerPrice>0&&_pkgTypePrice(existing.partner_price)!==partnerPrice){existing.partner_price=partnerPrice;changed=true;}
@@ -6902,6 +6907,7 @@ window.api = {
         if(!addNew||!label){skipped++;return;}
         const id=newId();
         const next={id,key:'pt'+id,label,color:it.color||'#7c6af7',price:_pkgTypePrice(it.price),...(partnerPrice>0?{partner_price:partnerPrice}:{}),...unitPatch,...kindPatch,...skuPatch,...(barcode?{barcode}:{}),...(catPatch.category?{category:catPatch.category}:{}),...(buyPrice>0?{buy_price:buyPrice}:{}),...(batchId?{import_batch:batchId}:{})};
+        if (it.tax_exempt === true) next.tax_exempt = true;
         if(next.item_kind!=='service')_applyPkgTypePack(next,{pack_qty:it?.pack_qty});
         _db.package_types.push(next);
         ids[itemIndex]=id;
@@ -6913,7 +6919,7 @@ window.api = {
       if(added||updated){_forceNextServerSync();_save(true,{urgent:true});}
       return _P({ok:true,added,updated,skipped,ids});
     },
-    update: (p)=>{ const pt=_db.package_types.find(x=>String(x.id)===String(p.id));let merge={merged:0,reassigned:0};if(pt){if(p.label!=null)pt.label=String(p.label||'').trim();if(p.color!=null)pt.color=p.color;if(Object.prototype.hasOwnProperty.call(p,'price')){const prevP=_pkgTypePrice(pt.price);const nextP=_pkgTypePrice(p.price);if(prevP!==nextP&&typeof _recordPkgPriceHistory==='function')_recordPkgPriceHistory(pt,prevP,nextP,p.price_source||'ویرایش تکی');pt.price=nextP;}if(Object.prototype.hasOwnProperty.call(p,'partner_price')){const nextPP=_pkgTypePrice(p.partner_price);if(nextPP>0)pt.partner_price=nextPP;else delete pt.partner_price;}Object.assign(pt,_pkgTypeUnitPatch(p),typeof _pkgTypeItemKindPatch==='function'?_pkgTypeItemKindPatch(p):{},typeof _pkgTypeSkuPatch==='function'?_pkgTypeSkuPatch(p):{});_applyPkgTypeStockPatch(pt,p);_applyPkgTypeBarcode(pt,p);_applyPkgTypePack(pt,p);const catPatch=typeof _pkgTypeCategoryPatch==='function'?_pkgTypeCategoryPatch(p):{};if(Object.prototype.hasOwnProperty.call(catPatch,'category')){if(catPatch.category)pt.category=catPatch.category;else delete pt.category;}const imgPatch=typeof _pkgTypeImagePatch==='function'?_pkgTypeImagePatch(p):{};if(Object.prototype.hasOwnProperty.call(imgPatch,'image')){if(imgPatch.image)pt.image=imgPatch.image;else delete pt.image;}pt.updated_at=new Date().toISOString();merge=_mergeDuplicatePackageTypes(_db);delete _db._serviceCatalogMergeNeedsSave;if(merge.merged)_forceNextServerSync();_save(true,{urgent:true});} return _P({ok:true,...merge}); },
+    update: (p)=>{ const pt=_db.package_types.find(x=>String(x.id)===String(p.id));let merge={merged:0,reassigned:0};if(pt){if(typeof p.tax_exempt==='boolean')pt.tax_exempt=p.tax_exempt;if(p.label!=null)pt.label=String(p.label||'').trim();if(p.color!=null)pt.color=p.color;if(Object.prototype.hasOwnProperty.call(p,'price')){const prevP=_pkgTypePrice(pt.price);const nextP=_pkgTypePrice(p.price);if(prevP!==nextP&&typeof _recordPkgPriceHistory==='function')_recordPkgPriceHistory(pt,prevP,nextP,p.price_source||'ویرایش تکی');pt.price=nextP;}if(Object.prototype.hasOwnProperty.call(p,'partner_price')){const nextPP=_pkgTypePrice(p.partner_price);if(nextPP>0)pt.partner_price=nextPP;else delete pt.partner_price;}Object.assign(pt,_pkgTypeUnitPatch(p),typeof _pkgTypeItemKindPatch==='function'?_pkgTypeItemKindPatch(p):{},typeof _pkgTypeSkuPatch==='function'?_pkgTypeSkuPatch(p):{});_applyPkgTypeStockPatch(pt,p);_applyPkgTypeBarcode(pt,p);_applyPkgTypePack(pt,p);const catPatch=typeof _pkgTypeCategoryPatch==='function'?_pkgTypeCategoryPatch(p):{};if(Object.prototype.hasOwnProperty.call(catPatch,'category')){if(catPatch.category)pt.category=catPatch.category;else delete pt.category;}const imgPatch=typeof _pkgTypeImagePatch==='function'?_pkgTypeImagePatch(p):{};if(Object.prototype.hasOwnProperty.call(imgPatch,'image')){if(imgPatch.image)pt.image=imgPatch.image;else delete pt.image;}pt.updated_at=new Date().toISOString();merge=_mergeDuplicatePackageTypes(_db);delete _db._serviceCatalogMergeNeedsSave;if(merge.merged)_forceNextServerSync();_save(true,{urgent:true});} return _P({ok:true,...merge}); },
     // کدگذاری گروهی: فقط مورد بدون کد کد می‌گیرد و کد تکراری ثبت نمی‌شود؛ یک ذخیره برای همه.
     assignMissingSkus: (p)=>{
       const byId=new Map(_db.package_types.map(t=>[String(t.id),t]));
@@ -7093,6 +7099,16 @@ window.api = {
         if(pin!==(s.pinned_note||'')){s.pinned_note=pin;s.pinned_note_updated_at=noteAt;s.updated_at=noteAt;}
         // A pin-only patch must never enter the full form/package replacement path.
         if(Object.keys(p).every(k=>['id','pinned_note'].includes(k))){_stampStudentEdit(s,before);_queueStudentRow(s);_save(true,{urgent:true});return _P({ok:true});}
+      }
+      if(p.pausePatch===true){
+        if(p.paused_from!==undefined)s.paused_from=String(p.paused_from||'').trim();
+        if(p.pause_reason!==undefined)s.pause_reason=String(p.pause_reason||'').trim().slice(0,160);
+        if(Array.isArray(p.pause_history))s.pause_history=p.pause_history.slice(-20);
+        s.updated_at=noteAt;
+        _stampStudentEdit(s,before);
+        _queueStudentRow(s);
+        _save(true,{urgent:true});
+        return _P({ok:true});
       }
       if(p.note!==undefined&&p.note!==(s.note||''))s.note_updated_at=noteAt;
       const description=p.description??p.address??p.main_need??s.description??s.address??s.main_need??'';
@@ -16227,7 +16243,7 @@ function filterAccountStudents(students, search) {
     if (stuLevelFilter) filtered = filtered.filter(s => window._customerLevelData.levels.get(String(s.id)) === stuLevelFilter);
     if (stuQuietDays) {
       const quiet = _customerQuietDaysIndex();
-      filtered = filtered.filter(s => _isClientStudent(s) && (quiet.get(String(s.id)) ?? Infinity) >= stuQuietDays);
+      filtered = filtered.filter(s => _isClientStudent(s) && !_studentIsPaused(s) && (quiet.get(String(s.id)) ?? Infinity) >= stuQuietDays);
     }
   }
   if (stuChip === 'debt') filtered = filtered.filter(_customerOwes);
@@ -17514,7 +17530,168 @@ function studentPinnedNoteHtml(s) {
     <span>📌 یادداشت پین‌شده‌ای نیست</span>
     <button type="button" class="btn btn-ghost btn-sm" onclick="openStudentPinnedNote(${id})">+ افزودن</button>
   </section>`;
-  return `<section class="detail-section student-pinned-note" aria-label="یادداشت پین‌شده"><strong>یادداشت پین‌شده</strong><p>${escapeHtml(s.pinned_note)}</p><div><button type="button" class="btn btn-ghost btn-sm" onclick="openStudentPinnedNote(${id})">ویرایش</button><button type="button" class="btn btn-ghost btn-sm" onclick="saveStudentPinnedNote(${id},true)">برداشتن پین</button></div></section>`;
+  return `<section class="detail-section student-pinned-note is-compact" aria-label="یادداشت پین‌شده"><div class="spn-text"><strong>📌 پین‌شده:</strong> <span>${escapeHtml(s.pinned_note)}</span></div><div class="spn-actions"><button type="button" class="btn btn-ghost btn-sm" onclick="openStudentPinnedNote(${id})">ویرایش</button><button type="button" class="btn btn-ghost btn-sm" onclick="saveStudentPinnedNote(${id},true)">حذف پین</button></div></section>`;
+}
+
+// ── توقف موقت دوره / جلسات و از سرگیری با جابه‌جایی خودکار تمدید ──
+function _studentIsPaused(s) {
+  return !!String(s?.paused_from || '').trim();
+}
+function _studentPauseDays(fromJalali, toJalali = _todayJalaliStr()) {
+  const a = _jalaliDayNum(fromJalali);
+  const b = _jalaliDayNum(toJalali);
+  if (a === null || b === null) return 0;
+  return Math.max(0, b - a);
+}
+function _shiftJalaliByDays(jalaliStr, deltaDays) {
+  const parsed = parseJalali(jalaliStr);
+  const days = Math.round(Number(deltaDays) || 0);
+  if (!parsed || !days) return String(jalaliStr || '');
+  const [gy, gm, gd] = jalaliToGregorian(parsed[0], parsed[1], parsed[2]);
+  const d = new Date(Date.UTC(gy, gm - 1, gd + days));
+  const [jy, jm, jd] = gregorianToJalali(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
+  return _formatJalali(jy, jm, jd);
+}
+function _studentOpenRenewalReminders(studentId) {
+  return (_db.reminders || []).filter(r =>
+    r && !r.done && !r.deleted_at && !r.invoice_id &&
+    String(r.student_id) === String(studentId) &&
+    (r.source === 'auto_repeat' || Number(r.repeat_months) > 0 || /تجدید|تمدید/.test(String(r.title || '')))
+  );
+}
+function studentPauseBannerHtml(s) {
+  if (!_studentIsPaused(s)) return '';
+  const id = Number(s.id);
+  const days = _studentPauseDays(s.paused_from);
+  const fromDisp = DateService.disp(s.paused_from) || fa(s.paused_from);
+  const reason = String(s.pause_reason || '').trim();
+  return `<section class="detail-section stu-pause-banner" aria-label="توقف موقت دوره">
+    <div class="stu-pause-info">
+      <strong>⏸ توقف موقت از ${escapeHtml(fromDisp)} (${fa(days)} روز)</strong>
+      ${reason ? `<small>دلیل: ${escapeHtml(reason)}</small>` : ''}
+    </div>
+    <button type="button" class="btn btn-primary btn-sm" onclick="openStudentResumeModal(${id})">▶ از سرگیری دوره</button>
+  </section>`;
+}
+function openStudentPauseModal(id) {
+  const s = (_db.students || []).find(x => Number(x.id) === Number(id));
+  if (!s) return;
+  const today = _todayJalaliStr();
+  openModal(`⏸ توقف موقت — ${escapeHtml(`${s.name || ''} ${s.lname || ''}`.trim())}`, `
+    <div class="form-grid">
+      <div class="form-group full">
+        ${calendarDateFieldHtml('stu-pause-from', s.paused_from || today, 'تاریخ شروع توقف')}
+      </div>
+      <div class="form-group full">
+        <label class="form-label" for="stu-pause-reason">دلیل توقف (اختیاری)</label>
+        <div class="stu-pause-chips">
+          ${['عدم تسویه', 'سفر', 'مشغله شخصی'].map(txt => `<button type="button" class="btn btn-ghost btn-sm" onclick="_setStudentPauseReason('${txt}')">${txt}</button>`).join('')}
+        </div>
+        <input class="form-input" id="stu-pause-reason" maxlength="160" value="${escapeAttr(s.pause_reason || '')}" placeholder="مثلاً: عدم تسویه یا سفر">
+      </div>
+    </div>
+    <p class="tp-field-hint">در مدت توقف موقت، این پرونده در هشدارهای «بی‌جلسه ماه» و «کم‌فعالیت» نشان داده نمی‌شود و هنگام از سرگیری می‌توانید سررسید تمدید را خودکار جلو ببرید.</p>
+  `, [
+    { label: 'ثبت توقف موقت', cls: 'btn-primary', action: `saveStudentPause(${Number(id)})` },
+    { label: 'انصراف', cls: 'btn-ghost', action: `openStudentDetail(${Number(id)})` },
+  ]);
+  initDatePickers();
+}
+function _setStudentPauseReason(text) {
+  const el = document.getElementById('stu-pause-reason');
+  if (el) el.value = text;
+}
+async function saveStudentPause(id) {
+  const from = readCalendarDateField('stu-pause-from') || _todayJalaliStr();
+  if (!parseJalali(from)) { showToast('تاریخ شروع توقف معتبر نیست', 'error'); return; }
+  const reason = String(document.getElementById('stu-pause-reason')?.value || '').trim().slice(0, 160);
+  const res = await window.api.students.update({ id: Number(id), pausePatch: true, paused_from: from, pause_reason: reason });
+  if (!res?.ok) { showToast('ذخیره توقف موقت انجام نشد', 'error'); return; }
+  allStudents = await window.api.students.getAll();
+  showToast('توقف موقت ثبت شد ⏸', 'success');
+  closeModal();
+  if (currentPage === 'sessions' && typeof renderSessions === 'function') renderSessions();
+  else if (currentPage === 'students' && typeof renderStudents === 'function') renderStudents();
+  else openStudentDetail(Number(id));
+}
+function _renderStudentResumePreview(id) {
+  const s = (_db.students || []).find(x => Number(x.id) === Number(id));
+  const box = document.getElementById('stu-resume-preview');
+  const daysEl = document.getElementById('stu-resume-days-label');
+  if (!s || !box) return;
+  const to = readCalendarDateField('stu-resume-to') || _todayJalaliStr();
+  const days = _studentPauseDays(s.paused_from, to);
+  if (daysEl) daysEl.textContent = `${fa(days)} روز توقف (از ${DateService.disp(s.paused_from) || fa(s.paused_from)} تا ${DateService.disp(to) || fa(to)})`;
+  const renewals = _studentOpenRenewalReminders(id);
+  if (!renewals.length || days <= 0) {
+    box.innerHTML = renewals.length ? '' : '<p class="tp-field-hint">یادآوری تمدید بازی برای جابه‌جایی وجود ندارد.</p>';
+    return;
+  }
+  const lines = renewals.map(r => {
+    const nextDate = _shiftJalaliByDays(r.due_date_jalali, days);
+    return `<li><b>${escapeHtml(r.title || 'تمدید پکیج')}</b>: ${escapeHtml(DateService.disp(r.due_date_jalali) || fa(r.due_date_jalali))} ← <b>${escapeHtml(DateService.disp(nextDate) || fa(nextDate))}</b></li>`;
+  }).join('');
+  box.innerHTML = `<label class="stu-resume-check">
+      <input type="checkbox" id="stu-resume-shift" checked>
+      <span>سررسید تمدید پکیج هم به اندازه <b>${fa(days)} روز</b> جلو برود</span>
+    </label>
+    <ul class="stu-resume-list">${lines}</ul>`;
+}
+function openStudentResumeModal(id) {
+  const s = (_db.students || []).find(x => Number(x.id) === Number(id));
+  if (!s || !_studentIsPaused(s)) return;
+  const today = _todayJalaliStr();
+  openModal(`▶ از سرگیری دوره — ${escapeHtml(`${s.name || ''} ${s.lname || ''}`.trim())}`, `
+    <div class="form-grid">
+      <div class="form-group full">
+        <div id="stu-resume-days-label" class="stu-resume-summary"></div>
+      </div>
+      <div class="form-group full">
+        ${calendarDateFieldHtml('stu-resume-to', today, 'تاریخ از سرگیری')}
+      </div>
+      <div class="form-group full" id="stu-resume-preview"></div>
+    </div>
+  `, [
+    { label: 'تأیید و از سرگیری', cls: 'btn-primary', action: `saveStudentResume(${Number(id)})` },
+    { label: 'انصراف', cls: 'btn-ghost', action: `openStudentDetail(${Number(id)})` },
+  ]);
+  initDatePickers();
+  const dateInp = document.getElementById('stu-resume-to');
+  if (dateInp) {
+    ['input', 'change'].forEach(ev => dateInp.addEventListener(ev, () => _renderStudentResumePreview(id)));
+  }
+  _renderStudentResumePreview(id);
+}
+async function saveStudentResume(id) {
+  const s = (_db.students || []).find(x => Number(x.id) === Number(id));
+  if (!s || !_studentIsPaused(s)) return;
+  const from = s.paused_from;
+  const reason = s.pause_reason || '';
+  const to = readCalendarDateField('stu-resume-to') || _todayJalaliStr();
+  if (!parseJalali(to)) { showToast('تاریخ از سرگیری معتبر نیست', 'error'); return; }
+  const days = _studentPauseDays(from, to);
+  const shouldShift = !!document.getElementById('stu-resume-shift')?.checked && days > 0;
+  let shifted = 0;
+  if (shouldShift) {
+    const renewals = _studentOpenRenewalReminders(id);
+    for (const r of renewals) {
+      if (!r.due_date_jalali) continue;
+      r.due_date_jalali = _shiftJalaliByDays(r.due_date_jalali, days);
+      r.updated_at = new Date().toISOString();
+      if (typeof _enqueueDurableBusinessDelta === 'function') _enqueueDurableBusinessDelta('reminders', r, 'upsert');
+      shifted++;
+    }
+  }
+  const history = Array.isArray(s.pause_history) ? [...s.pause_history] : [];
+  history.push({ from, to, days, reason, shifted_reminders: shifted });
+  const res = await window.api.students.update({ id: Number(id), pausePatch: true, paused_from: '', pause_reason: '', pause_history: history });
+  if (!res?.ok) { showToast('ثبت از سرگیری انجام نشد', 'error'); return; }
+  allStudents = await window.api.students.getAll();
+  showToast(shifted ? `دوره از سر گرفته شد و ${fa(shifted)} سررسید تمدید ${fa(days)} روز جلو رفت ✓` : 'دوره از سر گرفته شد ✓', 'success');
+  closeModal();
+  if (currentPage === 'sessions' && typeof renderSessions === 'function') renderSessions();
+  else if (currentPage === 'students' && typeof renderStudents === 'function') renderStudents();
+  else openStudentDetail(Number(id));
 }
 function openStudentPinnedNote(id) {
   const s=_db.students.find(s=>s.id===id);
@@ -17554,8 +17731,7 @@ async function openStudentDetail(id) {
     ['آدرس', s.address],
   ];
   const infoRows = [
-    ['نام', `${s.name || ''} ${s.lname || ''}`],
-    ['تاریخ رزرو/ثبت‌نام', DateService.disp(s.date_jalali)],
+    ['تاریخ ثبت‌نام', DateService.disp(s.date_jalali)],
     ...optionalInfo,
     ['کد ملی / شناسه ملی', s.national_id],
     ['کد اقتصادی', s.economic_code],
@@ -17563,7 +17739,6 @@ async function openStudentDetail(id) {
   ].filter(([, value]) => String(value ?? '').trim()).map(([label, value]) =>
     `<div class="detail-row"><span class="detail-key">${escapeHtml(label)}</span><span class="detail-val">${escapeHtml(value)}</span></div>`
   ).join('');
-  const canCompleteInfo = optionalInfo.some(([, value]) => !String(value ?? '').trim());
 
   const purchaseRows = studentPackages.length
     ? _invoicePackageGroupsHtml(studentPackages) + studentPackages.filter(p => !p.invoice_id).map(p => `
@@ -17640,32 +17815,32 @@ async function openStudentDetail(id) {
   }
 
   openModal(`جزئیات: ${escapeHtml(s.name)} ${escapeHtml(s.lname)}`, `
-    <div class="customer-brief-box" id="customer-brief-box" data-ai-text${_aiTextHidden()}>
+    <div class="customer-brief-box is-slim" id="customer-brief-box" data-ai-text${_aiTextHidden()}>
       <div class="customer-brief-head">
-        <span class="customer-brief-hint">✨ با هوش مصنوعی؛ نام و شماره مشتری فرستاده نمی‌شود</span>
+        <span class="customer-brief-hint" title="نام و شماره مشتری به هوش مصنوعی فرستاده نمی‌شود">✨ هوش مصنوعی</span>
         <span class="customer-brief-btns">
-        <button type="button" class="btn btn-ghost btn-sm customer-brief-btn" onclick="runCustomerPreCallBrief(${Number(id)},this)">✨ خلاصه قبل از تماس</button>
-        ${_aiReviewAllowed() ? `<button type="button" class="btn btn-ghost btn-sm customer-brief-btn" onclick="openCustomerReview(${Number(id)})">🔎 مرور جلسه‌ها</button>` : ''}
+        <button type="button" class="btn btn-ghost btn-sm customer-brief-btn" onclick="runCustomerPreCallBrief(${Number(id)},this)">خلاصه قبل از تماس</button>
+        ${_aiReviewAllowed() ? `<button type="button" class="btn btn-ghost btn-sm customer-brief-btn" onclick="openCustomerReview(${Number(id)})">مرور جلسه‌ها</button>` : ''}
         </span>
       </div>
       <div id="customer-brief-status" role="status" class="weekly-brief-status"></div>
       <div id="customer-brief-output" class="customer-brief-output"></div>
     </div>
     <div class="stu-detail-quickbar" role="group" aria-label="اقدام‌های سریع پرونده">
-      ${canAddSession ? `<button type="button" class="btn btn-primary btn-sm" onclick="${sessionAction}">📅 ثبت جلسه</button>` : ''}
-      <button type="button" class="btn btn-ghost btn-sm" onclick="${paymentAction}">💳 ثبت پرداخت</button>
-      <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();openNewPurchase(${id})">🛍 خرید جدید</button>
-      <button type="button" class="btn btn-ghost btn-sm" onclick="${statementAction}">📑 صورتحساب</button>
-      <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();${fam ? `openFamilySummaryStatement(${fam.id})` : `openQuickNewFamilyProject(0,${Number(id)})`}">📂 ${fam ? `پروژه‌ها (${fa(fam.members.length)})` : '+ پروژه'}</button>
+      ${canAddSession ? `<button type="button" class="btn btn-primary btn-sm" onclick="${sessionAction}">+ ثبت جلسه</button>` : ''}
+      <button type="button" class="btn btn-ghost btn-sm" onclick="${paymentAction}">ثبت پرداخت</button>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();openNewPurchase(${id})">فروش جدید</button>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="${statementAction}">صورتحساب</button>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();${fam ? `openFamilySummaryStatement(${fam.id})` : `openQuickNewFamilyProject(0,${Number(id)})`}">${fam ? `پروژه‌ها (${fa(fam.members.length)})` : '+ پروژه'}</button>
     </div>
     <div id="student-glance"></div>
+    ${studentPauseBannerHtml(s)}
     ${studentPinnedNoteHtml(s)}
     ${customerFollowupSection(s)}
-    <div class="detail-section stu-detail-info">
+    ${(infoRows || studentExtraInfoRowsHtml(s)) ? `<div class="detail-section stu-detail-info">
       <h3>اطلاعات ${_entityWord()}</h3>
       <div class="stu-detail-info-grid">${infoRows}${studentExtraInfoRowsHtml(s)}</div>
-      ${canCompleteInfo ? `<button type="button" class="btn btn-ghost btn-sm stu-detail-complete" onclick="${editAction}">✏️ تکمیل مشخصات</button>` : ''}
-    </div>
+    </div>` : ''}
     ${_studentTodosSectionHtml(id)}
     <section class="detail-section" id="student-timeline">${studentTimelineHtml(id)}</section>
     <div class="detail-section">
@@ -17700,14 +17875,14 @@ async function openStudentDetail(id) {
       ${payRows}
     </div>
   `, [
-    { label: '💳 افزودن پرداخت', cls: 'btn-primary', action: paymentAction },
-    ...(canAddSession ? [{ label: '📅 ثبت جلسه', cls: 'btn-ghost', action: sessionAction }] : []),
-    { label: '✏️ ویرایش', cls: 'btn-ghost', action: editAction },
+    { label: 'ویرایش مشخصات', cls: 'btn-ghost', action: editAction },
+    { label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' },
   ], {
     overlayClass: 'stu-detail-modal',
     actionsSuffixHtml: `<details class="stu-detail-more">
       <summary class="btn btn-ghost">⋯ بیشتر</summary>
       <div class="stu-detail-more-panel">
+        <button type="button" class="row-menu-item" onclick="closeModal();${_studentIsPaused(s) ? `openStudentResumeModal(${id})` : `openStudentPauseModal(${id})`}">${_studentIsPaused(s) ? '▶ از سرگیری دوره' : '⏸ توقف موقت دوره'}</button>
         <button type="button" class="row-menu-item" onclick="closeModal();openAddReminder(${id})">⏰ یادآوری پرداخت</button>
         <button type="button" class="row-menu-item" onclick="${statementAction}">📑 صورتحساب</button>
         ${Number(s.balance) > 0 ? `<button type="button" class="row-menu-item" onclick="closeModal();openBalePaymentRequest({student_id:${id},amount:${Math.round(Number(s.balance)||0)},title:'تسویه مانده'})">بله‌پی</button>` : ''}
@@ -19584,7 +19759,7 @@ async function refreshFamiliesAndOpenStudentModal(editing, s, id) {
         <input type="checkbox" class="fam-member-cb" value="${x.id}"> ${escapeHtml(x.name)} ${escapeHtml(x.lname)}
       </label>`).join('');
 
-  const hasExtraDetails = !!(editing && (s?.email || s?.auto_message_channel || (s?.customer_category && s.customer_category !== 'شخصی') || (s?.referral_source && s.referral_source !== 'متفرقه')));
+  const hasExtraDetails = !!(editing && (s?.email || s?.auto_message_channel || s?.family_id || s?.note || s?.pinned_note || (s?.customer_category && s.customer_category !== 'شخصی') || (s?.referral_source && s.referral_source !== 'متفرقه')));
   openModal(editing ? `ویرایش ${_formEntity}` : `افزودن ${_formEntity} جدید`, `
     <div class="form-grid stu-form-compact">
       <div class="form-group">
@@ -19609,7 +19784,7 @@ async function refreshFamiliesAndOpenStudentModal(editing, s, id) {
         <textarea class="form-textarea" id="f-description" rows="2" placeholder="آدرس، نیاز، مسئله یا سایر توضیحات">${escapeHtml(s?.description || [s?.address,s?.main_need].filter(Boolean).join('\n') || '')}</textarea>
       </div>
       <details class="form-group full stu-more-box" ${hasExtraDetails ? 'open' : ''}>
-        <summary class="stu-more-summary">جزئیات بیشتر (دسته‌بندی، ایمیل، تاریخ شروع، پیام خودکار)</summary>
+        <summary class="stu-more-summary">جزئیات بیشتر (دسته‌بندی، ایمیل، گروه، کیف پول، یادداشت پین‌شده)</summary>
         <div class="form-grid stu-more-grid">
           <div class="form-group">
             <label class="form-label">ایمیل</label>
@@ -19632,6 +19807,34 @@ async function refreshFamiliesAndOpenStudentModal(editing, s, id) {
                 <option value="off" ${s?.auto_message_channel === 'off' ? 'selected' : ''}>خاموش برای این مشتری</option>
               </select>
             </div>
+            <div class="form-group">
+              <label class="form-label">عضو خانواده / گروه (حساب مشترک)</label>
+              <select class="form-select" id="f-family">
+                <option value="">— مستقل —</option>
+                ${familyOptions}
+                <option value="__new__">+ ایجاد گروه جدید...</option>
+              </select>
+            </div>
+            ${!editing ? `<div class="form-group">
+              <label class="form-label">موجودی اولیه کیف پول (${_curLabel()})</label>
+              <input class="form-input amount-input" id="f-wallet" type="text" inputmode="decimal" data-num placeholder="0">
+            </div>` : ''}
+            <div class="form-group full" id="f-family-new-wrap" style="display:none">
+              <label class="form-label">نام گروه جدید</label>
+              <input class="form-input" id="f-family-new" placeholder="مثلاً: خانواده محمدی">
+            </div>
+            <div class="form-group full" id="f-family-members-wrap" style="display:none">
+              <label class="form-label">سایر اعضای این گروه (از بین ${_entityWord(true)} ثبت‌شده)</label>
+              <div class="pkg-row" style="margin-top:6px">${familyMembersChecklist || '<span style="color:var(--text3);font-size:12px">موردی ثبت نشده</span>'}</div>
+            </div>
+          </div>
+          <div class="form-group full"${!editing && !s?.note ? ' hidden' : ''}>
+            <label class="form-label" for="f-note">یادداشت داخلی قبلی</label>
+            <textarea class="form-textarea" id="f-note" rows="2" placeholder="هدف، وضعیت، نکات مهم...">${escapeHtml(s?.note || '')}</textarea>
+          </div>
+          <div class="form-group full">
+            <label class="form-label" for="f-pinned-note">یادداشت پین‌شده بالای پرونده (اختیاری)</label>
+            <textarea class="form-textarea" id="f-pinned-note" rows="2" maxlength="500" placeholder="نکته‌ای که می‌خواهید همیشه بالای پرونده سنجاق بماند...">${escapeHtml(s?.pinned_note || '')}</textarea>
           </div>
         </div>
       </details>
@@ -19655,43 +19858,6 @@ async function refreshFamiliesAndOpenStudentModal(editing, s, id) {
         <p class="tp-desc" style="font-size:11px;color:var(--text3);margin-top:6px">می‌توانید چند خدمت را همزمان فعال کنید؛ مانده حساب از مجموع همه آن‌ها محاسبه می‌شود.</p>
       </div>
     </details>
-
-    <div class="form-section">حساب مشترک (اختیاری)</div>
-    <div class="form-grid">
-      <div class="form-group">
-        <label class="form-label">عضو خانواده/گروه</label>
-        <select class="form-select" id="f-family">
-          <option value="">— مستقل —</option>
-          ${familyOptions}
-          <option value="__new__">+ ایجاد گروه جدید...</option>
-        </select>
-      </div>
-      <div class="form-group" id="f-family-new-wrap" style="display:none">
-        <label class="form-label">نام گروه جدید</label>
-        <input class="form-input" id="f-family-new" placeholder="مثلاً: خانواده محمدی">
-        <p class="tp-desc" style="font-size:10px;color:var(--text3);margin-top:4px">این اسم فقط برای این گروه استفاده می‌شه. برای هر گروه می‌تونی اسم متفاوت بدی (مثلاً اسم خانوادگی همین فرد).</p>
-      </div>
-    </div>
-    <div id="f-family-members-wrap" style="display:none;margin-top:8px">
-      <label class="form-label">سایر اعضای این گروه (از بین ${_entityWord(true)} ثبت‌شده)</label>
-      <div class="pkg-row" style="margin-top:6px">${familyMembersChecklist || '<span style="color:var(--text3);font-size:12px">موردی ثبت نشده</span>'}</div>
-    </div>
-
-    ${!editing ? `
-    <div class="form-section">کیف پول اولیه (اختیاری)</div>
-    <div class="form-grid">
-      <div class="form-group">
-        <label class="form-label">موجودی اولیه کیف پول (${_curLabel()})</label>
-        <input class="form-input amount-input" id="f-wallet" type="text" inputmode="decimal" data-num placeholder="0">
-      </div>
-    </div>` : ''}
-    </div>
-
-    <div class="form-section">یادداشت</div>
-    <div class="form-group full">
-      <textarea class="form-textarea" id="f-note" rows="2" placeholder="هدف، وضعیت، نکات مهم...">${escapeHtml(s?.note || '')}</textarea>
-      <label class="form-label" for="f-pinned-note">یادداشت پین‌شده (اختیاری، حداکثر ۵۰۰ نویسه)</label>
-      <textarea class="form-textarea" id="f-pinned-note" rows="3" maxlength="500">${escapeHtml(s?.pinned_note || '')}</textarea>
     </div>
   `, [
     { label: 'ذخیره', cls: 'btn-primary', action: editing ? `saveStudentEdit(${id})` : 'saveStudentNew()' },
@@ -47316,7 +47482,8 @@ function _captureInvDraft() {
     lines: [...document.querySelectorAll('#invoice-lines fieldset')].map(item => {
       const input = key => item.querySelector(`[data-invoice-line="${key}"]`);
       const note = item.querySelector('.invoice-photo-note');
-      return { type_id: input('type_id').dataset.selected || '', name: input('type_id').value, quantity: input('quantity').value,
+      return { tax_exempt: item.querySelector('.invoice-line-exempt input')?.checked,
+        type_id: input('type_id').dataset.selected || '', name: input('type_id').value, quantity: input('quantity').value,
         unit_price: input('unit_price').value, discount: input('discount').value,
         mode: item.querySelector('[data-discount-mode]')?.dataset.discountMode || 'amount',
         photoPrice: !!item.dataset.photoPrice, voice: !!item.dataset.invoiceVoice, unlisted: !!item.querySelector('.invoice-photo-product'),
@@ -47409,7 +47576,7 @@ function _applyInvDraft(overlay, saved) {
   const known = new Set((_db.package_types || []).map(row => String(row.id)));
   for (const line of data.lines) {
     const typeId = known.has(line.type_id) ? line.type_id : '';
-    addInvoiceLine({ type_id: typeId, name: line.name });
+    addInvoiceLine({ type_id: typeId, name: line.name, tax_exempt: line.tax_exempt });
     const item = container.lastElementChild;
     const input = key => item.querySelector(`[data-invoice-line="${key}"]`);
     input('type_id').value = line.name;
@@ -47641,7 +47808,9 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
   initDatePickers();
   _bindInvoiceDates();
   _bindInvoiceLookups(document.querySelector('.invoice-form-modal .modal-body'));
-  (fill?.lines?.length ? fill.lines : [{}]).forEach(addInvoiceLine);
+  (fill?.lines?.length ? fill.lines : [{}]).forEach(line => {
+    addInvoiceLine(row?.tax_rate && line.tax_exempt == null ? { ...line, tax_exempt: false } : line);
+  });
   _invoiceProfileManual = !!(fill?.profile_id && fill.profile_id !== 'default');
   if (typeof _renderInvoiceCustomerMeta === 'function') _renderInvoiceCustomerMeta();
   void _populateInvoiceProfileSelect(fill?.profile_id || '');
@@ -48324,6 +48493,10 @@ function addInvoiceLine(line = {}) {
     <output></output>
     <button type="button" class="btn btn-ghost btn-sm invoice-line-remove" onclick="removeInvoiceLine(this)" aria-label="${t('برداشتن قلم', 'Remove item')}" title="${t('برداشتن قلم', 'Remove item')}">×</button>
     </div>
+    <label class="invoice-line-exempt" hidden>
+      <input type="checkbox" onchange="_refreshInvoiceTax()" ${(line.tax_exempt ?? _db.package_types?.find(pt => String(pt.id) === String(line.type_id))?.tax_exempt) === true ? 'checked' : ''}>
+      <span>${t('معاف', 'Exempt')}</span>
+    </label>
     <div class="invoice-line-stock" aria-live="polite" hidden></div>
     <div class="tp-money-words invoice-line-words" hidden></div>`;
   container.appendChild(item);
@@ -48355,6 +48528,8 @@ function formatInvoiceInput(input) {
 function updateInvoiceProduct(select, focusQuantity = false) {
   const product = (_db.package_types || []).find(row => String(row.id) === select.dataset.selected);
   const item = select.closest('fieldset');
+  const exemption = item.querySelector('.invoice-line-exempt input');
+  if (exemption) exemption.checked = product?.tax_exempt === true;
   // قیمتی که از عکس آمده با قیمت فهرست کالا عوض نشود.
   const tier = typeof _invoiceActivePriceTier === 'function' ? _invoiceActivePriceTier() : 'retail';
   if (!item.dataset.photoPrice) item.querySelector('[data-invoice-line="unit_price"]').value = fmt(_pkgTypeEffectivePrice(product, tier));
@@ -48423,6 +48598,8 @@ function _readInvoiceForm() {
     const gross = typeof invoiceLineGross === 'function' ? invoiceLineGross(quantity, unitPrice, unit) : NaN;
     const discount = typeof _invoiceLineDiscountAmount === 'function' ? _invoiceLineDiscountAmount(item, gross) : _invoiceInteger(value('discount'));
     return { type_id: typeId, name: type?.label || item.querySelector('[data-invoice-line="type_id"]').value.trim().slice(0, 120), unit_label: type?.unit_label || '', unit,
+      ...(typeof _invoiceTaxRate === 'function' && _invoiceTaxRate() > 0
+        ? { tax_exempt: item.querySelector('.invoice-line-exempt input')?.checked ?? type?.tax_exempt === true } : {}),
       quantity, unit_price: unitPrice, discount };
   });
   const cheque = typeof _readInvoiceDraftCheque === 'function' ? _readInvoiceDraftCheque() : undefined;
@@ -48447,6 +48624,8 @@ function refreshInvoiceTotals() {
   let lineDiscount = 0;
   let valid = Number.isSafeInteger(draft.discount) && draft.discount >= 0;
   draft.lines.forEach((row, i) => {
+    const exemption = fieldsets[i]?.querySelector?.('.invoice-line-exempt');
+    if (exemption) exemption.hidden = !(typeof _invoiceTaxRate === 'function' && _invoiceTaxRate() > 0);
     const numEl = fieldsets[i]?.querySelector?.('.invoice-line-num');
     if (numEl) numEl.textContent = fa(i + 1);
     const gross = invoiceLineGross(row.quantity, row.unit_price, row.unit);
@@ -48487,7 +48666,14 @@ function refreshInvoiceTotals() {
   }
   valid = valid && Number.isSafeInteger(subtotal) && draft.discount <= subtotal - lineDiscount;
   const netAmount = subtotal - lineDiscount - draft.discount;
-  const taxAmount = valid && draft.tax_rate ? invoiceTaxAmount(netAmount, draft.tax_rate) : 0;
+  const amounts = valid && draft.tax_rate && typeof invoiceLineAmounts === 'function'
+    ? invoiceLineAmounts(draft.lines.map(row => ({ ...row, gross: invoiceLineGross(row.quantity, row.unit_price, row.unit) })), draft.discount, draft.tax_rate)
+    : null;
+  const taxAmount = amounts?.tax ?? (valid && draft.tax_rate ? invoiceTaxAmount(netAmount, draft.tax_rate) : 0);
+  amounts?.rows.forEach((row, i) => {
+    const taxLabel = draft.lines[i].tax_exempt ? _invoiceText('معاف', 'Exempt') : _invoiceText('مالیات', 'VAT') + ' ' + fmt(row.tax);
+    outputs[i].textContent = `${fmt(row.net + row.tax)} ${draft.currency} · ${taxLabel}`;
+  });
   const totalAmount = netAmount + taxAmount;
   valid = valid && Number.isSafeInteger(totalAmount);
   const taxEl = document.getElementById('invoice-tax-amount');
@@ -49015,7 +49201,10 @@ function _invoiceCreditSnapshot() {
   });
   valid = valid && Number.isSafeInteger(subtotal) && draft.discount <= subtotal - lineDiscount;
   const netTotal = valid ? subtotal - lineDiscount - draft.discount : 0;
-  const invoiceTotal = netTotal + (draft.tax_rate ? invoiceTaxAmount(netTotal, draft.tax_rate) : 0);
+  const tax = valid && draft.tax_rate && typeof invoiceLineAmounts === 'function'
+    ? invoiceLineAmounts(draft.lines.map(row => ({ ...row, gross: invoiceLineGross(row.quantity, row.unit_price, row.unit) })), draft.discount, draft.tax_rate).tax
+    : draft.tax_rate ? invoiceTaxAmount(netTotal, draft.tax_rate) : 0;
+  const invoiceTotal = netTotal + tax;
   const initialPayment = Number.isSafeInteger(draft.initial_payment) && draft.initial_payment > 0 ? draft.initial_payment : 0;
   const principal = Math.max(0, invoiceTotal - initialPayment);
   const mainCurrency = _mainCurrency();
@@ -49633,12 +49822,13 @@ async function openInvoiceDetail(id) {
     <p>${_invoiceDisplayDate(invoice.date_jalali) || '—'}${invoice.due_date_jalali ? ` · ${t('سررسید', 'Due date')} ${_invoiceDisplayDate(invoice.due_date_jalali)}` : ''}</p>
     ${(invoice.lines || []).map((row, i) => `<div class="detail-row"><span>${escapeHtml(row.name || '')} × ${_invoiceQuantityLabel(row)}
       ${returnState[i]?.returned ? `<small class="inv-return-mark">↩ ${t('مرجوع‌شده', 'Returned')} ${_invoiceQuantityLabel({ ...row, quantity: returnState[i].returned })}</small>` : ''}
+      ${invoice.tax_rate || invoice.tax_exempt ? `<small style="display:block">${invoice.tax_exempt || row.tax_exempt ? t('معاف', 'Exempt') : _invoiceTaxLabel(invoice.tax_rate) + ' ' + _moneyLabel(row.tax || 0, invoice.currency)}</small>` : ''}
       ${row.discount ? `<small style="display:block">${t('تخفیف ردیف', 'Line discount')} ${_moneyLabel(row.discount, invoice.currency)}</small>` : ''}</span>
       <span>${_moneyLabel(row.gross ?? invoiceLineGross(row.quantity, row.unit_price, row.unit), invoice.currency)}</span></div>`).join('')}
     ${hasDiscount || hasTax ? amountRow(hasDiscount ? t('جمع اقلام پیش از تخفیف', 'Subtotal before discounts') : t('جمع اقلام', 'Subtotal'), invoice.subtotal) : ''}
     ${Number(invoice.line_discount || 0) > 0 ? amountRow(t('تخفیف ردیف‌ها', 'Line discounts'), invoice.line_discount) : ''}
     ${Number(invoice.discount || 0) > 0 ? amountRow(t('تخفیف کل', 'Invoice discount'), invoice.discount) : ''}
-    ${hasTax ? amountRow(_invoiceTaxLabel(invoice.tax_rate), invoice.tax_amount) : ''}
+    ${hasTax || invoice.tax_rate || invoice.tax_exempt ? amountRow(_invoiceTaxLabel(invoice.tax_rate), invoice.tax_amount || 0) : ''}
     ${amountRow(t('مبلغ نهایی', 'Final total'), invoice.total_amount, 'is-final-total')}
     ${invoice.status === 'final' ? (
       (Number(coverage.settled || 0) > 0 || hasBalance ? amountRow(t('وصول قطعی', 'Settled receipts'), coverage.settled) : '') +
@@ -50719,14 +50909,17 @@ function _invoicePublicView(invoice, coverage, logo = '') {
     labels: { name: t('قلم', 'Item'), quantity: t('تعداد', 'Quantity'), price: t('قیمت واحد', 'Unit price'),
       discount: t('تخفیف ردیف', 'Line discount'), net: t('خالص', 'Net') },
     hasDiscount: (invoice.lines || []).some(row => Number(row.discount) > 0),
-    lines: (invoice.lines || []).map(row => ({ name: row.name || '', quantity: _invoiceQuantityLabel(row, false),
+    lines: (invoice.lines || []).map(row => ({ name: (row.name || '') + (invoice.tax_rate
+      ? ' · ' + (row.tax_exempt ? t('معاف', 'Exempt') : t('مالیات', 'VAT') + ' ' + fmt(row.tax || 0))
+        + (row.invoice_discount ? ' · ' + t('سهم تخفیف کل', 'Invoice discount share') + ' ' + fmt(row.invoice_discount) : '')
+      : invoice.tax_exempt ? ' · ' + t('معاف', 'Exempt') : ''), quantity: _invoiceQuantityLabel(row, false),
       price: fmt(row.unit_price || 0), discount: Number(row.discount) > 0 ? fmt(row.discount) : '',
       // row.net also carries this line's share of the invoice discount, which the totals already list.
       net: fmt((row.gross ?? invoiceLineGross(row.quantity, row.unit_price, row.unit)) - (row.discount || 0)) })),
     totals: [[t('جمع', 'Subtotal'), money(invoice.subtotal)],
       ...(Number(invoice.line_discount) > 0 ? [[t('تخفیف ردیف‌ها', 'Line discounts'), money(invoice.line_discount)]] : []),
       ...(Number(invoice.discount) > 0 ? [[t('تخفیف کل', 'Invoice discount'), money(invoice.discount)]] : []),
-      ...(Number(invoice.tax_amount) > 0 ? [[_invoiceTaxLabel(invoice.tax_rate), money(invoice.tax_amount)]] : []),
+      ...(invoice.tax_rate || invoice.tax_exempt ? [[_invoiceTaxLabel(invoice.tax_rate), money(invoice.tax_amount || 0)]] : []),
       [t('مبلغ نهایی', 'Final total'), money(invoice.total_amount)],
       ...(invoice.status === 'final' ? [[t('دریافت‌شده', 'Received'), money(coverage.settled)],
         ...(coverage.returned > 0 ? [[t('مرجوعی', 'Returned'), money(coverage.returned)]] : []),
@@ -50979,6 +51172,7 @@ function _thermalReceiptHtml(data, paper = '80') {
     const lineTotal = Number(item.total_amount ?? (qty * unit));
     return `<div class="rc-item">
       <div class="rc-item-name">${fa(idx + 1)}. ${e(item.name || item.label || '')}</div>
+      ${item.tax != null ? `<div>${item.tax_exempt ? 'معاف' : 'مالیات ' + e(money(item.tax))}</div>` : ''}
       <div class="rc-item-nums"><span>${fa(qty)} × ${fmt(unit)}</span><strong>${fmt(lineTotal)}</strong></div>
     </div>`;
   }).join('');
@@ -51025,7 +51219,8 @@ body{margin:0 auto;max-width:${is58 ? '52mm' : '74mm'};padding:${is58 ? '4px' : 
 <div class="rc-sums">
   <div class="rc-sum-row"><span>تعداد اقلام:</span><span>${fa(totalQty)} عدد</span></div>
   ${discount > 0 ? `<div class="rc-sum-row"><span>تخفیف:</span><span>${e(money(discount))}</span></div>` : ''}
-  ${Number(data.tax) > 0 ? `<div class="rc-sum-row"><span>${e(data.taxLabel || 'مالیات بر ارزش افزوده')}:</span><span>${e(money(data.tax))}</span></div>` : ''}
+  ${data.tax != null ? `<div class="rc-sum-row"><span>${e(data.taxLabel || 'مالیات بر ارزش افزوده')}:</span><span>${e(money(data.tax))}</span></div>` : ''}
+  ${data.returned ? `<div class="rc-sum-row"><span>مرجوعی:</span><span>− ${e(money(data.returned))}</span></div>` : ''}
   <div class="rc-sum-row is-total"><span>جمع کل:</span><strong>${e(money(total))}</strong></div>
   ${total > 0 && typeof _numToPersianWords === 'function' ? `<div class="rc-words">(${e(_numToPersianWords(Math.round(total)))} ${e(cur)})</div>` : ''}
   ${paid > 0 ? `<div class="rc-sum-row"><span>پرداخت‌شده:</span><span>${e(money(paid))}</span></div>` : ''}
@@ -51051,9 +51246,10 @@ function _thermalReceiptPlainText(data) {
     data.date ? `تاریخ: ${data.date}${data.time ? ' ' + data.time : ''}` : '',
     data.customer ? `مشتری: ${data.customer}` : '',
     '──────────',
-    ...(data.lines || []).map(i => `• ${i.name || i.label} (${fa(i.quantity || 1)} × ${fmt(i.unit_price || 0)}) = ${fmt(i.total_amount ?? ((i.quantity || 1) * (i.unit_price || 0)))} ${cur}`),
+    ...(data.lines || []).map(i => `• ${i.name || i.label}${i.tax == null ? '' : i.tax_exempt ? ' · معاف' : ' · مالیات ' + fmt(i.tax)} (${fa(i.quantity || 1)} × ${fmt(i.unit_price || 0)}) = ${fmt(i.total_amount ?? ((i.quantity || 1) * (i.unit_price || 0)))} ${cur}`),
     '──────────',
-    Number(data.tax) > 0 ? `${data.taxLabel || 'مالیات بر ارزش افزوده'}: ${fmt(data.tax)} ${cur}` : '',
+    data.tax != null ? `${data.taxLabel || 'مالیات بر ارزش افزوده'}: ${fmt(data.tax)} ${cur}` : '',
+    data.returned ? `مرجوعی: − ${fmt(data.returned)} ${cur}` : '',
     `جمع کل: ${fmt(data.total || 0)} ${cur}`,
     Number(data.paid || 0) > 0 ? `پرداخت‌شده: ${fmt(data.paid)} ${cur}` : '',
     Math.max(0, Number(data.total || 0) - Number(data.paid || 0)) > 0 ? `مانده: ${fmt(Math.max(0, Number(data.total || 0) - Number(data.paid || 0)))} ${cur}` : '✓ تسویه شد',
@@ -51927,10 +52123,12 @@ function printInvoiceThermalReceipt(invoiceId) {
       name: l.name || '',
       quantity: Number(l.quantity || 1),
       unit_price: Number(l.unit_price || 0),
+      ...(inv.tax_rate || inv.tax_exempt ? { tax: l.tax || 0, tax_exempt: inv.tax_exempt || l.tax_exempt === true } : {}),
       total_amount: Number(l.net ?? ((Number(l.quantity || 1) * Number(l.unit_price || 0)) - Number(l.discount || 0))),
     })),
     discount: Number(inv.discount || 0) + Number(inv.line_discount || 0),
-    ...(Number(inv.tax_amount) > 0 ? { tax: Number(inv.tax_amount), taxLabel: _invoiceTaxLabel(inv.tax_rate) } : {}),
+    ...(inv.tax_rate || inv.tax_exempt ? { tax: Number(inv.tax_amount || 0), taxLabel: _invoiceTaxLabel(inv.tax_rate) } : {}),
+    ...(cov.returned ? { returned: cov.returned } : {}),
     total: Number(inv.total_amount || 0) - (cov.returned || 0),
     paid: Number(cov.settled || 0),
     publicNote: [inv.description, cov.returned > 0 ? `مرجوعی: ${fmt(cov.returned)} ${inv.currency} از جمع کم شده` : ''].filter(Boolean).join(' · '),
