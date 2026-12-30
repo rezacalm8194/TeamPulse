@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp0c0fecda46';
+const TP_ASSET_V = 'tp97327f21d4';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp3eca0ae1f8','app-allocations.js':'tpdb88645b6b','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp5d3328f11f','app-finance.js':'tp6e926bccaf','app-guide.js':'tp4994416deb','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp041b4ff92a','app-suppliers.js':'tpf5ab522dee','app-todos.js':'tp3f2542ea1f','app.css':'tp6efece137b','i18n-en.js':'tp864aac3631','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp3eca0ae1f8','app-allocations.js':'tpdb88645b6b','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp5d3328f11f','app-finance.js':'tp6e926bccaf','app-guide.js':'tp4994416deb','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp041b4ff92a','app-suppliers.js':'tpf5ab522dee','app-todos.js':'tp3f2542ea1f','app.css':'tpdc3c08713f','i18n-en.js':'tp864aac3631','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -17876,15 +17876,38 @@ function _buildNameMemoryDeck(mode = 'today') {
   const latestSession = sid => (_db.sessions || [])
     .filter(x => x && !x.deleted_at && String(x.student_id) === String(sid))
     .sort((a, b) => (_jalaliKey(b.date_jalali || '') - _jalaliKey(a.date_jalali || '')) || ((Number(b.id) || 0) - (Number(a.id) || 0)))[0];
+  const pkgTypeMap = new Map((typeof _packageTypesList === 'function' ? _packageTypesList() : (_db.package_types || [])).map(pt => [String(pt.id), pt.label || '']));
+  const maskName = (txt, s) => {
+    let out = String(txt || '').replace(/\s+/g, ' ').trim();
+    for (const part of [s.name, s.lname].filter(Boolean)) {
+      const p = String(part).trim();
+      if (p.length >= 2) out = out.split(p).join('…');
+    }
+    return out.trim();
+  };
   const cards = pool.map(s => {
     const ses = latestSession(s.id);
+    const pkgLabels = [...new Set((_db.packages || [])
+      .filter(p => p && !p.deleted_at && String(p.student_id) === String(s.id))
+      .map(p => pkgTypeMap.get(String(p.type_id)) || p.type_label || '')
+      .filter(Boolean))].slice(0, 3);
+    const todayTodo = (_db.todos || []).find(t => {
+      if (!t || t.deleted_at || t.archived || String(t.student_id) !== String(s.id)) return false;
+      const d = typeof _todoScheduledDate === 'function' ? _todoScheduledDate(t) : (t.date_jalali || t.scheduled_date || '');
+      return d === today;
+    });
+    const sesHint = ses ? maskName(ses.title || String(ses.notes || ses.note || '').slice(0, 65), s) : '';
+    const todoHint = todayTodo ? maskName(todayTodo.title || '', s) : '';
     const clues = [
       s.memory_cue ? `🧠 ${s.memory_cue}` : '',
       s.organization_name ? `🏢 ${s.organization_name}` : '',
+      pkgLabels.length ? `🛍 ${pkgLabels.join(' · ')}` : '',
+      todoHint ? `🗓 امروز${todayTodo.time ? ' (' + fa(String(todayTodo.time).slice(0, 5)) + ')' : ''}: ${todoHint}` : '',
+      sesHint ? `📅 آخرین موضوع: ${sesHint}` : '',
+      !s.memory_cue && s.pinned_note ? `📌 ${maskName(String(s.pinned_note).slice(0, 70), s)}` : '',
       s.customer_category && s.customer_category !== 'شخصی' ? `🏷 ${s.customer_category}` : '',
-      ses?.title ? `📅 آخرین موضوع: ${ses.title}` : '',
-      !s.memory_cue && !s.organization_name && s.phone ? `📞 …${fa(String(s.phone).slice(-4))}` : '',
-    ].filter(Boolean);
+      !s.memory_cue && !pkgLabels.length && !sesHint && s.phone ? `📞 …${fa(String(s.phone).slice(-4))}` : '',
+    ].filter(Boolean).slice(0, 4);
     return {
       id: Number(s.id),
       name: `${s.name || ''} ${s.lname || ''}`.trim() || 'بدون نام',
@@ -17896,7 +17919,12 @@ function _buildNameMemoryDeck(mode = 'today') {
   return { cards, usedFallback, todayCount: todayIds.size };
 }
 
-function openNameMemoryTrainer(mode = 'today') {
+async function openNameMemoryTrainer(mode = 'today') {
+  try {
+    if (typeof _ensureBusinessPartLoaded === 'function') {
+      await Promise.all(['students', 'sessions', 'packages'].map(k => _ensureBusinessPartLoaded(k)));
+    }
+  } catch (_) {}
   const { cards, usedFallback, todayCount } = _buildNameMemoryDeck(mode);
   window._tpMemTrainer = { mode, queue: cards, index: 0, revealed: false, known: 0, total: cards.length, usedFallback, todayCount };
   _paintNameMemoryTrainer();
