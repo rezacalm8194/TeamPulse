@@ -12445,3 +12445,23 @@ label.fin-lock-line { cursor: pointer; align-items: flex-start; }
 }
 .st-add-role-row .form-input { flex: 1; min-width: 0; }
 .st-add-role-row .btn { flex-shrink: 0; }
+
+.st-roles-box {
+  border-color: rgba(124,106,247,.35);
+  background: rgba(124,106,247,.06);
+  padding: 10px 14px;
+}
+.st-roles-summary {
+  font-size: 13px; font-weight: 700; color: var(--text);
+  justify-content: flex-start;
+}
+.st-roles-badge {
+  margin-inline-start: auto; font-size: 11px; font-weight: 600;
+  color: var(--accent2); background: rgba(124,106,247,.14);
+  padding: 2px 9px; border-radius: 999px;
+}
+#staff-role-rows .role-row:not(:has(.role-checkbox:checked)) > :not(.role-row-label) { display: none; }
+#staff-role-rows .role-row:not(:has(.role-checkbox:checked)) { padding: 8px 12px; gap: 0; }
+#staff-role-rows .role-row:has(.role-checkbox:checked) {
+  border-color: var(--accent); background: rgba(124,106,247,.08);
+}

@@ -7203,17 +7203,22 @@ async function refreshRolesAndOpenStaffModal(editing, id, personType = 'personne
     </div>
 
     ${isPersonnel ? `
-      <div class="st-roles-section">
-        <div class="form-section" style="margin-top:12px">نقش‌ها</div>
-        ${editing && _staffCountsMissing(s) ? _staffLastCountsHtml(id) : ''}
-        <div id="staff-role-rows">
-          ${roleRows}
+      <details class="stu-more-box st-roles-box" style="margin-top:12px" ${editing && (s?.roles || []).length ? 'open' : ''}>
+        <summary class="stu-more-summary st-roles-summary">
+          <span>نقش‌ها و تعرفه کارها</span>
+          <span class="st-roles-badge">${(s?.roles || []).length ? `${fa((s.roles || []).length)} نقش فعال` : `${fa(STAFF_ROLES.length)} نقش`}</span>
+        </summary>
+        <div style="margin-top:10px">
+          ${editing && _staffCountsMissing(s) ? _staffLastCountsHtml(id) : ''}
+          <div id="staff-role-rows">
+            ${roleRows}
+          </div>
+          <div class="st-add-role-row">
+            <input class="form-input" id="st-newrole" placeholder="نام نقش جدید...">
+            <button type="button" class="btn btn-ghost btn-sm" onclick="addRoleInline()">+ افزودن نقش</button>
+          </div>
         </div>
-        <div class="st-add-role-row">
-          <input class="form-input" id="st-newrole" placeholder="نام نقش جدید...">
-          <button type="button" class="btn btn-ghost btn-sm" onclick="addRoleInline()">+ افزودن نقش</button>
-        </div>
-      </div>
+      </details>
     ` : `
       <div id="staff-role-rows" style="display:none"></div>
     `}
