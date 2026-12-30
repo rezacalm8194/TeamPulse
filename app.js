@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp036f21e547';
+const TP_ASSET_V = 'tp8930c1de03';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp3eca0ae1f8','app-allocations.js':'tpdb88645b6b','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp5d3328f11f','app-finance.js':'tp6e926bccaf','app-guide.js':'tpef02b45021','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp5d85af0959','app-suppliers.js':'tpf5ab522dee','app-todos.js':'tp3f2542ea1f','app.css':'tp01b943c8d9','i18n-en.js':'tp864aac3631','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp3eca0ae1f8','app-allocations.js':'tpdb88645b6b','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp5d3328f11f','app-finance.js':'tp6e926bccaf','app-guide.js':'tp4994416deb','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp041b4ff92a','app-suppliers.js':'tpf5ab522dee','app-todos.js':'tp3f2542ea1f','app.css':'tpa0bb0fcc2d','i18n-en.js':'tp864aac3631','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -7257,6 +7257,18 @@ window.api = {
         if(p.paused_from!==undefined)s.paused_from=String(p.paused_from||'').trim();
         if(p.pause_reason!==undefined)s.pause_reason=String(p.pause_reason||'').trim().slice(0,160);
         if(Array.isArray(p.pause_history))s.pause_history=p.pause_history.slice(-20);
+        s.updated_at=noteAt;
+        _stampStudentEdit(s,before);
+        _queueStudentRow(s);
+        _save(true,{urgent:true});
+        return _P({ok:true});
+      }
+      if(p.memoryPatch===true){
+        if(p.memory_cue!==undefined)s.memory_cue=String(p.memory_cue||'').trim().slice(0,160);
+        if(p.avatar_thumb!==undefined){
+          const av=String(p.avatar_thumb||'').trim();
+          s.avatar_thumb=(!av||(/^data:image\/(jpeg|webp|png);base64,/.test(av)&&av.length<60000))?av:(s.avatar_thumb||'');
+        }
         s.updated_at=noteAt;
         _stampStudentEdit(s,before);
         _queueStudentRow(s);
@@ -16283,7 +16295,7 @@ function _tpStudentSearchMatches(person, search) {
     if (stored.includes(qc) || digits(person?.phone).includes(qd)) return true;
   }
   const data = person?.archive_data && typeof person.archive_data === 'object' ? Object.values(person.archive_data) : [];
-  const fields = [person?.name, person?.lname, person?.organization_name, person?.customer_category, ...data];
+  const fields = [person?.name, person?.lname, person?.organization_name, person?.customer_category, person?.memory_cue, ...data];
   if (fields.some(v => norm(v).includes(q))) return true;
   const combined = norm(fields.filter(Boolean).join(' '));
   const tokens = q.split(' ').filter(Boolean);
@@ -17378,6 +17390,7 @@ function openStudentsToolsSheet() {
   const owner = !_teamAccessSession();
   const groups = [
     ['پرونده و پیگیری', [
+      ['🧠', 'تمرین اسم مشتریان', 'فلش‌کارت ۲ دقیقه‌ای برای به خاطر سپردن اسم و چهره', () => openNameMemoryTrainer()],
       ['📝', 'افزودن فرم پرونده', 'ساخت فرم پذیرش، قرارداد یا ارزیابی', () => openCaseFormBuilder()],
       ...(_canCreateFollowups() ? [['+', 'پیگیری گروهی', 'ثبت پیگیری برای چند مشتری', () => openBulkFollowup()]] : []),
       ...(owner ? [['☑', _invoiceText('تغییر نقش گروهی / انتقال به پرسنل', 'Bulk role change / move to staff'), _invoiceText('انتخاب چند نفر و تعیین مشتری، تأمین‌کننده یا پرسنل', 'Pick several people and set customer, supplier or staff'), () => startStudentsBulkRole()]] : []),
@@ -17729,6 +17742,219 @@ function studentPauseBannerHtml(s) {
     <button type="button" class="btn btn-primary btn-sm" onclick="openStudentResumeModal(${id})">▶ از سرگیری دوره</button>
   </section>`;
 }
+
+// ── حافظه اسم و چهره مشتریان (نشانه یادآوری، عکس پروفایل و فلش‌کارت ۲ دقیقه‌ای) ──
+function _studentAvatarHtml(s, size = 40) {
+  const av = String(s?.avatar_thumb || '').trim();
+  const initial = escapeHtml((String(s?.name || '').trim()[0] || '👤'));
+  if (av && /^data:image\/(jpeg|webp|png);base64,/.test(av)) {
+    return `<img class="stu-mem-avatar" src="${escapeAttr(av)}" alt="" width="${size}" height="${size}" style="width:${size}px;height:${size}px">`;
+  }
+  return `<span class="stu-mem-avatar is-initial" style="width:${size}px;height:${size}px;font-size:${Math.round(size * 0.42)}px">${initial}</span>`;
+}
+function studentMemoryCueHtml(s) {
+  const id = Number(s.id);
+  const cue = String(s.memory_cue || '').trim();
+  const hasAv = !!String(s.avatar_thumb || '').trim();
+  if (!cue && !hasAv) {
+    return `<section class="detail-section stu-mem-strip is-empty" aria-label="نشانه یادآوری">
+      <span>🧠 نشانه یادآوری یا عکس برای به خاطر سپردن این ${_entityWord()} ثبت نشده</span>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="openStudentMemoryModal(${id})">+ افزودن نشانه / عکس</button>
+    </section>`;
+  }
+  return `<section class="detail-section stu-mem-strip" aria-label="نشانه یادآوری">
+    ${_studentAvatarHtml(s, 42)}
+    <div class="stu-mem-text">
+      <strong>🧠 نشانه یادآوری</strong>
+      <span>${cue ? escapeHtml(cue) : 'فقط عکس پروفایل ثبت شده'}</span>
+    </div>
+    <button type="button" class="btn btn-ghost btn-sm" onclick="openStudentMemoryModal(${id})">ویرایش</button>
+  </section>`;
+}
+function _compressStudentAvatar(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('read_failed'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('img_failed'));
+      img.onload = () => {
+        const max = 144;
+        const scale = Math.min(1, max / Math.max(img.width || 1, img.height || 1));
+        const w = Math.max(1, Math.round((img.width || max) * scale));
+        const h = Math.max(1, Math.round((img.height || max) * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w; canvas.height = h;
+        canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL('image/jpeg', 0.72));
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+async function _onStudentAvatarFile(input) {
+  const file = input?.files?.[0];
+  if (!file) return;
+  try {
+    const dataUrl = await _compressStudentAvatar(file);
+    window._tpPendingStudentAvatar = dataUrl;
+    const prev = document.getElementById('stu-mem-avatar-preview');
+    if (prev) prev.innerHTML = `<img class="stu-mem-avatar" src="${escapeAttr(dataUrl)}" alt="" width="64" height="64" style="width:64px;height:64px">`;
+    const rm = document.getElementById('stu-mem-avatar-remove');
+    if (rm) rm.hidden = false;
+  } catch (_) {
+    showToast('خواندن یا فشرده‌سازی عکس ممکن نشد', 'error');
+  }
+}
+function _clearStudentAvatarPreview() {
+  window._tpPendingStudentAvatar = '';
+  const prev = document.getElementById('stu-mem-avatar-preview');
+  if (prev) prev.innerHTML = '<span class="stu-mem-avatar is-initial" style="width:64px;height:64px;font-size:26px">👤</span>';
+  const rm = document.getElementById('stu-mem-avatar-remove');
+  if (rm) rm.hidden = true;
+}
+function openStudentMemoryModal(id) {
+  const s = (_db.students || []).find(x => Number(x.id) === Number(id));
+  if (!s) return;
+  window._tpPendingStudentAvatar = undefined;
+  openModal(`🧠 نشانه یادآوری — ${escapeHtml(`${s.name || ''} ${s.lname || ''}`.trim())}`, `
+    <div class="stu-mem-edit">
+      <div class="stu-mem-photo-row">
+        <div id="stu-mem-avatar-preview">${_studentAvatarHtml(s, 64)}</div>
+        <div class="stu-mem-photo-btns">
+          <label class="btn btn-ghost btn-sm" style="cursor:pointer">
+            📷 انتخاب یا گرفتن عکس
+            <input type="file" accept="image/*" hidden onchange="_onStudentAvatarFile(this)">
+          </label>
+          <button type="button" id="stu-mem-avatar-remove" class="btn btn-ghost btn-sm" ${s.avatar_thumb ? '' : 'hidden'} onclick="_clearStudentAvatarPreview()">حذف عکس</button>
+        </div>
+      </div>
+      <div class="form-group full">
+        <label class="form-label" for="stu-mem-cue-input">نشانه ذهنی (فقط برای خودت — در فیش و پیام نمی‌رود)</label>
+        <input class="form-input" id="stu-mem-cue-input" maxlength="160" value="${escapeAttr(s.memory_cue || '')}" placeholder="مثلاً: مغازه یراق لاله‌زار · عینک گرد · معرفی رضایی">
+        <span class="tp-field-hint">اگر اسم این شخص یادت رفت، با همین نشانه می‌توانی در جستجو پیدایش کنی.</span>
+      </div>
+    </div>
+  `, [
+    { label: 'ذخیره', cls: 'btn-primary', action: `saveStudentMemoryModal(${Number(id)})` },
+    { label: 'بازگشت', cls: 'btn-ghost', action: `openStudentDetail(${Number(id)})` },
+  ]);
+}
+async function saveStudentMemoryModal(id) {
+  const cue = String(document.getElementById('stu-mem-cue-input')?.value || '').trim().slice(0, 160);
+  const payload = { id: Number(id), memoryPatch: true, memory_cue: cue };
+  if (window._tpPendingStudentAvatar !== undefined) payload.avatar_thumb = window._tpPendingStudentAvatar;
+  const res = await window.api.students.update(payload);
+  window._tpPendingStudentAvatar = undefined;
+  if (!res?.ok) { showToast('ذخیره نشانه انجام نشد', 'error'); return; }
+  allStudents = await window.api.students.getAll();
+  showToast('نشانه یادآوری ذخیره شد ✓', 'success');
+  openStudentDetail(Number(id));
+}
+
+function _buildNameMemoryDeck(mode = 'today') {
+  const today = _todayJalaliStr();
+  const active = (_db.students || []).filter(s => s && !s.deleted_at && !s.archived && _isClientStudent(s) && !_isAnonymousStudent(s));
+  const todayIds = new Set();
+  for (const t of _db.todos || []) {
+    if (!t || t.deleted_at || t.archived || !t.student_id) continue;
+    const d = typeof _todoScheduledDate === 'function' ? _todoScheduledDate(t) : (t.date_jalali || t.scheduled_date || '');
+    if (d === today) todayIds.add(Number(t.student_id));
+  }
+  for (const ses of _db.sessions || []) {
+    if (ses && !ses.deleted_at && ses.date_jalali === today && ses.student_id) todayIds.add(Number(ses.student_id));
+  }
+  let pool = mode === 'today' ? active.filter(s => todayIds.has(Number(s.id))) : [];
+  const usedFallback = mode === 'today' && !pool.length;
+  if (!pool.length) {
+    pool = [...active].sort((a, b) => {
+      const score = x => (x.avatar_thumb ? 2 : 0) + (x.memory_cue ? 2 : 0);
+      return (score(b) - score(a)) || String(b.updated_at || '').localeCompare(String(a.updated_at || '')) || ((Number(b.id) || 0) - (Number(a.id) || 0));
+    }).slice(0, 12);
+  }
+  const latestSession = sid => (_db.sessions || [])
+    .filter(x => x && !x.deleted_at && String(x.student_id) === String(sid))
+    .sort((a, b) => (_jalaliKey(b.date_jalali || '') - _jalaliKey(a.date_jalali || '')) || ((Number(b.id) || 0) - (Number(a.id) || 0)))[0];
+  const cards = pool.map(s => {
+    const ses = latestSession(s.id);
+    const clues = [
+      s.memory_cue ? `🧠 ${s.memory_cue}` : '',
+      s.organization_name ? `🏢 ${s.organization_name}` : '',
+      s.customer_category && s.customer_category !== 'شخصی' ? `🏷 ${s.customer_category}` : '',
+      ses?.title ? `📅 آخرین موضوع: ${ses.title}` : '',
+      !s.memory_cue && !s.organization_name && s.phone ? `📞 …${fa(String(s.phone).slice(-4))}` : '',
+    ].filter(Boolean);
+    return {
+      id: Number(s.id),
+      name: `${s.name || ''} ${s.lname || ''}`.trim() || 'بدون نام',
+      avatar_thumb: s.avatar_thumb || '',
+      phone: s.phone || '',
+      clues: clues.length ? clues : ['هنوز نشانه‌ای ثبت نشده — بعد از یادآوری می‌توانی نشانه اضافه کنی'],
+    };
+  });
+  return { cards, usedFallback, todayCount: todayIds.size };
+}
+
+function openNameMemoryTrainer(mode = 'today') {
+  const { cards, usedFallback, todayCount } = _buildNameMemoryDeck(mode);
+  window._tpMemTrainer = { mode, queue: cards, index: 0, revealed: false, known: 0, total: cards.length, usedFallback, todayCount };
+  _paintNameMemoryTrainer();
+}
+function _paintNameMemoryTrainer() {
+  const st = window._tpMemTrainer;
+  if (!st) return;
+  const tabs = `<div class="payments-segmented" style="margin-bottom:12px">
+    <button type="button" class="${st.mode === 'today' ? 'active' : ''}" onclick="openNameMemoryTrainer('today')">امروز (${fa(st.todayCount)})</button>
+    <button type="button" class="${st.mode === 'recent' ? 'active' : ''}" onclick="openNameMemoryTrainer('recent')">مشتریان اخیر</button>
+  </div>`;
+  let body = '';
+  if (!st.total) {
+    body = `<p class="nw-empty">هنوز ${_entityWord()} فعالی برای تمرین ثبت نشده است.</p>`;
+  } else if (st.index >= st.queue.length) {
+    body = `<div class="stu-mem-done">
+      <div class="stu-mem-done-ic">🎉</div>
+      <h3>تمرین تمام شد!</h3>
+      <p>${fa(st.known)} از ${fa(st.total)} اسم را در دور اول یادت بود.</p>
+      <button type="button" class="btn btn-primary" onclick="openNameMemoryTrainer('${st.mode}')">تمرین دوباره</button>
+    </div>`;
+  } else {
+    const card = st.queue[st.index];
+    const doneCount = st.index + 1;
+    body = `${st.usedFallback ? '<p class="tp-field-hint" style="margin-bottom:8px">امروز قرار یا جلسه‌ای ثبت نشده؛ مشتریان اخیر برای تمرین آورده شدند.</p>' : ''}
+      <div class="stu-mem-progress">کارت ${fa(doneCount)} از ${fa(st.queue.length)}</div>
+      <div class="stu-mem-card${st.revealed ? ' is-revealed' : ''}">
+        <div class="stu-mem-card-av">${_studentAvatarHtml({ name: st.revealed ? card.name : '؟', avatar_thumb: card.avatar_thumb }, 72)}</div>
+        <div class="stu-mem-clues">${card.clues.map(c => `<div>${escapeHtml(c)}</div>`).join('')}</div>
+        ${st.revealed ? `<div class="stu-mem-answer">
+            <strong>${escapeHtml(card.name)}</strong>
+            ${card.phone ? `<small dir="ltr">${escapeHtml(card.phone)}</small>` : ''}
+          </div>
+          <div class="stu-mem-card-btns">
+            <button type="button" class="btn btn-primary" onclick="_answerNameMemoryCard(true)">✓ یادم بود</button>
+            <button type="button" class="btn btn-ghost" onclick="_answerNameMemoryCard(false)">↻ دوباره بپرس</button>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="openStudentMemoryModal(${card.id})">ویرایش نشانه</button>
+          </div>`
+          : `<button type="button" class="btn btn-primary stu-mem-reveal-btn" onclick="_revealNameMemoryCard()">نمایش اسم</button>`}
+      </div>`;
+  }
+  openModal('🧠 تمرین به خاطر سپردن اسم‌ها', `${tabs}${body}`, [{ label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' }]);
+}
+function _revealNameMemoryCard() {
+  if (!window._tpMemTrainer) return;
+  window._tpMemTrainer.revealed = true;
+  _paintNameMemoryTrainer();
+}
+function _answerNameMemoryCard(knew) {
+  const st = window._tpMemTrainer;
+  if (!st || st.index >= st.queue.length) return;
+  const current = st.queue[st.index];
+  if (knew && !current._retried) st.known++;
+  if (!knew) st.queue.push({ ...current, _retried: true });
+  st.index++;
+  st.revealed = false;
+  _paintNameMemoryTrainer();
+}
 function openStudentPauseModal(id) {
   const s = (_db.students || []).find(x => Number(x.id) === Number(id));
   if (!s) return;
@@ -17992,6 +18218,7 @@ async function openStudentDetail(id) {
     </div>
     <div id="student-glance"></div>
     ${studentPauseBannerHtml(s)}
+    ${studentMemoryCueHtml(s)}
     ${studentPinnedNoteHtml(s)}
     ${customerFollowupSection(s)}
     ${(infoRows || studentExtraInfoRowsHtml(s)) ? `<div class="detail-section stu-detail-info">

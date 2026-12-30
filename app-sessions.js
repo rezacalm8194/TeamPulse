@@ -486,10 +486,13 @@ async function _sessOpenPrep(ev,sid,todoId){
   if(_sessFinCanSee()){try{await _sessFinEnsureLoaded();}catch(_){}}
   try{summary=await _buildPreSessionSummary(sid,null,{tickable:true});}catch(e){console.error('[TeamPulse] pre-session summary failed:',e);}
   const pinned=String(s.pinned_note||'').trim();
+  const cue=String(s.memory_cue||'').trim();
+  const av=String(s.avatar_thumb||'').trim();
+  const memHtml=(cue||av)?`<div class="sess-prep-sec stu-mem-prep">${typeof _studentAvatarHtml==='function'?_studentAvatarHtml(s,44):''}<div><div class="sess-prep-h">🧠 نشانه یادآوری</div><div>${cue?escapeHtml(cue):escapeHtml(name)}</div></div></div>`:'';
   const todayItems=((_sessionsTodayTodoIndex().get(sid)||{}).items||[]);
   const todayHtml=todayItems.length?`<div class="sess-prep-sec"><div class="sess-prep-h">🗓 کارهای امروز با ${escapeHtml(name)}</div>${todayItems.map(({t:x,state})=>`<div class="sess-prep-todo is-${state}">${state==='done'?'✓':state==='overdue'?'⏳':'○'} ${escapeHtml(_tpTaskTitleWithoutCustomer(x.title,sid)||sw)}${x.time?` <small>${fa(escapeHtml(String(x.time).slice(0,5)))}</small>`:''}</div>`).join('')}</div>`:'';
   const pinnedHtml=pinned?`<div class="sess-prep-sec sess-prep-pin"><div class="sess-prep-h">📌 یادداشت پین‌شده</div><div>${escapeHtml(pinned)}</div></div>`:'';
-  const body=pinnedHtml+todayHtml+_sessPrepStepsHtml(sid,name)+_sessFinPrepHtml(sid)+customerGlanceHtml(sid,'prep')+(summary||`<div class="sess-prep-empty">هنوز ${escapeHtml(sw)}‌ای برای ${escapeHtml(name)} ثبت نشده؛ این اولین ${escapeHtml(sw)} است.</div>`);
+  const body=memHtml+pinnedHtml+todayHtml+_sessPrepStepsHtml(sid,name)+_sessFinPrepHtml(sid)+customerGlanceHtml(sid,'prep')+(summary||`<div class="sess-prep-empty">هنوز ${escapeHtml(sw)}‌ای برای ${escapeHtml(name)} ثبت نشده؛ این اولین ${escapeHtml(sw)} است.</div>`);
   openModal(`📋 آمادگی ${escapeHtml(sw)} با ${escapeHtml(name)}`,`<div class="sess-prep">${body}</div>`,[
     {label:`ثبت ${sw}`,cls:'btn-primary',action:'_sessPrepAddSession()'},
     {label:'بستن',cls:'btn-ghost',action:'closeModal()'},
