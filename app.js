@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp6f1ea80f50';
+const TP_ASSET_V = 'tp6ec3dbbfb0';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp3eca0ae1f8','app-allocations.js':'tp306eeb2287','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp92b2287f45','app-finance.js':'tpf7b431ef02','app-guide.js':'tpf3728eb695','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp568e283e28','app-suppliers.js':'tp65de12b0b7','app-todos.js':'tp3f2542ea1f','app.css':'tpce2b9a7aad','i18n-en.js':'tpf3630d7823','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp3eca0ae1f8','app-allocations.js':'tp0a86dc0e1a','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tpbf531e65be','app-finance.js':'tp4d462a64e7','app-guide.js':'tpc4bb424c0e','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp568e283e28','app-suppliers.js':'tp65de12b0b7','app-todos.js':'tp3f2542ea1f','app.css':'tpc24a97c80f','i18n-en.js':'tpf3630d7823','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -3760,7 +3760,7 @@ function _packageExactKey(p) {
     Number(p?.initial_cost || 0), Number(p?.repeat_months || 0),
     String(p?.start_date || ''), String(p?.payment_due_date || ''),
     p?.defer_until_due ? '1' : '0', String(p?.charge_date || ''),
-    String(p?.note || '').trim(),
+    String(p?.note || '').trim(), JSON.stringify(p?.installments || null),
     _packageQuantity(p), _moneyCurrency(p?.currency),
     p?.invoice_id ? `invoice:${p.id}` : '' // ردیف فاکتور و مرجوعی را سرور می‌سازد؛ دو ردیف شبیه هم تکراری نیستند
   ].map(value => String(value ?? '')).join('\u001f');
@@ -6190,7 +6190,14 @@ function _reminderPausedByArchive(r) {
 }
 
 function _pendingPaymentReminderCount(reminders) {
-  return (reminders || []).filter(r => !r.done && _isPaymentReminder(r) && !_reminderPausedByArchive(r)).length;
+  const regular = (reminders || []).filter(r => !r.done && _isPaymentReminder(r) && !_reminderPausedByArchive(r));
+  if (typeof installmentDocuments !== 'function' || typeof _db === 'undefined') return regular.length;
+  const docs = installmentDocuments(_db);
+  const linked = new Set(docs.flatMap(doc => doc.package_ids || [doc.id]).map(String));
+  const invoices = new Set(docs.filter(doc => doc.package_ids).map(doc => String(doc.id)));
+  const count = regular.filter(row => !linked.has(String(row.package_id)) && !invoices.has(String(row.invoice_id))).length;
+  return count + docs.reduce((sum, doc) => sum + installmentLedger(doc, _db.payments || [], _todayJalaliStr(), _mainCurrency())
+    .filter(row => row.remaining && _daysUntil(row.dueDate) <= 7).length, 0);
 }
 
 function _reminderDueKey(reminder) {
@@ -6313,6 +6320,7 @@ function _reconcileStudentPaymentReminders(studentId, payment = null) {
       if (_invoiceReminderBalance(reminder, invoicePackages) === 0) invoiceChanged = _consumePaymentReminder(reminder) || invoiceChanged;
     }
   }
+  if (payment?.installment_index) return invoiceChanged;
   if (payment && invoicePackages.some(row => String(row.id) === String(payment.package_id))) return invoiceChanged;
   const todayKey = _jalaliKey(_formatJalali(..._todayJalali()));
   const overdue = (_db.reminders || [])
@@ -7155,7 +7163,7 @@ window.api = {
       const pkgId=_nextId('packages');
       const startDate = p.date || _formatJalali(..._todayJalali());
       const qty=_packageQtyPersist(p);
-      const newPackage={id:pkgId,student_id:p.student_id,type_id:_coercePackageTypeId(p.type_id),staff_id:p.staff_id||null,total_amount:qty.total_amount,initial_cost:p.initial_cost||0,quantity:qty.quantity,unit_price:qty.unit_price,currency:qty.currency,repeat_months:p.repeat_months||0,start_date:startDate,payment_due_date:_packagePaymentDueDate(p),note:p.note||'',public_note:String(p.public_note||'').trim(),created_at:new Date().toISOString(),...(p.sale_group_id?{sale_group_id:String(p.sale_group_id)}:{}),...(p.credit_override?{credit_override:p.credit_override}:{}),..._packageDeferPersist(p)};
+      const newPackage={id:pkgId,student_id:p.student_id,type_id:_coercePackageTypeId(p.type_id),staff_id:p.staff_id||null,total_amount:qty.total_amount,initial_cost:p.initial_cost||0,quantity:qty.quantity,unit_price:qty.unit_price,currency:qty.currency,repeat_months:p.repeat_months||0,start_date:startDate,payment_due_date:_packagePaymentDueDate(p),note:p.note||'',public_note:String(p.public_note||'').trim(),created_at:new Date().toISOString(),...(p.installments?{installments:p.installments}:{}),...(p.sale_group_id?{sale_group_id:String(p.sale_group_id)}:{}),...(p.credit_override?{credit_override:p.credit_override}:{}),..._packageDeferPersist(p)};
       const duplicate=_db.packages.find(existing=>{
         const age=Date.now()-(Date.parse(existing.created_at||'')||0);
         return age>=0&&age<=15000&&_packageExactKey(existing)===_packageExactKey(newPackage);
@@ -7268,7 +7276,7 @@ window.api = {
   },
 
   payments: {
-    add: (p)=>{ const createdAt=new Date().toISOString(); const row={id:_nextId('payments'),package_id:p.package_id||null,student_id:p.student_id,amount:p.amount,currency:p.currency||_mainCurrency(),date_jalali:p.date,method:p.method||'',...(p.cheque ? {cheque:p.cheque} : {}),...(p.allocations?.length ? {allocations:p.allocations} : {}),account_id:p.account_id||null,note:p.note||'',created_at:createdAt,updated_at:createdAt}; _db.payments.push(row); _enqueueDurableBusinessDelta('payments', row, 'upsert'); if(row.cheque) syncChequeReminder(row, 'payments'); if(!row.cheque || row.amount > 0) _reconcileStudentPaymentReminders(p.student_id, row); _save(true,{urgent:true}); return _P({ok:true,id:row.id}); },
+    add: (p)=>{ const createdAt=new Date().toISOString(); const row={id:_nextId('payments'),package_id:p.package_id||null,student_id:p.student_id,amount:p.amount,currency:p.currency||_mainCurrency(),date_jalali:p.date,method:p.method||'',...(p.cheque ? {cheque:p.cheque} : {}),...(p.installment_index ? {installment_index:p.installment_index} : {}),...(p.allocations?.length ? {allocations:p.allocations} : {}),account_id:p.account_id||null,note:p.note||'',created_at:createdAt,updated_at:createdAt}; _db.payments.push(row); _enqueueDurableBusinessDelta('payments', row, 'upsert'); if(row.cheque) syncChequeReminder(row, 'payments'); if(!row.cheque || row.amount > 0) _reconcileStudentPaymentReminders(p.student_id, row); _save(true,{urgent:true}); return _P({ok:true,id:row.id}); },
     update: (p)=>{ const pay=_db.payments.find(x=>x.id===p.id); if(pay){Object.assign(pay,{amount:p.amount??pay.amount,currency:p.currency??pay.currency,date_jalali:p.date??pay.date_jalali,method:p.method??pay.method,...(p.cheque ? {cheque:p.cheque} : {}),account_id:Object.prototype.hasOwnProperty.call(p,'account_id')?p.account_id:pay.account_id,note:p.note??pay.note,package_id:Object.prototype.hasOwnProperty.call(p,'package_id')?p.package_id:pay.package_id,...(p.allocations !== undefined ? {allocations:p.allocations} : {}),updated_at:new Date().toISOString()});_enqueueDurableBusinessDelta('payments', pay, 'upsert');if(pay.cheque) syncChequeReminder(pay, 'payments');if(!pay.cheque || pay.amount > 0) _reconcileStudentPaymentReminders(pay.student_id, pay);_save(true,{urgent:true});} return _P({ok:true}); },
     delete: (id)=>{ const row=(_db.payments||[]).find(x=>x.id===id); _db.payments=_db.payments.filter(x=>x.id!==id); if(row) _enqueueDurableBusinessDelta('payments', row, 'delete'); if(row?.cheque) syncChequeReminder(row, 'payments', true); _save(); return _P({ok:true}); },
     getByStudent: (sid)=>_P(_sortPaymentsNewestFirst(_rowsForStudent('payments',sid)).map(p=>{const pkg=_db.packages.find(x=>x.id===p.package_id);const pt=pkg?(_db.package_types||[]).find(t=>String(t.id)===String(pkg.type_id)):null;const account=(_db.financial_accounts||[]).find(a=>String(a.id)===String(p.account_id));return{...p,pkg_label:pt?pt.label:'مانده فعلی',account_label:account?account.name:''};})),
@@ -17526,6 +17534,7 @@ async function openStudentDetail(id) {
   // Detail content is finance-dependent. Hydrate it on demand instead of
   // delaying the customer-list first paint.
   await _ensureCompleteBusinessParts(['packages', 'payments', 'families']);
+  if (_moduleEnabled('invoices') && _teamPerm('payments')) await _ensureCompleteBusinessParts(['invoices']);
   const s = _db.students.find(x => x.id === id) ? _studentSummary(_db.students.find(x => x.id === id)) : allStudents.find(x => x.id === id);
   if (!s) return;
   const payments = await window.api.payments.getByStudent(id);
@@ -17683,6 +17692,7 @@ async function openStudentDetail(id) {
     </div>
     <div class="detail-section">
       <h3>🛒 تاریخچه خریدها <button class="btn btn-ghost btn-sm" style="margin-right:8px" onclick="closeModal();openNewPurchase(${id})">+ خرید جدید</button>${_customerCanInvoice((_db.students || []).find(row => Number(row.id) === Number(id))) ? `<button class="btn btn-ghost btn-sm" style="margin-right:8px" onclick="closeModal();openInvoiceForm('',false,false,${Number(id)})">+ فاکتور جدید</button>` : ''}</h3>
+      ${typeof installmentBooks === 'function' ? installmentBooks(id) : ''}
       ${purchaseRows}
     </div>
     <div class="detail-section">
@@ -18931,6 +18941,7 @@ async function openNewPurchase(studentId, preset = {}) {
             ${calendarDateFieldHtml('np-payment-due', paymentDueDate, 'سررسید پرداخت', false)}
           </div>
         </div>
+        ${typeof installmentFields === 'function' && _teamPerm('payments') ? installmentFields('np') : ''}
         <details class="form-group full np-adv-fields" id="np-adv-fields" ${preset.staff_id || repeat > 0 || initial > 0 || note || preset.defer_until_due ? 'open' : ''}>
           <summary class="np-adv-summary" onclick="_markNewPurchaseAdvToggled(this)">گزینه‌های بیشتر و یادداشت‌ها (فروشنده، تکرار، بدهی قبلی، یادداشت)</summary>
           <div class="form-grid np-adv-grid">
@@ -19249,6 +19260,16 @@ async function saveNewPurchase(studentId, reminderId = 0, openChequeAfter = fals
   let payMethod = '';
   const customer = [...(allStudents || []), ...(_db?.students || [])].find(row => Number(row?.id) === studentId);
   const lineDues = services.map((svc, i) => (Number(svc.total_amount) || 0) + (i === initialIdx ? initial : 0));
+  let installments;
+  if (document.getElementById('np-installments')?.checked) {
+    const paid = _receiptAmountNumber(document.getElementById('np-current').value);
+    installments = readInstallments('np', lineDues[0], paid, date);
+    if (!installments || services.length !== 1 || !lineTotals[0] || paymentDueDate || repeat_months ||
+        deferUntilDue || openChequeAfter || reminderId || _isAnonymousStudent(customer)) {
+      return showToast('برای فروش اقساطی، مشتری مشخص، یک قلم و جدول معتبر انتخاب کنید. سررسید تکی، تکرار و چک را بردارید.', 'error');
+    }
+    payments = [paid];
+  }
   if (!openChequeAfter && _isAnonymousStudent(customer) && !payments.some(sum => sum > 0) && lineDues.some(sum => sum > 0)) {
     const dueByCurrency = new Map();
     services.forEach((svc, i) => dueByCurrency.set(_moneyCurrency(svc.currency), (dueByCurrency.get(_moneyCurrency(svc.currency)) || 0) + lineDues[i]));
@@ -19280,6 +19301,7 @@ async function saveNewPurchase(studentId, reminderId = 0, openChequeAfter = fals
       total_amount: svc.total_amount,
       initial_cost: i === initialIdx ? initial : 0,
       current_payment: payments[i] || 0,
+      ...(installments ? { installments } : {}),
       ...(payMethod ? { payment_method: payMethod, payment_account_id: _pickDefaultFinancialAccountId(payMethod, _moneyCurrency(svc.currency)) || null } : {}),
       repeat_months,
       note,
@@ -20466,10 +20488,14 @@ function openAddPayment(studentId, selectedPackage = null, currency = undefined,
 async function savePayment(studentId) {
   const pkgId  = document.getElementById('f-pkg')?.value;
   const amount = _receiptAmountNumber(document.getElementById('f-pay-amount')?.value);
-  const allocations = _readReceiptAllocations('f');
+  const input = document.getElementById('f-pay-amount');
+  const installment = input?.dataset?.installment ? installmentReceipt(input, studentId, amount,
+    document.getElementById('f-pay-currency')?.value || _mainCurrency()) : undefined;
+  if (installment === null) return showToast('مانده قسط، مبلغ یا ارز دریافت را بررسی کنید.', 'error');
+  const allocations = installment ? installment.allocations : _readReceiptAllocations('f');
   if (allocations === false) return;
   const date   = document.getElementById('f-pay-date')?.value;
-  if (!allocations && !pkgId) { showToast('پکیج را انتخاب کنید', 'error'); return; }
+  if (!installment && !allocations && !pkgId) { showToast('پکیج را انتخاب کنید', 'error'); return; }
   if (!Number.isFinite(amount) || amount <= 0) { showToast('مبلغ دریافتی را وارد کنید', 'error'); return; }
   if (!date) { showToast('تاریخ را وارد کنید', 'error'); return; }
 
@@ -20484,7 +20510,7 @@ async function savePayment(studentId) {
     currency: document.getElementById('f-pay-currency')?.value || _mainCurrency(),
     method: cheque ? 'چک' : document.getElementById('f-pay-method')?.value };
   let packageId = allocations || pkgId === '__general__' ? null : +pkgId;
-  if (!allocations && pkgId === '__new__') {
+  if (!installment && !allocations && pkgId === '__new__') {
     const newTotal = +(document.getElementById('f-new-total')?.value || 0) || amount;
     const paidNow = (!cheque || cheque.cleared) && _isTomanCurrency(document.getElementById('f-pay-currency')?.value) ? amount : 0;
     const credit = typeof _guardCreditLimit === 'function' ? await _guardCreditLimit(studentId, newTotal - paidNow, { notice: true }) : { ok: true };
@@ -20512,6 +20538,7 @@ async function savePayment(studentId) {
   }
   const savedPayment = await window.api.payments.add({
     package_id: packageId,
+    ...installment,
     student_id: studentId,
     amount: cheque && !cheque.cleared ? 0 : amount,
     cheque,
@@ -20532,7 +20559,7 @@ async function savePayment(studentId) {
     });
   }
   const availableForReminder = allocations ? paymentAllocationParts({ amount, allocations }).unallocated : amount;
-  const closedReminder = (!cheque || Number(cheque.status) === 1) && availableForReminder > 0
+  const closedReminder = !installment && (!cheque || Number(cheque.status) === 1) && availableForReminder > 0
     ? _tpConsumeTargetReminderAfterPayment(studentId, availableForReminder) : null;
   window._tpPayTargetReminder = null;
   try { await _syncToServer(); } catch (e) {}
@@ -47285,6 +47312,9 @@ function _captureInvDraft() {
   return {
     customer: { id: customer?.dataset.selected || '', text: customer?.value || '' },
     date: readCalendarDateField('invoice-date'), due: readCalendarDateField('invoice-due'), dueOffset: _invoiceDueOffset,
+    ...(document.getElementById('invoice-installments')?.checked ? { installments: {
+      count: val('count'), interval: val('interval'), first: readCalendarDateField('invoice-first'),
+    } } : {}),
     lines: [...document.querySelectorAll('#invoice-lines fieldset')].map(item => {
       const input = key => item.querySelector(`[data-invoice-line="${key}"]`);
       const note = item.querySelector('.invoice-photo-note');
@@ -47404,6 +47434,15 @@ function _applyInvDraft(overlay, saved) {
   }
   writeCalendarDateField('invoice-date', data.date);
   writeCalendarDateField('invoice-due', data.due);
+  if (el('installments')) {
+    el('installments').checked = !!data.installments;
+    if (data.installments) {
+      set('count', data.installments.count);
+      set('interval', data.installments.interval);
+      writeCalendarDateField('invoice-first', data.installments.first);
+    }
+    toggleInstallments(el('installments'));
+  }
   _invoiceDueOffset = data.dueOffset || null;
   for (const key of ['currency', 'discount', 'internal', 'description', 'initial']) set(key, data[key]);
   if (data.method && el('method')?.value !== data.method) selectInvoiceMethodChip(data.method);
@@ -47552,6 +47591,7 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
         <span class="tp-field-hint invoice-pay-hint" id="invoice-pay-hint">${t('با وارد کردن مبلغ، انتخاب روش دریافت و حساب مالی باز می‌شود', 'Enter an amount to choose receipt method and account')}</span>
         <span class="tp-money-words" id="invoice-initial-words" hidden></span>
       </div>
+      ${installmentFields('invoice', copy ? null : fill?.installments)}
       <div class="form-group" id="invoice-method-group"><label class="form-label" for="invoice-method">${t('روش دریافت', 'Receipt method')}</label>
         ${_invoiceMethodChipsHtml(initialMethod)}</div>
       <div class="form-group" id="invoice-account-group"><label class="form-label" for="invoice-account">${t('حساب مالی', 'Financial account')}</label>
@@ -47645,6 +47685,138 @@ async function _showInvoicePhotoButton() {
     if (box.isConnected && status.image === true) box.hidden = false;
     if (voice?.isConnected && status.text === true) voice.hidden = false;
   } catch (_) { /* بدون هوش مصنوعی هم فرم کامل کار می‌کند */ }
+}
+
+function toggleInstallments(input) {
+  input.closest('details').open = input.checked;
+  previewInstallments(input.id.split('-')[0]);
+}
+
+async function copyInstallmentMessage() {
+  const input = document.getElementById('installment-message');
+  input.select();
+  try {
+    await navigator.clipboard.writeText(input.value);
+    showToast('متن کپی شد', 'success');
+  } catch {
+    showToast('متن را دستی کپی کنید', 'error');
+  }
+}
+
+function installmentFields(prefix, plan) {
+  const first = plan?.first || _invoiceDueFromDate(_todayJalaliStr(), 30);
+  return `<details ${plan ? 'open' : ''} class="form-group full installment-book" oninput="previewInstallments('${prefix}')">
+    <summary><label><input id="${prefix}-installments" type="checkbox" ${plan ? 'checked' : ''}
+      onchange="toggleInstallments(this)"> فروش اقساطی</label></summary>
+    <div class="form-grid">
+      <label>تعداد قسط<input id="${prefix}-count" class="form-input" inputmode="numeric" value="${plan?.count || 3}"></label>
+      <label>فاصله (روز)<input id="${prefix}-interval" class="form-input" inputmode="numeric" value="${plan?.intervalDays || 30}"></label>
+      ${calendarDateFieldHtml(prefix + '-first', first, 'اولین قسط', false)}
+    </div>
+    <p>مبلغ دریافت اولیه را به‌عنوان پیش‌پرداخت وارد کنید. سررسید تکی را خالی بگذارید.</p>
+    <div id="${prefix}-preview"></div>
+    <button class="btn btn-ghost btn-sm" type="button" onclick="previewInstallments('${prefix}')">محاسبه اقساط</button>
+  </details>`;
+}
+
+function readInstallments(prefix, total, paid, date) {
+  const field = key => document.getElementById(prefix + '-' + key);
+  if (!field('installments')?.checked) return undefined;
+  const first = _invoiceDueFromDate(readCalendarDateField(prefix + '-first'), 0);
+  if (!date || !first || financeDateKey(first) < financeDateKey(date)) return null;
+  return buildInstallmentSchedule(total, paid, {
+    first, count: enDigits(field('count').value), intervalDays: enDigits(field('interval').value),
+  }, _invoiceDueFromDate);
+}
+
+function installmentSummary(plan, currency) {
+  if (!plan?.rows?.length) return '';
+  const amounts = plan.rows.map(row => row.amount);
+  const low = Math.min(...amounts), high = Math.max(...amounts);
+  const price = low === high ? fmt(low) :
+    `${fa(amounts.filter(a => a === high).length)} × ${fmt(high)} و ${fa(amounts.filter(a => a === low).length)} × ${fmt(low)}`;
+  return `${fa(plan.count)} قسط · ${price} ${currency} · شروع ${plan.first} · پیش‌پرداخت ${fmt(plan.initial)}`;
+}
+
+function previewInstallments(prefix) {
+  const output = document.getElementById(prefix + '-preview');
+  if (!output) return;
+  output.textContent = '';
+  if (!document.getElementById(prefix + '-installments')?.checked) return;
+  const invoice = prefix === 'invoice';
+  const state = invoice ? _readInvoiceForm() : newPurchaseCartState();
+  const total = invoice ? refreshInvoiceTotals()?.total_amount : state.byCur.get(state.payCurrency) + state.initial;
+  const paid = invoice ? state.initial_payment : _receiptAmountNumber(document.getElementById('np-current').value);
+  const currency = invoice ? state.currency : state.payCurrency;
+  const plan = readInstallments(prefix, total, paid, readCalendarDateField(prefix + '-date'));
+  if (!plan) {
+    output.textContent = 'مبلغ، تعداد، فاصله و تاریخ اولین قسط را بررسی کنید.';
+    return;
+  }
+  const rate = _financePolicy()?.money_cost_monthly_pct;
+  const suggested = calculateInstallmentPlan({ principal: total - paid, initialPayment: paid,
+    monthlyRatePct: rate, count: plan.count, intervalDays: plan.intervalDays, currency });
+  output.textContent = installmentSummary(plan, currency) + (suggested ?
+    ` · قیمت پیشنهادی با نرخ ماهانه ${fa(rate)}٪ از روی قیمت نقدی ${fmt(suggested.totalWithInitial)} ${currency} (برای اعمال، مبلغ فروش را تغییر دهید)` : '');
+}
+
+function installmentBooks(studentId, document, near = false, search = '') {
+  const today = enDigits(_todayJalaliStr());
+  const labels = { paid: 'پرداخت‌شده', partial: 'پرداخت جزئی', overdue: 'معوق', waiting: 'در انتظار', closed: 'بسته‌شده' };
+  const books = document ? [document] : installmentDocuments(_db);
+  return books.filter(item => item.installments && (studentId == null || String(item.student_id) === String(studentId))).map(item => {
+    const customer = (_db.students || []).find(s => String(s.id) === String(item.student_id));
+    const name = [customer?.name, customer?.lname].filter(Boolean).join(' ');
+    const title = item.number ? 'فاکتور ' + item.number : 'فروش ' + item.id;
+    if (search && !_tpSearchNormalize(name + ' ' + title).includes(_tpSearchNormalize(search))) return '';
+    const currency = item.currency || _mainCurrency();
+    const rows = installmentLedger(item, _db.payments || [], today, _mainCurrency());
+    const visible = near ? rows.filter(row => row.remaining && _daysUntil(row.dueDate) <= 7) : rows;
+    if (!visible.length) return '';
+    const key = escapeHtml(encodeURIComponent(String(item.id)));
+    const kind = item.package_ids ? 'invoice' : 'sale';
+    return `<section class="detail-section installment-book"><h3>دفترچه اقساط · ${escapeHtml(title)} · ${escapeHtml(name)}</h3>
+      <p>${escapeHtml(installmentSummary(item.installments, currency))} · مانده ${fmt(rows.reduce((sum, row) => sum + row.remaining, 0))}</p>
+      ${visible.map(row => `<div class="installment-row">
+        <strong>قسط ${fa(row.index)} · ${escapeHtml(row.dueDate)} · ${fmt(row.amount)} ${escapeHtml(currency)}</strong>
+        <span>${labels[row.status]} · مانده ${fmt(row.remaining)}</span>
+        ${row.remaining && _teamPerm('payments') ? `<button class="btn btn-primary btn-sm" data-doc="${key}" onclick="installmentAction(this,'${kind}',${row.index},true)">ثبت دریافت این قسط</button>
+          <button class="btn btn-ghost btn-sm" data-doc="${key}" onclick="installmentAction(this,'${kind}',${row.index},false)">یادآوری قسط</button>` : ''}
+      </div>`).join('')}</section>`;
+  }).join('');
+}
+
+function installmentAction(button, kind, index, pay) {
+  const id = decodeURIComponent(button.dataset.doc);
+  const item = installmentDocuments(_db).find(doc => String(doc.id) === id && !!doc.package_ids === (kind === 'invoice'));
+  if (!item) return;
+  const rows = installmentLedger(item, _db.payments || [], _todayJalaliStr(), _mainCurrency(), pay);
+  const row = rows[index - 1];
+  if (!row?.remaining) return showToast('مانده این قسط پوشش داده شده است', 'error');
+  const currency = item.currency || _mainCurrency();
+  if (pay) {
+    openAddPayment(item.student_id, item.package_ids?.[0] ?? item.id, currency, row.remaining);
+    const input = document.getElementById('f-pay-amount');
+    if (!input) return;
+    input.dataset.installment = JSON.stringify({ id, kind, index });
+    input.insertAdjacentHTML('beforebegin', `<p>قسط ${fa(index)} · برای پرداخت چند قسط مبلغ را افزایش دهید.</p>`);
+    return;
+  }
+  const text = `سلام، یادآوری قسط شماره ${fa(index)} به مبلغ ${fmt(row.remaining)} ${currency} با سررسید ${row.dueDate}. سپاس از شما.`;
+  openModal('یادآوری قسط', `<textarea class="form-input" id="installment-message" rows="4">${escapeHtml(text)}</textarea>`, [
+    { label: 'کپی برای پیامک یا واتساپ', cls: 'btn-primary', action: 'copyInstallmentMessage()' }
+  ]);
+}
+
+function installmentReceipt(input, studentId, amount, currency) {
+  if (!input?.dataset?.installment) return undefined;
+  const { id, kind, index } = JSON.parse(input.dataset.installment);
+  const item = installmentDocuments(_db).find(row => String(row.id) === id && !!row.package_ids === (kind === 'invoice'));
+  if (!item || String(item.student_id) !== String(studentId) || (item.currency || _mainCurrency()) !== currency) return null;
+  const rows = installmentLedger(item, _db.payments || [], _todayJalaliStr(), _mainCurrency(), true);
+  if (!rows[index - 1]?.remaining || !Number.isSafeInteger(amount) || amount > rows.reduce((sum, row) => sum + row.remaining, 0)) return null;
+  return { installment_index: index, ...(item.package_ids ?
+    { package_id: null, allocations: [{ invoice_id: item.id, amount }] } : { package_id: item.id, allocations: undefined }) };
 }
 
 function _invoiceDueFromDate(date, days) {
@@ -49236,6 +49408,13 @@ async function saveInvoiceForm(action) {
     return _invoiceFormError(_invoiceText('سررسید باید در تاریخ فاکتور یا پس از آن باشد.', 'Due date must be on or after the invoice date.'), field('due'));
   }
   if (!totals) return _invoiceFormError(_invoiceText('تخفیف کل نامعتبر است.', 'Invalid invoice discount.'), field('discount'));
+  if (field('installments')?.checked) {
+    draft.installments = readInstallments('invoice', totals.total_amount, draft.initial_payment, draft.date_jalali);
+    if (!draft.installments || draft.due_date_jalali || action === 'quote' ||
+        (draft.initial_payment && draft.payment_method === 'چک')) {
+      return _invoiceFormError('جدول اقساط را بررسی کنید. سررسید تکی و چک پیش‌پرداخت را بردارید و فاکتور را قطعی یا پیش‌نویس کنید.', field('installments'));
+    }
+  }
   if (!Number.isSafeInteger(draft.initial_payment) || draft.initial_payment < 0 || draft.initial_payment > totals.total_amount ||
       (action === 'quote' && draft.initial_payment > 0)) {
     return _invoiceFormError(_invoiceError(new Error('invalid_invoice_payment')), field('initial'));
@@ -49471,6 +49650,7 @@ async function openInvoiceDetail(id) {
         : (Number(invoice.total_amount || 0) > 0 ? `<div class="detail-row is-settled"><span>${t('وضعیت پرداخت', 'Payment status')}</span><span>✓ ${t('تسویه کامل', 'Paid in full')}</span></div>` : '')) +
       (coverage.excess ? amountRow(t('پوشش مازاد', 'Excess coverage'), coverage.excess) : '')
     ) : ''}
+    ${invoice.installments && invoice.status === 'final' ? installmentBooks(null, invoice) : ''}
     ${_invoiceReturnsHtml(invoice)}
     ${_invoiceSaleNoteHtml(invoice)}
     ${[invoice.source_quote_id, invoice.converted_invoice_id].filter(ref => /^[\w-]{16,100}$/.test(ref || '')).map(ref =>
@@ -50553,7 +50733,7 @@ function _invoicePublicView(invoice, coverage, logo = '') {
       ...(invoice.status === 'final' ? [[t('دریافت‌شده', 'Received'), money(coverage.settled)],
         ...(coverage.returned > 0 ? [[t('مرجوعی', 'Returned'), money(coverage.returned)]] : []),
         [t('مانده', 'Balance'), money(Number(invoice.total_amount || 0) - coverage.settled - (coverage.returned || 0))]] : [])],
-    description: invoice.description || '', footer: brand.footer || '',
+    description: [invoice.description, invoice.installments && installmentSummary(invoice.installments, invoice.currency)].filter(Boolean).join('\n'), footer: brand.footer || '',
   };
 }
 
@@ -50855,6 +51035,7 @@ body{margin:0 auto;max-width:${is58 ? '52mm' : '74mm'};padding:${is58 ? '4px' : 
 </div>
 ${statusText ? `<div class="rc-status">${statusText}</div>` : ''}
 ${account ? `<div class="rc-box rc-sum-row"><span>${e(account.label)}</span><strong>${e(account.value)}</strong></div>` : ''}
+${data.installments ? `<p class="rc-note">${e(installmentSummary(data.installments, cur))}</p>` : ''}
 ${data.publicNote ? `<p class="rc-note">${e(data.publicNote)}</p>` : ''}
 ${brand.pay?.length ? `<div class="rc-box">${brand.pay.map(([label, value]) => `<div class="rc-sum-row"><span>${e(label)}:</span><bdi dir="auto">${e(value)}</bdi></div>`).join('')}</div>` : ''}
 <div class="rc-foot">${e(brand.footer)}</div>
@@ -51285,6 +51466,7 @@ function _buildSaleOrderReceiptData(pkg) {
     : '';
   return {
     receiptNo: `S-${first.id}`,
+    installments: first.installments,
     date: first.date_jalali || first.start_date || first.date || formatJalali(...todayJalali()),
     time: timeStr,
     studentId: pkg.student_id,
@@ -51652,6 +51834,7 @@ function openSaleOrderDetail(pkgId) {
       <h3>اقلام ثبت‌شده در این خرید (${fa(data.lines.length)} قلم)</h3>
       ${rowsHtml}
     </div>
+    ${pkg.installments ? installmentBooks(null, pkg) : ''}
     <div id="sale-order-returns"></div>
     ${data.publicNote ? `<p class="tp-field-hint">شرح مشتری: ${escapeHtml(data.publicNote)}</p>` : ''}
   `, [
@@ -51735,6 +51918,7 @@ function printInvoiceThermalReceipt(invoiceId) {
     : undefined;
   openThermalReceiptModal({
     receiptNo: inv.number || inv.id,
+    installments: inv.installments,
     ...(invBrand ? { brand: invBrand } : {}),
     // فاکتور تاریخ را در date_jalali دارد؛ قبلاً inv.date خوانده می‌شد و روی چاپ دوباره، تاریخ امروز می‌آمد.
     date: inv.date_jalali || inv.date || formatJalali(...todayJalali()),

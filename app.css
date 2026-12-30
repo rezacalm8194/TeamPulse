@@ -1,3 +1,22 @@
+/* دفترچه اقساط */
+.installment-book {
+  padding-block: 12px;
+  padding-inline: 12px;
+  margin-block: 10px;
+  border: 1px solid var(--border2);
+  border-radius: 12px;
+}
+.installment-book summary { cursor: pointer; font-weight: bold; }
+.installment-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-block: 10px;
+  border-block-start: 1px solid var(--border2);
+}
+.installment-row strong { flex: 1 1 180px; }
+
 /* ── Variables ──────────────────────────────────────────── */
 @font-face {
   font-family: 'Vazirmatn';
