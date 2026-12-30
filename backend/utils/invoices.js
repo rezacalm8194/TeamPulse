@@ -1,7 +1,7 @@
 'use strict';
 
 const { paymentAllocationParts, paymentInvoiceShare, detachPaymentInvoice, invoiceReturnState, invoiceReturnAmount,
-  invoiceReturnTax, invoiceReturnedCredit, invoiceLineAmounts, normalizeInvoiceTaxRate, customerTaxIds,
+  warehouseList, invoiceReturnTax, invoiceReturnedCredit, invoiceLineAmounts, normalizeInvoiceTaxRate, customerTaxIds,
   buildInstallmentSchedule, sanitizeFinancePolicy, customerCreditPosition, evaluateCreditLimit } = require('../../app-allocations');
 const { randomUUID, createHash } = require('node:crypto');
 const { loadWorkspaceDocument, writeWorkspaceDocument } = require('./documentStore');
@@ -360,7 +360,7 @@ function returnInvoiceLines(db, storageKey, data, invoice, input, actorId, now) 
   const { uncovered } = invoiceBalance(data, invoice, main);
   if (settlement === 'deduct' && amount && !uncovered) invalid('invoice_return_no_balance', 409);
   const deducted = settlement === 'deduct' ? Math.min(amount, Math.floor(uncovered)) : 0;
-  const entry = { id: input.return_id, number: invoice.returns.length + 1, date_jalali, reason, settlement, amount, ...(tax_amount ? { tax_amount } : {}), deducted,
+  const entry = { ...(invoice.warehouse_id ? { warehouse_id: invoice.warehouse_id } : {}), id: input.return_id, number: invoice.returns.length + 1, date_jalali, reason, settlement, amount, ...(tax_amount ? { tax_amount } : {}), deducted,
     credited: settlement === 'refund' ? 0 : amount - deducted, refunded: settlement === 'refund' ? amount : 0,
     lines, created_by: actorId, created_at: now };
 
@@ -893,7 +893,10 @@ function transactInvoice(db, storageKey, actorId, action, input, { recordStock =
     `).get(storageKey, action);
     const resolved = resolveInvoiceProfileBranding(db, storageKey, input.profile_id);
     const taxIds = customerTaxIds(customer);
+    const warehouse_id = input.warehouse_id;
+    if (warehouse_id && !warehouseList(data.meta).some(row => row.id === warehouse_id)) invalid('invalid_invoice_warehouse');
     const invoice = {
+      ...(warehouse_id ? { warehouse_id } : {}),
       id: input.id, type: 'sale', status: action, number, student_id: customer.id,
       customer_name: [customer.name, customer.lname].filter(Boolean).join(' '),
       ...(taxIds.national_id ? { customer_national_id: taxIds.national_id } : {}),
@@ -918,6 +921,7 @@ function transactInvoice(db, storageKey, actorId, action, input, { recordStock =
         // بدهی مشتری با مالیات است؛ tax_amount جدا می‌ماند تا گزارش‌ها آن را فروش حساب نکنند.
         const due = row.net + (row.tax || 0);
         data.packages.push({ id, invoice_id: invoice.id, invoice_number: number, student_id: customer.id,
+          ...(warehouse_id ? { warehouse_id } : {}),
           type_id: row.type_id, type_label: row.name, unit: row.unit, unit_label: row.unit_label, quantity: row.quantity, defer_until_due: false,
           unit_price: row.unit_price, total_amount: due, ...(row.tax_exempt ? { tax_exempt: true } : {}), ...(row.tax ? { tax_amount: row.tax } : {}), currency, start_date: date_jalali,
           payment_due_date: due_date_jalali, updated_at: now, created_at: now });

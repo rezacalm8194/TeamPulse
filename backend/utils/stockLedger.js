@@ -4,6 +4,7 @@
 // (_syncStockForRef در app.js)، پس اینجا فقط برای ذخیره‌های همکار صدا زده می‌شود؛ وگرنه
 // یک فروش دوبار کم می‌شود. قاعده‌ها باید با app.js یکی بمانند (staff-sale-stock.test.js).
 const { randomBytes } = require('node:crypto');
+const { warehouseOpening } = require('../../app-allocations');
 
 const quantity = value => {
   const n = Number(value);
@@ -52,6 +53,8 @@ function syncStockForRef(stock, refType, refId, lines, opts = {}) {
   }
   const refTime = Date.parse(opts.refCreatedAt || '');
   const moves = [];
+  const previous = stock.stock_moves.find(m => m.ref_type === refType && same(m.ref_id, refId));
+  const warehouse_id = previous ? previous.warehouse_id : opts.warehouse_id;
   for (const id of new Set([...wanted.keys(), ...existing.keys()])) {
     const index = types.findIndex(type => same(type?.id, id));
     const type = types[index];
@@ -65,7 +68,12 @@ function syncStockForRef(stock, refType, refId, lines, opts = {}) {
     // کاردکس ملاک است، نه stock_qty که شاید از دستگاه عقب‌مانده‌ای آمده باشد.
     const qtyAfter = quantity((onHand.has(id) ? onHand.get(id) : quantity(type.stock_qty)) + delta);
     const now = new Date();
+    if (warehouse_id && !onHand.has(id)) {
+      const opening = warehouseOpening(stock, type);
+      if (opening) stock.stock_moves.push(opening);
+    }
     const move = {
+      ...(warehouse_id ? { warehouse_id } : {}),
       id: 'sm' + now.getTime().toString(36) + randomBytes(4).toString('hex'),
       type_id: type.id, delta, qty_after: qtyAfter,
       reason: opts.reason || (had && !target ? 'void_return' : 'sale'),
@@ -108,7 +116,7 @@ function recordTeamSales(previousData, data, loadStock) {
   const loaded = loadStock();
   const stock = { package_types: [...(loaded?.package_types || [])], stock_moves: [...(loaded?.stock_moves || [])] };
   const moves = changes.flatMap(({ row, lines }) => syncStockForRef(stock, 'package', row.id, lines, {
-    date_jalali: lines.length ? row.start_date : '', refCreatedAt: row.created_at,
+    warehouse_id: row.warehouse_id, date_jalali: lines.length ? row.start_date : '', refCreatedAt: row.created_at,
   }));
   if (moves.length) Object.assign(data, stock);
   return moves;
@@ -142,7 +150,7 @@ function reconcileOwnerStock(previousData, data, loadStock) {
 // برخلاف فروش، مرجوعی مدیر را هم سرور ثبت می‌کند (همان تراکنش فاکتور) و برنامه دوباره ثبت نمی‌کند.
 function recordInvoiceReturn(data, invoice, entry) {
   return syncStockForRef(data, 'invoice_return', entry.id, entry.lines.map(row => ({ type_id: row.type_id, qty: row.quantity })), {
-    date_jalali: entry.date_jalali, refCreatedAt: entry.created_at, reason: 'void_return', note: 'مرجوعی فاکتور ' + invoice.number,
+    warehouse_id: invoice.warehouse_id, date_jalali: entry.date_jalali, refCreatedAt: entry.created_at, reason: 'void_return', note: 'مرجوعی فاکتور ' + invoice.number,
   });
 }
 
@@ -152,7 +160,7 @@ function undoInvoiceReturn(data, invoice, entry) {
 
 function recordTeamInvoice(data, invoice) {
   return syncStockForRef(data, 'invoice', invoice.id, linesFromInvoice(invoice), {
-    date_jalali: invoice.date_jalali, refCreatedAt: invoice.finalized_at || invoice.created_at,
+    warehouse_id: invoice.warehouse_id, date_jalali: invoice.date_jalali, refCreatedAt: invoice.finalized_at || invoice.created_at,
   });
 }
 

@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp6839480fcf';
+const TP_ASSET_V = 'tpffb0746392';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp3eca0ae1f8','app-allocations.js':'tp8878cdd76b','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp5d3328f11f','app-finance.js':'tp6e926bccaf','app-guide.js':'tpde514dd564','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp5d85af0959','app-suppliers.js':'tp576b0087f9','app-todos.js':'tp3f2542ea1f','app.css':'tp96d9dd5d08','i18n-en.js':'tp864aac3631','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp3eca0ae1f8','app-allocations.js':'tpdb88645b6b','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp5d3328f11f','app-finance.js':'tp6e926bccaf','app-guide.js':'tpef02b45021','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp5d85af0959','app-suppliers.js':'tpf5ab522dee','app-todos.js':'tp3f2542ea1f','app.css':'tp572a4d9ce7','i18n-en.js':'tp864aac3631','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -1974,8 +1974,8 @@ function _pkgTypeSkuPatch(p) {
 // ── انبارداری سبک (فاز ۱) ──────────────────────────────────────────────
 // فقط اقلامی که track_stock === true دارند موجودی دارند؛ برای خدمات و کاربران
 // فعلی هیچ فیلدی ذخیره نمی‌شود. هر تغییر موجودی یک ردیف در _db.stock_moves است.
-const STOCK_MOVE_REASONS = ['opening', 'purchase', 'sale', 'void_return', 'adjust'];
-const STOCK_MOVE_REASON_LABELS = { opening: 'موجودی اول دوره', purchase: 'خرید', sale: 'فروش', void_return: 'برگشت (ابطال/حذف)', adjust: 'تعدیل / انبارگردانی' };
+const STOCK_MOVE_REASONS = ['opening', 'purchase', 'sale', 'void_return', 'adjust', 'transfer'];
+const STOCK_MOVE_REASON_LABELS = { opening: 'موجودی اول دوره', purchase: 'خرید', sale: 'فروش', void_return: 'برگشت (ابطال/حذف)', adjust: 'تعدیل / انبارگردانی', transfer: 'انتقال بین انبارها' };
 
 function _stockQty(v) {
   const n = Number(v);
@@ -2043,6 +2043,45 @@ function _stockSummary(types, lastPrices) {
   return out;
 }
 
+function activeWarehouses() {
+  return typeof warehouseList === 'function' && typeof _db !== 'undefined' ? warehouseList(_db.meta) : [];
+}
+
+function warehouseName(id) {
+  return warehouseList(_db.meta, true).find(w => w.id === (id || 'main'))?.name || 'انبار بایگانی‌شده';
+}
+
+function warehouseOptions(selected, includeArchived = false) {
+  return warehouseList(_db.meta, includeArchived).filter(w => !w.archived || w.id === selected)
+    .map(w => `<option value="${w.id}" ${w.id === selected ? 'selected' : ''}>${escapeHtml(w.name)}</option>`).join('');
+}
+
+function warehouseField(prefix, existing, change = '') {
+  const active = activeWarehouses();
+  if (active.length < 2) return '';
+  const fallback = prefix === 'sp' ? _db.meta.purchase_warehouse_id : _db.meta.sale_warehouse_id;
+  const chosen = existing || (active.some(w => w.id === fallback) ? fallback : 'main');
+  if (prefix === 'sp' && existing) return `<p>انبار خرید ${escapeHtml(warehouseName(existing))}</p>`;
+  return `<label class="form-group">انبار
+    <select class="form-select" id="${prefix}-warehouse" ${change ? `onchange="${change}"` : ''}>
+      ${warehouseOptions(chosen, true)}
+    </select></label>`;
+}
+
+function warehouseSelection(prefix) {
+  const value = document.getElementById(prefix + '-warehouse')?.value;
+  return value ? { warehouse_id: value } : {};
+}
+
+function warehouseStockType(pt, id) {
+  if (!pt || !id || typeof warehouseBalance !== 'function') return pt;
+  return { ...pt, stock_qty: warehouseBalance(_db, pt.id, id) };
+}
+
+function warehouseReturnLabel(doc) {
+  return activeWarehouses().length > 1 ? `<p>بازگشت به انبار ${escapeHtml(warehouseName(doc.warehouse_id))}</p>` : '';
+}
+
 function _stockMoveId() {
   return 'sm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 }
@@ -2065,6 +2104,10 @@ function _recordStockMove(typeId, delta, opts = {}) {
       && String(m.ref_id) === String(opts.ref_id) && String(m.type_id) === String(pt.id) && m.reason === reason)) {
     return null;
   }
+  if (opts.warehouse_id && typeof warehouseOpening === 'function') {
+    const opening = warehouseOpening(d, pt);
+    if (opening) d.stock_moves.push(opening);
+  }
   const qtyAfter = _stockQty(_stockQty(pt.stock_qty) + change);
   pt.stock_qty = qtyAfter;
   const move = {
@@ -2072,6 +2115,7 @@ function _recordStockMove(typeId, delta, opts = {}) {
     type_id: pt.id,
     delta: change,
     qty_after: qtyAfter,
+    ...(opts.warehouse_id ? { warehouse_id: opts.warehouse_id } : {}),
     reason,
     ref_type: hasRef ? String(opts.ref_type) : '',
     ref_id: hasRef ? opts.ref_id : null,
@@ -2103,6 +2147,7 @@ function _syncStockForRef(refType, refId, lines, opts = {}) {
     existing.set(key, _stockQty((existing.get(key) || 0) + (Number(m.delta) || 0)));
   }
   const refTime = opts.refCreatedAt ? Date.parse(opts.refCreatedAt) : NaN;
+  const previous = (d.stock_moves || []).find(m => m.ref_type === refType && String(m.ref_id) === String(refId));
   const moves = [];
   for (const id of new Set([...wanted.keys(), ...existing.keys()])) {
     const pt = d.package_types.find(t => String(t.id) === id);
@@ -2116,6 +2161,7 @@ function _syncStockForRef(refType, refId, lines, opts = {}) {
     if (!diff) continue;
     const reason = had && !target ? 'void_return' : (opts.reason || 'adjust');
     const move = _recordStockMove(id, diff, {
+      warehouse_id: previous ? previous.warehouse_id : opts.warehouse_id,
       db: d, reason, ref_type: refType, ref_id: refId, date_jalali: opts.date_jalali,
       note: opts.note || (had && target ? 'ویرایش سند' : ''), allowRepeat: had,
     });
@@ -2177,11 +2223,14 @@ function _stockSyncRef(refType, refId, lines, opts = {}) {
 }
 
 function _stockNegativeWarning(moves) {
-  const neg = (moves || []).filter(m => m && m.delta < 0 && m.qty_after < 0);
+  const neg = (moves || []).filter(m => m && m.delta < 0 && (m.warehouse_id && typeof warehouseBalance === 'function'
+    ? warehouseBalance(_db, m.type_id, m.warehouse_id) : m.qty_after) < 0);
   if (!neg.length || typeof showToast !== 'function') return;
   const pt = (_db?.package_types || []).find(t => String(t.id) === String(neg[0].type_id));
   const name = pt?.label ? `«${pt.label}» ` : '';
-  const qty = typeof fa === 'function' ? fa(neg[0].qty_after) : String(neg[0].qty_after);
+  const remaining = neg[0].warehouse_id && typeof warehouseBalance === 'function'
+    ? warehouseBalance(_db, neg[0].type_id, neg[0].warehouse_id) : neg[0].qty_after;
+  const qty = typeof fa === 'function' ? fa(remaining) : String(remaining);
   // کمی بعد نشان داده می‌شود تا پیام «ذخیره شد» فرم رویش ننشیند.
   const msg = `⚠️ موجودی ${name}منفی شد: ${qty}${neg.length > 1 ? ` (و ${typeof fa === 'function' ? fa(neg.length - 1) : neg.length - 1} کالای دیگر)` : ''}`;
   setTimeout(() => showToast(msg, 'warning'), 1200);
@@ -3846,7 +3895,7 @@ function _packageExactKey(p) {
     Number(p?.initial_cost || 0), Number(p?.repeat_months || 0),
     String(p?.start_date || ''), String(p?.payment_due_date || ''),
     p?.defer_until_due ? '1' : '0', String(p?.charge_date || ''),
-    String(p?.note || '').trim(), JSON.stringify(p?.installments || null),
+    String(p?.note || '').trim(), JSON.stringify(p?.installments || null), p?.warehouse_id || 'main',
     _packageQuantity(p), _moneyCurrency(p?.currency),
     p?.invoice_id ? `invoice:${p.id}` : '' // ردیف فاکتور و مرجوعی را سرور می‌سازد؛ دو ردیف شبیه هم تکراری نیستند
   ].map(value => String(value ?? '')).join('\u001f');
@@ -5109,11 +5158,24 @@ function _capDocumentPatch(patch, maxChars = 350000) {
         size += JSON.stringify(marks).length;
       }
     }
+    // انتقال انبار در یک درخواست می‌رود تا دستگاه دیگر فقط یک سمت آن را نبیند.
+    const transfers = new Map();
+    if (key === 'stock_moves') {
+      for (const row of upserts) {
+        if (row.ref_type !== 'warehouse_transfer') continue;
+        if (!transfers.has(row.ref_id)) transfers.set(row.ref_id, []);
+        transfers.get(row.ref_id).push(row);
+      }
+    }
     for (const row of upserts) {
-      const rowSize = JSON.stringify(row || {}).length + 8;
+      const transfer = row?.ref_type === 'warehouse_transfer' && key === 'stock_moves';
+      const batch = transfer ? transfers.get(row.ref_id) : [row];
+      if (!batch) continue;
+      const rowSize = batch.reduce((sum, item) => sum + JSON.stringify(item || {}).length + 8, 0);
       if (out.upsert.length && size + rowSize > maxChars) break;
-      out.upsert.push(row);
+      out.upsert.push(...batch);
       size += rowSize;
+      if (transfer) transfers.delete(row.ref_id);
     }
     if (!out.upsert.length && !out.delete.length) continue;
     capped.collections[key] = out;
@@ -7272,6 +7334,7 @@ window.api = {
       const startDate = p.date || _formatJalali(..._todayJalali());
       const qty=_packageQtyPersist(p);
       const newPackage={id:pkgId,student_id:p.student_id,type_id:_coercePackageTypeId(p.type_id),staff_id:p.staff_id||null,total_amount:qty.total_amount,initial_cost:p.initial_cost||0,quantity:qty.quantity,unit_price:qty.unit_price,currency:qty.currency,repeat_months:p.repeat_months||0,start_date:startDate,payment_due_date:_packagePaymentDueDate(p),note:p.note||'',public_note:String(p.public_note||'').trim(),created_at:new Date().toISOString(),...(p.installments?{installments:p.installments}:{}),...(p.sale_group_id?{sale_group_id:String(p.sale_group_id)}:{}),...(p.credit_override?{credit_override:p.credit_override}:{}),..._packageDeferPersist(p)};
+      if (p.warehouse_id) newPackage.warehouse_id = p.warehouse_id;
       const duplicate=_db.packages.find(existing=>{
         const age=Date.now()-(Date.parse(existing.created_at||'')||0);
         return age>=0&&age<=15000&&_packageExactKey(existing)===_packageExactKey(newPackage);
@@ -7279,7 +7342,7 @@ window.api = {
       if(duplicate)return _P({ok:true,id:duplicate.id,deduplicated:true});
       _db.packages.push(newPackage);
       _enqueueDurableBusinessDelta('packages', newPackage, 'upsert');
-      _stockSyncRef('package', pkgId, _stockLinesFromPackage(newPackage), { reason: 'sale', date_jalali: startDate, refCreatedAt: newPackage.created_at });
+      _stockSyncRef('package', pkgId, _stockLinesFromPackage(newPackage), { warehouse_id: newPackage.warehouse_id, reason: 'sale', date_jalali: startDate, refCreatedAt: newPackage.created_at });
       if(p.current_payment>0){
         const payRow={id:_nextId('payments'),package_id:pkgId,student_id:p.student_id,amount:p.current_payment,currency:qty.currency,date_jalali:p.date||'',method:p.payment_method||'کارت',...(p.payment_account_id?{account_id:p.payment_account_id}:{}),note:'پرداخت هنگام ثبت',created_at:new Date().toISOString(),updated_at:new Date().toISOString()};
         _db.payments.push(payRow);
@@ -7289,7 +7352,7 @@ window.api = {
       if(p.current_payment>0)_reconcileStudentPaymentReminders(p.student_id);
       _save(true,{urgent:true}); return _P({ok:true,id:pkgId});
     },
-    update: (p)=>{ const pkg=_packagesUpdateRow(p); if(pkg){_stockSyncRef('package', pkg.id, _stockLinesFromPackage(pkg), { reason: 'sale', date_jalali: pkg.start_date, refCreatedAt: pkg.created_at });_save(true,{urgent:true});} return _P({ok:true}); },
+    update: (p)=>{ const pkg=_packagesUpdateRow(p); if(pkg){_stockSyncRef('package', pkg.id, _stockLinesFromPackage(pkg), { warehouse_id: pkg.warehouse_id, reason: 'sale', date_jalali: pkg.start_date, refCreatedAt: pkg.created_at });_save(true,{urgent:true});} return _P({ok:true}); },
     delete: (id)=>{
       const row=(_db.packages||[]).find(x=>x.id===id);
       const reminderIds=_db.reminders.filter(x=>String(x.package_id)===String(id)).map(x=>x.id);
@@ -7312,6 +7375,7 @@ window.api = {
       const total = _computePurchaseTotal(items, p.total_amount);
       const row = {
         id: _nextId('purchases'),
+        ...(p.warehouse_id ? { warehouse_id: p.warehouse_id } : {}),
         supplier_id: p.supplier_id,
         date_jalali: p.date || p.date_jalali || _formatJalali(..._todayJalali()),
         items: items.map(_purchaseItemRow),
@@ -7326,7 +7390,7 @@ window.api = {
       };
       _db.purchases.push(row);
       _enqueueDurableBusinessDelta('purchases', row, 'upsert');
-      _stockSyncRef('purchase', row.id, _stockLinesFromPurchase(row), { reason: 'purchase', date_jalali: row.date_jalali, refCreatedAt: row.created_at });
+      _stockSyncRef('purchase', row.id, _stockLinesFromPurchase(row), { warehouse_id: row.warehouse_id, reason: 'purchase', date_jalali: row.date_jalali, refCreatedAt: row.created_at });
       if (p.pay_now && Number(p.pay_amount || total) > 0) {
         const pay = {
           id: _nextId('expenses'),
@@ -7363,7 +7427,7 @@ window.api = {
         updated_at: new Date().toISOString(),
       });
       _enqueueDurableBusinessDelta('purchases', row, 'upsert');
-      _stockSyncRef('purchase', row.id, _stockLinesFromPurchase(row), { reason: 'purchase', date_jalali: row.date_jalali, refCreatedAt: row.created_at });
+      _stockSyncRef('purchase', row.id, _stockLinesFromPurchase(row), { warehouse_id: row.warehouse_id, reason: 'purchase', date_jalali: row.date_jalali, refCreatedAt: row.created_at });
       _save(true, { urgent: true });
       return _P({ ok: true });
     },
@@ -18819,7 +18883,8 @@ function _refreshNewPurchaseStockHints() {
     if (!slot) return;
     const pt = (_db?.package_types || []).find(t => String(t.id) === String(row.dataset.typeId));
     const checked = !!row.querySelector('.np-svc-cb')?.checked;
-    const html = _stockShortageHtml(pt, checked ? row.querySelector('.np-svc-qty')?.value : null);
+    const selected = document.getElementById('np-warehouse')?.value;
+    const html = _stockShortageHtml(selected ? warehouseStockType(pt, selected) : pt, checked ? row.querySelector('.np-svc-qty')?.value : null);
     if (slot.innerHTML !== html) slot.innerHTML = html;
   });
 }
@@ -19210,6 +19275,7 @@ async function openNewPurchase(studentId, preset = {}) {
             ${calendarDateFieldHtml('np-payment-due', paymentDueDate, 'سررسید پرداخت', false)}
           </div>
         </div>
+        ${typeof warehouseField === 'function' ? warehouseField('np', preset.warehouse_id, '_refreshNewPurchaseStockHints()') : ''}
         ${typeof installmentFields === 'function' && _teamPerm('payments') ? installmentFields('np') : ''}
         <details class="form-group full np-adv-fields" id="np-adv-fields" ${preset.staff_id || repeat > 0 || initial > 0 || note || preset.defer_until_due ? 'open' : ''}>
           <summary class="np-adv-summary" onclick="_markNewPurchaseAdvToggled(this)">گزینه‌های بیشتر و یادداشت‌ها (فروشنده، تکرار، بدهی قبلی، یادداشت)</summary>
@@ -19570,6 +19636,7 @@ async function saveNewPurchase(studentId, reminderId = 0, openChequeAfter = fals
       total_amount: svc.total_amount,
       initial_cost: i === initialIdx ? initial : 0,
       current_payment: payments[i] || 0,
+      ...(typeof warehouseSelection === 'function' ? warehouseSelection('np') : {}),
       ...(installments ? { installments } : {}),
       ...(payMethod ? { payment_method: payMethod, payment_account_id: _pickDefaultFinancialAccountId(payMethod, _moneyCurrency(svc.currency)) || null } : {}),
       repeat_months,
@@ -47574,6 +47641,7 @@ function _captureInvDraft() {
   return {
     customer: { id: customer?.dataset.selected || '', text: customer?.value || '' },
     date: readCalendarDateField('invoice-date'), due: readCalendarDateField('invoice-due'), dueOffset: _invoiceDueOffset,
+    ...(val('warehouse') ? { warehouse_id: val('warehouse') } : {}),
     ...(document.getElementById('invoice-installments')?.checked ? { installments: {
       count: val('count'), interval: val('interval'), first: readCalendarDateField('invoice-first'),
     } } : {}),
@@ -47696,6 +47764,7 @@ function _applyInvDraft(overlay, saved) {
     if (line.unlisted && !typeId && line.name.trim()) _markInvoicePhotoProduct(item, line.name.trim());
   }
   writeCalendarDateField('invoice-date', data.date);
+  if (data.warehouse_id) set('warehouse', data.warehouse_id);
   writeCalendarDateField('invoice-due', data.due);
   if (el('installments')) {
     el('installments').checked = !!data.installments;
@@ -47836,6 +47905,7 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
       </div>
     </div>
     ${invoiceTierBarHtml}
+    ${typeof warehouseField === 'function' ? warehouseField('invoice', fill?.warehouse_id, 'refreshInvoiceTotals()') : ''}
     <div id="invoice-lines" oninput="refreshInvoiceTotals()"></div>
     <button class="btn btn-ghost btn-sm" onclick="addInvoiceLine()">+ ${t('افزودن قلم', 'Add item')}</button>
     <button type="button" class="btn btn-ghost btn-sm tp-scan-btn" onclick="scanInvoiceBarcode()" title="${t('اسکن بارکد', 'Scan barcode')}" aria-label="${t('اسکن بارکد', 'Scan barcode')}">📷 ${t('بارکد', 'Barcode')}</button>
@@ -48717,6 +48787,7 @@ function _readInvoiceForm() {
     payment_method: read('method'), ...(cheque ? { cheque } : {}), ...(_invoiceSourceQuote ? { source_quote_id: _invoiceSourceQuote } : {}),
     ...(typeof _invoiceTaxRate === 'function' && _invoiceTaxRate() > 0
       ? (document.getElementById('invoice-tax')?.checked === false ? { tax_exempt: true } : { tax_rate: _invoiceTaxRate() }) : {}),
+    ...(read('warehouse') ? { warehouse_id: read('warehouse') } : {}),
     account_id: read('account'), internal_note: read('internal'), description: read('description'), lines };
 }
 
@@ -48820,7 +48891,7 @@ function _renderInvoiceStockHints(draft, fieldsets) {
     const slot = fieldsets?.[i]?.querySelector?.('.invoice-line-stock');
     if (!slot) return;
     const type = types.get(String(row.type_id || ''));
-    const html = _stockShortageHtml(type, row.quantity) + _packLineHtml(type, row.quantity);
+    const html = _stockShortageHtml(draft.warehouse_id ? warehouseStockType(type, draft.warehouse_id) : type, row.quantity) + _packLineHtml(type, row.quantity);
     if (slot.innerHTML !== html) slot.innerHTML = html;
     slot.hidden = !html;
   });
@@ -49634,7 +49705,7 @@ async function _acceptInvoiceAction(result) {
   }
   // پیش‌فاکتور روی موجودی اثری ندارد؛ قطعی کم می‌کند و ابطال برمی‌گرداند.
   const stockMoves = invoice.status === 'quote' ? [] : _stockSyncRef('invoice', invoice.id, _stockLinesFromInvoice(invoice), {
-    reason: 'sale', date_jalali: invoice.date_jalali, refCreatedAt: invoice.finalized_at || invoice.created_at,
+    warehouse_id: invoice.warehouse_id, reason: 'sale', date_jalali: invoice.date_jalali, refCreatedAt: invoice.finalized_at || invoice.created_at,
     note: invoice.status === 'void' ? 'ابطال فاکتور' : '' });
   if (invoice.status === 'void') stockMoves.push(..._undoInvoiceReturnStock(invoice, 'ابطال فاکتور'));
   await _reloadBusinessFirstPagesFromServer(invoice.status === 'quote' ? ['invoices'] : ['invoices', 'packages', 'payments', 'reminders']);
@@ -49998,6 +50069,7 @@ function openInvoiceReturnModal(id) {
       <span><strong>${title}</strong><small>${text}</small></span></label>`;
   openModal(`↩ ${t('مرجوعی کالا', 'Return items')} — ${_invoiceDocumentLabel(invoice)}`, `
     <p class="tp-field-hint">${escapeHtml(invoice.customer_name || '')} · ${_invoiceDisplayDate(invoice.date_jalali) || ''} · ${t('تعداد برگشتی هر قلم را بنویس؛ بقیه را خالی بگذار.', 'Enter how many of each item came back; leave the rest empty.')}</p>
+    ${typeof warehouseReturnLabel === 'function' ? warehouseReturnLabel(invoice) : ''}
     <div class="inv-ret-lines">${invoice.lines.map((line, i) => state[i].remaining > 0 ? `<div class="inv-ret-line">
         <div class="inv-ret-name"><strong>${escapeHtml(line.name || '')}</strong>
           <small>${t('قابل مرجوعی', 'Returnable')}: ${_invoiceQuantityLabel({ ...line, quantity: state[i].remaining })}${state[i].returned ? ` ${t('از', 'of')} ${_invoiceQuantityLabel(line)}` : ''}${tracked.has(String(line.type_id)) ? ` · 📦 ${t('به انبار برمی‌گردد', 'goes back to stock')}` : ''}</small></div>
@@ -51884,6 +51956,7 @@ function openSaleReturnModal(pkgId) {
       <div><span>تعداد فروخته‌شده</span><strong>${fa(plan.oldQty)} عدد</strong></div>
       <div><span>قیمت فروش آن روز</span><strong>${fmt(plan.unitPrice)} ${escapeHtml(cur)}</strong></div>
     </div>
+    ${tracksStock && typeof warehouseReturnLabel === 'function' ? warehouseReturnLabel(pkg) : ''}
     ${tracksStock ? `<div class="sale-ret-stock-pill">📦 با ثبت مرجوعی، موجودی انبار «${escapeHtml(itemName)}» خودکار برمی‌گردد.</div>` : ''}
     <div class="form-grid">
       <div class="form-group">
@@ -51953,7 +52026,7 @@ async function saveSaleReturn(pkgId) {
   try {
     // بدون سند مرجوعی، لغو ممکن نیست؛ دستگاه آفلاینی که این بخش را هرگز نگرفته، مثل قبل فقط مرجوعی را ثبت می‌کند.
     const canRecord = await _ensureOptionalPart('sale_returns');
-    const record = { package_id: pkg.id, student_id: pkg.student_id, type_id: pkg.type_id, item: itemName, quantity: plan.returnQty, amount: plan.refundAmount,
+    const record = { ...(pkg.warehouse_id ? { warehouse_id: pkg.warehouse_id } : {}), package_id: pkg.id, student_id: pkg.student_id, type_id: pkg.type_id, item: itemName, quantity: plan.returnQty, amount: plan.refundAmount,
       currency: cur, mode: plan.mode, full: plan.fullReturn, reason, date_jalali: today, payment_id: null, note: '' };
     if (plan.fullReturn) {
       Object.assign(record, { sale: _cloneData(pkg), reminders: _cloneData((_db.reminders || []).filter(row => String(row.package_id) === String(pkg.id))) });
@@ -52038,7 +52111,7 @@ function _restoreReturnedSale(row) {
   const sale = { ..._cloneData(row.sale), id: _nextId('packages'), cancelled_returns: [...(row.sale.cancelled_returns || []), row.id], updated_at: now };
   _db.packages.push(sale);
   _enqueueDurableBusinessDelta('packages', sale, 'upsert');
-  _stockSyncRef('package', sale.id, _stockLinesFromPackage(sale), { reason: 'sale', date_jalali: sale.start_date, refCreatedAt: sale.created_at, note: 'لغو مرجوعی' });
+  _stockSyncRef('package', sale.id, _stockLinesFromPackage(sale), { warehouse_id: sale.warehouse_id, reason: 'sale', date_jalali: sale.start_date, refCreatedAt: sale.created_at, note: 'لغو مرجوعی' });
   for (const payment of _db.payments || []) {
     if (String(payment.package_id ?? '') !== old) continue;
     Object.assign(payment, { package_id: sale.id, updated_at: now });
