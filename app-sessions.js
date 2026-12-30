@@ -752,8 +752,9 @@ async function renderSessions(search = '') {
   } else {
     const stuById = new Map((allStudents || []).map(s => [Number(s.id), s]));
     groupsSorted = groupsSorted.filter(g => {
-      if ((g.sessions || []).length > 0) return true;
       const stu = stuById.get(Number(g.student_id));
+      if ((g.sessions || []).length > 0) return true;
+      if (stu && typeof _isClientStudent === 'function' && !_isClientStudent(stu)) return false;
       if (!stu?.family_id) return true;
       const isProjectSub = stu.customer_category === 'پروژه' || /^\([^)]+\)$/.test(String(stu.lname || '').trim());
       return !isProjectSub;
