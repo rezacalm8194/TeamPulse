@@ -12657,9 +12657,12 @@ label.fin-lock-line { cursor: pointer; align-items: flex-start; }
 .ses-fu-save-due:hover { border-color: var(--green); background: rgba(34,197,94,.12); }
 .ses-fu-add { align-items: center; }
 
-/* ── مخفی شدن نوار ناوبری پایین موبایل هنگام تایپ / باز بودن کیبورد ── */
+/* ── مخفی شدن نوار ناوبری پایین موبایل و نوار نکات کلیدی هنگام تایپ / باز بودن کیبورد ── */
+.scn-today-ask-btns .btn,
+.scn-today-ask .ai-visit-btn { justify-content: center; }
 @media (max-width: 768px) {
-  body:is(.tp-keyboard-open, .modal-keyboard-open, :has(input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):focus, textarea:focus, [contenteditable="true"]:focus)) .bottom-nav {
+  body:is(.tp-keyboard-open, .modal-keyboard-open, :has(input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):focus, textarea:focus, [contenteditable="true"]:focus)) .bottom-nav,
+  body:is(.tp-keyboard-open, .modal-keyboard-open, :has(input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):focus, textarea:focus, [contenteditable="true"]:focus)) .key-sessions-panel {
     display: none !important;
   }
 }
