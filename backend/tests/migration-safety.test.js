@@ -211,7 +211,7 @@ test('the goods step is done only after a real import, not after tracking one it
 });
 
 test('the final check counts every good and service, not only tracked stock', () => {
-  const sum = db => new Function('_db', '_stockSummary', '_partyRoles', fn(finance, '_migrationSummary') + 'return _migrationSummary();')(db, () => ({ value: 0, priced: 0 }), s => s);
+  const sum = db => new Function('_db', '_stockSummary', '_partyRoles', '_stockCostPrices', fn(finance, '_migrationSummary') + 'return _migrationSummary();')(db, () => ({ value: 0, priced: 0 }), s => s, () => new Map());
   const s = sum({ package_types: [{ id: 1 }, { id: 2, item_kind: 'service' }, { id: 3, track_stock: true }], payments: [{ cheque: { status: 0 } }, { cheque: { status: 1 } }], expenses: [] });
   assert.deepEqual([s.items, s.tracked, s.cheques], [3, 1, 1]);
 });

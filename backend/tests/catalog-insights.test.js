@@ -19,8 +19,8 @@ function extract(source, name) {
 }
 
 function context(extra = {}) {
-  const ctx = vm.createContext({ fa, fmt: n => fa(Number(n || 0).toLocaleString('en')), PKG_TYPES: TYPES, _stockUnitLabel: () => 'عدد', _suppliersModuleOn: () => true, ...extra });
-  vm.runInContext([extract(app, 'escapeHtml'), extract(app, '_stockQty'), extract(suppliers, '_salesPaceMap'),
+  const ctx = vm.createContext({ _curLabel: () => 'تومان', _tpPartLoaded: () => true, DateService: { disp: String }, _ensureCostParts: async () => {}, _costBook: () => null, fa, fmt: n => fa(Number(n || 0).toLocaleString('en')), PKG_TYPES: TYPES, _stockUnitLabel: () => 'عدد', _suppliersModuleOn: () => true, ...extra });
+  vm.runInContext([extract(app, 'escapeHtml'), extract(app, '_stockQty'), extract(app, '_profitNumHtml'), extract(app, '_profitWhyHtml'), read('app-allocations.js'), extract(suppliers, '_salesPaceMap'),
     suppliers.split('// ── تحلیل فروش و کالاهای راکد')[1].replace(/^.*\n/, '')].join('\n'), ctx);
   return ctx;
 }
@@ -117,7 +117,7 @@ test('opening: staff without any sales permission are told so, others see it by 
     const out = [];
     const ctx = context({ window: { _activeDBKey: 'a', api: { packageTypes: { getAll: async () => TYPES } } }, _db: { packages: SALES, purchases: [] }, _sbUser: null,
       _teamAccessSession: () => (perms ? {} : null), _teamPerm: key => !perms || perms.includes(key), _canViewFinanceMargin: () => !perms || perms.includes('payments'),
-      _ensureDocumentParts: async () => {}, _ensureCompleteBusinessParts: async () => {}, _mainCurrency: () => 'تومان', _moneyCurrency: c => c || 'تومان', _lastPurchasePrices: () => new Map([['1', { price: 100 }]]),
+      _ensureDocumentParts: async () => {}, _ensureCompleteBusinessParts: async () => {}, _mainCurrency: () => 'تومان', _moneyCurrency: c => c || 'تومان', _stockCostPrices: () => new Map([['1', { price: 100 }]]),
       _jalaliDayNum: v => (v === 'today' ? 1000 : v), _formatJalali: () => 'today', _todayJalali: () => [1], _resolvePackageType: () => null, _tpPartLoaded: () => true,
       showToast: text => out.push(text), openModal: (title, body) => out.push(body) });
     await ctx.openCatalogInsightsModal();

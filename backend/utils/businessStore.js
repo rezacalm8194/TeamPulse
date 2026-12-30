@@ -484,7 +484,7 @@ function deleteBusinessWorkspace(db, storageKey) {
   db.prepare('DELETE FROM workspace_business_rows WHERE storage_key=?').run(storageKey);
   db.prepare('DELETE FROM workspace_business_state WHERE storage_key=?').run(storageKey);
   db.prepare('DELETE FROM workspace_business_migrations WHERE storage_key=?').run(storageKey);
-  for (const table of ['workspace_invoice_counters', 'workspace_invoice_branding', 'workspace_invoice_logos']) {
+  for (const table of ['workspace_invoice_counters', 'workspace_invoice_branding', 'workspace_invoice_logos', 'workspace_finance_audit', 'workspace_finance_lock']) {
     if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table)) {
       db.prepare(`DELETE FROM ${table} WHERE storage_key=?`).run(storageKey);
     }

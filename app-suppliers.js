@@ -99,7 +99,7 @@ function suppliersTabsHtml(tab) {
     </div>`;
   }
   return `<div class="payments-toolbar account-tabs-toolbar sup-main-tabs tp-page-head-bar">
-    <div class="payments-segmented" role="tablist" aria-label="تأمین و خدمات">
+    <div class="payments-segmented" role="tablist" aria-label="کالا و خدمات">
       ${btns}
     </div>
     ${suppliersPageActionsHtml(tab)}
@@ -607,12 +607,13 @@ function _supCatHeadHtml(entry, open, isSelected, thumbInner, img, currency) {
   const warn = /is-loss/.test(marginState.rowClass) ? 'زیر قیمت خرید' : marginState.rowClass ? 'سود کم' : '';
   const parts = [..._supCatSummaryParts(entry), kindText, String(pt.category || '').trim() ? '📁 ' + escapeHtml(pt.category) : ''].filter(Boolean);
   // ستون عدد باید در همه خدمت‌ها یک معنی داشته باشد: جمع فروش. قیمت ثبت‌شده فقط برای کالا یا قلم بی‌فروش، با برچسب.
+  const priceWords = price > 0 && typeof _tpFormatMoneyWords === 'function' ? _tpFormatMoneyWords(price, currency) : '';
   const priceFirst = pt.track_stock === true || kind === 'product' || !canFinance || !(stat.total > 0);
-  const value = price > 0 && priceFirst ? `<small>قیمت</small> ${fmt(price)} <small>${escapeHtml(currency)}</small>`
+  const value = price > 0 && priceFirst ? `<small>قیمت</small> ${fmt(price)} <small>${escapeHtml(currency)}</small>${priceWords ? `<small class="sup-cat-words sup-cat-words-block">${escapeHtml(priceWords)}</small>` : ''}`
     : canFinance && stat.total > 0 ? `${_supMoneyShort(stat.total)} <small>جمع فروش</small>`
       : '<small class="sup-cat-noprice">بدون قیمت</small>';
   const midPriceHtml = !priceFirst && canFinance && price > 0
-    ? `<span class="sup-cat-mid-price">فی: <b>${fmt(price)}</b></span>`
+    ? `<span class="sup-cat-mid-price">فی: <b>${fmt(price)}</b>${priceWords ? ` <small class="sup-cat-words">(${escapeHtml(priceWords)})</small>` : ''}</span>`
     : '';
   return `<div class="sup-cat-lead">
       <label class="sup-cat-check-wrap" title="انتخاب برای ویرایش گروهی">
@@ -1823,7 +1824,7 @@ async function _renderSuppliersCatalogTab(search) {
     if (!key) continue;
     const prev = salesStats.get(key) || { count: 0, total: 0, paid: 0, qty: 0, qty90: 0, month: 0, lastDay: null, lastPrice: 0, buyers: new Set() };
     const inMain = _moneyCurrency(pkg.currency) === mainCur;
-    const amount = inMain ? Number(pkg.total_amount || 0) : 0;
+    const amount = inMain ? Number(pkg.total_amount || 0) - Number(pkg.tax_amount || 0) : 0; // مالیات، فروش نیست
     const day = _jalaliDayNum(pkg.start_date);
     if (pkg.sale_return) { // مرجوعی از تعداد و مبلغ فروش کم می‌شود ولی خودش فروش یا «آخرین فروش» نیست
       const back = Number(pkg.quantity) || 0;
@@ -1990,7 +1991,12 @@ async function _renderSuppliersCatalogTab(search) {
       <input class="form-input sup-cat-add-name" id="svc-cat-new-label" placeholder="نام کالا یا خدمت (مثلاً: طراحی سایت، کوچینگ، قطعه…)">
       <input class="form-input sup-cat-add-cat" id="svc-cat-new-category" list="sup-cat-categories-list" maxlength="40" placeholder="دسته‌بندی (اختیاری)">
       <div class="service-price-amount sup-cat-add-price">
-        <input class="form-input amount-input" id="svc-cat-new-price" type="text" data-num min="0" inputmode="numeric" placeholder="قیمت (${escapeHtml(mainCur)})">
+        <input class="form-input amount-input" id="svc-cat-new-price" type="text" data-num min="0" inputmode="numeric" placeholder="قیمت (${escapeHtml(mainCur)})" oninput="_tpSyncFieldWords(this)">
+        <span class="tp-money-words sup-cat-field-words" hidden></span>
+      </div>
+      <div class="service-price-amount sup-cat-add-price">
+        <input class="form-input amount-input" id="svc-cat-new-partner-price" type="text" data-num min="0" inputmode="numeric" placeholder="قیمت همکاری (اختیاری)" title="قیمت همکاری / عمده (اختیاری)" oninput="_tpSyncFieldWords(this)">
+        <span class="tp-money-words sup-cat-field-words" hidden></span>
       </div>
       <div class="sup-cat-add-kind">
         ${typeof _pkgItemKindSelectHtml === 'function' ? _pkgItemKindSelectHtml({}, { id: 'svc-cat-new-kind', onchange: '_syncNewItemSku()' }) : ''}
@@ -2071,7 +2077,10 @@ async function _renderSuppliersCatalogTab(search) {
           entry.saleMarginPct != null ? fact('سود هر فروش', `${fa(Math.round(entry.saleMarginPct))}٪`) : null,
         ] : []),
         price > 0 && stat.total > 0 && canFinance ? (kind === 'product' || isStock
-          ? fact('جمع فروش', _supMoneyShort(stat.total)) : fact('قیمت ثبت‌شده', fmt(price))) : null,
+          ? fact('جمع فروش', _supMoneyShort(stat.total))
+          : fact('قیمت ثبت‌شده', `${fmt(price)}${typeof _tpFormatMoneyWords === 'function' && _tpFormatMoneyWords(price) ? `<small class="sup-cat-words sup-cat-words-block">${escapeHtml(_tpFormatMoneyWords(price))}</small>` : ''}`)) : null,
+        _pkgTypePrice(pt.partner_price) > 0 && canFinance
+          ? fact('قیمت همکاری', `${fmt(_pkgTypePrice(pt.partner_price))}${typeof _tpFormatMoneyWords === 'function' && _tpFormatMoneyWords(pt.partner_price) ? `<small class="sup-cat-words sup-cat-words-block">${escapeHtml(_tpFormatMoneyWords(pt.partner_price))}</small>` : ''}`) : null,
         stat.qty > stat.count ? fact('تعداد فروخته‌شده', fa(_stockQty(stat.qty))) : null,
         canFinance && stat.paid > 1 ? fact('میانگین هر فروش', _supMoneyShort(stat.total / stat.paid)) : null,
         stat.count ? fact('این ماه', stat.month ? `${fa(stat.month)} فروش` : 'فروشی نبوده') : null,
@@ -2130,11 +2139,15 @@ async function _renderSuppliersCatalogTab(search) {
         customOnchange: `saveServiceProductUnit(${pt.id}, this)`,
       })}
       <div class="service-price-amount">
-        <input class="form-input amount-input" type="text" data-num min="0" inputmode="numeric" placeholder="${escapeHtml(hint)}" title="${escapeHtml(hint)}" value="${price || ''}" onchange="saveServiceProductPrice(${pt.id}, this.value)">
+        <input class="form-input amount-input" type="text" data-num min="0" inputmode="numeric" placeholder="${escapeHtml(hint)}" title="${escapeHtml(hint)}" value="${price || ''}" oninput="_tpSyncFieldWords(this)" onchange="saveServiceProductPrice(${pt.id}, this.value)">
+        <span class="tp-money-words sup-cat-field-words"${price && typeof _tpFormatMoneyWords === 'function' ? '' : ' hidden'}>${price && typeof _tpFormatMoneyWords === 'function' ? escapeHtml(_tpFormatMoneyWords(price)) : ''}</span>
       </div>
       ${!hasRefs ? `<button type="button" class="btn btn-ghost btn-sm sup-cat-del" title="حذف" aria-label="حذف" onclick="_deleteCatalogItem(${pt.id})">🗑</button>` : '<button type="button" class="btn btn-ghost btn-sm sup-cat-lock" title="در سوابق فروش یا خرید استفاده شده" aria-label="قفل: در سوابق استفاده شده" onclick="showToast(\'این مورد در سوابق فروش یا خرید استفاده شده و برای حفظ آمار قابل حذف نیست\',\'info\')">🔒</button>'}
       <div class="sup-cat-meta-bar">
-        <input class="form-input amount-input sup-cat-inline sup-cat-partner-price" type="text" data-num min="0" inputmode="numeric" placeholder="قیمت همکاری (اختیاری)" title="قیمت همکاری / عمده (اختیاری)" value="${_pkgTypePrice(pt.partner_price) || ''}" onchange="saveServiceProductPartnerPrice(${pt.id}, this.value)">
+        <div class="sup-cat-partner-wrap">
+          <input class="form-input amount-input sup-cat-inline sup-cat-partner-price" type="text" data-num min="0" inputmode="numeric" placeholder="قیمت همکاری (اختیاری)" title="قیمت همکاری / عمده (اختیاری)" value="${_pkgTypePrice(pt.partner_price) || ''}" oninput="_tpSyncFieldWords(this)" onchange="saveServiceProductPartnerPrice(${pt.id}, this.value)">
+          <span class="tp-money-words sup-cat-field-words"${_pkgTypePrice(pt.partner_price) && typeof _tpFormatMoneyWords === 'function' ? '' : ' hidden'}>${_pkgTypePrice(pt.partner_price) && typeof _tpFormatMoneyWords === 'function' ? escapeHtml(_tpFormatMoneyWords(pt.partner_price)) : ''}</span>
+        </div>
         <input class="form-input sup-cat-inline" list="sup-cat-categories-list" maxlength="40" placeholder="دسته (اختیاری)" title="دسته‌بندی (اختیاری)" value="${escapeHtml(pt.category || '')}" onchange="saveServiceProductCategory(${pt.id}, this.value)">
         <span class="sup-sku-inline-wrap">
           <input class="form-input sup-sku-inline" dir="ltr" maxlength="40" placeholder="کد کالا (اختیاری)" title="کد کالا / SKU (اختیاری)" value="${escapeHtml(pt.sku || '')}" onchange="saveServiceProductSku(${pt.id}, this.value)">
@@ -3235,6 +3248,7 @@ saveSupplierPurchase = _tpOncePerForm(saveSupplierPurchase);
 
 async function deleteSupplierPurchase(id) {
   if (!id) return;
+  if (window._financeLockStops?.('purchases', (_db.purchases || []).find(row => String(row.id) === String(id)), null)) return;
   if (!await tpConfirm('این خرید از تامین‌کننده حذف شود؟')) return;
   const refresh = async () => {
     if (currentPage === 'suppliers') await renderSuppliers(currentSuppliersSearch());
@@ -3657,6 +3671,7 @@ async function saveSupplierPayment(expenseId) {
     purchase_id: document.getElementById('spay-purchase')?.value || null,
     note: (document.getElementById('spay-note')?.value || '').trim(),
   };
+  if (window._financeLockStops?.('expenses', previous, { ...previous, ...payload, note: previous?.note, description: payload.note || previous?.description })) return;
   const editing = expenseId != null && expenseId !== '' && !Number.isNaN(Number(expenseId));
   if (typeof _syncSupplierPaymentExpense === 'function') {
     _syncSupplierPaymentExpense({ ...payload, expense_id: editing ? Number(expenseId) : undefined, id: editing ? Number(expenseId) : undefined });
@@ -3696,6 +3711,7 @@ async function deleteSupplierPayment(id) {
   const expense = (_db.expenses || []).find(e => String(e.id) === String(id));
   if (!expense) return;
   if (expense.cheque_handoff) return openChequeHandoff(expense.cheque_handoff.payment_id);
+  if (window._financeLockStops?.('expenses', expense, null)) return;
   if (!await tpConfirm('این پرداخت به تامین‌کننده حذف شود؟')) return;
   const refresh = async () => {
     if (currentPage === 'suppliers') await renderSuppliers(currentSuppliersSearch());
@@ -3945,6 +3961,7 @@ function openSupplierForm(id) {
         <label class="form-label">توضیحات</label>
         <textarea class="form-textarea" id="sf-desc" rows="2" placeholder="آدرس، کالاهای اصلی، شماره حساب یا هر نکته‌ای">${escapeHtml(s?.description || '')}</textarea>
       </div>
+      ${_taxIdFieldsHtml('sf', s)}
       <div class="form-group">
         <label class="form-label">شخصیت و خوش‌قولی</label>
         <select class="form-select" id="sf-rating">${ratingOpts}</select>
@@ -3972,6 +3989,7 @@ function _readSupplierForm() {
     payment_terms: document.getElementById('sf-terms')?.value || 'نقدی',
     supplier_rating: Number(document.getElementById('sf-rating')?.value) || 0,
     description: (document.getElementById('sf-desc')?.value || '').trim(),
+    ..._readTaxIdFields('sf'),
     is_supplier: true,
     is_client: !!document.getElementById('sf-is-client')?.checked,
   };
@@ -3981,6 +3999,8 @@ async function saveSupplierForm(id) {
   if (!name) { showToast('نام تامین‌کننده را وارد کنید', 'error'); return; }
   const fields = _readSupplierForm();
   const start = id != null && window._tpSupplierForm?.id === String(id) ? window._tpSupplierForm.fields : null;
+  const taxIdError = _taxIdFieldsError(fields);
+  if (taxIdError) { showToast(taxIdError, 'error'); return; }
   if ((!start || start.phone !== fields.phone) && !await _tpConfirmDuplicatePhone(fields.phone, id)) return;
   let added = null;
   if (id == null) {
@@ -4200,12 +4220,11 @@ async function _renderSuppliersStockTab(search) {
   const canFinance = typeof _canViewFinanceMargin === 'function' ? _canViewFinanceMargin() : !_teamAccessSession();
   PKG_TYPES = await window.api.packageTypes.getAll();
   if (typeof _reconcileStockFromMoves === 'function' && _reconcileStockFromMoves(_db)) PKG_TYPES = await window.api.packageTypes.getAll();
-  const lastBuys = canFinance && typeof _lastPurchasePrices === 'function' ? _lastPurchasePrices() : new Map();
   const mainCur = typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان';
   const tracked = (PKG_TYPES || []).filter(pt => pt && pt.track_stock === true);
   // قیمت خرید واردشده از اکسل (هلو) تا وقتی خریدی ثبت نشده مبنای ارزش است.
-  const valuePrices = new Map(lastBuys);
-  if (canFinance) tracked.forEach(pt => { if (!valuePrices.has(String(pt.id)) && Number(pt.buy_price) > 0) valuePrices.set(String(pt.id), { price: Number(pt.buy_price) }); });
+  const valuePrices = canFinance ? _stockCostPrices(tracked) : new Map();
+  const average = _costMethod() === 'average';
   const summary = _stockSummary(tracked, valuePrices);
   const filter = _suppliersStockFilter || 'all';
   const q = String(search || '').trim().toLowerCase();
@@ -4234,7 +4253,7 @@ async function _renderSuppliersStockTab(search) {
     </button>
     ${canFinance ? `<div class="sup-cat-kpi">
       <span>ارزش موجودی</span><strong>${summary.priced || !summary.tracked ? fmt(summary.value) : '—'}</strong>
-      <small>${!summary.priced && summary.tracked ? 'قیمت خرید ثبت نشده' : summary.priced < summary.tracked ? `بر اساس آخرین خرید · ${fa(summary.tracked - summary.priced)} کالا بدون قیمت خرید` : `${escapeHtml(mainCur)} · بر اساس آخرین قیمت خرید`}</small>
+      <small>${!summary.priced && summary.tracked ? 'قیمت خرید ثبت نشده' : summary.priced < summary.tracked ? `${average ? 'بر اساس میانگین موزون خریدها' : 'بر اساس آخرین خرید'} · ${fa(summary.tracked - summary.priced)} کالا بدون قیمت خرید` : `${escapeHtml(mainCur)} · ${average ? 'بر اساس میانگین موزون خریدها' : 'بر اساس آخرین قیمت خرید'}`}</small>
     </div>` : ''}
     <button type="button" class="sup-cat-kpi${summary.low ? ' is-warn' : ''}${filter === 'low' ? ' is-active' : ''}" onclick="_setSuppliersStockFilter('low')">
       <span>رو به اتمام</span><strong>${fa(summary.low)}</strong><small>${summary.low ? 'کلیک برای دیدن' : 'موردی نیست ✓'}</small>
@@ -4260,7 +4279,7 @@ async function _renderSuppliersStockTab(search) {
     const lostQty = _canLogLostDemand() ? _recentLostDemand().filter(row => String(row.type_id) === id).reduce((sum, row) => sum + Number(row.qty), 0) : 0;
     const facts = [
       canFinance ? _supFactHtml('ارزش موجودی', buy ? _supMoneyShort(Math.max(0, qty) * buy.price) : 'قیمت خرید ندارد') : '',
-      canFinance && buy ? _supFactHtml('آخرین خرید', fmt(buy.price)) : '',
+      canFinance && buy ? _supFactHtml(average ? 'میانگین خرید' : 'آخرین خرید', fmt(Math.round(buy.price))) : '',
       salesReady ? _supFactHtml('فروش ۹۰ روز اخیر', sales?.qty90 ? `${fa(_stockQty(sales.qty90))} ${unit}` : 'ندارد') : '',
       _supFactHtml('نقطه سفارش', pt.min_stock ? `${fa(pt.min_stock)} ${unit}` : 'تعیین نشده'),
     ].join('');
@@ -5806,9 +5825,10 @@ async function printCatalogLabels() {
 
 // ── تحلیل فروش و کالاهای راکد ──────────────────────────────────────────
 // فقط از فروش‌ها، خریدها و موجودی ثبت‌شده حساب می‌کند و چیزی ذخیره نمی‌کند.
-// costs: Map شناسه کالا → آخرین قیمت خرید. days=0 یعنی کل زمان.
+// costs: Map شناسه کالا → بهای امروز (روش «سیاست مالی»). days=0 یعنی کل زمان.
+// book: createCostBook. بهای هر فروش از روز خودش می‌آید و مرجوعی فاکتور با بهای روز همان فروش برمی‌گردد، دقیقاً مثل مرکز گزارش‌ها.
 // canMoney=false: هیچ مبلغ، سود یا ارزشی در خروجی نیست، نه اینکه فقط نشان داده نشود.
-function _computeCatalogInsights({ types = [], packages = [], purchases = [], costs = new Map(), today, days = 30, dayOf, resolveId, inMain = () => true, canMoney = true } = {}) {
+function _computeCatalogInsights({ types = [], packages = [], purchases = [], costs = new Map(), book = null, today, days = 30, dayOf, resolveId, inMain = () => true, canMoney = true } = {}) {
   const goods = new Map(types.filter(pt => pt && !pt.archived).map(pt => [String(pt.id), pt]));
   const cache = new Map();
   const idOf = raw => {
@@ -5818,7 +5838,13 @@ function _computeCatalogInsights({ types = [], packages = [], purchases = [], co
     return cache.get(id);
   };
   const costOf = id => Number(costs.get(id)?.price ?? costs.get(id)) || Number(goods.get(id)?.buy_price) || 0;
-  const rows = new Map([...goods].map(([id, pt]) => [id, { id: pt.id, pt, label: pt.label || '', qty: 0, count: 0, revenue: 0, pricedQty: 0, ever: false, lastDays: null, lastBuyDays: null }]));
+  const rows = new Map([...goods].map(([id, pt]) => [id, { id: pt.id, pt, label: pt.label || '', qty: 0, count: 0, revenue: 0, lines: [], ever: false, lastDays: null, lastBuyDays: null }]));
+  const addLine = (row, sale, qty, back) => {
+    const unit = book?.saleCost(sale) || null;
+    const amount = (Number(sale.total_amount) || 0) - (Number(sale.tax_amount) || 0); // مالیات، فروش نیست
+    row.revenue += amount;
+    row.lines.push({ qty, sale: amount, unit, back, cost: Math.round((unit?.price ?? costOf(String(row.id))) * qty) });
+  };
   for (const sale of packages) {
     if (!sale || sale.deleted_at || sale.voided || sale.status === 'void' || sale.opening_balance) continue;
     const row = rows.get(idOf(sale.type_id));
@@ -5829,7 +5855,7 @@ function _computeCatalogInsights({ types = [], packages = [], purchases = [], co
     if (sale.sale_return) {
       if (!days || (ago != null && ago < days)) {
         row.qty += Number(sale.quantity) || 0;
-        if (inMain(sale)) { row.revenue += Number(sale.total_amount) || 0; row.pricedQty += Number(sale.quantity) || 0; }
+        if (inMain(sale)) addLine(row, sale, Number(sale.quantity) || 0, true);
       }
       continue;
     }
@@ -5840,7 +5866,7 @@ function _computeCatalogInsights({ types = [], packages = [], purchases = [], co
     row.qty += qty;
     row.count += 1;
     // فروش بدون مبلغ یا با ارز دیگر در سود نمی‌آید؛ وگرنه قیمت خریدش زیان ساختگی می‌سازد.
-    if (inMain(sale) && Number(sale.total_amount) > 0) { row.revenue += Number(sale.total_amount); row.pricedQty += qty; }
+    if (inMain(sale) && Number(sale.total_amount) > 0) addLine(row, sale, qty, false);
   }
   for (const buy of purchases) {
     if (!buy || buy.deleted_at || buy.status === 'cancelled') continue;
@@ -5857,8 +5883,8 @@ function _computeCatalogInsights({ types = [], packages = [], purchases = [], co
   const sold = all.filter(r => r.count > 0);
   const withCost = sold.filter(r => r.revenue > 0 && costOf(String(r.id)) > 0).map(r => {
     const revenue = Math.round(r.revenue);
-    const profit = Math.round(r.revenue - r.pricedQty * costOf(String(r.id)));
-    return { ...base(r), revenue, profit, marginPct: (profit / revenue) * 100 };
+    const profit = revenue - r.lines.reduce((sum, line) => sum + line.cost, 0);
+    return { ...base(r), revenue, profit, marginPct: (profit / revenue) * 100, lines: r.lines };
   });
   const isGoods = r => r.pt.track_stock === true || r.pt.item_kind === 'product';
   const profitable = canMoney ? withCost.sort((a, b) => b.profit - a.profit || b.revenue - a.revenue) : [];
@@ -5892,7 +5918,7 @@ function _computeCatalogInsights({ types = [], packages = [], purchases = [], co
 }
 
 const INSIGHT_RANGES = [[30, '۳۰ روز اخیر'], [90, '۹۰ روز اخیر'], [180, '۶ ماه اخیر'], [0, 'کل']];
-const _insightView = { days: 30, open: new Set() };
+const _insightView = { days: 30, open: new Set(), why: new Set() };
 
 // همان دسترسی خواندن فروش در سرور؛ بدون آن، «بی‌فروش» نشان دادن کالاها غلط بود.
 function _canReadSales() {
@@ -5903,22 +5929,25 @@ async function openCatalogInsightsModal(days = 30) {
   if (!_canReadSales()) { showToast('برای این گزارش دسترسی دیدن فروش‌ها لازم است', 'error'); return; }
   _insightView.days = INSIGHT_RANGES.some(([d]) => d === Number(days)) ? Number(days) : 30;
   _insightView.open.clear();
+  _insightView.why.clear();
   const workspace = window._activeDBKey;
   try {
     await _ensureDocumentParts(['package_types']);
     await _ensureCompleteBusinessParts(['packages', 'students', ...(_suppliersModuleOn() ? ['purchases'] : [])]);
+    await _ensureCostParts();
   } catch (e) { /* offline: پایین‌تر گفته می‌شود که کامل نیست */ }
   if (workspace !== window._activeDBKey) return;
   PKG_TYPES = await window.api.packageTypes.getAll();
   const canMoney = _canViewFinanceMargin();
   const main = _mainCurrency();
+  const book = canMoney ? _costBook() : null;
   const result = _computeCatalogInsights({
-    types: PKG_TYPES, packages: _db.packages || [], purchases: _db.purchases || [], costs: canMoney ? _lastPurchasePrices() : new Map(),
+    types: PKG_TYPES, packages: _db.packages || [], purchases: _db.purchases || [], costs: canMoney ? _stockCostPrices(PKG_TYPES) : new Map(), book,
     today: _jalaliDayNum(_formatJalali(..._todayJalali())), days: _insightView.days, dayOf: _jalaliDayNum,
     resolveId: id => _resolvePackageType(id)?.id, inMain: sale => _moneyCurrency(sale.currency) === main, canMoney,
   });
   const complete = ['packages', ...(_suppliersModuleOn() ? ['purchases'] : [])].every(_sbUser ? _businessPartCompleteAndFresh : _tpPartLoaded);
-  _insightView.html = () => _catalogInsightsHtml(result, { canMoney, complete, currency: main, open: _insightView.open });
+  _insightView.html = () => _catalogInsightsHtml(result, { canMoney, complete, currency: main, open: _insightView.open, openWhy: _insightView.why, book });
   openModal('📊 تحلیل فروش و کالاهای راکد', `<div class="insights" id="insights">${_insightView.html()}</div>`, [
     { label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' },
   ], { overlayClass: 'fam-sum-modal' });
@@ -5930,13 +5959,20 @@ function _insightShowAll(key) {
   if (box && _insightView.html) box.innerHTML = _insightView.html();
 }
 
+// زدن روی عدد سود: ریز محاسبه همان کالا زیر ردیفش باز و بسته می‌شود.
+function _insightWhy(id) {
+  if (!_insightView.why.delete(String(id))) _insightView.why.add(String(id));
+  const box = document.getElementById('insights');
+  if (box && _insightView.html) box.innerHTML = _insightView.html();
+}
+
 function _insightReorder(id) {
   if (!_suppliersModuleOn()) { closeModal(); return openStockTab('alert'); }
   const supplier = _productSupplierSummaryMap(_db.purchases || [], _db.students || []).get(String(id))?.defaultSupplierId;
   return _quickBuyForCatalogItem(id, Number(supplier || 0));
 }
 
-function _catalogInsightsHtml(r, { canMoney, complete = true, currency = 'تومان', open = new Set() }) {
+function _catalogInsightsHtml(r, { canMoney, complete = true, currency = 'تومان', open = new Set(), openWhy = new Set(), book = null }) {
   const e = escapeHtml;
   const byId = new Map((PKG_TYPES || []).map(pt => [String(pt.id), pt]));
   const amount = (n, id) => `${fa(_stockQty(n))} ${e(_stockUnitLabel(byId.get(String(id))))}`;
@@ -5945,6 +5981,9 @@ function _catalogInsightsHtml(r, { canMoney, complete = true, currency = 'توم
   const row = (item, side, parts, action = '') => `<div class="insight-row">
       <span class="insight-text"><b>${e(item.label)}</b><small>${parts.filter(Boolean).map(p => `<span class="sup-cat-part">${p}</span>`).join('')}</small></span>
       <span class="insight-side">${side}</span>${action}</div>`;
+  const average = book?.method === 'average';
+  const whyHtml = item => (openWhy.has(String(item.id)) ? _profitWhyHtml(explainProductProfit({ lines: item.lines, book, profit: item.profit }),
+    { unit: _stockUnitLabel(byId.get(String(item.id))), skipped: item.count - item.lines.filter(line => !line.back).length }) : '');
   const section = (key, title, hint, list, html, empty) => {
     const max = open.has(key) ? 200 : 8;
     return `<section class="insight-sec"><h3>${title}${list.length ? ` <small>(${fa(list.length)})</small>` : ''}</h3>
@@ -5956,9 +5995,9 @@ function _catalogInsightsHtml(r, { canMoney, complete = true, currency = 'توم
   const soldParts = item => [`فروش: ${amount(item.qty, item.id)}`, item.count > 1 ? `${fa(item.count)} بار` : ''];
   const showProfit = canMoney && r.profitable.length > 0;
   const top = showProfit
-    ? section('profit', '🏆 پرسودترین کالاها', `سود تقریبی = مبلغ فروش منهای آخرین قیمت خرید.${r.totals.noCost ? ` ${fa(r.totals.noCost)} کالای فروخته‌شده قیمت خرید ندارد و اینجا نیست.` : ''}`, r.profitable,
-      item => row(item, `<span class="${item.profit < 0 ? 'sup-danger' : 'insight-good'}">${item.profit < 0 ? 'زیان ' : ''}${money(Math.abs(item.profit))}</span><small>حاشیه ${item.marginPct < 0 ? '−' : ''}${fa(Math.abs(Math.round(item.marginPct)))}٪</small>`,
-        [...soldParts(item), `مبلغ: ${money(item.revenue)}`]), '')
+    ? section('profit', '🏆 پرسودترین کالاها', `سود تقریبی = مبلغ فروش منهای ${average ? 'میانگین موزون خریدها' : 'آخرین قیمت خرید'} تا روز فروش. روی عدد سود بزن تا ریز محاسبه‌اش را ببینی.${r.totals.noCost ? ` ${fa(r.totals.noCost)} کالای فروخته‌شده قیمت خرید ندارد و اینجا نیست.` : ''}`, r.profitable,
+      item => row(item, `${_profitNumHtml(`${item.profit < 0 ? 'زیان ' : ''}${money(Math.abs(item.profit))}`, { open: openWhy.has(String(item.id)), bad: item.profit < 0, action: `_insightWhy(${Number(item.id)})` })}<small>حاشیه ${item.marginPct < 0 ? '−' : ''}${fa(Math.abs(Math.round(item.marginPct)))}٪</small>`,
+        [...soldParts(item), `مبلغ: ${money(item.revenue)}`]) + whyHtml(item), '')
     : section('best', '🏆 پرفروش‌ترین کالاها و خدمات', canMoney && r.best.length ? 'برای دیدن سود، قیمت خرید کالاها را ثبت کن (با خرید از تأمین‌کننده یا ورود از اکسل).' : '', r.best,
       item => row(item, canMoney && item.revenue > 0 ? money(item.revenue) : amount(item.qty, item.id), canMoney ? soldParts(item) : [item.count > 1 ? `${fa(item.count)} بار فروش` : '']), 'در این بازه فروشی ثبت نشده است.');
   const dead = section('dead', '💤 کالاهای راکد (خواب سرمایه)', r.dead.length && canMoney && r.totals.deadValue > 0 ? `ارزش تقریبی موجودی این کالاها: <b>${money(r.totals.deadValue)}</b>` : '', r.dead,

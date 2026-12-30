@@ -11606,7 +11606,14 @@ function _todoApplyFormFinance(t, collected) {
   let pkgId = hasPkg ? t.form_package_id : null;
   let createdPkg = false;
   let createdPay = false;
-  if (fin.totalAmount > 0 && !hasPkg && window.api?.packages?.add) {
+  // اینجا پنجره پرسش نداریم: برای پرسنل در حالت سخت‌گیرانه قرارداد ثبت نمی‌شود و پولی که گرفته شده جدا ثبت می‌شود.
+  const credit = fin.totalAmount > 0 && !hasPkg && typeof _creditLimitState === 'function'
+    ? _creditLimitState(sid, fin.totalAmount - (hasPay ? 0 : fin.paidAmount)) : null;
+  const creditBlocked = credit?.action === 'block';
+  if (credit?.exceeded) {
+    showToast(creditBlocked ? 'قرارداد این فرم از سقف اعتبار مشتری بیشتر است و ثبت نشد؛ از مدیر بخواه ثبتش کند' : 'این قرارداد از سقف اعتبار مشتری بیشتر است', creditBlocked ? 'error' : 'warning');
+  }
+  if (fin.totalAmount > 0 && !hasPkg && !creditBlocked && window.api?.packages?.add) {
     const typeId = collected.finance.typeId || _todoFormDefaultPackageTypeId(collected.form, t.title);
     try {
       const prevLen = (_db.packages || []).length;

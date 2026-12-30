@@ -889,24 +889,224 @@ function openFiscalYearClosing(year=null) {
   const closing=_db.fiscal_year_closings.find(x=>Number(x.year)===selected&&x.closed!==false);
   const opts=available.length?available.map(y=>`<option value="${y}" ${Number(y)===selected?'selected':''}>${fa(y)}</option>`).join(''):`<option value="${selected}">${fa(selected)}</option>`;
   const status=closing?`<div style="padding:10px 12px;border-radius:10px;background:rgba(62,207,142,.11);color:var(--green);font-size:12px;margin-bottom:12px">✓ گزارش سال ${fa(selected)} در ${DateService.disp(closing.closed_date||'')} بسته و ثبت شده است.</div>`:`<div style="padding:10px 12px;border-radius:10px;background:rgba(251,191,36,.10);color:var(--amber);font-size:12px;margin-bottom:12px">این عمل یک تصویر ثابت از گزارش سال ثبت می‌کند و داده‌های تراکنش را حذف نمی‌کند.</div>`;
-  const content=`<div class="form-group"><label class="form-label">سال مالی</label><select class="form-select" id="fy-year" onchange="openFiscalYearClosing(this.value)">${opts}</select></div>${status}<div class="stats-row" style="margin:12px 0"><div class="stat-card s-green"><div class="stat-label">درآمد واقعی</div><div class="stat-value">${fmt(report.income)}</div><div class="stat-sub">${_curLabel()} · دریافت مشتریان</div></div><div class="stat-card s-red"><div class="stat-label">هزینه و حقوق</div><div class="stat-value">${fmt(report.outgoing)}</div><div class="stat-sub">${_curLabel()}</div></div><div class="stat-card"><div class="stat-label">سود نقدی</div><div class="stat-value" style="color:${report.profit>=0?'var(--green)':'var(--red)'}">${fmt(report.profit)}</div><div class="stat-sub">${_curLabel()}</div></div></div><div class="detail-section"><div class="detail-row"><span class="detail-key">تعداد تراکنش‌های سال</span><span class="detail-val">${fa(report.rows)}</span></div><div class="detail-row"><span class="detail-key">بیشترین دسته هزینه</span><span class="detail-val">${report.topCategory?`${escapeHtml(report.topCategory[0])} · ${fmt(report.topCategory[1])} ${_curLabel()}`:'—'}</span></div><div class="detail-row"><span class="detail-key">مطالبات باز فعلی مشتریان</span><span class="detail-val amount-debt">${fmt(report.receivables)} ${_curLabel()}</span></div><div class="detail-row"><span class="detail-key">تعهدات پرداخت‌نشده پرسنل</span><span class="detail-val amount-debt">${fmt(report.unpaidStaff)} ${_curLabel()}</span></div></div><div class="form-group" style="margin-top:12px"><label class="form-label">یادداشت مدیریتی سال</label><textarea class="form-input" id="fy-note" rows="3" placeholder="مثلاً: تمرکز سال بعد روی کاهش هزینه تبلیغات">${escapeHtml(closing?.note||'')}</textarea></div>`;
+  const lockNote=_fiscalYearLockHtml(selected,closing);
+  const content=`<div class="form-group"><label class="form-label">سال مالی</label><select class="form-select" id="fy-year" onchange="openFiscalYearClosing(this.value)">${opts}</select></div>${status}${lockNote}<div class="stats-row" style="margin:12px 0"><div class="stat-card s-green"><div class="stat-label">درآمد واقعی</div><div class="stat-value">${fmt(report.income)}</div><div class="stat-sub">${_curLabel()} · دریافت مشتریان</div></div><div class="stat-card s-red"><div class="stat-label">هزینه و حقوق</div><div class="stat-value">${fmt(report.outgoing)}</div><div class="stat-sub">${_curLabel()}</div></div><div class="stat-card"><div class="stat-label">سود نقدی</div><div class="stat-value" style="color:${report.profit>=0?'var(--green)':'var(--red)'}">${fmt(report.profit)}</div><div class="stat-sub">${_curLabel()}</div></div></div><div class="detail-section"><div class="detail-row"><span class="detail-key">تعداد تراکنش‌های سال</span><span class="detail-val">${fa(report.rows)}</span></div><div class="detail-row"><span class="detail-key">بیشترین دسته هزینه</span><span class="detail-val">${report.topCategory?`${escapeHtml(report.topCategory[0])} · ${fmt(report.topCategory[1])} ${_curLabel()}`:'—'}</span></div><div class="detail-row"><span class="detail-key">مطالبات باز فعلی مشتریان</span><span class="detail-val amount-debt">${fmt(report.receivables)} ${_curLabel()}</span></div><div class="detail-row"><span class="detail-key">تعهدات پرداخت‌نشده پرسنل</span><span class="detail-val amount-debt">${fmt(report.unpaidStaff)} ${_curLabel()}</span></div></div><div class="form-group" style="margin-top:12px"><label class="form-label">یادداشت مدیریتی سال</label><textarea class="form-input" id="fy-note" rows="3" placeholder="مثلاً: تمرکز سال بعد روی کاهش هزینه تبلیغات">${escapeHtml(closing?.note||'')}</textarea></div>`;
   const actions=closing?[{label:'بازگشایی گزارش',cls:'btn-ghost',action:`reopenFiscalYear(${selected})`},{label:'بستن',cls:'btn-primary',action:'closeModal()'}]:[{label:'ثبت و بستن سال',cls:'btn-primary',action:`confirmFiscalYearClosing(${selected})`},{label:'انصراف',cls:'btn-ghost',action:'closeModal()'}];
   openModal(`🏁 بستن سال مالی ${fa(selected)}`,content,actions,{fullPage:true});
 }
+// آخرین روز سال مالی در تقویم خود حساب؛ سالی که تمام نشده قفل نمی‌شود.
+function _fiscalYearEnd(year) {
+  const end=DateService.monthRange({y:Number(year),m:12})[1];
+  return financeDateKey(end)<financeDateKey(_formatJalali(..._todayJalali()))?end:'';
+}
+function _fiscalYearLockHtml(year,closing) {
+  if(_teamAccessSession())return '';
+  const end=_fiscalYearEnd(year);
+  const locked=end&&financeDateKey(_financeLockDate())>=financeDateKey(end);
+  if(locked)return `<div class="fin-lock-line"><span>🔒 اسناد این سال قفل است و عوض نمی‌شود.</span><button type="button" class="btn btn-ghost btn-sm" onclick="openFinanceLockForm()">تغییر یا باز کردن قفل</button></div>`;
+  if(!end)return '<p class="tp-field-hint">این سال هنوز تمام نشده؛ بعد از پایان سال می‌توانی اسنادش را هم قفل کنی.</p>';
+  if(closing)return `<div class="fin-lock-line"><span>اسناد این سال هنوز قابل تغییر است.</span><button type="button" class="btn btn-ghost btn-sm" onclick="openFinanceLockForm('${end}')">🔒 قفل تا ${escapeHtml(DateService.disp(end))}</button></div>`;
+  return `<label class="fin-lock-line"><input type="checkbox" id="fy-lock" checked><span>🔒 اسناد تا ${escapeHtml(DateService.disp(end))} هم قفل شود<small>بعد از آن، ثبت، ویرایش یا حذف سند با تاریخ این سال ممکن نیست، تا خودت قفل را باز کنی.</small></span></label>`;
+}
 async function confirmFiscalYearClosing(year) {
-  if(!await tpConfirm(`گزارش سال مالی ${fa(year)} ثبت و بسته شود؟`))return;
+  const lockTo=document.getElementById('fy-lock')?.checked?_fiscalYearEnd(year):'';
+  if(!await tpConfirm(`گزارش سال مالی ${fa(year)} ثبت و بسته شود؟${lockTo?` اسناد مالی تا ${DateService.disp(lockTo)} هم قفل می‌شود.`:''}`))return;
   _db.fiscal_year_closings=_db.fiscal_year_closings||[];
   const snapshot={..._fiscalYearReport(year),created_at:new Date().toISOString()};
   const existing=_db.fiscal_year_closings.find(x=>Number(x.year)===Number(year));
   const record={year:Number(year),closed:true,closed_date:_formatJalali(..._todayJalali()),note:(document.getElementById('fy-note')?.value||'').trim(),snapshot,updated_at:new Date().toISOString()};
   if(existing)Object.assign(existing,record);else _db.fiscal_year_closings.push({id:_nextId('fiscal_year_closings'),...record,created_at:new Date().toISOString()});
-  _save();closeModal();showToast(`سال مالی ${fa(year)} بسته شد ✓`,'success');
+  _save();closeModal();
+  const lockError=lockTo?await _saveFinanceLock(lockTo):'';
+  if(lockError)void tpAlert(`گزارش سال ${fa(year)} بسته شد، ولی اسناد قفل نشد: ${lockError}`,{title:'قفل نشد'});
+  else showToast(`سال مالی ${fa(year)} بسته ${lockTo?'و قفل ':''}شد ✓`,'success');
   if(currentPage==='transactions')renderFinancialTransactions();
 }
 function reopenFiscalYear(year) {
   const record=(_db.fiscal_year_closings||[]).find(x=>Number(x.year)===Number(year));
   if(!record)return;
   record.closed=false;record.reopened_at=new Date().toISOString();record.updated_at=new Date().toISOString();_save();showToast(`گزارش سال ${fa(year)} بازگشایی شد`,'success');openFiscalYearClosing(year);
+}
+
+// ── گزارش تغییرات مالی و قفل دوره ──
+// تاریخچه فقط روی سرور است و هر بار صفحه‌به‌صفحه خوانده می‌شود؛ در داده همگام‌شونده گوشی چیزی از آن نیست.
+const FA_LOG_TYPES = [['', 'همه سندها'], ['payments', 'دریافت‌ها'], ['expenses', 'هزینه‌ها'], ['packages', 'فروش‌های تکی'], ['invoices', 'فاکتورها'],
+  ['returns', 'مرجوعی‌ها'], ['account_transfers', 'انتقال بین حساب‌ها'], ['purchases', 'خرید از تأمین‌کننده'], ['period_lock', 'قفل دوره'], ['backup', 'بازگردانی پشتیبان']];
+const FA_LOG_DOC = { payments: 'دریافت', expenses: 'هزینه', packages: 'فروش', invoices: 'فاکتور', invoice_returns: 'مرجوعی فاکتور', sale_returns: 'مرجوعی فروش',
+  account_transfers: 'انتقال بین حساب‌ها', purchases: 'خرید', period_lock: 'قفل دوره مالی', backup: 'پشتیبان' };
+const FA_LOG_ACTION = { create: ['ثبت', 'good'], update: ['ویرایش', 'warn'], delete: ['حذف', 'bad'], void: ['ابطال', 'bad'], cancel: ['لغو', 'bad'],
+  restore: ['بازگردانی', 'warn'], lock: ['بستن قفل', 'good'], unlock: ['باز کردن قفل', 'bad'] };
+const FA_LOG_FIELD = { amount: 'مبلغ', date: 'تاریخ سند', account: 'حساب', to_account: 'به حساب', party: 'طرف حساب', item: 'کالا یا خدمت', quantity: 'تعداد', category: 'دسته',
+  method: 'روش', cheque: 'چک', number: 'شماره', due: 'سررسید', status: 'وضعیت', mode: 'نوع مرجوعی', currency: 'ارز', note: 'شرح', lock_date: 'قفل تا', count: 'تعداد سند', from: 'از تاریخ', to: 'تا تاریخ' };
+const FA_LOG_WORD = { status: { final: 'قطعی', void: 'باطل', quote: 'پیش‌فاکتور' }, mode: { refund: 'پس دادن پول', exchange: 'تعویض', credit: 'بستانکاری', deduct: 'کم شدن از مانده' } };
+let _faLog = null;
+
+function _faLogValue(key, value, currency) {
+  if (value === '' || value == null) return key === 'lock_date' ? 'بدون قفل' : 'خالی';
+  if (key === 'amount') return `${fmt(value)} ${_moneyCurrency(currency)}`;
+  if (['date', 'due', 'lock_date', 'from', 'to'].includes(key)) return _financeLockDay(value);
+  if (key === 'cheque') return CHEQUE_STATUS[value] || '';
+  if (key === 'quantity' || key === 'count') return fa(value);
+  return FA_LOG_WORD[key]?.[value] || String(value);
+}
+function _faLogRowHtml(row) {
+  const [verb, tone] = FA_LOG_ACTION[row.action] || [row.action, 'warn'];
+  const doc = FA_LOG_DOC[row.doc_type] || 'سند';
+  const group = row.after?.count > 0;
+  const currency = row.currency;
+  const text = (key, side) => escapeHtml(_faLogValue(key, side?.[key], currency));
+  let detail = '';
+  if (row.before && row.after) { // ویرایش: فقط چیزهایی که عوض شده
+    detail = `<ul class="fa-log-diff">${Object.keys(row.after).map(key => `<li><span>${FA_LOG_FIELD[key] || key}</span><b><del>${text(key, row.before)}</del> ← <ins>${text(key, row.after)}</ins></b></li>`).join('')}</ul>`;
+  } else {
+    const side = row.after || row.before;
+    const keys = Object.keys(side || {}).filter(key => key !== 'currency' && !(group && key === 'count'));
+    if (keys.length) detail = `<details class="fa-log-more"><summary>جزئیات</summary><ul class="fa-log-diff">${keys.map(key => `<li><span>${FA_LOG_FIELD[key] || key}</span><b>${text(key, side)}</b></li>`).join('')}</ul></details>`;
+  }
+  const showAmount = row.amount != null && row.doc_type !== 'period_lock' && row.doc_type !== 'backup';
+  return `<article class="fa-log-row is-${tone}">
+    <header><b>${verb} ${row.action.endsWith('lock') ? '' : `${group ? `${fa(row.after.count)} ` : ''}${doc}`}</b>${showAmount ? `<strong>${fmt(row.amount)} ${escapeHtml(_moneyCurrency(currency))}</strong>` : ''}</header>
+    ${row.title ? `<div class="fa-log-title">${escapeHtml(row.title)}</div>` : ''}
+    ${detail}
+    <small>${escapeHtml(row.actor_name || 'کاربر حذف‌شده')} · ${escapeHtml(DateService.fromInstantTime(new Date(row.at)))}</small>
+  </article>`;
+}
+
+// بازه بر اساس زمان انجام تغییر است، نه تاریخ خود سند.
+function _faLogRange() {
+  const start = jalali => { const parts = parseJalali(jalali); if (!parts) return 0; const [y, m, d] = jalaliToGregorian(...parts); return new Date(y, m - 1, d).getTime(); };
+  if (_faLog.period === 'custom') {
+    const to = start(_faLog.to);
+    return { from: start(_faLog.from), to: to ? to + 86400000 : 0 };
+  }
+  const midnight = new Date(); midnight.setHours(0, 0, 0, 0);
+  return { from: _faLog.period === 'all' ? 0 : midnight.getTime() - (Number(_faLog.period) - 1) * 86400000, to: 0 };
+}
+
+function _faLogUrl(path) {
+  return '/api/data/' + encodeURIComponent(_sbUser?.id || '') + path + _workspaceQuery();
+}
+
+async function openFinanceAuditLog() {
+  if (_teamAccessSession()) { showToast('گزارش تغییرات مالی فقط برای صاحب حساب است', 'error'); return; }
+  _faLog = { period: '30', from: '', to: '', type: '', actor: '', items: [], actors: [], cursor: null, run: 0 };
+  const option = ([value, label], chosen) => `<option value="${value}"${value === chosen ? ' selected' : ''}>${label}</option>`;
+  openModal('🕘 گزارش تغییرات مالی', `<div class="fa-log">
+    <div id="fa-log-lock">${_faLogLockHtml()}</div>
+    <div class="fa-log-filters">
+      <label><span>زمان تغییر</span><select class="form-select" id="fa-log-period" onchange="_faLogFilter()">${[['1', 'امروز'], ['7', '۷ روز اخیر'], ['30', '۳۰ روز اخیر'], ['all', 'همه'], ['custom', 'انتخاب تاریخ…']].map(item => option(item, '30')).join('')}</select></label>
+      <label><span>نوع سند</span><select class="form-select" id="fa-log-type" onchange="_faLogFilter()">${FA_LOG_TYPES.map(item => option(item, '')).join('')}</select></label>
+      <label><span>کاربر</span><select class="form-select" id="fa-log-actor" onchange="_faLogFilter()"><option value="">همه کاربران</option></select></label>
+    </div>
+    <div class="fa-log-dates" id="fa-log-dates" hidden>
+      ${calendarDateFieldHtml('fa-log-from', _formatJalali(..._todayJalali()), 'از تاریخ')}
+      ${calendarDateFieldHtml('fa-log-to', _formatJalali(..._todayJalali()), 'تا تاریخ')}
+      <button type="button" class="btn btn-primary btn-sm" onclick="_faLogFilter()">نمایش</button>
+    </div>
+    <div id="fa-log-list" aria-live="polite"><p class="tp-field-hint">در حال خواندن…</p></div>
+  </div>`, [{ label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' }], { fullPage: true });
+  initDatePickers();
+  await _faLogLoad();
+}
+
+function _faLogFilter() {
+  if (!_faLog) return;
+  const value = id => document.getElementById(id)?.value || '';
+  Object.assign(_faLog, { period: value('fa-log-period'), type: value('fa-log-type'), actor: value('fa-log-actor'), from: readCalendarDateField('fa-log-from'), to: readCalendarDateField('fa-log-to') });
+  const dates = document.getElementById('fa-log-dates');
+  if (dates) dates.hidden = _faLog.period !== 'custom';
+  return _faLogLoad();
+}
+
+async function _faLogLoad(more = false) {
+  const job = _faLog, list = document.getElementById('fa-log-list');
+  if (!job || !list) return;
+  const run = ++job.run;
+  if (!more) Object.assign(job, { items: [], cursor: null });
+  const range = _faLogRange();
+  const query = Object.entries({ type: job.type, actor: job.actor, from: range.from || '', to: range.to || '', cursor: job.cursor || '' })
+    .filter(([, value]) => value).map(([key, value]) => `&${key}=${encodeURIComponent(value)}`).join('');
+  let page = null;
+  try {
+    const response = await _apiFetch(_faLogUrl('/finance-audit') + query);
+    if (response.ok) page = await response.json();
+  } catch (e) { /* پیام پایین */ }
+  if (_faLog !== job || job.run !== run || !list.isConnected) return;
+  if (!page) {
+    list.innerHTML = '<p class="tp-field-hint">گزارش خوانده نشد. این گزارش روی سرور است و اینترنت لازم دارد.</p><button type="button" class="btn btn-ghost btn-sm" onclick="_faLogLoad()">تلاش دوباره</button>';
+    return;
+  }
+  job.items.push(...(page.items || []));
+  job.cursor = page.next_cursor;
+  if (page.actors) {
+    const select = document.getElementById('fa-log-actor');
+    if (select) select.innerHTML = '<option value="">همه کاربران</option>' + page.actors.map(row => `<option value="${escapeHtml(row.id)}"${row.id === job.actor ? ' selected' : ''}>${escapeHtml(row.name || 'کاربر حذف‌شده')}</option>`).join('');
+  }
+  _setFinanceLockDate(page.lock?.date || '');
+  const lock = document.getElementById('fa-log-lock');
+  if (lock) lock.innerHTML = _faLogLockHtml(page.lock);
+  list.innerHTML = job.items.length
+    ? job.items.map(_faLogRowHtml).join('') + (job.cursor ? '<button type="button" class="todo-show-more" onclick="_faLogLoad(true)">نمایش بیشتر</button>' : '')
+    : '<div class="empty"><span>🕘</span>با این فیلتر تغییری ثبت نشده است. تاریخچه از زمان اضافه شدن همین بخش شروع می‌شود.</div>';
+}
+
+function _faLogLockHtml(lock = null) {
+  const date = _financeLockDate();
+  return `<div class="fin-lock-line"><span>${date ? `🔒 اسناد تا <b>${escapeHtml(_financeLockDay(date))}</b> قفل است${lock?.by ? ` <small>${escapeHtml(lock.by)} · ${escapeHtml(DateService.fromInstant(new Date(lock.at)))}</small>` : ''}`
+    : '🔓 هیچ دوره‌ای قفل نیست'}</span><button type="button" class="btn btn-ghost btn-sm" onclick="openFinanceLockForm()">${date ? 'تغییر یا باز کردن قفل' : 'قفل تغییرات تا تاریخ…'}</button></div>`;
+}
+
+function openFinanceLockForm(suggested = '') {
+  if (_teamAccessSession()) { showToast('قفل دوره مالی فقط با صاحب حساب است', 'error'); return; }
+  const date = _financeLockDate();
+  const month = DateService.currentMonth();
+  const lastMonthEnd = DateService.monthRange(DateService.shiftMonth(month, -1))[1];
+  openModal('🔒 قفل دوره مالی', `<div class="fa-log">
+    ${date ? `<div class="fin-lock-line"><span>الان اسناد تا <b>${escapeHtml(_financeLockDay(date))}</b> قفل است.</span></div>` : ''}
+    ${calendarDateFieldHtml('fin-lock-date', suggested || date || lastMonthEnd, 'قفل تغییرات تا تاریخ')}
+    <p class="tp-field-hint">بعد از قفل، هیچ‌کس، حتی خودت، نمی‌تواند دریافت، هزینه، فروش، فاکتور، مرجوعی، خرید، انتقال یا حقوقی با تاریخ همان روز یا پیش از آن ثبت، ویرایش یا حذف کند.</p>
+    <p class="tp-field-hint">چک قدیمی با تاریخ امروز وصول می‌شود و فاکتور قدیمی با تاریخ امروز مرجوع می‌شود.</p>
+  </div>`, [
+    { label: '🔒 قفل کن', cls: 'btn-primary', action: 'saveFinanceLock()' },
+    ...(date ? [{ label: '🔓 باز کردن قفل', cls: 'btn-danger', action: 'clearFinanceLock()' }] : []),
+    { label: 'بازگشت', cls: 'btn-ghost', action: 'openFinanceAuditLog()' },
+  ]);
+  initDatePickers();
+}
+
+const _FINANCE_LOCK_ERRORS = { invalid_finance_lock_date: 'تاریخ قفل معتبر نیست.', finance_lock_future: 'تاریخ قفل نمی‌تواند بعد از امروز باشد.', finance_audit_owner_only: 'قفل دوره مالی فقط با صاحب حساب است.' };
+// متن خطا، یا خالی یعنی انجام شد.
+async function _saveFinanceLock(date, confirm = false) {
+  try {
+    // کارهای مالیِ فرستاده‌نشده همین دستگاه اول برسند، وگرنه پشت قفل می‌مانند.
+    if (date) await _syncToServer();
+    const response = await _apiFetch(_faLogUrl('/finance-lock'), { method: 'POST', body: JSON.stringify({ date, confirm }) });
+    const answer = await response.json();
+    if (!response.ok) return _FINANCE_LOCK_ERRORS[answer.error] || 'سرور قفل را ذخیره نکرد؛ دوباره تلاش کن.';
+    _setFinanceLockDate(answer.lock?.date || '');
+    return '';
+  } catch (e) { return 'برای تغییر قفل، اتصال اینترنت لازم است.'; }
+}
+async function saveFinanceLock() {
+  const date = readCalendarDateField('fin-lock-date'), key = financeDateKey(date), current = financeDateKey(_financeLockDate());
+  if (!key) { showToast('تاریخ قفل را انتخاب کن', 'error'); return; }
+  if (key === current) { showToast('همین تاریخ از قبل قفل است', 'info'); return; }
+  const back = key < current;
+  const question = back ? `قفل عقب می‌رود و اسناد بعد از ${_financeLockDay(date)} تا ${_financeLockDay()} دوباره قابل تغییر می‌شود. ادامه می‌دهی؟`
+    : `اسناد مالی تا ${_financeLockDay(date)} قفل شود؟`;
+  if (!await tpConfirm(question, { danger: back, okText: back ? 'بله، عقب ببر' : 'قفل کن' })) return;
+  const error = await _saveFinanceLock(date, back);
+  if (error) { showToast(error, 'error'); return; }
+  showToast('قفل دوره مالی ذخیره شد ✓', 'success');
+  await openFinanceAuditLog();
+}
+async function clearFinanceLock() {
+  if (!await tpConfirm(`همه اسناد تا ${_financeLockDay()} دوباره قابل ثبت، ویرایش و حذف می‌شود. این کار با نام تو در گزارش تغییرات مالی می‌ماند. قفل باز شود؟`,
+    { danger: true, okText: 'بله، قفل را باز کن', title: 'باز کردن قفل دوره مالی' })) return;
+  const error = await _saveFinanceLock('', true);
+  if (error) { showToast(error, 'error'); return; }
+  showToast('قفل دوره مالی باز شد', 'success');
+  await openFinanceAuditLog();
 }
 
 function _budgetFor(year, month=0) { return (_db.financial_budgets||[]).find(b=>Number(b.year)===Number(year)&&Number(b.month||0)===Number(month||0)); }
@@ -1649,6 +1849,7 @@ function _removeStaffPaymentExpense(payment) {
   _db.expenses=(_db.expenses||[]).filter(e=>!linked.includes(e));
 }
 function openFinancialAccounts() {
+  if (typeof _bankRecReturning === 'function' && _bankRecReturning()) return _bankRecOpen();
   const accounts=(_db.financial_accounts||[]).slice();
   const cards=accounts.map(a=>{
     const bal=_financialAccountBalance(a);
@@ -1754,6 +1955,7 @@ function saveAccountTransfer() {
   if (fromId === toId) { showToast('حساب مبدأ و مقصد نمی‌توانند یکی باشند', 'error'); return; }
   if (!(amount > 0)) { showToast('مبلغ انتقال باید بیشتر از صفر باشد', 'error'); return; }
   if (!_jalaliKey(date)) { showToast('تاریخ معتبر نیست', 'error'); return; }
+  if (window._financeLockStops?.('account_transfers', null, { date_jalali: date })) return;
   _db.account_transfers = _db.account_transfers || [];
   const now = new Date().toISOString();
   _db.account_transfers.push({
@@ -1776,6 +1978,7 @@ function saveAccountTransfer() {
 }
 
 async function deleteAccountTransfer(id) {
+  if (window._financeLockStops?.('account_transfers', (_db.account_transfers || []).find(t => String(t.id) === String(id)), null)) return;
   if (!await tpConfirm('این انتقال حذف شود؟ موجودی هر دو حساب به حالت قبل برمی‌گردد.')) return;
   if (typeof _recordDeletedItems === 'function') _recordDeletedItems('account_transfers', id);
   _db.account_transfers = (_db.account_transfers || []).filter(t => String(t.id) !== String(id));
@@ -1852,6 +2055,7 @@ function openAccountReconcile(id) {
       <span>موجودی فعلی در برنامه</span>
       <strong>${fmt(book)} ${_curLabel()}</strong>
     </div>
+    ${typeof _canImportFinance === 'function' && _canImportFinance() ? `<button type="button" class="btn btn-ghost bank-rec-entry" onclick="openBankReconcile(${Number(acc.id)})"><b>📄 ورود فایل صورتحساب بانک / کارت‌خوان (اکسل/CSV)</b><small>اختلاف‌ها را ردیف‌به‌ردیف پیدا کن</small></button>` : ''}
     <div class="form-grid">
       <div class="form-group full">
         <label class="form-label">موجودی واقعی حساب طبق بانک یا صندوق (${_curLabel()}) *</label>
@@ -1939,6 +2143,640 @@ function saveAccountReconcile(id) {
   else if (currentPage === 'expenses') renderExpenses();
 }
 
+// ── مغایرت‌گیری با فایل بانک / کارت‌خوان (۱۴۰۵/۱۰/۰۹) ─────────────────────────
+// فایل فقط در مرورگر خوانده می‌شود؛ نه ذخیره می‌شود، نه به سرور یا هوش مصنوعی می‌رود.
+// ── موتور تطبیق ──
+const _bankRecOther = /تاریخ|شناسه|شماره|کد|مانده|موجودی|کارمزد|مالیات|کننده|نام|شرح|حساب|نوع|تعداد/;
+const _bankRecIn = /واریز|بستانکار|^بس$|credit|deposit/;
+const _bankRecOut = /برداشت|بدهکار|^بد$|debit|withdraw/;
+// هر ستون چند الگو دارد؛ الگوی جلوتر مطمئن‌تر است.
+const BANK_REC_COLUMNS = {
+  date: [/^تاریخ$/, /^تاریخ(تراکنش|عملیات|گردش|انجام|و?ساعت|و?زمان)/, /^تاریخ(?!تسویه|واریز|سررسید|چاپ|صدور|گزارش|تولد)/, /^تاریخ/, /^(transaction|posting)?date/, /^زمان/],
+  deposit: [name => _bankRecIn.test(name) && !_bankRecOut.test(name) && !_bankRecOther.test(name)],
+  withdraw: [name => _bankRecOut.test(name) && !_bankRecIn.test(name) && !_bankRecOther.test(name)],
+  amount: [/^مبلغ(تراکنش|خرید|کل|سند|عملیات|گردش)?$/, name => /^(مبلغ|amount)/.test(name) && !_bankRecOther.test(name) && !_bankRecIn.test(name) && !_bankRecOut.test(name)],
+  kind: [name => _bankRecIn.test(name) && _bankRecOut.test(name) && !/مانده|شرح/.test(name), /^بدبس$/, /^(نوع|ماهیت)(تراکنش|عملیات|سند|گردش)?$/, /^تشخیص$/, /^(transaction)?type$/],
+  desc: [/^شرح/, /^توضیح/, /^بابت/, /شرح|description|توضیح/],
+  ref: [/پیگیری|رهگیری/, /مرجع|ارجاع|^rrn|reference/, /trace/, /^(شماره)?سند$/, /شناسه(تراکنش|واریز|پرداخت)/],
+  status: [/^(وضعیت|نتیجه)(تراکنش|عملیات)?$/, /^status$/],
+};
+
+function _bankRecHeader(value) {
+  return _financeImportText(value).replace(/[^a-z0-9\u0600-\u06ff]|[،؛؟٪٫٬]/g, '').replace(/(به)?(ریال|تومان|rials?|irr)$/, '');
+}
+
+function _bankRecColumns(headers) {
+  const names = Array.from(headers || [], _bankRecHeader);
+  const used = new Set();
+  const columns = {};
+  for (const [field, tests] of Object.entries(BANK_REC_COLUMNS)) {
+    columns[field] = -1;
+    for (const rule of tests) {
+      const at = names.findIndex((name, i) => name && !used.has(i) && (typeof rule === 'function' ? rule(name) : rule.test(name)));
+      if (at < 0) continue;
+      columns[field] = at;
+      used.add(at);
+      break;
+    }
+  }
+  // گزارش کارت‌خوان گاهی «مبلغ تراکنش» و «مبلغ واریز» دارد؛ آنچه در تیم‌پالس ثبت شده مبلغ خود تراکنش است.
+  if (columns.amount >= 0 && columns.deposit >= 0 && columns.withdraw < 0) columns.deposit = -1;
+  return columns;
+}
+
+function _bankRecUsable(columns) {
+  return columns.date >= 0 && (columns.deposit >= 0 || columns.withdraw >= 0 || columns.amount >= 0);
+}
+
+// بالای صورتحساب چند سطر مشخصات حساب است؛ ردیف عنوان آن است که بیشترین ستون شناخته‌شده را دارد.
+function _bankRecHeaderRow(matrix) {
+  let best = -1, score = 0;
+  (matrix || []).slice(0, 40).forEach((row, i) => {
+    const columns = _bankRecColumns(row);
+    const found = _bankRecUsable(columns) ? Object.values(columns).filter(at => at >= 0).length : 0;
+    if (found > score) { best = i; score = found; }
+  });
+  return best;
+}
+
+// عدد با علامت، به واحد خود فایل. خالی ۰ است و متن نامفهوم null.
+function _bankRecAmount(value) {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  let text = _financeImportDigits(value).replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/[−–—]/g, '-')
+    .replace(/ریال|تومان/g, '').trim();
+  if (!text || /^-+$/.test(text)) return 0;
+  const negative = /^-|-$|^\(.*\)$/.test(text);
+  text = text.replace(/^[-+(]\s*|\s*[-+)]$/g, '');
+  if (!/^(?:\d+|\d{1,3}(?:[,٬،' \u00a0]\d{3})+)(?:[٫.]\d+)?$/.test(text)) return null;
+  const amount = Number(text.replace(/[,٬،'\s]/g, '').replace('٫', '.'));
+  return Number.isSafeInteger(Math.round(amount)) ? (negative ? -amount : amount) : null;
+}
+
+function _bankRecDate(value) {
+  // تاریخ اکسل شماره روز است؛ از خود عدد خوانده می‌شود تا ساعت محلی یک روز جابه‌جایش نکند.
+  if (typeof value === 'number' && value > 30000 && value < 80000) {
+    const day = new Date(Date.UTC(1899, 11, 30) + Math.floor(value) * 864e5);
+    return _financeImportDate([day.getUTCFullYear(), day.getUTCMonth() + 1, day.getUTCDate()].join('/'));
+  }
+  const text = _financeImportDigits(value).replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '');
+  let m = text.match(/(?:^|\D)(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})(?!\d)/);
+  if (m) return _financeImportDate(m.slice(1, 4).join('/'));
+  m = text.match(/(?:^|\D)(\d{1,2})[/.-](\d{1,2})[/.-](1[34]\d{2})(?!\d)/);
+  if (m) return _financeImportDate([m[3], m[2], m[1]].join('/'));
+  m = text.match(/(?:^|\D)((?:1[34]|20)\d{2})(\d{2})(\d{2})(?!\d{1,5}(?:\D|$))/);
+  if (m) return _financeImportDate(m.slice(1, 4).join('/'));
+  m = text.match(/^\s*(0\d)\/(\d{1,2})\/(\d{1,2})(?!\d)/);
+  return m ? _financeImportDate(['14' + m[1], m[2], m[3]].join('/')) : '';
+}
+
+function _bankRecDay(date) {
+  const clean = _financeImportDate(date);
+  if (!clean) return null;
+  const [y, m, d] = jalaliToGregorian(...clean.split('/').map(Number));
+  return Date.UTC(y, m - 1, d) / 864e5;
+}
+
+// شماره‌های پیگیری داخل یک متن؛ تاریخ، ساعت و خود مبلغ شماره پیگیری نیستند.
+function _bankRecRefs(text, amount = 0, min = 5) {
+  const clean = _financeImportDigits(text).replace(/\d{4}[/.-]\d{1,2}[/.-]\d{1,2}|\d{1,2}:\d{2}(?::\d{2})?/g, ' ')
+    .replace(/\d{1,3}(?:[,٬]\d{3})+/g, ' ');
+  return [...new Set((clean.match(/\d+/g) || []).map(n => n.replace(/^0+/, ''))
+    .filter(n => n.length >= min && ![1, 10].some(k => Number(n) === Math.abs(amount) * k)))];
+}
+
+// مبلغ به واحد حساب. ریال و تومان گرد می‌شوند؛ ارزهای دیگر تا دو رقم اعشار می‌مانند.
+function _bankRecMoney(value, unit, main) {
+  if (main === 'تومان') return Math.round(unit === 'rial' ? value / 10 : value);
+  if (main === 'ریال') return Math.round(unit === 'toman' ? value * 10 : value);
+  return Math.round(value * 100) / 100;
+}
+
+function _bankRecRows(matrix, columns, unit, main, firstLine = 1) {
+  const split = columns.deposit >= 0 || columns.withdraw >= 0;
+  return (matrix || []).map((cells, index) => {
+    const cell = field => (columns[field] >= 0 ? cells?.[columns[field]] ?? '' : '');
+    let raw;
+    if (split) {
+      const plus = _bankRecAmount(cell('deposit')), minus = _bankRecAmount(cell('withdraw'));
+      raw = plus === null || minus === null ? null : plus - Math.abs(minus);
+    } else {
+      raw = _bankRecAmount(cell('amount'));
+      const kind = _bankRecHeader(cell('kind'));
+      if (/استرداد|برگشت.{0,4}خرید/.test(kind) || (_bankRecOut.test(kind) && !_bankRecIn.test(kind))) raw = raw && -Math.abs(raw);
+      else if (_bankRecIn.test(kind) && !_bankRecOut.test(kind)) raw = raw && Math.abs(raw);
+    }
+    const date = _bankRecDate(cell('date'));
+    const desc = String(cell('desc')).replace(/\s+/g, ' ').trim();
+    const ref = String(cell('ref')).trim();
+    const failed = /ناموفق|خطا|ردشده|لغو|ابطال|باطل|برگشت|اصلاحیه|fail|revers|cancel|declin/.test(_bankRecHeader(cell('status')));
+    const blank = !Array.from(cells || []).some(value => String(value ?? '').trim());
+    const amount = raw ? _bankRecMoney(raw, unit, main) : 0;
+    return {
+      index, line: firstLine + index, date, day: _bankRecDay(date), amount, desc, ref,
+      refs: [...new Set([ref, ...(columns.refs || []).map(at => cells?.[at] ?? '')].flatMap(text => _bankRecRefs(text, amount, 4))
+        .concat(_bankRecRefs(desc, raw || 0)))],
+      // skip: سطر خالی یا بی‌مبلغ (مثل «مانده از قبل») · bad: ردیف تراکنش که تاریخ یا مبلغش خوانده نشد
+      state: blank || raw === 0 || (raw === null && !date) ? 'skip' : failed ? 'failed' : raw === null || !date || !amount ? 'bad' : 'ok',
+    };
+  });
+}
+
+// بیشترین تعداد جفت و بین آن‌ها کمترین فاصله روز. هر دو فهرست هم‌مبلغ و مرتب بر روزند، پس جفت‌ها از هم رد نمی‌شوند.
+// انتخاب «نزدیک‌ترین» به‌تنهایی، برای مبلغ ثابتی که هر روز با یک روز تأخیر می‌نشیند، یکی را بی‌جفت می‌گذاشت.
+function _bankRecPairs(bank, book, days, allowed) {
+  const fits = (a, b) => Math.abs(a.day - b.day) <= days && allowed(a, b);
+  const pairs = [];
+  let i = 0, j = 0;
+  if (bank.length * book.length > 4e6) {
+    while (i < bank.length && j < book.length) {
+      if (fits(bank[i], book[j])) pairs.push([bank[i++], book[j++]]);
+      else if (bank[i].day <= book[j].day) i++;
+      else j++;
+    }
+    return pairs;
+  }
+  const n = bank.length, m = book.length, w = m + 1;
+  const best = new Float64Array((n + 1) * w);
+  const gain = (a, b) => {
+    const lag = a.day - b.day;
+    const refsDiffer = a.refs.length && b.refs.length && !a.refs.some(ref => b.refs.includes(ref));
+    return 1e6 - Math.abs(lag) * 4 - (lag < 0 ? 1 : 0) - (refsDiffer ? 2 : 0);
+  };
+  for (i = n - 1; i >= 0; i--) for (j = m - 1; j >= 0; j--) {
+    let top = Math.max(best[(i + 1) * w + j], best[i * w + j + 1]);
+    if (fits(bank[i], book[j])) top = Math.max(top, gain(bank[i], book[j]) + best[(i + 1) * w + j + 1]);
+    best[i * w + j] = top;
+  }
+  for (i = 0, j = 0; i < n && j < m;) {
+    const now = best[i * w + j];
+    if (fits(bank[i], book[j]) && now === gain(bank[i], book[j]) + best[(i + 1) * w + j + 1]) pairs.push([bank[i++], book[j++]]);
+    else if (now === best[(i + 1) * w + j]) i++;
+    else j++;
+  }
+  return pairs;
+}
+
+// bank: خروجی _bankRecRows · book: ردیف‌های همان حساب {id, day, amount با علامت، refs}
+// others: ثبت‌های حساب‌های دیگر یا بی‌حساب؛ فقط برای هشدار «جای دیگری ثبت شده».
+function _bankRecMatch(bank, book, { days = 2, rejected = new Set(), others = [] } = {}) {
+  const rows = bank.filter(row => row.state === 'ok');
+  const known = book.filter(row => row.day != null && row.amount);
+  const byDay = (a, b) => a.day - b.day;
+  const group = list => {
+    const map = new Map();
+    for (const row of list.slice().sort(byDay)) {
+      if (!map.has(row.amount)) map.set(row.amount, []);
+      map.get(row.amount).push(row);
+    }
+    return map;
+  };
+  const owners = list => {
+    const map = new Map();
+    for (const row of list) for (const ref of row.refs) map.set(ref, map.has(ref) ? null : row);
+    return map;
+  };
+  const bankGroups = group(rows), bookGroups = group(known);
+  const allowed = (a, b) => !rejected.has(a.index + '|' + b.id);
+  const matched = [], doneBank = new Set(), doneBook = new Set();
+  const pair = (a, b, by) => { matched.push({ bank: a, book: b, lag: a.day - b.day, by }); doneBank.add(a); doneBook.add(b); };
+  for (const [amount, left] of bankGroups) {
+    const right = bookGroups.get(amount) || [];
+    if (!right.length) continue;
+    // اول شماره پیگیریِ مشترک، فقط اگر در هر دو طرف یکتا باشد.
+    const mine = owners(right);
+    for (const [ref, a] of owners(left)) {
+      const b = mine.get(ref);
+      if (a && b && !doneBank.has(a) && !doneBook.has(b) && Math.abs(a.day - b.day) <= 10 && allowed(a, b)) pair(a, b, 'ref');
+    }
+    for (const [a, b] of _bankRecPairs(left.filter(r => !doneBank.has(r)), right.filter(r => !doneBook.has(r)), days, allowed)) pair(a, b, 'date');
+  }
+  const from = rows.reduce((min, r) => Math.min(min, r.day), Infinity), to = rows.reduce((max, r) => Math.max(max, r.day), -Infinity);
+  const near = (groups, row) => (groups.get(row.amount) || []).filter(other => Math.abs(other.day - row.day) <= days).length;
+  const closest = (list, row) => list.sort((a, b) => Math.abs(a.day - row.day) - Math.abs(b.day - row.day))[0] || null;
+  const openBank = rows.filter(r => !doneBank.has(r)).sort(byDay);
+  const openBook = known.filter(r => !doneBook.has(r) && r.day >= from && r.day <= to).sort(byDay);
+  const otherGroups = group(others.filter(row => row.day != null && row.amount)), taken = new Set();
+  for (const row of openBank) {
+    const twins = { bank: near(bankGroups, row), book: near(bookGroups, row) };
+    row.twins = twins.bank > 1 && twins.book ? twins : null;
+    row.elsewhere = closest((otherGroups.get(row.amount) || []).filter(other => !taken.has(other) && Math.abs(other.day - row.day) <= days), row);
+    if (row.elsewhere) taken.add(row.elsewhere);
+  }
+  for (const row of openBook) {
+    const twins = { bank: near(bankGroups, row), book: near(bookGroups, row) };
+    row.twins = twins.book > 1 && twins.bank ? twins : null;
+    row.far = closest(openBank.filter(other => other.amount === row.amount), row);
+    row.flipped = !row.far && openBank.some(other => other.amount === -row.amount && Math.abs(other.day - row.day) <= days);
+    row.late = row.amount > 0 && row.day > to - days;
+  }
+  const sum = list => Math.round(list.reduce((total, row) => total + row.amount, 0) * 100) / 100;
+  matched.sort((a, b) => byDay(a.bank, b.bank));
+  const bankOpenSum = sum(openBank), bookOpenSum = sum(openBook);
+  return { matched, openBank, openBook, from, to, matchedSum: sum(matched.map(item => item.bank)), bankOpenSum, bookOpenSum,
+    diff: Math.round((bankOpenSum - bookOpenSum) * 100) / 100 };
+}
+// ── پایان موتور تطبیق ──
+
+let _bankRec = null; // فقط در حافظه همین صفحه
+
+// همه ثبت‌هایی که موجودی حساب‌ها را عوض می‌کنند، به شکل ردیف دفتر.
+function _bankRecBook(accountId) {
+  const main = _mainCurrency();
+  const expenses = new Map((_db.expenses || []).map(e => [String(e.id), e]));
+  const payments = new Map((_db.payments || []).map(p => [String(p.id), p]));
+  const rows = _financialTransactionRows();
+  // همکاری که خود پرداخت حقوق را نمی‌بیند، هزینه همزادش را دارد؛ وگرنه برداشت حقوق «ثبت‌نشده» می‌شد.
+  const salaries = new Set((_db.staff_payments || []).map(p => String(p.id)));
+  for (const e of _db.expenses || []) {
+    if (e.source === 'staff_payment' && !salaries.has(String(e.staff_payment_id))) rows.push({ id: `salary-x${e.id}`, rawId: Number(e.id) || 0, kind: 'salary',
+      kindLabel: 'حقوق و پرسنل', date: e.date_jalali || '', amount: Number(e.amount || 0), currency: main, accountId: e.account_id || '', party: '', description: e.description || '' });
+  }
+  const own = [], others = [];
+  let foreign = 0;
+  for (const row of rows) {
+    const mine = _ftRowMatchesAccount(row, String(accountId));
+    if (!mine && row.kind === 'transfer') continue;
+    const signed = _bankRecMoney(_ftSignedAmountForAccount(row, String(accountId)), '', main);
+    if (!signed) { if (mine && row.kind === 'income' && row.currency !== main) foreign++; continue; }
+    const source = row.kind === 'expense' ? expenses.get(String(row.rawId)) : null;
+    const text = row.kind === 'income' ? payments.get(String(row.rawId))?.note : [source?.tracking, row.description].filter(Boolean).join(' · ');
+    (mine ? own : others).push({ id: row.id, rawId: row.rawId, kind: row.kind, kindLabel: row.kindLabel, date: _financeImportDate(row.date),
+      day: _bankRecDay(row.date), amount: signed, party: row.party || '', desc: row.description || '', account: row.account || '',
+      refs: _bankRecRefs(text, signed), pending: !!(source?.cheque && Number(source.cheque.status) !== 1),
+      supplier: source?.source === 'supplier_payment' ? source.supplier_id : null });
+  }
+  return { own, others, foreign };
+}
+
+function openBankReconcile(id) {
+  const acc = (_db.financial_accounts || []).find(a => String(a.id) === String(id));
+  if (!acc) return;
+  if (!_canImportFinance()) { showToast('برای این بخش، دسترسی دریافت‌ها و مدیریت مالی لازم است', 'error'); return; }
+  const scope = _financeImportScope();
+  if (_bankRec?.scope !== scope || String(_bankRec.accountId) !== String(id)) {
+    _bankRec = { scope, accountId: acc.id, fileName: '', sheets: [], sheet: 0, header: 0, columns: null, unit: 'rial', unitBy: 'guess',
+      days: 2, tab: 'bank', shown: 100, rejected: new Set(), result: null, ready: false, error: '', returning: false };
+  }
+  _bankRecOpen();
+  void _bankRecLoadBook();
+}
+
+function _bankRecOpen() {
+  const state = _bankRec;
+  const acc = state && (_db.financial_accounts || []).find(a => String(a.id) === String(state.accountId));
+  if (!acc || state.scope !== _financeImportScope()) { _bankRec = null; return; }
+  state.returning = false;
+  openModal(`📄 تطبیق با فایل بانک — ${escapeHtml(acc.name)}`, '<div id="bank-rec" class="bank-rec"></div>', [
+    { label: '🖨 چاپ اقلام باز', cls: 'btn-ghost', action: '_bankRecPrint()' },
+    { label: '⬇ اکسل اقلام باز', cls: 'btn-ghost', action: '_bankRecExport()' },
+    { label: 'بازگشت', cls: 'btn-ghost', action: `openAccountReconcile(${Number(acc.id)})` },
+  ], { overlayClass: 'finance-import-overlay' });
+  const root = document.getElementById('bank-rec');
+  root.addEventListener('click', _bankRecClick);
+  root.addEventListener('change', _bankRecChange);
+  _bankRecCompute();
+  _bankRecPaint();
+}
+
+// فرمی که از این فهرست باز شده بسته شد؟ با محاسبه تازه به همین فهرست برمی‌گردیم.
+function _bankRecLeave() {
+  _bankRec.returning = true;
+  _bankRec.page = currentPage;
+}
+function _bankRecReturning() {
+  if (!_bankRec?.returning) return false;
+  _bankRec.returning = _bankRec.page === currentPage && !document.getElementById('bank-rec');
+  return _bankRec.returning;
+}
+function _bankRecReturn() {
+  setTimeout(() => {
+    if (_bankRec?.returning && _bankRec.page === currentPage && !document.getElementById('modal-overlay')) _bankRecOpen();
+  }, 200);
+}
+
+// بدون فهرست کامل تراکنش‌ها، ردیف ثبت‌شده هم «ثبت‌نشده» دیده می‌شد؛ پس تا کامل نشود نتیجه‌ای نشان داده نمی‌شود.
+async function _bankRecLoadBook() {
+  const state = _bankRec;
+  const business = ['payments', 'expenses', 'students'];
+  state.error = '';
+  try {
+    const [, parts] = await Promise.all([_ensureCompleteBusinessParts(business),
+      _ensureDocumentParts(['financial_accounts', 'account_transfers', 'loans', 'staff', 'staff_payments'])]);
+    state.ready = !_sbSession?.token || (parts !== false && business.every(_paginatedCollectionFullyLoaded));
+  } catch (e) { state.ready = false; }
+  if (!state.ready) state.error = 'همه تراکنش‌های تیم‌پالس هنوز بار نشده؛ برای مقایسه درست، اینترنت را بررسی کن و دوباره بزن.';
+  if (_bankRec !== state || !document.getElementById('bank-rec')) return;
+  _bankRecCompute();
+  _bankRecPaint();
+}
+
+async function _bankRecReadFile(file) {
+  if (file.size > TP_MAX_ATTACHMENT_BYTES) throw new Error('حداکثر حجم فایل ۱۰ مگابایت است.');
+  const xlsx = await loadXlsxLibrary();
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const real = (bytes[0] === 0x50 && bytes[1] === 0x4B) || (bytes[0] === 0xD0 && bytes[1] === 0xCF);
+  // خروجی «اکسل» بعضی بانک‌ها در اصل متن یا جدول وب است و گاهی رمزگذاری قدیمی ویندوز دارد.
+  const book = real ? xlsx.read(bytes, { type: 'array', cellDates: false }) : xlsx.read(_archiveDecodeText(bytes), { type: 'string', raw: true });
+  return book.SheetNames.filter(name => book.Sheets[name]?.['!ref']).map(name => {
+    const range = xlsx.utils.decode_range(book.Sheets[name]['!ref']);
+    // از ردیف ۱ خوانده می‌شود تا شماره ردیف‌ها با خود اکسل یکی باشد.
+    range.s.r = 0;
+    range.e.c = Math.min(range.e.c, range.s.c + 80);
+    return { name, matrix: xlsx.utils.sheet_to_json(book.Sheets[name], { header: 1, defval: '', raw: true, range, blankrows: range.e.r < 1e5 }) };
+  });
+}
+
+async function _bankRecPickFile(input) {
+  const state = _bankRec, file = input.files?.[0];
+  if (!file) return;
+  const request = state.request = (state.request || 0) + 1;
+  try {
+    const sheets = await _bankRecReadFile(file);
+    if (_bankRec !== state || request !== state.request) return;
+    if (!sheets.some(sheet => sheet.matrix.length)) throw new Error('فایل ردیفی ندارد.');
+    const heads = sheets.map(sheet => _bankRecHeaderRow(sheet.matrix));
+    Object.assign(state, { sheets, fileName: file.name, sheet: Math.max(0, heads.findIndex(at => at >= 0)), unitBy: 'guess', setup: false, tab: 'bank' });
+    _bankRecUseSheet();
+  } catch (error) {
+    if (_bankRec !== state) return;
+    showToast('فایل خوانده نشد. ' + (error?.message || ''), 'error');
+  }
+  _bankRecPaint();
+}
+
+function _bankRecUseSheet(header = null) {
+  const state = _bankRec, matrix = state.sheets[state.sheet]?.matrix || [];
+  state.header = Math.max(0, header ?? _bankRecHeaderRow(matrix));
+  state.columns = _bankRecColumns(matrix[state.header]);
+  state.shown = 100;
+  state.rejected = new Set();
+  if (state.unitBy !== 'user') {
+    const hint = _importMoneyHint(matrix.slice(0, state.header + 1));
+    Object.assign(state, hint ? { unit: hint, unitBy: 'file' } : { unitBy: 'guess' });
+  }
+  _bankRecCompute();
+}
+
+function _bankRecCompute() {
+  const state = _bankRec;
+  state.result = null;
+  const matrix = state.sheets[state.sheet]?.matrix;
+  if (!matrix || !state.ready || !_bankRecUsable(state.columns)) return;
+  const main = _mainCurrency();
+  const refs = Array.from(matrix[state.header] || [], _bankRecHeader).flatMap((name, at) => (/پیگیری|رهگیری|مرجع|ارجاع|^rrn|trace/.test(name) ? [at] : []));
+  const body = matrix.slice(state.header + 1).map(row => (_importIsTotalRow(row) ? [] : row));
+  const { own, others, foreign } = _bankRecBook(state.accountId);
+  const run = unit => {
+    const rows = _bankRecRows(body, { ...state.columns, refs }, unit, main, state.header + 2);
+    return { rows, ..._bankRecMatch(rows, own, { days: state.days, rejected: state.rejected, others }) };
+  };
+  let result;
+  if (state.unitBy === 'guess' && ['تومان', 'ریال'].includes(main)) {
+    // واحد در فایل نوشته نشده: واحدی که ردیف‌های بیشتری را جور کند؛ در تساوی، ریال.
+    const rial = run('rial'), toman = run('toman');
+    state.unit = toman.matched.length > rial.matched.length ? 'toman' : 'rial';
+    result = state.unit === 'toman' ? toman : rial;
+  } else result = run(state.unit);
+  const count = kind => result.rows.filter(row => row.state === kind);
+  state.result = { ...result, foreign, ok: count('ok').length, bad: count('bad'), failed: count('failed').length };
+}
+
+const _bankRecSign = amount => (amount < 0 ? '−' : '+') + fmt(Math.abs(amount));
+const _bankRecShowDate = date => DateService.disp(date) || date || '—';
+
+function _bankRecNote(row, side) {
+  if (side === 'bank') {
+    if (row.elsewhere) {
+      const where = row.elsewhere.account && row.elsewhere.account !== '—' ? `در حساب «${row.elsewhere.account}»` : 'بدون حساب مالی';
+      return `⚠️ همین مبلغ (${row.elsewhere.party || row.elsewhere.kindLabel}، ${_bankRecShowDate(row.elsewhere.date)}) ${where} ثبت شده. اگر همان است، دوباره ثبت نکن؛ حسابش را اصلاح کن.`;
+    }
+    return row.twins ? `این مبلغ در این روزها ${fa(row.twins.bank)} بار در بانک آمده و ${fa(row.twins.book)} بار در تیم‌پالس ثبت شده.` : '';
+  }
+  if (row.pending) return '🧾 چک هنوز پاس نشده؛ طبیعی است که در بانک نباشد.';
+  if (row.twins) return `این مبلغ در این روزها ${fa(row.twins.book)} بار در تیم‌پالس ثبت شده و ${fa(row.twins.bank)} بار در بانک آمده؛ شاید تکراری ثبت شده.`;
+  if (row.far) return `همین مبلغ در بانک با تاریخ ${_bankRecShowDate(row.far.date)} هست؛ شاید تاریخ اشتباه ثبت شده.`;
+  if (row.flipped) return 'همین مبلغ در بانک برعکس آمده: واریز به جای برداشت، یا برداشت به جای واریز.';
+  if (row.late) return 'نزدیک پایان فایل است؛ شاید در روزهای بعد به حساب بنشیند.';
+  return '';
+}
+
+function _bankRecRowHtml(tab, item) {
+  const row = tab === 'matched' ? item.bank : item;
+  const button = (label, action, key, primary) => `<button type="button" class="btn ${primary ? 'btn-primary' : 'btn-ghost'} btn-sm" data-rec="${action}" data-key="${escapeHtml(String(key))}">${label}</button>`;
+  const who = book => [book.kindLabel, book.party].filter(Boolean).join(' · ');
+  const title = tab === 'book' ? who(row) : row.desc || (row.amount > 0 ? 'واریز' : 'برداشت');
+  const meta = tab === 'book' ? [_bankRecShowDate(row.date), row.desc]
+    : [_bankRecShowDate(row.date), row.ref && `پیگیری ${row.ref}`, `ردیف ${fa(row.line)} فایل`];
+  let note, actions = '';
+  if (tab === 'matched') {
+    const { book, lag, by } = item;
+    note = `↔ ${who(book)} · ${_bankRecShowDate(book.date)}${lag ? ` · ${fa(Math.abs(lag))} روز ${lag > 0 ? 'دیرتر' : 'زودتر'} در بانک` : ''}${by === 'ref' ? ' · با شماره پیگیری' : ''}`;
+    actions = button('جدا کن', 'split', row.index + '|' + book.id);
+  } else {
+    note = _bankRecNote(row, tab);
+    if (tab === 'book') {
+      if (['income', 'expense'].includes(row.kind)) actions = button('باز کردن', 'open', row.id);
+    } else {
+      const fresh = !row.elsewhere;
+      if (!fresh && ['income', 'expense'].includes(row.elsewhere.kind)) actions += button('اصلاح همان ثبت', 'open', row.elsewhere.id, true);
+      if (row.amount > 0) actions += button('💰 ثبت دریافت', 'receipt', row.index, fresh);
+      else actions += button(/کارمزد|آبونمان/.test(_financeImportText(row.desc)) ? '🧾 ثبت کارمزد' : '🧾 ثبت هزینه', 'expense', row.index, fresh);
+      if ((_db.financial_accounts || []).length > 1) actions += button('🔄 ثبت انتقال', 'transfer', row.index);
+    }
+  }
+  return `<li class="bank-rec-row"><div class="bank-rec-main"><b>${escapeHtml(title)}</b><small>${meta.filter(Boolean).map(text => `<bdi>${escapeHtml(text)}</bdi>`).join(' · ')}</small>
+    ${note ? `<small class="bank-rec-note">${escapeHtml(note)}</small>` : ''}</div>
+    <strong class="${row.amount < 0 ? 'is-out' : 'is-in'}"><bdi dir="ltr">${_bankRecSign(row.amount)}</bdi></strong>${actions ? `<div class="bank-rec-actions">${actions}</div>` : ''}</li>`;
+}
+
+function _bankRecSetupHtml(state) {
+  const matrix = state.sheets[state.sheet]?.matrix || [];
+  const head = matrix[state.header] || [];
+  const near = matrix.slice(state.header + 1, state.header + 15);
+  const width = near.reduce((max, row) => Math.max(max, row.length), head.length);
+  const text = value => String(value ?? '').replace(/\s+/g, ' ').trim();
+  const options = picked => '<option value="-1">انتخاب نشده</option>' + Array.from({ length: width }, (_, at) => {
+    const sample = near.map(row => text(row[at])).find(Boolean) || '';
+    return `<option value="${at}" ${at === picked ? 'selected' : ''}>${escapeHtml((text(head[at]) || 'ستون ' + fa(at + 1)) + (sample ? ` (${sample.slice(0, 22)})` : ''))}</option>`;
+  }).join('');
+  const labels = { date: 'تاریخ', deposit: 'مبلغ واریز / بستانکار', withdraw: 'مبلغ برداشت / بدهکار', amount: 'مبلغ (اگر یک ستون است)',
+    kind: 'نوع: واریز یا برداشت', desc: 'شرح', ref: 'شماره پیگیری / مرجع', status: 'وضعیت تراکنش' };
+  const usable = _bankRecUsable(state.columns);
+  return `<details class="bank-rec-setup" ${usable && !state.setup ? '' : 'open'}><summary>ستون‌های فایل</summary>
+    ${usable ? '' : '<p class="fa-rec-preview is-deficit">ستون تاریخ یا مبلغ پیدا نشد؛ شماره ردیف عنوان‌ها را درست کن یا ستون‌ها را خودت انتخاب کن.</p>'}
+    <div class="finance-import-fields">
+      ${state.sheets.length > 1 ? `<label>برگه <select class="form-select" data-set="sheet">${state.sheets.map((s, i) => `<option value="${i}" ${i === state.sheet ? 'selected' : ''}>${escapeHtml(s.name)}</option>`).join('')}</select></label>` : ''}
+      <label>شماره ردیف عنوان ستون‌ها <input class="form-input" data-set="header" inputmode="numeric" value="${fa(state.header + 1)}"></label>
+      ${Object.entries(labels).map(([field, label]) => `<label>${label} <select class="form-select" data-column="${field}">${options(state.columns[field])}</select></label>`).join('')}
+    </div></details>`;
+}
+
+function _bankRecPaint() {
+  const root = document.getElementById('bank-rec'), state = _bankRec;
+  if (!root || !state) return;
+  const r = state.result;
+  const picker = `<label class="btn ${state.fileName ? 'btn-ghost' : 'btn-primary'} btn-sm">📄 ${state.fileName ? 'فایل دیگر' : 'انتخاب فایل اکسل یا CSV'}<input type="file" data-set="file" accept=".xlsx,.xls,.csv,.txt,.htm,.html" style="display:none"></label>`;
+  if (!state.fileName) {
+    root.innerHTML = `<p class="finance-import-hint">از اینترنت‌بانک، صورتحساب همین حساب را با خروجی اکسل یا CSV بگیر؛ برای کارت‌خوان، گزارش تراکنش‌ها را از شرکت پرداخت. بعد همان فایل را اینجا انتخاب کن.</p>
+      <div class="finance-import-actions">${picker}</div><p class="finance-import-hint">🔒 فایل فقط در همین دستگاه خوانده می‌شود؛ ذخیره نمی‌شود و به سرور یا هوش مصنوعی نمی‌رود.</p>`;
+    return;
+  }
+  const unitNote = state.unitBy === 'file' ? 'از روی نوشته فایل' : state.unitBy === 'user' ? '' : 'در فایل نوشته نشده؛ اگر مبلغ‌ها ده برابر کم یا زیاد است، عوضش کن.';
+  const top = `<div class="bank-rec-file"><span><b><bdi>${escapeHtml(state.fileName)}</bdi></b>${r?.ok ? `<small>${fa(r.ok)} ردیف</small>` : ''}</span>${picker}</div>
+    <div class="finance-import-fields">
+      ${['تومان', 'ریال'].includes(_mainCurrency()) ? `<label>مبلغ‌های فایل <select class="form-select" data-set="unit"><option value="rial" ${state.unit === 'rial' ? 'selected' : ''}>به ریال</option><option value="toman" ${state.unit === 'toman' ? 'selected' : ''}>به تومان</option></select>${unitNote ? `<small>${unitNote}</small>` : ''}</label>` : ''}
+      <label>فاصله مجاز تاریخ <select class="form-select" data-set="days">${[0, 1, 2, 3].map(n => `<option value="${n}" ${n === state.days ? 'selected' : ''}>${n ? `تا ${fa(n)} روز` : 'همان روز'}</option>`).join('')}</select><small>برای تأخیر تسویه کارت‌خوان</small></label>
+    </div>${_bankRecSetupHtml(state)}`;
+  if (state.error) {
+    root.innerHTML = `${top}<p class="fa-rec-preview is-deficit">${state.error}</p><button type="button" class="btn btn-primary" data-rec="reload">تلاش دوباره</button>`;
+    return;
+  }
+  if (!state.ready) { root.innerHTML = `${top}<p class="finance-import-hint" role="status">در حال آماده کردن تراکنش‌های تیم‌پالس…</p>`; return; }
+  if (!r) { root.innerHTML = top; return; }
+  if (!r.ok) {
+    root.innerHTML = `${top}<p class="fa-rec-preview is-deficit">در این فایل ردیفی با تاریخ و مبلغ خوانا پیدا نشد؛ ستون‌ها را بررسی کن.</p>`;
+    return;
+  }
+  const box = !r.openBank.length && !r.openBook.length ? '<div class="fa-rec-preview is-ok">✓ همه ردیف‌ها با تیم‌پالس می‌خواند.</div>'
+    : `<div class="fa-rec-preview ${r.diff ? 'is-deficit' : 'is-surplus'}">جمع اختلاف باقیمانده: <b>${fmt(Math.abs(r.diff))} ${_curLabel()}</b>
+      <small>${r.diff > 0 ? 'گردش بانک از تیم‌پالس بیشتر است.' : r.diff < 0 ? 'گردش تیم‌پالس از بانک بیشتر است.' : 'جمع‌ها برابر است، ولی این قلم‌ها هنوز جفت نشده‌اند.'}</small></div>`;
+  const warnings = [
+    r.bad.length ? `⚠️ ${fa(r.bad.length)} ردیف فایل تاریخ یا مبلغ خوانا نداشت و در نتیجه نیست: ردیف ${r.bad.slice(0, 8).map(row => fa(row.line)).join('، ')}${r.bad.length > 8 ? ' و …' : ''}` : '',
+    r.failed ? `${fa(r.failed)} تراکنش ناموفق یا برگشتی کنار گذاشته شد.` : '',
+    r.foreign ? `${fa(r.foreign)} دریافت ارزی این حساب مقایسه نشد.` : '',
+    state.rejected.size ? `${fa(state.rejected.size)} جفت را جدا کرده‌ای. <button type="button" class="btn btn-ghost btn-sm" data-rec="rejoin">برگرداندن</button>` : '',
+  ].filter(Boolean).map(text => `<p class="finance-import-hint">${text}</p>`).join('');
+  const tabs = [['matched', 'تطبیق‌یافته', r.matched, r.matchedSum], ['bank', 'در بانک هست، ثبت نشده', r.openBank, r.bankOpenSum], ['book', 'ثبت شده، در بانک نیست', r.openBook, r.bookOpenSum]];
+  const [, , list, total] = tabs.find(([key]) => key === state.tab);
+  const empty = { matched: 'هیچ ردیفی جفت نشد. واحد پول، ستون‌ها و حساب انتخاب‌شده را بررسی کن.', bank: '✓ هر چه در بانک هست، در تیم‌پالس ثبت شده.', book: '✓ هر چه در این بازه ثبت شده، در بانک هم هست.' }[state.tab];
+  root.innerHTML = `${top}${box}${warnings}
+    <div class="bank-rec-tabs" role="group" aria-label="نتیجه تطبیق">${tabs.map(([key, label, rows]) =>
+      `<button type="button" class="btn btn-ghost btn-sm" data-rec="tab" data-key="${key}" aria-pressed="${key === state.tab}">${label} <b>${fa(rows.length)}</b></button>`).join('')}</div>
+    ${list.length ? `<p class="finance-import-hint">خالص این فهرست: <bdi dir="ltr">${_bankRecSign(total)}</bdi> ${_curLabel()}</p><ul class="bank-rec-list">${list.slice(0, state.shown).map(item => _bankRecRowHtml(state.tab, item)).join('')}</ul>` : `<p class="finance-import-hint">${empty}</p>`}
+    ${list.length > state.shown ? `<button type="button" class="todo-show-more" data-rec="more">نمایش بیشتر (${fa(list.length - state.shown)})</button>` : ''}`;
+}
+
+function _bankRecChange({ target }) {
+  const state = _bankRec, { set, column } = target.dataset;
+  if (!state) return;
+  if (set === 'file') return _bankRecPickFile(target);
+  if (column) {
+    state.columns[column] = Number(target.value);
+    state.setup = true;
+    state.rejected = new Set();
+    _bankRecCompute();
+  } else if (set === 'sheet') {
+    state.sheet = Number(target.value);
+    _bankRecUseSheet();
+  } else if (set === 'header') {
+    state.setup = true;
+    _bankRecUseSheet(Math.max(0, (Number(_financeImportDigits(target.value)) || 1) - 1));
+  } else if (set === 'unit') {
+    Object.assign(state, { unit: target.value, unitBy: 'user' });
+    _bankRecCompute();
+  } else if (set === 'days') {
+    state.days = Number(target.value);
+    _bankRecCompute();
+  } else return;
+  _bankRecPaint();
+}
+
+async function _bankRecClick(event) {
+  const button = event.target.closest('[data-rec]'), state = _bankRec;
+  if (!button || !state) return;
+  const { rec, key } = button.dataset;
+  if (rec === 'reload') return _bankRecLoadBook();
+  if (rec === 'tab') { state.tab = key; state.shown = 100; return _bankRecPaint(); }
+  if (rec === 'more') { state.shown += 100; return _bankRecPaint(); }
+  if (rec === 'split' || rec === 'rejoin') {
+    if (rec === 'split') state.rejected.add(key); else state.rejected.clear();
+    _bankRecCompute();
+    return _bankRecPaint();
+  }
+  if (rec === 'open') {
+    const row = [...state.result.openBook, ...state.result.openBank.map(item => item.elsewhere)].find(item => item?.id === key);
+    if (!row) return;
+    _bankRecLeave();
+    if (row.kind === 'income') return openEditPayment(row.rawId);
+    return row.supplier != null ? openSupplierPaymentModal(row.supplier, row.rawId) : openExpenseForm(row.rawId);
+  }
+  const row = state.result.openBank.find(item => String(item.index) === key);
+  const acc = (_db.financial_accounts || []).find(a => String(a.id) === String(state.accountId));
+  if (!row || !acc) return;
+  const amount = Math.abs(row.amount), note = [row.desc, row.ref && `پیگیری: ${row.ref}`].filter(Boolean).join(' · ');
+  if (rec === 'receipt') {
+    await _tpEnsureChunk('app-banksms.js');
+    if (_bankRec !== state) return;
+    _bankRecLeave();
+    return openBankRowReceipt({ amount, currency: _mainCurrency(), dateText: row.date, accountId: String(acc.id), tracking: row.ref, pos: acc.type === 'pos' });
+  }
+  _bankRecLeave();
+  if (rec === 'expense') {
+    openExpenseForm(null, { amount, date_jalali: row.date, category: 'سایر', payment_method: acc.type === 'pos' ? 'کارت' : 'انتقال بانکی', account_id: acc.id, description: note });
+    // ثبت گروهی اینجا کاربردی ندارد و اگر پر شود، مبلغ ردیف بانک نادیده گرفته می‌شود.
+    document.getElementById('expense-quick')?.closest('.form-group')?.remove();
+  } else if (rec === 'transfer') {
+    // تسویه کارت‌خوان یا جابه‌جایی بین حساب‌های خودمان درآمد و هزینه نیست.
+    const others = _db.financial_accounts.filter(a => String(a.id) !== String(acc.id));
+    const other = (row.amount > 0 && others.find(a => a.type === 'pos')) || others[0];
+    openAccountTransfer(row.amount > 0 ? other.id : acc.id);
+    const fill = (id, value) => { const field = document.getElementById(id); if (field) field.value = String(value); };
+    fill('tr-to', row.amount > 0 ? acc.id : other.id);
+    fill('tr-amount', fmt(amount));
+    fill('tr-date', row.date);
+    fill('tr-note', note);
+    _updateAccountTransferPreview();
+  }
+}
+
+function _bankRecSheets() {
+  const state = _bankRec, r = state.result;
+  const account = (_db.financial_accounts || []).find(a => String(a.id) === String(state.accountId))?.name || '';
+  const days = r.rows.filter(row => row.state === 'ok').sort((a, b) => a.day - b.day);
+  const period = `${_bankRecShowDate(days[0].date)} تا ${_bankRecShowDate(days.at(-1).date)}`;
+  const summary = [['حساب', account], ['فایل', state.fileName], ['بازه فایل', period], ['واحد پول', _curLabel()], [],
+    ['', 'تعداد', 'جمع'], ['تطبیق‌یافته', r.matched.length, r.matchedSum], ['در بانک هست، ثبت نشده', r.openBank.length, r.bankOpenSum],
+    ['ثبت شده، در بانک نیست', r.openBook.length, r.bookOpenSum], ['جمع اختلاف باقیمانده', '', r.diff],
+    ...(r.bad.length ? [['ردیف خوانده‌نشده فایل', r.bad.length, r.bad.map(row => row.line).join('، ')]] : [])];
+  const bank = [['تاریخ', 'شرح', 'شماره پیگیری', 'مبلغ', 'ردیف فایل', 'نکته'],
+    ...r.openBank.map(row => [_bankRecShowDate(row.date), row.desc, row.ref, row.amount, row.line, _bankRecNote(row, 'bank')])];
+  const book = [['تاریخ', 'نوع', 'طرف حساب', 'شرح', 'مبلغ', 'نکته'],
+    ...r.openBook.map(row => [_bankRecShowDate(row.date), row.kindLabel, row.party, row.desc, row.amount, _bankRecNote(row, 'book')])];
+  const matched = [['تاریخ بانک', 'شرح بانک', 'شماره پیگیری', 'مبلغ', 'تاریخ تیم‌پالس', 'نوع', 'طرف حساب'],
+    ...r.matched.map(({ bank: a, book: b }) => [_bankRecShowDate(a.date), a.desc, a.ref, a.amount, _bankRecShowDate(b.date), b.kindLabel, b.party])];
+  return { account, period, summary, bank, book, matched };
+}
+function _bankRecHasResult() {
+  if (_bankRec?.result?.ok) return true;
+  showToast('اول فایل بانک را انتخاب کن', 'error');
+  return false;
+}
+async function _bankRecExport() {
+  if (!_bankRecHasResult()) return;
+  const s = _bankRecSheets();
+  await _rpWriteBook([['خلاصه', s.summary], ['در بانک، ثبت نشده', s.bank], ['ثبت شده، نه در بانک', s.book], ['تطبیق‌یافته', s.matched]],
+    `مغایرت بانکی ${s.account.replace(/[\\/:*?"<>|]+/g, ' ').trim()}.xlsx`);
+}
+function _bankRecPrint() {
+  if (!_bankRecHasResult()) return;
+  const s = _bankRecSheets();
+  const win = window.open('', '_blank', 'width=860,height=900');
+  if (!win) { showToast('پنجره چاپ باز نشد؛ اجازه باز شدن پنجره را بده', 'error'); return; }
+  const cell = value => (typeof value === 'number' ? `<bdi dir="ltr">${value < 0 ? '−' : ''}${fmt(Math.abs(value))}</bdi>` : escapeHtml(fa(value ?? '')));
+  const section = (title, rows) => `<h2>${title} (${fa(rows.length - 1)})</h2>${rows.length > 1
+    ? `<table>${rows.map((row, i) => `<tr>${row.map(value => (i ? `<td>${cell(value)}</td>` : `<th>${cell(value)}</th>`)).join('')}</tr>`).join('')}</table>` : '<p>موردی نیست</p>'}`;
+  win.document.write(`<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><title>اقلام باز مغایرت بانکی</title><style>
+    body{font-family:Vazirmatn,Tahoma,sans-serif;padding:24px;color:#111;line-height:1.8;font-size:12px}h1{font-size:18px;margin:0}h2{font-size:14px;margin:18px 0 6px}
+    table{width:100%;border-collapse:collapse}th,td{border:1px solid #ddd;padding:5px 8px;text-align:right}th{background:#f5f5f7}tr{break-inside:avoid}@page{size:A4;margin:12mm}
+  </style></head><body><h1>اقلام باز مغایرت بانکی — ${escapeHtml(s.account)}</h1>
+    <div>${escapeHtml(fa(s.period))} · تاریخ تهیه: ${escapeHtml(DateService.disp(_formatJalali(..._todayJalali())))}</div>
+    <p><b>جمع اختلاف باقیمانده: ${cell(_bankRec.result.diff)} ${escapeHtml(_curLabel())}</b></p>
+    ${section('در بانک هست، ثبت نشده', s.bank)}${section('ثبت شده، در بانک نیست', s.book)}</body></html>`);
+  win.document.close();
+  win.focus();
+  setTimeout(() => { try { win.print(); } catch (e) {} }, 400);
+}
+
 // ── گزارش سود و زیان (Profit & Loss Statement) ────────────────────────────────
 const PL_PERIOD_OPTIONS = [
   ['this_month', 'ماه جاری'],
@@ -1987,13 +2825,16 @@ function _computeProfitLossReport(period = 'this_month', {
 
   // ۱. درآمد فروش ثبت‌شده (تعهدی: پکیج‌ها و فاکتورها در بازه)
   let bookedSales = 0;
+  let salesTax = 0; // مالیات بر ارزش افزوده فاکتورها؛ بدهی به دولت است، نه فروش یا سود
   let salesCount = 0;
   for (let i = 0; i < packages.length; i++) {
     const pkg = packages[i];
     if (!pkg || !isMainCur(pkg.currency)) continue;
     const d = pkg.start_date || pkg.date_jalali || '';
     if (!_plInPeriod(d, period, refMonth)) continue;
-    const gross = Number(pkg.total_amount || 0) + Number(pkg.initial_cost || 0);
+    const tax = Number(pkg.tax_amount || 0);
+    const gross = Number(pkg.total_amount || 0) + Number(pkg.initial_cost || 0) - tax;
+    salesTax += tax;
     if (pkg.sale_return) bookedSales += gross; // مرجوعی منفی است
     else if (gross > 0) { bookedSales += gross; salesCount++; }
   }
@@ -2052,12 +2893,14 @@ function _computeProfitLossReport(period = 'this_month', {
   const accrualNetProfit = bookedSales - totalExpenses;
   const cashMargin = cashReceived > 0 ? Math.round((cashNetProfit / cashReceived) * 100) : 0;
   const accrualMargin = bookedSales > 0 ? Math.round((accrualNetProfit / bookedSales) * 100) : 0;
-  const collectionRate = bookedSales > 0 ? Math.max(0, Math.round((cashReceived / bookedSales) * 100)) : 0;
+  const billed = bookedSales + salesTax; // مشتری مالیات را هم می‌پردازد
+  const collectionRate = billed > 0 ? Math.max(0, Math.round((cashReceived / billed) * 100)) : 0;
 
   return {
     period,
     periodLabel: _plPeriodLabel(period, refMonth),
     bookedSales,
+    salesTax,
     salesCount,
     grossReceived,
     refunds,
@@ -2125,6 +2968,7 @@ function openProfitLossReport(period = null) {
         <div class="pl-row"><span>عودت وجه به مشتری (${fa(rep.refundsCount)} مورد)</span><b class="is-red">−${fmt(rep.refunds)} ${cur}</b></div>` : ''}
         <div class="pl-row"><span>درآمد نقدی دریافت‌شده (وصولی واقعی)</span><b class="${rep.cashReceived < 0 ? 'is-red' : 'is-green'}">${_plMoney(rep.cashReceived)} ${cur}</b></div>
         <div class="pl-row"><span>فروش ثبت‌شده (فاکتور و پکیج)</span><b>${fmt(rep.bookedSales)} ${cur}</b></div>
+        ${rep.salesTax ? `<div class="pl-row"><span>مالیات بر ارزش افزوده فاکتورها (جدا از فروش)</span><b>${_plMoney(rep.salesTax)} ${cur}</b></div>` : ''}
       </div>
 
       <div class="pl-section">
@@ -2180,6 +3024,7 @@ function printProfitLossReport() {
         <tr><td>عودت وجه به مشتری</td><td>${fa(rep.refundsCount)} مورد</td><td style="text-align:left" class="neg">−${fmt(rep.refunds)} ${cur}</td></tr>` : ''}
         <tr><td>درآمد نقدی دریافت‌شده (وصولی واقعی)</td><td>${rep.refunds > 0 ? 'پس از عودت وجه' : `${fa(rep.receiptsCount)} دریافت`}</td><td style="text-align:left" class="${rep.cashReceived < 0 ? 'neg' : 'pos'}">${_plMoney(rep.cashReceived)} ${cur}</td></tr>
         <tr><td>فروش ثبت‌شده (فاکتور و پکیج)</td><td>${fa(rep.salesCount)} فروش · وصولی ${fa(rep.collectionRate)}٪</td><td style="text-align:left">${fmt(rep.bookedSales)} ${cur}</td></tr>
+        ${rep.salesTax ? `<tr><td>مالیات بر ارزش افزوده فاکتورها</td><td>جدا از فروش</td><td style="text-align:left">${_plMoney(rep.salesTax)} ${cur}</td></tr>` : ''}
         <tr><td>حقوق و دستمزد پرسنل</td><td>${rep.totalExpenses > 0 ? fa(Math.round((rep.payrollExpenses / rep.totalExpenses) * 100)) + '٪' : '—'}</td><td style="text-align:left" class="neg">${fmt(rep.payrollExpenses)} ${cur}</td></tr>
         ${opsRows}
         ${rep.reconcileExpenses > 0 ? `<tr><td>تعدیل مغایرت حساب‌ها</td><td>—</td><td style="text-align:left" class="neg">${fmt(rep.reconcileExpenses)} ${cur}</td></tr>` : ''}
@@ -2200,6 +3045,7 @@ function exportProfitLossCsv() {
       ['درآمد', 'عودت وجه به مشتری', `${rep.refundsCount} مورد`, -rep.refunds]] : []),
     ['درآمد', 'درآمد نقدی دریافت‌شده', rep.refunds > 0 ? 'پس از عودت وجه' : `${rep.receiptsCount} دریافت`, rep.cashReceived],
     ['درآمد', 'فروش ثبت‌شده', `${rep.salesCount} فروش`, rep.bookedSales],
+    ...(rep.salesTax ? [['مالیات', 'مالیات بر ارزش افزوده فاکتورها', 'جدا از فروش', rep.salesTax]] : []),
     ['هزینه', 'حقوق و دستمزد پرسنل', rep.totalExpenses > 0 ? `${Math.round((rep.payrollExpenses / rep.totalExpenses) * 100)}%` : '0%', rep.payrollExpenses],
     ...rep.operatingBreakdown.map(r => ['هزینه عملیاتی', r.category, `${r.share}%`, r.amount]),
     ...(rep.reconcileExpenses > 0 ? [['تعدیل', 'تعدیل مغایرت حساب‌ها', '', rep.reconcileExpenses]] : []),
@@ -2221,7 +3067,7 @@ function exportProfitLossCsv() {
 // مانده مشتری (_studentsForFinance)، موجودی حساب و پیش‌بینی نقدینگی (_cashForecast).
 const RP_PERIODS = [['days30', '۳۰ روز اخیر'], ['this_month', 'این ماه'], ['last_month', 'ماه قبل'], ['quarter', '۳ ماه اخیر'], ['this_year', 'امسال'], ['all', 'همه'], ['custom', 'دلخواه']];
 const RP_PRIOR = 'بدهی قبلی و مانده اول دوره';
-const _rp = { period: 'days30', from: '', to: '', salesBy: 'item', due: false, open: new Set(), all: new Set(), rows: new Set(), models: null };
+const _rp = { period: 'days30', from: '', to: '', salesBy: 'item', due: false, open: new Set(), all: new Set(), rows: new Set(), why: new Set(), models: null };
 
 function _rpDay(date) {
   const clean = _forecastDate(date);
@@ -2317,7 +3163,8 @@ function _rpSalesLines(has) {
   for (const p of _db.packages || []) {
     if (!p || !_rpMain(p)) continue;
     const date = p.start_date || p.date_jalali || '';
-    const gross = Number(p.total_amount || 0) + Number(p.initial_cost || 0);
+    const tax = Number(p.tax_amount || 0);
+    const gross = Number(p.total_amount || 0) + Number(p.initial_cost || 0) - tax; // فروش بدون مالیات بر ارزش افزوده
     if (!(gross > 0 || p.sale_return) || !has(date)) continue;
     const prior = p.opening_balance ? gross : Math.max(0, Number(p.initial_cost || 0));
     const pt = _resolvePackageType(p.type_id);
@@ -2326,8 +3173,8 @@ function _rpSalesLines(has) {
     const inv = p.invoice_id ? invById.get(String(p.invoice_id)) : null;
     const profileId = inv?.profile_id && inv.profile_id !== 'default' ? String(inv.profile_id) : (p.invoice_id ? 'default' : 'single');
     const profileLabel = inv?.profile_label || (p.invoice_id ? 'فاکتور پیش‌فرض' : 'فروش تکی');
-    const base = { date, item, pt, customer, customerId: p.student_id, profileId, profileLabel, ...(p.sale_return ? { back: true } : {}) };
-    if (gross - prior > 0 || p.sale_return) lines.push({ ...base, itemKey: pt ? `t${pt.id}` : `n${item}`, amount: gross - prior, qty: _packageQuantity(p) });
+    const base = { date, item, pt, customer, customerId: p.student_id, profileId, profileLabel, ...(p.sale_return ? { back: true, invoiceId: p.invoice_id } : {}) };
+    if (gross - prior > 0 || p.sale_return) lines.push({ ...base, itemKey: pt ? `t${pt.id}` : `n${item}`, amount: gross - prior, qty: _packageQuantity(p), ...(tax ? { tax } : {}) });
     if (prior > 0) lines.push({ ...base, item: RP_PRIOR, amount: prior, qty: 0, prior: true });
   }
   return lines;
@@ -2339,6 +3186,7 @@ function _rpSales(range) {
   const sum = list => list.reduce((total, l) => total + l.amount, 0);
   const byItem = _rp.salesBy !== 'customer';
   const total = sum(lines), prior = sum(every) - total;
+  const tax = lines.reduce((n, l) => n + (l.tax || 0), 0);
   const groups = _rpGroups(lines.map(l => byItem
     ? { ...l, key: l.itemKey, group: l.item, text: l.back ? `${l.customer} · مرجوعی` : l.customer }
     : { ...l, key: String(l.customerId ?? ''), group: l.customer, studentId: l.customerId, text: l.back ? `${l.item} · مرجوعی` : l.item }))
@@ -2352,7 +3200,8 @@ function _rpSales(range) {
   }
   return { id: 'sales', icon: '🛒', title: 'فروش', scope: range.label, value: total, tone: 'is-accent', sub: lines.length ? `${fa(lines.filter(l => !l.back).length)} فروش` : 'در این بازه فروشی ثبت نشده',
     previous: range.before ? sum(_rpSalesLines(range.before).filter(l => !l.prior)) : null,
-    notes: [prior ? `${RP_PRIOR} (${fmt(prior)}) فروش این دوره نیست و جدا مانده؛ در «سود و زیان» داخل «فروش ثبت‌شده» حساب می‌شود.` : ''],
+    notes: [prior ? `${RP_PRIOR} (${fmt(prior)}) فروش این دوره نیست و جدا مانده؛ در «سود و زیان» داخل «فروش ثبت‌شده» حساب می‌شود.` : '',
+      tax ? `مالیات بر ارزش افزوده فاکتورها (${fmt(tax)}) جدا از فروش است و در این جمع نیست.` : ''],
     switcher: true, sections };
 }
 
@@ -2416,44 +3265,25 @@ function _rpPayables() {
     sections: [{ title: 'باید بپردازیم', groups: group(forecast.outgoing) }, { title: 'چک‌های دریافتی در انتظار وصول', groups: group(forecast.cheques) }] };
 }
 
-// هزینه هر فروش = قیمت خرید همان روز (آخرین خرید تا روز فروش)، نه قیمت امروز؛ وگرنه با گران شدن خرید، سود گذشته عوض می‌شد.
-function _rpCosts() {
-  const byName = new Map((_db.package_types || []).map(row => [_serviceMergeKey(row.label), row]));
-  const history = new Map();
-  for (const row of _sortPurchasesNewestFirst(_db.purchases || [])) {
-    if (row.status === 'cancelled' || !_rpMain(row)) continue;
-    for (const item of row.items || []) {
-      const price = Number(item?.unit_price) || 0;
-      const type = item?.type_id ? _resolvePackageType(item.type_id) : byName.get(_serviceMergeKey(item?.name));
-      if (!type || price <= 0) continue;
-      const key = String(type.id);
-      if (!history.has(key)) history.set(key, []);
-      history.get(key).push({ day: _rpDay(row.date_jalali), price });
-    }
-  }
-  return (pt, date) => {
-    if (!pt) return null;
-    const list = history.get(String(pt.id)) || [];
-    const day = _rpDay(date);
-    const before = day === null ? list[0] : list.find(x => x.day !== null && x.day <= day);
-    if (before) return { price: before.price };
-    if (Number(pt.buy_price) > 0) return { price: Number(pt.buy_price) };
-    return list.length ? { price: list[list.length - 1].price, later: true } : null;
-  };
+// هزینه هر فروش = بهای همان روز (آخرین خرید تا روز فروش، یا میانگین موزون تا آن روز)، نه قیمت امروز؛ وگرنه با گران شدن خرید، سود گذشته عوض می‌شد.
+// مرجوعی فاکتور (invoiceId) با بهای روز خود فروش برمی‌گردد.
+function _rpCosts(book = _costBook(_rpDay)) {
+  return (pt, date, invoiceId = null) => (pt ? book.saleCost({ type_id: pt.id, start_date: date, sale_return: !!invoiceId, invoice_id: invoiceId }) : null);
 }
 
 function _rpProfit(range) {
-  const costOf = _rpCosts();
+  const book = _costBook(_rpDay);
+  const costOf = _rpCosts(book);
   const build = has => {
     const priced = [], unpriced = [];
     let later = 0;
     for (const l of _rpSalesLines(has).filter(x => !x.prior)) {
-      const unit = costOf(l.pt, l.date);
+      const unit = costOf(l.pt, l.date, l.invoiceId);
       const base = { ...l, key: l.itemKey, group: l.item, sale: l.amount };
       if (!unit) { unpriced.push({ ...base, text: l.customer }); continue; }
       if (unit.later) later++;
       const cost = Math.round(unit.price * l.qty);
-      priced.push({ ...base, cost, amount: l.amount - cost, text: `${l.customer} · ${l.back ? 'مرجوعی' : 'فروش'} ${fmt(Math.abs(l.amount))} · خرید ${fmt(Math.abs(cost))}` });
+      priced.push({ ...base, cost, unit, amount: l.amount - cost, text: `${l.customer} · ${l.back ? 'مرجوعی' : 'فروش'} ${fmt(Math.abs(l.amount))} · خرید ${fmt(Math.abs(cost))}` });
     }
     return { priced, unpriced, later };
   };
@@ -2463,7 +3293,8 @@ function _rpProfit(range) {
   const pct = (part, whole) => fa(whole ? Math.round(part / whole * 100) : 0);
   const groups = _rpGroups(now.priced).map(g => { const sold = sum(g.lines, 'sale'); return { ...g, meta: `فروش ${fmt(sold)} · ${g.amount < 0 ? 'ضرر' : 'سود'} ${pct(Math.abs(g.amount), sold)}٪` }; });
   const losing = groups.filter(g => g.amount < 0).length;
-  const sections = [{ title: 'سود هر کالا', groups }];
+  const sections = [{ title: 'سود هر کالا', groups,
+    why: g => _profitWhyHtml(explainProductProfit({ lines: g.lines, book, profit: g.amount }), { unit: _pkgTypeUnitLabel(g.lines[0].pt) || 'عدد' }) }];
   if (now.priced.some(l => l.profileId && l.profileId !== 'default' && l.profileId !== 'single')) {
     const profileGroups = _rpGroups(now.priced.map(l => ({
       ...l, key: l.profileId, group: l.profileLabel, text: `${l.customer} · ${l.item}`,
@@ -2480,7 +3311,7 @@ function _rpProfit(range) {
     sub: now.priced.length ? `${profit < 0 ? 'ضرر، ' : ''}${pct(Math.abs(profit), sale)}٪ از ${fmt(sale)} فروشی که قیمت خرید دارد${losing ? ` · ${fa(losing)} کالا با ضرر` : ''}`
       : missing ? 'برای کالاهای فروخته‌شده قیمت خرید ثبت نشده' : 'در این بازه فروشی ثبت نشده',
     previous: range.before ? sum(build(range.before).priced) : null,
-    notes: ['سود = مبلغ فروش منهای قیمت خرید همان زمان. اجاره، حقوق و هزینه‌های دیگر از آن کم نشده؛ برای سود نهایی «سود و زیان» را ببین.',
+    notes: [`سود = مبلغ فروش منهای ${book.method === 'average' ? 'میانگین موزون خریدها تا' : 'قیمت خرید'} همان زمان. روی عدد سود هر کالا بزن تا ریز محاسبه‌اش را ببینی.`, 'اجاره، حقوق و هزینه‌های دیگر از آن کم نشده؛ برای سود نهایی «سود و زیان» را ببین.',
       now.later ? `${fa(now.later)} فروش پیش از اولین خرید ثبت‌شده بوده و با قیمت همان اولین خرید حساب شده است.` : ''],
     sections };
 }
@@ -2488,8 +3319,7 @@ function _rpProfit(range) {
 function _rpStock() {
   const tracked = (_db.package_types || []).filter(pt => pt && pt.track_stock === true);
   if (!tracked.length) return null;
-  const prices = new Map(_lastPurchasePrices());
-  tracked.forEach(pt => { if (!prices.has(String(pt.id)) && Number(pt.buy_price) > 0) prices.set(String(pt.id), { price: Number(pt.buy_price) }); });
+  const prices = _stockCostPrices(tracked);
   const summary = _stockSummary(tracked, prices);
   const lastSale = new Map();
   for (const p of _db.packages || []) {
@@ -2507,8 +3337,8 @@ function _rpStock() {
     const sold = lastSale.get(id);
     const idle = -(sold ?? firstMove.get(id) ?? 0);
     const unit = pt.unit_label || pt.unit || 'عدد';
-    return { key: id, label: pt.label || 'بدون نام', amount: Math.max(0, qty) * price, qty, idle, lines: [], status: _stockStatus(pt),
-      meta: `موجودی ${fa(qty)} ${unit} · ${price ? `قیمت خرید ${fmt(price)}` : 'قیمت خرید ندارد'}`,
+    return { key: id, label: pt.label || 'بدون نام', amount: Math.round(Math.max(0, qty) * price), qty, idle, lines: [], status: _stockStatus(pt),
+      meta: `موجودی ${fa(qty)} ${unit} · ${price ? `${_costMethod() === 'average' ? 'میانگین خرید' : 'قیمت خرید'} ${fmt(Math.round(price))}` : 'قیمت خرید ندارد'}`,
       idleText: sold === undefined ? `${fa(idle)} روز در انبار، بدون فروش` : `آخرین فروش ${fa(idle)} روز پیش` };
   }).sort((a, b) => b.amount - a.amount);
   const slow = rows.filter(r => r.qty > 0 && r.idle >= 90).map(r => ({ ...r, meta: `${r.idleText} · موجودی ${fa(r.qty)}` }));
@@ -2517,7 +3347,7 @@ function _rpStock() {
   return { id: 'stock', icon: '📦', title: 'ارزش انبار و کالای کم‌فروش', scope: 'تا امروز', value: summary.value, tone: 'is-accent',
     sub: `${fa(summary.tracked)} کالا${summary.low + summary.out ? ` · ${fa(summary.low + summary.out)} رو به اتمام یا ناموجود` : ''}`,
     chips: asleep ? [['خوابیده در کالای کم‌فروش', asleep]] : [], warnChip: 'خوابیده در کالای کم‌فروش',
-    notes: ['ارزش با آخرین قیمت خرید حساب می‌شود، مثل صفحه انبار.', summary.priced < summary.tracked ? `${fa(summary.tracked - summary.priced)} کالا قیمت خرید ندارد و در ارزش انبار نیامده.` : ''],
+    notes: [`ارزش با ${_costMethodLabel()} حساب می‌شود، مثل صفحه انبار.`, summary.priced < summary.tracked ? `${fa(summary.tracked - summary.priced)} کالا قیمت خرید ندارد و در ارزش انبار نیامده.` : ''],
     sections: [{ title: 'کم‌فروش: ۹۰ روز یا بیشتر بدون فروش', groups: slow, flat: true }, { title: 'رو به اتمام و ناموجود', groups: short, flat: true }, { title: 'ارزش هر کالا', groups: rows, flat: true }] };
 }
 
@@ -2603,9 +3433,11 @@ function _rpSectionHtml(report, section, index) {
     ${rows.length ? rows.map((g, i) => {
       const key = `${id}-${section.due ? Number(g.studentId) : i}`;
       const open = _rp.rows.has(key);
-      const head = `<span class="sup-cat-mini-text"><b>${escapeHtml(g.label)}</b>${g.meta ? `<small>${escapeHtml(g.meta)}</small>` : ''}${g.follow ? `<small class="${g.follow.late ? 'rp-down' : ''}">${escapeHtml(g.follow.text)}</small>` : ''}</span><span class="sup-cat-mini-price${g.amount < 0 ? ' rp-down' : ''}">${g.display || _rpMoney(g.amount)}</span>`;
+      const head = `<span class="sup-cat-mini-text"><b>${escapeHtml(g.label)}</b>${g.meta ? `<small>${escapeHtml(g.meta)}</small>` : ''}${g.follow ? `<small class="${g.follow.late ? 'rp-down' : ''}">${escapeHtml(g.follow.text)}</small>` : ''}</span>${section.why ? '' : `<span class="sup-cat-mini-price${g.amount < 0 ? ' rp-down' : ''}">${g.display || _rpMoney(g.amount)}</span>`}`;
       if (section.flat) return `<div class="sup-mini-row"><div class="sup-cat-toggle rp-flat">${head}</div></div>`;
-      return `<div class="sup-mini-row"><button type="button" class="sup-cat-toggle" aria-expanded="${open}" onclick="_rpToggle('rows','${key}')">${head}<span class="sup-cat-mini-arrow" aria-hidden="true">▾</span></button>
+      const why = !!section.why && _rp.why.has(key);
+      return `<div class="sup-mini-row${section.why ? ' rp-profit' : ''}"><button type="button" class="sup-cat-toggle" aria-expanded="${open}" onclick="_rpToggle('rows','${key}')">${head}<span class="sup-cat-mini-arrow" aria-hidden="true">▾</span></button>
+        ${section.why ? _profitNumHtml(_rpMoney(g.amount), { open: why, bad: g.amount < 0, action: `_rpToggle('why','${key}')` }) : ''}${why ? section.why(g) : ''}
         ${open ? `<div class="sup-mini-body">${g.lines.slice(0, 30).map(l => `<div class="rp-line"><span>${escapeHtml([l.date ? fa(DateService.disp(l.date)) : 'بدون تاریخ', l.text, l.days > 0 ? `${fa(l.days)} روز گذشته` : ''].filter(Boolean).join(' · '))}</span><b>${_rpMoney(l.amount)}</b></div>`).join('')}
           ${g.lines.length > 30 ? `<small>و ${fa(g.lines.length - 30)} مورد دیگر؛ همه در فایل اکسل هست.</small>` : ''}
           ${g.follow?.last ? `<small>آخرین ارتباط: ${escapeHtml(g.follow.last)}</small>` : ''}
@@ -2645,7 +3477,7 @@ function _paintReports() {
     <h3 class="rp-group">وضعیت امروز</h3>${cards(built.today)}
     <div class="rp-exports">${built.range ? '<button type="button" class="btn btn-primary btn-sm" onclick="exportAccountantPackage()">📦 بسته اکسل حسابدار</button>' : ''}
       <button type="button" class="btn btn-ghost btn-sm" onclick="exportReport()">⬇ همه گزارش‌ها در یک اکسل</button></div>
-    <p class="staff-guide-hint">بسته حسابدار ریز فروش، دریافت، هزینه، خرید، چک و مانده‌ها را برای بازه انتخابی دارد.</p></div>`);
+    <p class="staff-guide-hint">بسته حسابدار ریز فروش (با تخفیف و مالیات)، دریافت، هزینه، خرید، چک و مانده‌ها را برای بازه انتخابی دارد و پایین برگه‌های اصلی جمع کل می‌آید.</p></div>`);
   if (_rp.period === 'custom') initDatePickers();
 }
 
@@ -2780,6 +3612,7 @@ function _rpToggle(kind, key) {
 function setReportPeriod(period) {
   _rp.period = period;
   _rp.rows.clear();
+  _rp.why.clear();
   _rp.models = _rpBuild();
   _paintReports();
 }
@@ -2814,51 +3647,101 @@ async function exportReport(id) {
     return [[names[report.id], summary], ...(lines.length > 1 ? [[`${names[report.id]} - ریز`, lines]] : [])];
   }), `گزارش-${id ? names[id].replace(/\s/g, '-') : 'مالی'}.xlsx`);
 }
+// شماره پیگیری یا ارجاع بانکی: خانه خودش، چک، یا «پیگیری: …» که فرم دریافت و رسیدخوان در یادداشت می‌نویسند.
+function _rpTracking(row) {
+  const text = [row.note, row.description, row.title, row.method, row.payment_method].filter(Boolean).join(' · ');
+  const found = row.tracking || row.cheque?.tracking || (text.match(/پیگیری:\s*([^·\n)]+)/) || text.match(/پیگیری\s+([0-9۰-۹٠-٩]{4,})(?![0-9۰-۹٠-٩/])/) || [])[1];
+  return _fpNormalizeDigits(found);
+}
+// یک برگه با ردیف «جمع کل» برای هر ارز. ردیف خالی پیش از جمع می‌ماند تا فیلتر و واردکردن فایل، جمع را یک سند حساب نکند.
+function _rpSheet(title, columns, rows) {
+  const sums = new Map();
+  const at = columns.findIndex(([name]) => name === 'ارز');
+  for (const row of rows) {
+    const key = row[at];
+    if (!sums.has(key)) sums.set(key, { count: 0, cells: columns.map(() => 0) });
+    const entry = sums.get(key);
+    entry.count++;
+    columns.forEach(([, sum], i) => { if (sum) entry.cells[i] += Number(row[i]) || 0; });
+  }
+  const totals = [...sums].map(([currency, { count, cells }]) => columns.map(([, sum], i) =>
+    i === 0 ? 'جمع کل' : i === 1 ? `${count} ردیف` : i === at ? currency : sum ? Math.round(cells[i] * 1000) / 1000 : ''));
+  return [title, [columns.map(([name]) => name), ...rows, ...(totals.length ? [[], ...totals] : [])]];
+}
 // ریز داده برای حسابدار، با همه ارزها و ستون ارز جدا. جمع‌های برگه «خلاصه» فقط ارز اصلی است.
 function _rpAccountantSheets({ range, list }) {
   const main = _mainCurrency();
-  const people = new Map((_db.students || []).map(s => [String(s.id), _rpName(s)]));
+  const students = new Map((_db.students || []).map(s => [String(s.id), s]));
   const accounts = new Map((_db.financial_accounts || []).map(a => [String(a.id), a.name || 'حساب']));
-  const who = id => people.get(String(id ?? '')) || '';
+  const invoices = new Map((_db.invoices || []).map(inv => [String(inv.id), inv]));
+  const who = id => _rpName(students.get(String(id ?? '')));
+  // کدِ زمان صدور روی خود فاکتور هست؛ وگرنه پرونده طرف حساب.
+  const ids = (id, invoice) => { const own = customerTaxIds(students.get(String(id ?? '')));
+    return [invoice?.customer_national_id || own.national_id, invoice?.customer_economic_code || own.economic_code]; };
   const account = id => accounts.get(String(id ?? '')) || '';
-  const date = value => (value ? DateService.disp(value) : '');
+  const date = value => (value ? _fpNormalizeDigits(DateService.disp(value)) : ''); // رقم لاتین، تا نرم‌افزار حسابداری تاریخ را بخواند
   const inRange = (rows, field) => (rows || []).filter(r => r && range.has(field(r) || '')).sort((a, b) => _jalaliKey(field(a)) - _jalaliKey(field(b)));
   const saleDate = p => p.start_date || p.date_jalali, paidDate = p => p.date_jalali || p.date, day = r => r.date_jalali;
   const chequeText = c => (c ? CHEQUE_STATUS[Number(c.status) || 0] || '' : '');
   const sales = inRange(_db.packages, saleDate).filter(p => p.sale_return || Number(p.total_amount || 0) + Number(p.initial_cost || 0) > 0);
   const purchases = inRange(_db.purchases, day).filter(p => p.status !== 'cancelled');
-  const cheques = [...(_db.payments || []).filter(p => p?.cheque).map(p => ['دریافتی', who(p.student_id), p]),
-    ...(_db.expenses || []).filter(e => e?.cheque).map(e => ['پرداختی', who(e.supplier_id), e])]
-    .filter(([, , r]) => Number(r.cheque.status) === 0 || range.has(r.cheque.due || '') || range.has(paidDate(r) || ''));
+  const cheques = [...(_db.payments || []).filter(p => p?.cheque).map(p => ['دریافتی', 'RCPT-', p.student_id, p]),
+    ...(_db.expenses || []).filter(e => e?.cheque).map(e => ['پرداختی', 'EXP-', e.supplier_id, e])]
+    .filter(([, , , r]) => Number(r.cheque.status) === 0 || range.has(r.cheque.due || '') || range.has(paidDate(r) || ''));
   const report = id => list.find(r => r.id === id);
   const cash = _rpCashLines(range.has), total = rows => rows.reduce((n, r) => n + Number(r.amount || 0), 0);
   const refunds = cash.outside.filter(l => l.refund), spent = cash.outside.filter(l => !l.refund);
-  const prior = _rpSalesLines(range.has).filter(l => l.prior);
+  const saleLines = _rpSalesLines(range.has), prior = saleLines.filter(l => l.prior);
+  const tax = saleLines.reduce((n, l) => n + (l.tax || 0), 0);
+  // خالص = فروش پس از همه تخفیف‌ها و بدون مالیات. تخفیف فقط روی فاکتور ثبت می‌شود و از قلم همان فاکتور خوانده می‌شود.
+  const saleRow = p => {
+    const invoice = invoices.get(String(p.invoice_id ?? ''));
+    const line = p.sale_return ? null : invoice?.lines?.[(invoice.package_ids || []).findIndex(id => String(id) === String(p.id))];
+    const amount = Number(p.total_amount || 0), vat = Number(p.tax_amount || 0);
+    const net = p.opening_balance ? 0 : amount - vat;
+    const discount = line ? Number(line.discount || 0) + Number(line.invoice_discount || 0) : 0;
+    return [`SALE-${p.id}`, date(saleDate(p)), p.invoice_number ?? '', who(p.student_id), ...ids(p.student_id, invoice),
+      p.opening_balance ? RP_PRIOR : p.sale_return ? p.type_label : _resolvePackageType(p.type_id)?.label || p.type_label || '', _packageQuantity(p),
+      net + discount, discount, net, p.opening_balance ? 0 : vat, p.opening_balance ? 0 : amount,
+      Number(p.initial_cost || 0) + (p.opening_balance ? amount : 0), p.currency || main, date(p.payment_due_date)];
+  };
+  const PARTY_IDS = [['کد ملی / شناسه ملی'], ['کد اقتصادی']];
+  const chequeRows = kind => cheques.filter(([name]) => name === kind).map(([, prefix, party, r]) => [prefix + r.id, kind, who(party), ...ids(party),
+    Number(r.cheque.amount ?? r.amount ?? 0), r.currency || main, r.cheque.sayad_id || '', date(r.cheque.due), chequeText(r.cheque)]);
+  const chequeColumns = [['شناسه سند'], ['نوع'], ['طرف حساب'], ...PARTY_IDS, ['مبلغ', 1], ['ارز'], ['شناسه صیادی'], ['سررسید'], ['وضعیت']];
+  // جمع چک دریافتی و پرداختی با هم معنی ندارد؛ هر کدام جمع خودش را دارد.
+  const [incoming, outgoing] = ['دریافتی', 'پرداختی'].map(kind => _rpSheet(kind, chequeColumns, chequeRows(kind))[1].slice(1));
+  const chequeTotals = (rows, kind) => rows.filter(row => row[0] === 'جمع کل').map(row => [`جمع کل ${kind}`, ...row.slice(1)]);
+  const chequeLines = rows => rows.filter(row => row.length && row[0] !== 'جمع کل');
+  const chequeSums = [...chequeTotals(incoming, 'دریافتی'), ...chequeTotals(outgoing, 'پرداختی')];
   return [
     ['خلاصه', [['بازه', range.label], ['تاریخ تهیه', DateService.disp(_formatJalali(..._todayJalali()))], ['ارز جمع‌ها', main], [],
-      ['شرح', 'مبلغ'], ['فروش', report('sales').value], [RP_PRIOR, total(prior)], ['دریافت‌شده (بدون چک وصول‌نشده)', total(cash.inside)], ...(refunds.length ? [['عودت وجه به مشتری', total(refunds)]] : []), ['هزینه و پرداخت', total(spent)],
+      ['شرح', 'مبلغ'], ['فروش', report('sales').value], ...(tax ? [['مالیات بر ارزش افزوده فروش', tax], ['فروش با مالیات', report('sales').value + tax]] : []),
+      [RP_PRIOR, total(prior)], ['دریافت‌شده (بدون چک وصول‌نشده)', total(cash.inside)], ...(refunds.length ? [['عودت وجه به مشتری', total(refunds)]] : []), ['هزینه و پرداخت', total(spent)],
       ..._rpGroups(spent).map(g => [`— ${g.label}`, g.amount]), ['خالص دریافت و پرداخت', report('cash').value],
       ['بدهی مشتری‌ها تا امروز', report('aging').value], ['بدهی ما به تأمین‌کنندگان تا امروز', _suppliersForFinance({ includeArchived: true }).reduce((n, s) => n + Math.max(0, s.balance), 0)],
-      [], ['این فایل ریز ثبت‌های تیم‌پالس است و جای دفتر رسمی یا اظهارنامه را نمی‌گیرد.']]],
-    ['فروش', [['تاریخ', 'شماره فاکتور', 'مشتری', 'کالا یا خدمت', 'تعداد', 'مبلغ فروش', 'بدهی قبلی', 'ارز', 'سررسید'],
-      ...sales.map(p => { const opening = Number(p.initial_cost || 0) + (p.opening_balance ? Number(p.total_amount || 0) : 0);
-        return [date(saleDate(p)), p.invoice_number ?? '', who(p.student_id), p.opening_balance ? RP_PRIOR : p.sale_return ? p.type_label : _resolvePackageType(p.type_id)?.label || p.type_label || '', _packageQuantity(p), p.opening_balance ? 0 : Number(p.total_amount || 0), opening, p.currency || main, date(p.payment_due_date)]; })]],
-    ['دریافت', [['تاریخ', 'مشتری', 'مبلغ', 'ارز', 'روش', 'حساب', 'وضعیت چک', 'یادداشت'],
-      ...inRange(_db.payments, paidDate).map(p => [date(paidDate(p)), who(p.student_id), Number(p.amount || 0), p.currency || main, p.method || p.payment_method || '', account(p.account_id), chequeText(p.cheque), p.note || ''])]],
-    ['هزینه و پرداخت', [['تاریخ', 'دسته', 'شرح', 'طرف حساب', 'مبلغ', 'ارز', 'روش', 'حساب', 'وضعیت چک'],
-      ...inRange(_db.expenses, day).map(e => [date(day(e)), e.category || 'سایر', e.title || e.description || e.note || '', who(e.supplier_id), Number(e.amount || 0), e.currency || main, e.payment_method || '', account(e.account_id), chequeText(e.cheque)])]],
-    ['خرید', [['تاریخ', 'تأمین‌کننده', 'کالا', 'تعداد', 'واحد', 'قیمت واحد', 'مبلغ', 'ارز', 'سررسید'],
-      ...purchases.flatMap(p => { const items = (p.items || []).filter(i => Number(i?.qty) * Number(i?.unit_price) > 0);
-        const row = (name, qty, unit, price, amount) => [date(day(p)), who(p.supplier_id), name, qty, unit, price, amount, p.currency || main, date(p.due_date_jalali || p.due_date)];
-        return items.length ? items.map(i => row(i.name || '', Number(i.qty), i.unit || '', Number(i.unit_price), Number(i.qty) * Number(i.unit_price)))
-          : [row(p.opening_balance ? 'مانده اول دوره' : p.title || p.note || 'خرید', '', '', '', _supplierPurchaseTotal(p))]; })]],
-    ['چک‌ها', [['نوع', 'طرف حساب', 'مبلغ', 'ارز', 'سررسید', 'وضعیت'],
-      ...cheques.map(([kind, name, r]) => [kind, name, Number(r.cheque.amount ?? r.amount ?? 0), r.currency || main, date(r.cheque.due), chequeText(r.cheque)])]],
+      [], ['کنترل: جمع «مبلغ خالص» در برگه فروش = «فروش» همین برگه. جمع برگه دریافت = دریافت‌شده منهای عودت وجه.'],
+      ['شناسه سند در هر بار خروجی همان است؛ اگر سندی را قبلاً ثبت کرده‌اید، از روی آن تکراری را پیدا کنید.'],
+      ['این فایل ریز ثبت‌های تیم‌پالس است و جای دفتر رسمی یا اظهارنامه را نمی‌گیرد.']]],
+    _rpSheet('فروش', [['شناسه سند'], ['تاریخ'], ['شماره فاکتور'], ['مشتری'], ...PARTY_IDS, ['کالا یا خدمت'], ['تعداد'], ['مبلغ پیش از تخفیف', 1], ['تخفیف', 1],
+      ['مبلغ خالص', 1], ['مالیات بر ارزش افزوده', 1], ['جمع کل با مالیات', 1], ['بدهی قبلی', 1], ['ارز'], ['سررسید']], sales.map(saleRow)),
+    _rpSheet('دریافت', [['شناسه سند'], ['تاریخ'], ['مشتری'], ...PARTY_IDS, ['مبلغ', 1], ['ارز'], ['روش'], ['حساب'], ['شماره پیگیری'], ['وضعیت چک'], ['یادداشت']],
+      inRange(_db.payments, paidDate).map(p => [`RCPT-${p.id}`, date(paidDate(p)), who(p.student_id), ...ids(p.student_id), Number(p.amount || 0), p.currency || main,
+        p.method || p.payment_method || '', account(p.account_id), _rpTracking(p), chequeText(p.cheque), p.note || ''])),
+    _rpSheet('هزینه و پرداخت', [['شناسه سند'], ['تاریخ'], ['دسته'], ['شرح'], ['طرف حساب'], ...PARTY_IDS, ['مبلغ', 1], ['ارز'], ['روش'], ['حساب'], ['شماره پیگیری'], ['وضعیت چک']],
+      inRange(_db.expenses, day).map(e => [`EXP-${e.id}`, date(day(e)), e.category || 'سایر', e.title || e.description || e.note || '', who(e.supplier_id), ...ids(e.supplier_id),
+        Number(e.amount || 0), e.currency || main, e.payment_method || '', account(e.account_id), _rpTracking(e), chequeText(e.cheque)])),
+    _rpSheet('خرید', [['شناسه سند'], ['تاریخ'], ['تأمین‌کننده'], ...PARTY_IDS, ['شماره فاکتور فروشنده'], ['کالا'], ['تعداد'], ['واحد'], ['قیمت واحد'], ['مبلغ', 1], ['ارز'], ['سررسید']],
+      purchases.flatMap(p => { const items = (p.items || []).filter(i => Number(i?.qty) * Number(i?.unit_price) > 0);
+        const row = (n, name, qty, unit, price, amount) => [`BUY-${p.id}${n ? `-${n}` : ''}`, date(day(p)), who(p.supplier_id), ...ids(p.supplier_id), p.invoice_no || '', name, qty, unit, price, amount, p.currency || main, date(p.due_date_jalali || p.due_date)];
+        return items.length ? items.map((i, n) => row(n + 1, i.name || '', Number(i.qty), i.unit || '', Number(i.unit_price), Number(i.qty) * Number(i.unit_price)))
+          : [row(0, p.opening_balance ? 'مانده اول دوره' : p.title || p.note || 'خرید', '', '', '', _supplierPurchaseTotal(p))]; })),
+    ['چک‌ها', [chequeColumns.map(([name]) => name), ...chequeLines(incoming), ...chequeLines(outgoing), ...(chequeSums.length ? [[], ...chequeSums] : [])]],
     ['مانده مشتری‌ها', [['مشتری', 'تلفن', 'مانده تا امروز (منفی = بستانکار)', 'ارز'],
       ..._studentsForFinance().flatMap(s => [...(s.balance ? [[_rpName(s), s.phone || '', s.balance, main]] : []), ...(s.fxBooks || []).filter(b => Number(b.balance)).map(b => [_rpName(s), s.phone || '', Number(b.balance), b.currency || ''])])]],
     ['مانده تأمین‌کنندگان', [['تأمین‌کننده', 'مانده تا امروز (مثبت = بدهی ما)', 'ارز'], ..._suppliersForFinance({ includeArchived: true }).filter(s => s.balance).map(s => [_rpName(s), s.balance, main])]],
     ['حساب‌ها', [['حساب', 'مانده امروز', 'ارز'], ...(_db.financial_accounts || []).map(a => [a.name || 'حساب', _financialAccountBalance(a), a.currency || main])]],
-    ['انتقال بین حساب‌ها', [['تاریخ', 'از', 'به', 'مبلغ', 'شرح'], ...inRange(_db.account_transfers, day).map(t => [date(day(t)), account(t.from_account_id), account(t.to_account_id), Number(t.amount || 0), t.note || ''])]],
+    ['انتقال بین حساب‌ها', [['شناسه سند', 'تاریخ', 'از', 'به', 'مبلغ', 'شرح'], ...inRange(_db.account_transfers, day).map(t => [`TRF-${t.id}`, date(day(t)), account(t.from_account_id), account(t.to_account_id), Number(t.amount || 0), t.note || ''])]],
   ];
 }
 async function _rpWriteBook(sheets, name) {
@@ -2867,7 +3750,8 @@ async function _rpWriteBook(sheets, name) {
     const book = X.utils.book_new();
     for (const [title, rows] of sheets) {
       const sheet = X.utils.aoa_to_sheet(rows);
-      sheet['!cols'] = [{ wch: 24 }, { wch: 26 }, { wch: 22 }, { wch: 28 }, { wch: 18 }, { wch: 18 }, { wch: 18 }, { wch: 16 }, { wch: 16 }];
+      const widths = [24, 26, 22, 28, 18, 18, 18, 16, 16];
+      sheet['!cols'] = Array.from({ length: Math.max(widths.length, ...rows.map(row => row.length)) }, (_, i) => ({ wch: widths[i] || 20 }));
       X.utils.book_append_sheet(book, sheet, title);
     }
     book.Workbook = { Views: [{ RTL: true }] };
@@ -2876,6 +3760,11 @@ async function _rpWriteBook(sheets, name) {
 }
 async function exportAccountantPackage() {
   if (!_rp.models?.range) return;
+  // تخفیف و کد خریدار از خود فاکتور می‌آید؛ تا همه فاکتورها نرسیده، فایل ناقص ساخته نمی‌شود.
+  if ((_db.packages || []).some(p => p?.invoice_id)) {
+    try { await _ensureCompleteBusinessParts(['invoices']); } catch (e) {}
+    if (_sbUser && !_businessPartCompleteAndFresh('invoices')) { showToast('همه فاکتورها هنوز نرسیده است. اینترنت را بررسی کن و دوباره بزن.', 'error'); return; }
+  }
   await _rpWriteBook(_rpAccountantSheets(_rp.models), `بسته-حسابدار-${_rp.models.range.label.replace(/[\s/]+/g, '-')}.xlsx`);
 }
 function printReport(id) {
@@ -2976,6 +3865,7 @@ function _expenseFormHtml(expense={}, isNew=false) {
     <div class="form-group"><label class="form-label">دسته‌بندی *</label><select class="form-select" id="expense-category">${EXPENSE_CATEGORIES.map(c=>`<option ${expense.category===c?'selected':''}>${c}</option>`).join('')}</select></div>
     <div class="form-group"><label class="form-label">روش پرداخت</label><select class="form-select" id="expense-method">${EXPENSE_PAYMENT_METHODS.map(m=>`<option ${expense.payment_method===m?'selected':''}>${m}</option>`).join('')}</select></div>
     <div class="form-group"><label class="form-label">پرداخت از حساب</label><select class="form-select" id="expense-account">${financialAccountOptionsHtml(defaultAccountId)}</select></div>
+    <div class="form-group"><label class="form-label" for="expense-tracking">شماره پیگیری / ارجاع (اختیاری)</label><input class="form-input" id="expense-tracking" maxlength="40" inputmode="numeric" autocomplete="off" placeholder="از رسید بانک یا کارت‌خوان" value="${escapeHtml(expense.tracking||'')}"></div>
     <div class="form-group full" style="border:1px solid var(--border2);border-radius:12px;padding:12px;background:var(--bg3)"><label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;cursor:pointer"><input type="checkbox" id="expense-recurring" ${Number(expense.repeat_months||0)>0?'checked':''} onchange="toggleExpenseRepeatOptions()"> 🔁 هزینه تکرارشونده است</label><div id="expense-repeat-options" style="display:${Number(expense.repeat_months||0)>0?'grid':'none'};grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:12px"><div><label class="form-label">تکرار</label><select class="form-select" id="expense-repeat-months"><option value="1" ${Number(expense.repeat_months||0)===1?'selected':''}>هر ماه</option><option value="2" ${Number(expense.repeat_months||0)===2?'selected':''}>هر ۲ ماه</option><option value="3" ${Number(expense.repeat_months||0)===3?'selected':''}>هر ۳ ماه</option><option value="6" ${Number(expense.repeat_months||0)===6?'selected':''}>هر ۶ ماه</option><option value="12" ${Number(expense.repeat_months||0)===12?'selected':''}>سالانه</option></select></div><div><label class="form-label">یادآوری پیش از سررسید</label><select class="form-select" id="expense-reminder-days"><option value="0" ${Number(expense.reminder_days||3)===0?'selected':''}>همان روز</option><option value="1" ${Number(expense.reminder_days||3)===1?'selected':''}>۱ روز قبل</option><option value="3" ${Number(expense.reminder_days||3)===3?'selected':''}>۳ روز قبل</option><option value="7" ${Number(expense.reminder_days||3)===7?'selected':''}>۷ روز قبل</option></select></div><div class="tp-desc" style="grid-column:1/-1;font-size:11px;color:var(--text3)">برای نوبت بعدی هزینه، در بخش پیگیری‌های مالی یادآوری دریافت می‌کنید.</div></div></div>
     <div class="form-group full"><label class="form-label">شرح</label><textarea class="form-textarea" id="expense-description" rows="3" placeholder="این هزینه بابت چه چیزی بوده است؟">${escapeHtml(expense.description||'')}</textarea></div>
     <div class="form-group full"><label class="form-label">تصویر رسید (اختیاری)</label><button type="button" class="btn btn-ghost" onclick="addExpenseReceipt()">📎 افزودن رسید</button><div id="expense-receipts">${renderAttachmentsGrid(window._pendingExpenseReceipts, `(fid)=>removePendingExpenseReceipt(fid)`)}</div></div>
@@ -3065,6 +3955,9 @@ function saveExpense() {
   const date=(document.getElementById('expense-date')?.value||'').trim();
   if(!_jalaliKey(date)){showToast('تاریخ هزینه معتبر نیست','error');return;}
   const id=window._editingExpenseId;
+  const expenseBefore=id==null?null:(_db.expenses||[]).find(e=>String(e.id)===String(id));
+  // فرم ویرایش مبلغ و حساب را هم می‌فرستد؛ باز کردن و ذخیره کردن سند دوره قفل هم ویرایش است.
+  if(window._financeLockStopsAny?.([['expenses',expenseBefore||null,null],['expenses',null,{date_jalali:date}]].filter(([,before,after])=>before||after)))return;
   const repeatMonths=document.getElementById('expense-recurring')?.checked?Number(document.getElementById('expense-repeat-months')?.value||1):0;
   const reminderDays=repeatMonths?Number(document.getElementById('expense-reminder-days')?.value||0):0;
   const baseCategory=document.getElementById('expense-category')?.value||'سایر';
@@ -3103,6 +3996,8 @@ function saveExpense() {
   const expense=id==null?{id:_nextId('expenses'),created_at:new Date().toISOString()}:(_db.expenses||[]).find(e=>String(e.id)===String(id));
   if(!expense){showToast('هزینه پیدا نشد','error');return;}
   Object.assign(expense,{amount,date_jalali:date,category:document.getElementById('expense-category')?.value||'سایر',payment_method:document.getElementById('expense-method')?.value||'سایر',account_id:document.getElementById('expense-account')?.value||null,description:(document.getElementById('expense-description')?.value||'').trim(),repeat_months:repeatMonths,reminder_days:reminderDays,receipts:_cloneData(window._pendingExpenseReceipts||[]),updated_at:new Date().toISOString()});
+  const tracking=(document.getElementById('expense-tracking')?.value||'').replace(/\s+/g,' ').trim();
+  if(tracking||expense.tracking)expense.tracking=tracking;
   if(id==null)_db.expenses.push(expense);
   if(typeof _enqueueDurableBusinessDelta==='function')_enqueueDurableBusinessDelta('expenses',expense,'upsert');
   _db.expense_reminders=_db.expense_reminders||[];
@@ -3125,6 +4020,7 @@ async function deleteExpense(id) {
   const expense=(_db.expenses||[]).find(e=>String(e.id)===String(id));
   if(expense?.source==='staff_payment'){showToast('این هزینه از پرداخت حقوق ساخته شده؛ آن را از حساب پرسنل اصلاح کنید','error');return;}
   if(!expense)return;
+  if(window._financeLockStops?.('expenses',expense,null))return;
   // No confirm: undoable for a few seconds. Receipt files are deleted only
   // when the undo window ends, so «بازگردانی» brings them back too.
   const receiptIds=(expense.receipts||[]).map(a=>a.id);
@@ -3208,7 +4104,7 @@ function _expenseFilteredRows(filter = _expensesFilters()) {
       }
     }
     if (q) {
-      const hay = [e.category, e.description, e.payment_method, staffName, accountName, e.date_jalali].filter(Boolean).join(' ');
+      const hay = [e.category, e.description, e.payment_method, e.tracking, staffName, accountName, e.date_jalali].filter(Boolean).join(' ');
       const norm = typeof _tpSearchNormalize === 'function' ? _tpSearchNormalize(hay) : hay.toLowerCase();
       if (!norm.includes(q)) return false;
     }
@@ -3447,6 +4343,7 @@ function saveLoanPayment(id, number) {
     date_jalali: date, amount, account_id: account, method: 'برداشت بانکی', note: loanValue('note'),
     created_at: new Date().toISOString() });
   if (!updated) return showToast('این قسط قبلاً ثبت شده است','error');
+  if (window._financeLockStops?.('loans', loan, updated)) return;
   storeLoan(updated);
 }
 
@@ -3463,6 +4360,7 @@ function loanHistory(id) {
 
 async function deleteLoan(id) {
   const loan = loanById(id);
+  if (window._financeLockStops?.('loans', loan, null)) return;
   if (!loan || !await tpConfirm('وام و همه پرداخت‌هایش حذف شوند؟ موجودی حساب‌ها هم تغییر می‌کند.')) return;
   return _tpUndoableDelete({ label:'وام حذف شد', collections:['loans'], refresh:renderLoans, run() {
     _recordDeletedItems('loans',id);
@@ -3554,7 +4452,7 @@ async function _renderSupplierDebtsTab() {
   updateTopbarActions('');
   const actions = _expensesPageActionsHtml(
     canPay ? ['+ پرداخت به تأمین‌کننده', '_openSupplierPaymentFromFinance(null, false)'] : null,
-    [['🏭 تأمین و خدمات', '_openSuppliersPageFromFinance()']],
+    [['📦 کالا و خدمات', '_openSuppliersPageFromFinance()']],
   );
 
   const allSuppliers = typeof _suppliersForFinance === 'function' ? _suppliersForFinance({ includeArchived: true }) : [];
@@ -16044,6 +16942,14 @@ async function openFinanceImportModal(tab = 'expenses', fromWizard = false) {
           status('ردیف تکراری تازه پیدا شد. انتخاب‌ها را دوباره بررسی کنید.');
           return;
         }
+      }
+      // ردیف دوره قفل را سرور نمی‌پذیرد؛ پیش از ثبت گفته می‌شود تا نیمی از فایل ثبت نشده نماند.
+      const lockedRows = window._financeLockDate?.() ? ['payments', 'expenses', 'packages', 'purchases']
+        .flatMap(key => (key === 'packages' ? (records.openings || []).map(op => ({ start_date: op.date_jalali || op.date })) : records[key] || [])
+          .filter(row => financeEditLocked(key, null, row, financeDateKey(_financeLockDate())))) : [];
+      if (lockedRows.length) {
+        status(`${fa(lockedRows.length)} ردیف انتخاب‌شده در دوره مالی قفل‌شده (تا ${_financeLockDay()}) است. تیکشان را بردارید یا اول قفل را باز کنید.`);
+        return;
       }
       const batchId = crypto.randomUUID();
       window._avoidFullDocumentSync = true;

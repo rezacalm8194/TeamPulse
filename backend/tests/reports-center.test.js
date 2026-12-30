@@ -28,7 +28,7 @@ function load(db) {
       monthRange: ym => [1, 30].map(d => `${ym.y}/${String(ym.m).padStart(2, '0')}/${String(d).padStart(2, '0')}`),
     },
   };
-  Object.assign(sb, { studentIsoJalali: s => s, META: {}, currentPage: 'reports', _serviceMergeKey: s => String(s || '').trim(), _moneyCurrency: c => c || 'تومان', _canViewFinanceMargin: () => true, _teamCan: () => true, CHEQUE_STATUS: ['در انتظار', 'وصول', 'برگشتی'], _staffReminderSettlement: r => ({ remaining: r.left || 0 }) });
+  Object.assign(sb, { studentIsoJalali: s => s, META: {}, currentPage: 'reports', _serviceMergeKey: s => String(s || '').trim(), _moneyCurrency: c => c || 'تومان', _canViewFinanceMargin: () => true, _jalaliDayNum: s => { const n = day(s); return Number.isNaN(n) ? null : n; }, _financePolicy: () => sb._db.meta?.finance_policy, _pkgTypeUnitLabel: () => 'عدد', _tpPartLoaded: () => true, _teamCan: () => true, CHEQUE_STATUS: ['در انتظار', 'وصول', 'برگشتی'], _staffReminderSettlement: r => ({ remaining: r.left || 0 }) });
   sb.DateService.monthLabel = ym => `${ym.y}/${ym.m}`;
   sb.DateService.monthNames = () => Array.from({ length: 12 }, (_, i) => `ماه ${i + 1}`);
   sb._rowsForStudent = (key, id) => sb._db[key].filter(r => String(r.student_id) === String(id));
@@ -38,7 +38,7 @@ function load(db) {
     return { ...s, wallet: s.wallet || 0, balance: due - paid - (s.wallet || 0) };
   });
   vm.createContext(sb);
-  vm.runInContext(['_sortPurchasesNewestFirst', '_supplierPurchaseTotal', '_lastPurchasePrices', '_stockQty', '_stockStatus', '_stockSummary', '_packagePaymentDueDate', '_packageDefersUntilDue', '_packageChargeDate', '_isPackageChargeable', '_saleBalances'].map(n => fn(app, n)).join('\n')
+  vm.runInContext(['_sortPurchasesNewestFirst', '_supplierPurchaseTotal', '_lastPurchasePrices', '_costMethod', '_costMethodLabel', '_costBook', '_averageCostBook', '_stockCostPrices', '_profitNumHtml', '_profitWhyHtml', '_stockQty', '_stockStatus', '_stockSummary', '_packagePaymentDueDate', '_packageDefersUntilDue', '_packageChargeDate', '_isPackageChargeable', '_saleBalances'].map(n => fn(app, n)).join('\n')
     + read('app-allocations.js') + ['_plInPeriod', '_plPeriodLabel', '_computeProfitLossReport', '_expensePrevMonth'].map(n => fn(extra, n)).join('\n').replace(/^/, "\nconst PL_PERIOD_OPTIONS = [];\n") + block, sb);
   sb.get = code => vm.runInContext(code, sb);
   return sb;
@@ -221,13 +221,15 @@ test('trend and accountant package reconcile with the reports and keep other cur
   const trend = plain(sb.get('_rpTrend()'));
   assert.deepEqual([trend.length, trend[5].inn, trend[5].out, trend[4].inn], [6, 800, 400, 40]);
   const sheets = Object.fromEntries(plain(sb.get('_rpAccountantSheets(_rpBuild())')));
-  const column = (name, i, currency, at) => sheets[name].slice(1).filter(r => r[at] === currency).reduce((n, r) => n + r[i], 0);
-  assert.equal(column('فروش', 5, 'تومان', 7), 1700);
-  assert.equal(column('فروش', 6, 'تومان', 7), 970);
-  assert.equal(column('فروش', 5, 'دلار', 7), 50);
-  assert.equal(column('هزینه و پرداخت', 4, 'تومان', 5), 400);
-  assert.equal(sheets['خرید'].length, 2, 'a cancelled purchase is left out');
-  assert.equal(sheets['چک‌ها'].length, 2);
+  const docs = name => sheets[name].slice(1).filter(r => /^[A-Z]+-/.test(r[0] || ''));
+  const column = (name, title, currency) => { const head = sheets[name][0];
+    return docs(name).filter(r => r[head.indexOf('ارز')] === currency).reduce((n, r) => n + r[head.indexOf(title)], 0); };
+  assert.equal(column('فروش', 'مبلغ خالص', 'تومان'), 1700);
+  assert.equal(column('فروش', 'بدهی قبلی', 'تومان'), 970);
+  assert.equal(column('فروش', 'مبلغ خالص', 'دلار'), 50);
+  assert.equal(column('هزینه و پرداخت', 'مبلغ', 'تومان'), 400);
+  assert.equal(docs('خرید').length, 1, 'a cancelled purchase is left out');
+  assert.equal(docs('چک‌ها').length, 1);
   for (const name of Object.keys(sheets)) assert.ok(name.length <= 31 && !/[\\/?*[\]:]/.test(name));
 });
 

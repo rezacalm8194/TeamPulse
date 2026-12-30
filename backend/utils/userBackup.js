@@ -13,6 +13,7 @@ const { restoreInvoiceRows, readWorkspaceInvoiceTemplate, restoreWorkspaceInvoic
 const { ensureWorkspaceTrashSchema } = require('./workspaceTrash');
 const { sanitizeFinancePolicy } = require('../../app-allocations');
 const { settleRestoredVersion } = require('./deletedItems');
+const { readFinanceLock, enforceFinanceLock, recordFinanceRestore } = require('./financeAudit');
 
 const DATA_ARRAY_KEYS = [
   'students',
@@ -253,6 +254,9 @@ function restoreAccountAppBackup(db, accountId, backup) {
     const trusted = !!proof && typeof doc.invoiceProof === 'string' && /^[a-f0-9]{64}$/.test(doc.invoiceProof) &&
       timingSafeEqual(Buffer.from(proof, 'hex'), Buffer.from(doc.invoiceProof, 'hex'));
     restoreInvoiceRows(db, storageKey, existing?.data, doc.data, trusted);
+    if (existing && enforceFinanceLock(existing.data, { ...doc.data, _deletedItems: {} }, readFinanceLock(db, storageKey), { replaceAll: true }).length) {
+      throw Object.assign(new Error('finance_period_locked'), { status: 409 });
+    }
     settleRestoredVersion(existing?.data, doc.data);
     restoreWorkspaceInvoiceTemplate(db, storageKey, doc.invoiceTemplate);
     writeWorkspaceDocument(db, storageKey, doc.data, {
@@ -260,6 +264,7 @@ function restoreAccountAppBackup(db, accountId, backup) {
       replaceTodoCollection: true,
       replaceBusinessCollections: BUSINESS_COLLECTIONS,
     });
+    recordFinanceRestore(db, storageKey, { id: accountId }, 'بازگردانی فایل پشتیبان');
     if (doc.workspaceId === 'default') return;
     const name = doc.name || doc.workspaceId;
     const row = db.prepare(

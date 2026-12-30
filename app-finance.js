@@ -110,6 +110,7 @@ async function openEditPackage(id) {
         ${calendarDateFieldHtml('ep-start', p.start_date||'', 'تاریخ فروش')}
       </div>
       ${isSettledWithoutDue ? '' : dueFieldHtml}
+      ${p.credit_override ? _creditOverrideHtml(p.credit_override) : ''}
       <details class="form-group full np-adv-fields" ${hasAdvanced ? 'open' : ''}>
         <summary class="np-adv-summary">گزینه‌های بیشتر و یادداشت‌ها (مجری، تکرار، بدهی قبلی، یادداشت${isSettledWithoutDue ? '، سررسید' : ''})</summary>
         <div class="form-grid np-adv-grid">
@@ -174,7 +175,17 @@ async function saveEditPackage(id, studentId) {
   const parseNum = raw => Number(String(typeof enDigits === 'function' ? enDigits(raw) : (raw ?? '')).replace(/[,٬\s]/g, '')) || 0;
   const quantity = _packageQuantity({ quantity: document.getElementById('ep-qty')?.value });
   const total_amount = parseNum(document.getElementById('ep-total')?.value);
+  let credit = { ok: true };
+  if (typeof _guardCreditLimit === 'function') {
+    // فقط مقداری که این ویرایش به بدهی اضافه می‌کند با سقف اعتبار سنجیده می‌شود.
+    const old = (_db.packages || []).find(row => row.id === id);
+    const due = (currency, total, initial) => _isTomanCurrency(currency) ? (Number(total) || 0) + (Number(initial) || 0) : 0;
+    credit = await _guardCreditLimit(studentId, due(document.getElementById('ep-currency')?.value, total_amount, parseNum(document.getElementById('ep-initial')?.value))
+      - due(old?.currency, old?.total_amount, old?.initial_cost), { notice: true });
+    if (!credit.ok) return;
+  }
   await window.api.packages.update({
+    ...(credit.override ? { credit_override: credit.override } : {}),
     id, type_id: +(document.getElementById('ep-type')?.value||0),
     staff_id: document.getElementById('ep-staff')?.value || null,
     quantity,
@@ -208,6 +219,7 @@ async function deletePackage(id) {
   const studentIdOfPackage = (_db.packages || []).find(p => String(p.id) === String(id))?.student_id;
   const relatedPayments = (_db.payments || []).filter(p => String(p.package_id) === String(id));
   if (relatedPayments.some(_isLockedRefund)) return showToast('این فروش استرداد وجه دارد؛ حذفش فقط با مدیر است', 'error');
+  if (window._financeLockStops?.('packages', (_db.packages || []).find(p => String(p.id) === String(id)), null)) return;
   let deletePayments = false;
   if (relatedPayments.length) {
     const payTotal = relatedPayments.reduce((sum, p) => sum + Number(p.amount || 0), 0);
@@ -221,6 +233,7 @@ async function deletePackage(id) {
     });
     if (choice !== 'both' && choice !== 'pkg_only') return;
     deletePayments = choice === 'both';
+    if (deletePayments && window._financeLockStopsAny?.(relatedPayments.map(p => ['payments', p, null]))) return;
   }
   const collections = deletePayments ? ['packages', 'reminders', 'payments'] : ['packages', 'reminders'];
   const relatedIds = deletePayments ? relatedPayments.map(p => p.id) : [];
@@ -999,9 +1012,11 @@ async function savePaymentEdit(id) {
     note: document.getElementById('ep-note')?.value,
   });
   try { await _syncToServer(); } catch (e) {}
+  const fromBankRec = typeof _bankRecReturning === 'function' && _bankRecReturning();
   closeModal();
   showToast('ذخیره شد ✓', 'success');
   if (currentPage === 'payments') await renderPayments();
+  else if (fromBankRec) await renderPage(); // از مغایرت‌گیری باز شده؛ به همان فهرست برمی‌گردد
   else { allStudents = await window.api.students.getAll(); await openStudentDetail(p.student_id); }
 }
 
@@ -1011,6 +1026,7 @@ async function deletePayment(id, context) {
   const payments = await window.api.payments.getAll();
   const p = payments.find(x => x.id === id);
   if (_isLockedRefund(p)) return showToast('حذف استرداد وجه فقط با مدیر است', 'error');
+  if (window._financeLockStops?.('payments', p, null)) return;
   if (p?.cheque?.handed_off || p?.cheque?.handoff_status) { showToast('این دریافت به سابقه واگذاری چک متصل است', 'error'); return; }
   const rerender = async () => {
     if (context === 'payments') await renderPayments();
@@ -1285,8 +1301,12 @@ async function openServiceProductsCatalog() {
         customOnchange: `saveServiceProductUnit(${pt.id}, this)`,
       })}
       <div class="service-price-amount">
-        <input class="form-input amount-input" type="text" data-num min="0" inputmode="numeric" placeholder="${escapeHtml(hint)}" title="${escapeHtml(hint)}" value="${price || ''}" onchange="saveServiceProductPrice(${pt.id}, this.value)">
-        <input class="form-input amount-input sup-cat-partner-price" type="text" data-num min="0" inputmode="numeric" placeholder="قیمت همکاری (اختیاری)" title="قیمت همکاری / عمده (اختیاری)" value="${_pkgTypePrice(pt.partner_price) || ''}" onchange="saveServiceProductPartnerPrice(${pt.id}, this.value)">
+        <input class="form-input amount-input" type="text" data-num min="0" inputmode="numeric" placeholder="${escapeHtml(hint)}" title="${escapeHtml(hint)}" value="${price || ''}" oninput="_tpSyncFieldWords(this)" onchange="saveServiceProductPrice(${pt.id}, this.value)">
+        <span class="tp-money-words sup-cat-field-words"${price && typeof _tpFormatMoneyWords === 'function' ? '' : ' hidden'}>${price && typeof _tpFormatMoneyWords === 'function' ? escapeHtml(_tpFormatMoneyWords(price)) : ''}</span>
+      </div>
+      <div class="service-price-amount">
+        <input class="form-input amount-input sup-cat-partner-price" type="text" data-num min="0" inputmode="numeric" placeholder="قیمت همکاری (اختیاری)" title="قیمت همکاری / عمده (اختیاری)" value="${_pkgTypePrice(pt.partner_price) || ''}" oninput="_tpSyncFieldWords(this)" onchange="saveServiceProductPartnerPrice(${pt.id}, this.value)">
+        <span class="tp-money-words sup-cat-field-words"${_pkgTypePrice(pt.partner_price) && typeof _tpFormatMoneyWords === 'function' ? '' : ' hidden'}>${_pkgTypePrice(pt.partner_price) && typeof _tpFormatMoneyWords === 'function' ? escapeHtml(_tpFormatMoneyWords(pt.partner_price)) : ''}</span>
         ${buyInfo ? `<small class="tp-field-hint">${_invoiceText('آخرین خرید', 'Last bought')}: ${fmt(buyInfo.price)}</small>` : ''}
       </div>
       ${marginState.html}
@@ -1304,7 +1324,7 @@ async function openServiceProductsCatalog() {
     <div class="svc-cat-toolbar">
       ${PKG_TYPES.length > 5 ? `<input class="form-input" id="svc-cat-search" type="search" placeholder="جستجو در ${fa(PKG_TYPES.length)} کالا و خدمت…" oninput="_filterServiceCatalog(this.value)">` : '<span></span>'}
       <div style="display:flex;gap:6px;flex-wrap:wrap">
-        <button type="button" class="btn btn-ghost btn-sm" onclick="_openCatalogInSuppliers()">📦 مدیریت کامل در تأمین و خدمات ↗</button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="_openCatalogInSuppliers()">📦 مدیریت کامل در کالا و خدمات ↗</button>
         <button type="button" class="btn btn-ghost btn-sm" onclick="openServicesBulkImport()">📥 ورود گروهی از اکسل</button>
       </div>
     </div>
@@ -1320,7 +1340,12 @@ async function openServiceProductsCatalog() {
       ${typeof _pkgItemKindSelectHtml === 'function' ? _pkgItemKindSelectHtml({}, { id: 'svc-cat-new-kind' }) : ''}
       ${_pkgUnitSelectHtml({}, { id: 'svc-cat-new-unit', customId: 'svc-cat-new-unit-label', onchange: 'onPkgUnitKindChange(this)' })}
       <div class="service-price-amount">
-        <input class="form-input amount-input" id="svc-cat-new-price" type="text" inputmode="decimal" data-num min="0" placeholder="قیمت فروش (تومان)">
+        <input class="form-input amount-input" id="svc-cat-new-price" type="text" inputmode="decimal" data-num min="0" placeholder="قیمت فروش (تومان)" oninput="_tpSyncFieldWords(this)">
+        <span class="tp-money-words sup-cat-field-words" hidden></span>
+      </div>
+      <div class="service-price-amount">
+        <input class="form-input amount-input" id="svc-cat-new-partner-price" type="text" inputmode="decimal" data-num min="0" placeholder="قیمت همکاری (اختیاری)" title="قیمت همکاری / عمده (اختیاری)" oninput="_tpSyncFieldWords(this)">
+        <span class="tp-money-words sup-cat-field-words" hidden></span>
       </div>
       <button class="btn btn-primary btn-sm" type="button" onclick="addServiceProductFromCatalog()">+ افزودن</button>
     </div>
@@ -1841,6 +1866,7 @@ async function addServiceProductFromCatalog() {
   const label = document.getElementById('svc-cat-new-label')?.value.trim();
   const color = document.getElementById('svc-cat-new-color')?.value || '#7c6af7';
   const price = _pkgTypePrice(document.getElementById('svc-cat-new-price')?.value);
+  const partner_price = _pkgTypePrice(document.getElementById('svc-cat-new-partner-price')?.value);
   const unit = _pkgTypeUnitKind(document.getElementById('svc-cat-new-unit')?.value);
   const unit_label = unit === 'custom' ? String(document.getElementById('svc-cat-new-unit-label')?.value || '').trim() : '';
   const item_kind = typeof _pkgTypeItemKind === 'function' ? _pkgTypeItemKind(document.getElementById('svc-cat-new-kind')?.value) : '';
@@ -1860,7 +1886,7 @@ async function addServiceProductFromCatalog() {
   const dupSku = sku ? _findDuplicateSkuItem(sku, same?.id) : null;
   const barcode = _normalizeCatalogBarcode(document.getElementById('svc-cat-new-barcode')?.value);
   const dupBarcode = _findDuplicateBarcodeItem(barcode, same?.id);
-  const added = await window.api.packageTypes.add({ label, color, price, unit, unit_label, ...(item_kind ? { item_kind } : {}), ...(sku ? { sku } : {}), ...(barcode ? { barcode } : {}), ...(category ? { category } : {}) });
+  const added = await window.api.packageTypes.add({ label, color, price, ...(partner_price > 0 ? { partner_price } : {}), unit, unit_label, ...(item_kind ? { item_kind } : {}), ...(sku ? { sku } : {}), ...(barcode ? { barcode } : {}), ...(category ? { category } : {}) });
   PKG_TYPES = await window.api.packageTypes.getAll();
   if (dupSku) showToast(`اضافه شد — توجه: کد ${sku} قبلاً برای «${dupSku.label}» استفاده شده`, 'warning');
   else if (dupBarcode) showToast(`اضافه شد — توجه: این بارکد قبلاً برای «${dupBarcode.label}» ثبت شده`, 'warning');
@@ -3746,7 +3772,11 @@ async function saveGeneralPayment() {
     }
     if (!allocations && pkgId === '__new__') {
       const newTotal = +(document.getElementById('gp-new-total')?.value || 0) || amount;
+      const paidNow = (!cheque || cheque.cleared) && _isTomanCurrency(payment.currency) ? amount : 0;
+      const credit = typeof _guardCreditLimit === 'function' ? await _guardCreditLimit(studentId, newTotal - paidNow, { notice: true }) : { ok: true };
+      if (!credit.ok) return;
       const res = await window.api.packages.add({
+        ...(credit.override ? { credit_override: credit.override } : {}),
         student_id: studentId,
         type_id: +(document.getElementById('gp-new-type')?.value || 0),
         total_amount: newTotal,
@@ -3954,6 +3984,7 @@ function _computeDailyRegisterReport(range = 'today', refJalali = null) {
     const bp = Number(pt?.buy_price || 0);
     if (tid && bp > 0 && !unitCostByType.has(tid)) unitCostByType.set(tid, bp);
   }
+  const averageBook = _averageCostBook();
 
   // 1) فروش‌ها: فاکتورهای قطعی + فروش‌های تکی بدون فاکتور
   const invoices = (_db.invoices || []).filter(inv => inv && inv.status === 'final' && !inv.voided_at && isMain(inv.currency) && scope.match(inv.date_jalali || inv.date));
@@ -3966,13 +3997,13 @@ function _computeDailyRegisterReport(range = 'today', refJalali = null) {
   let pricedItemsCount = 0;
   let unpricedItemsCount = 0;
   const itemStats = new Map();
-  const addItemStat = (name, qty, amount, typeId = '') => {
+  const addItemStat = (name, qty, amount, typeId = '', source = {}) => {
     const key = String(name || 'کالا/خدمت').trim() || 'کالا/خدمت';
     const cur = itemStats.get(key) || { name: key, qty: 0, total: 0 };
     cur.qty += Number(qty || 1);
     cur.total += Number(amount || 0);
     itemStats.set(key, cur);
-    const cost = typeId ? (unitCostByType.get(String(typeId)) || 0) : 0;
+    const cost = !typeId ? 0 : averageBook ? averageBook.saleCost({ ...source, type_id: typeId })?.price || 0 : unitCostByType.get(String(typeId)) || 0;
     if (cost > 0) {
       cogsTotal += Math.round(Number(qty || 1) * cost);
       pricedSalesTotal += Math.round(Number(amount || 0));
@@ -3987,7 +4018,7 @@ function _computeDailyRegisterReport(range = 'today', refJalali = null) {
     salesCount += 1;
     for (const line of (inv.lines || [])) {
       const net = Number(line.net ?? ((Number(line.quantity || 1) * Number(line.unit_price || 0)) - Number(line.discount || 0)));
-      addItemStat(line.name || ptById.get(String(line.type_id))?.label, Number(line.quantity || 1), net, line.type_id);
+      addItemStat(line.name || ptById.get(String(line.type_id))?.label, Number(line.quantity || 1), net, line.type_id, { date: inv.date_jalali || inv.date });
     }
   }
   // گروه‌بندی فروش‌های تکی هم‌زمان به عنوان یک سفارش (اگر created_at نزدیک باشد)
@@ -3998,7 +4029,7 @@ function _computeDailyRegisterReport(range = 'today', refJalali = null) {
     const orderKey = p.created_at ? `${p.student_id}|${String(p.created_at).slice(0, 16)}` : `p-${p.id}`;
     if (!seenSingleOrders.has(orderKey)) { seenSingleOrders.add(orderKey); salesCount += 1; }
     const label = p.type_name || p.type_label || ptById.get(String(p.type_id))?.label || 'کالا/خدمت';
-    addItemStat(label, _packageQuantity(p), Number(p.total_amount || 0), p.type_id);
+    addItemStat(label, _packageQuantity(p), Number(p.total_amount || 0), p.type_id, p);
   }
 
   // مرجوعی فاکتورها به تاریخ مرجوعی از فروش و سود همین بازه کم می‌شود؛ فاکتور روز فروش عوض نمی‌شود.
@@ -4009,7 +4040,7 @@ function _computeDailyRegisterReport(range = 'today', refJalali = null) {
     if (!p?.sale_return || !isMain(p.currency) || !scope.match(p.start_date)) continue;
     returnsTotal -= Math.round(Number(p.total_amount || 0));
     if (!seenReturns.has(p.invoice_return_id)) { seenReturns.add(p.invoice_return_id); returnsCount += 1; }
-    addItemStat(ptById.get(String(p.type_id))?.label || p.type_label, _packageQuantity(p), Number(p.total_amount || 0), p.type_id);
+    addItemStat(ptById.get(String(p.type_id))?.label || p.type_label, _packageQuantity(p), Number(p.total_amount || 0) - Number(p.tax_amount || 0), p.type_id, p);
   }
   salesTotal -= returnsTotal;
 
@@ -4452,6 +4483,7 @@ async function openDailyRegisterModal(range = 'today') {
     return;
   }
   _dailyRegisterRange = ['today', 'yesterday', 'week', 'month'].includes(range) ? range : 'today';
+  await _ensureCostParts();
   const canSettle = typeof _teamPerm !== 'function' || _teamPerm('payments');
   await _ensureCompleteBusinessParts(['packages', 'payments', 'expenses', 'invoices', 'purchases', ...(canSettle ? ['students'] : [])]);
   const r = _computeDailyRegisterReport(_dailyRegisterRange);
@@ -6747,7 +6779,10 @@ async function _saveCyclePurchase(spec) {
     showToast('تاریخ سررسید معتبر نیست؛ تاریخ را اصلاح کنید', 'error');
     return false;
   }
+  const credit = typeof _guardCreditLimit === 'function' ? await _guardCreditLimit(spec.student_id, Number(spec.amount) || 0, { notice: true }) : { ok: true };
+  if (!credit.ok) return false;
   const res = await window.api.packages.add({
+    ...(credit.override ? { credit_override: credit.override } : {}),
     student_id: spec.student_id,
     type_id: spec.type_id,
     staff_id: spec.staff_id || null,
@@ -7506,6 +7541,8 @@ function _refreshPartyTxView(view) {
   view.periodPaid = view.items.reduce((sum, it) => sum + (it.kind === 'payment' && it.currency === _mainCurrency() ? Number(it.credit || 0) : 0), 0);
   view.statPurchases = view.period === 'all' ? view.totalAmount : view.periodPurchases;
   view.statPaid = view.period === 'all' ? view.totalPaid : view.periodPaid;
+  // مالیاتِ داخل جمع خرید همین بازه، پس از کسر مرجوعی؛ فقط ارز اصلی.
+  view.statTax = view.items.reduce((sum, it) => sum + (it.tax && it.currency === _mainCurrency() ? it.tax : 0), 0);
 }
 
 
@@ -7573,6 +7610,11 @@ function applyPartyTxCustomPeriod() {
   if (periodNote) periodNote.textContent = view.periodLabel || '';
   if (purch) purch.textContent = `${fmt(view.statPurchases)} ${_curShort()}`;
   if (paid) paid.textContent = `${fmt(view.statPaid)} ${_curShort()}`;
+  const taxBox = document.getElementById('tx-stat-tax-box');
+  if (taxBox) {
+    taxBox.hidden = !(view.statTax > 0);
+    document.getElementById('tx-stat-tax').textContent = `${fmt(view.statTax || 0)} ${_curShort()}`;
+  }
   if (thead) thead.innerHTML = _partyTxHeadHtml(view);
   if (tbody) tbody.innerHTML = _partyTxRowsHtml(view);
   _partyTxScrollToEnd();
@@ -7628,7 +7670,9 @@ function _buildPartyTxItems(payload) {
       memberName: `${p.member?.name || p.name || ''} ${p.member?.lname || p.lname || ''}`.trim(),
       ...(p.sale_return ? { isReturn: true } : {}),
       title: p.sale_return ? `${p.type_label} (${_invoiceNumber(p.invoice_number)})` : p.type_label || (supplierMode ? 'خرید از تامین‌کننده' : 'خرید'),
-      publicNote: supplierMode ? '' : String(p.public_note || '').trim(),
+      publicNote: supplierMode ? '' : [String(p.public_note || '').trim(),
+        Number(p.tax_amount) ? `شامل ${money(Math.abs(Number(p.tax_amount)), currency)} مالیات بر ارزش افزوده` : ''].filter(Boolean).join(' · '),
+      ...(!supplierMode && Number(p.tax_amount) ? { tax: Number(p.tax_amount) } : {}),
       note: p.note || '',
       invoiceNo: supplierMode ? String(p.invoice_no || '').trim() : '',
       periodText,
@@ -7763,6 +7807,7 @@ function _partyTxModalHtml(view) {
       </div>
       <div class="tx-invoice-stats">
         <div class="tx-invoice-stat"><div class="k">جمع خرید</div><div class="v" id="tx-stat-purchases">${fmt(view.statPurchases)} ${_curShort()}</div></div>
+        <div class="tx-invoice-stat" id="tx-stat-tax-box"${view.statTax > 0 ? '' : ' hidden'}><div class="k">مالیات بر ارزش افزوده (داخل جمع خرید)</div><div class="v" id="tx-stat-tax">${fmt(view.statTax || 0)} ${_curShort()}</div></div>
         <div class="tx-invoice-stat"><div class="k" id="tx-stat-paid-k">جمع ${_partyTxPayWord(view)}</div><div class="v" id="tx-stat-paid" style="color:var(--green)">${fmt(view.statPaid)} ${_curShort()}</div></div>
         ${walletCard}
         <div class="tx-invoice-stat tx-status ${status > 0 ? 'debt' : status < 0 ? 'credit' : 'settled'}"><div class="k">وضعیت حساب</div><div class="v">${escapeHtml(_partyTxBalanceText(view, status))}</div><div class="k">${escapeHtml(_partyTxStatusTitle(view, status))}</div></div>
@@ -7831,6 +7876,7 @@ th{background:#f3f4f6;font-size:11px;color:#4b5563;border-bottom:1px solid #d1d5
 ${internal ? '<div class="internal">نسخه‌ی داخلی — شامل یادداشت‌های داخلی؛ برای ارسال به مشتری نیست.</div>' : ''}
 <div class="stats">
   <div class="stat"><div class="k">جمع خرید دوره</div><div class="v">${fmt(view.statPurchases)} ${_curLabel()}</div></div>
+  ${view.statTax > 0 ? `<div class="stat"><div class="k">مالیات بر ارزش افزوده (داخل جمع خرید)</div><div class="v">${fmt(view.statTax)} ${_curLabel()}</div></div>` : ''}
   <div class="stat"><div class="k">جمع ${_partyTxPayWord(view)} دوره</div><div class="v">${fmt(view.statPaid)} ${_curLabel()}</div></div>
   ${Number(view.wallet || 0) ? `<div class="stat"><div class="k">کیف پول</div><div class="v">${fmt(view.wallet)} ${_curLabel()}</div></div>` : ''}
   <div class="stat"><div class="k">وضعیت حساب</div><div class="v">${escapeHtml(_partyTxBalanceText(view, status))}</div></div>
@@ -7900,6 +7946,7 @@ function _partyTxPlainText(view) {
   });
   if (!(view.items || []).length) lines.push('خرید یا پرداختی ثبت نشده');
   if (view.hasOpening) lines.push(`مانده پایان دوره: ${_partyTxBalanceText(view, view.closingBalance)}`);
+  if (view.statTax > 0) lines.push(`مالیات بر ارزش افزوده (داخل جمع خرید): ${fmt(view.statTax)} ${_curLabel()}`);
   if (Number(view.wallet || 0)) lines.push(`کیف پول: ${fmt(view.wallet)} ${_curLabel()}`);
   lines.push(`${_partyTxStatusTitle(view, status)}: ${_partyTxBalanceText(view, status)} ${_curLabel()}`);
   return lines.filter(line => line !== undefined && line !== null).join('\n');
@@ -8946,9 +8993,7 @@ function _migrationSteps() {
 function _migrationSummary() {
   const types = _db.package_types || [];
   const tracked = types.filter(pt => pt.track_stock === true);
-  const prices = typeof _lastPurchasePrices === 'function' ? new Map(_lastPurchasePrices()) : new Map();
-  tracked.forEach(pt => { if (!prices.has(String(pt.id)) && Number(pt.buy_price) > 0) prices.set(String(pt.id), { price: Number(pt.buy_price) }); });
-  const stock = _stockSummary(tracked, prices);
+  const stock = _stockSummary(tracked, _stockCostPrices(tracked));
   const people = (_db.students || []).filter(s => !s.archived);
   return {
     items: types.filter(pt => pt && !pt.deleted_at).length, tracked: tracked.length, value: stock.value, priced: stock.priced,
@@ -9620,6 +9665,7 @@ async function applyPartyImport() {
   }
   if (_importNeedsSource('party')) return;
   if (_importBlockedByUnknown('party')) return;
+  if ((t.debit || t.credit) && window._financeLockStops?.('packages', null, { start_date: readCalendarDateField('party-import-date') || _formatJalali(..._todayJalali()) })) return;
   if (!await tpConfirm(`${t.unread ? `⚠️ مانده ${fa(t.unread)} نفر خوانده نشد و ثبت نمی‌شود. ` : ''}${fa(t.newCount)} شخص جدید (${_partyImportPeopleText(t)}) ثبت شود و مانده اول دوره (بدهکار ${fmt(t.debit)} · بستانکار ${fmt(t.credit)} ${_curLabel()}) وارد شود؟`)) return;
   window._partyImportSaving = true;
   if (_partyImportFile?.money) window._tpMigMoney = _partyImportFile.money;
@@ -9697,10 +9743,12 @@ function _managerDeckSales(ref, previousStart, currentStart, currency) {
     const key = _jalaliKey(date);
     return key < previousStart || key > ref ? null : key < currentStart ? previous : current;
   };
-  function add(row, item, net, quantity) {
+  const averageBook = _averageCostBook();
+  function add(row, item, net, quantity, source = item) {
     const id = String(item.type_id);
     const type = types.get(id);
-    const price = (row === previous ? previousCosts : costs).get(id) || Number(type?.buy_price);
+    const price = averageBook ? averageBook.saleCost({ ...source, type_id: item.type_id })?.price
+      : (row === previous ? previousCosts : costs).get(id) || Number(type?.buy_price);
     if (price > 0) {
       row.priced++;
       row.cost += quantity * price;
@@ -9720,9 +9768,9 @@ function _managerDeckSales(ref, previousStart, currentStart, currency) {
       const quantity = Number(line.quantity || 1);
       const amount = Number(line.net ?? (quantity * Number(line.unit_price || 0) - Number(line.discount || 0)));
       net += amount;
-      add(row, line, amount, quantity);
+      add(row, line, amount, quantity, { date: inv.date_jalali || inv.date });
     }
-    const total = Number(inv.total_amount ?? net);
+    const total = Number(inv.total_amount ?? net) - Number(inv.tax_amount || 0); // مالیات، فروش و سود نیست
     row.sales += total;
     if (!inv.lines?.length) row.missing++;
     else if (net > 0) row.pricedSales = pricedBefore + (row.pricedSales - pricedBefore) * total / net;
@@ -9738,8 +9786,9 @@ function _managerDeckSales(ref, previousStart, currentStart, currency) {
   for (const back of _db.packages || []) {
     const row = back?.sale_return && back.invoice_id && main(back) ? period(back.start_date) : null;
     if (!row) continue;
-    row.sales += Number(back.total_amount || 0);
-    add(row, back, Number(back.total_amount || 0), _packageQuantity(back));
+    const backNet = Number(back.total_amount || 0) - Number(back.tax_amount || 0);
+    row.sales += backNet;
+    add(row, back, backNet, _packageQuantity(back));
   }
   for (const row of [current, previous]) {
     const base = row.missing ? row.pricedSales : row.sales;
@@ -9925,7 +9974,7 @@ function _computeManagerCommandDeck(refJalali = _formatJalali(..._todayJalali())
   const profit = card('margin', 'حاشیه فروش واقعی', monthly,
     margin === null ? 'incomplete' : margin < 0 || drop > 3 ? 'danger' : drop >= 1 ? 'warn' : 'ok', margin,
     margin === null ? (current.sales ? 'قیمت خرید کالاهای فروخته‌شده را ثبت کن.' : 'برای این ماه هنوز فروشی ثبت نشده است.')
-      : 'پس از تخفیف و با آخرین قیمت خرید' + (target != null ? ' · هدف ' + pct(target) : '') +
+      : 'پس از تخفیف و با ' + _costMethodLabel() + (target != null ? ' · هدف ' + pct(target) : '') +
         (previous.margin != null ? ' · ماه قبل ' + pct(previous.margin) : '') +
         (current.missing ? ' · ' + fa(current.missing) + ' قلم بدون قیمت خرید' : ''),
     { current, previous, target, drop });
@@ -10017,6 +10066,7 @@ async function openManagerCommandDeckModal() {
   const workspace = window._activeDBKey;
   try {
     await _tpEnsureExtra();
+    await _ensureCostParts();
     const parts = ['students', 'packages', 'payments', 'expenses', 'invoices', 'purchases'];
     await Promise.all([
       _ensureDocumentParts([..._CASH_FORECAST_DOCUMENT_PARTS, ..._COMMITMENT_EXTRA_PARTS, 'package_types', 'reminders']),
@@ -10107,8 +10157,7 @@ function _computeNetWorth(scope = 'business', today = _todayJalaliStr()) {
       add(money.cash, account.currency || main, _financialAccountBalance(account, { mainCurrencyOnly: true, settledOnly: true }));
     }
     const tracked = (_db.package_types || []).filter(pt => pt && pt.track_stock === true);
-    const prices = new Map(_lastPurchasePrices());
-    tracked.forEach(pt => { if (!prices.has(String(pt.id)) && Number(pt.buy_price) > 0) prices.set(String(pt.id), { price: Number(pt.buy_price) }); });
+    const prices = _stockCostPrices(tracked);
     add(money.stock, main, _stockSummary(tracked, prices).value);
     info.stockCount = tracked.length;
     info.stockMissing = tracked.filter(pt => _stockQty(pt.stock_qty) > 0 && !(prices.get(String(pt.id))?.price > 0)).length;
@@ -10214,7 +10263,7 @@ function _nwHint(report, key) {
   const { info } = report;
   return {
     cash: info.accounts ? `${fa(info.accounts)} حساب، بدون چک وصول‌نشده` : 'حسابی ثبت نشده',
-    stock: info.stockCount ? `${fa(info.stockCount)} کالا با آخرین قیمت خرید` : 'موجودی هیچ کالایی پیگیری نمی‌شود',
+    stock: info.stockCount ? `${fa(info.stockCount)} کالا با ${_costMethodLabel()}` : 'موجودی هیچ کالایی پیگیری نمی‌شود',
     cheques: info.cheques ? `${fa(info.cheques)} چک در جریان` : 'چکی در جریان نیست',
     receivables: info.debtors ? `${fa(info.debtors)} نفر${info.cheques ? '، بدون مبلغ چک‌های در جریان' : ''}` : 'کسی بدهکار نیست',
     payables: info.creditors ? `${fa(info.creditors)} تأمین‌کننده${info.chequesOut ? '، بدون مبلغ چک‌های در جریان' : ''}` : 'بدهی بازی نیست',
@@ -10303,6 +10352,7 @@ async function _nwLoad() {
   try {
     await Promise.all([_ensureDocumentParts(documents), _ensureCompleteBusinessParts(parts)]);
     for (const key of documents) if (!_tpPartLoaded(key)) await _ensureOptionalPart(key);
+    await _ensureCostParts();
   } catch (e) { /* پایین سنجیده می‌شود */ }
   if (window._initialServerLoadPending || !documents.every(_tpPartLoaded)) return '';
   if (parts.every(_sbUser ? _businessPartCompleteAndFresh : _tpPartLoaded)) return 'fresh';
@@ -11080,6 +11130,10 @@ async function _sbiReview() {
     if (!Object.keys(preview.add).length && !Object.keys(preview.update).length && !Object.keys(preview.remove).length && !Object.keys(preview.scalars).length) {
       await tpAlert('چیز تازه‌ای برای انتقال نیست؛ همه موارد انتخاب‌شده از قبل در این حساب هست.'); return;
     }
+    const known = key => new Map((_db[key] || []).map(row => [String(row?.id), row]));
+    if (window._financeLockStopsAny?.(Object.keys(_FINANCE_LOCK_DOC_NAMES).flatMap(key => { const now = known(key); return [
+      ...(preview.add[key] || []).map(row => [key, null, row]), ...(preview.update[key] || []).map(row => [key, now.get(String(row.id)) || null, row]),
+      ...(preview.remove[key] || []).map(row => [key, row, null])]; }))) return;
     const extra = _sbiExtraLines(preview.report);
     const text = (lines.map(line => line + ' می‌شود').join('\n') || 'فقط تنظیمات منتقل می‌شود') + (extra.length ? '\n\n' + extra.join('\n') : '') + '\n\nپیش از ثبت، یک نسخه ایمنی از وضعیت فعلی روی سرور ذخیره می‌شود.';
     if (!await tpConfirm(text, { title: 'نتیجه انتقال', danger: false, okText: job.mode === 'replace' ? 'ادامه' : 'انتقال بده' }) || stopped()) return;

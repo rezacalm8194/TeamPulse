@@ -64,6 +64,7 @@ test('_computeDailyRegisterReport accurately computes sales, payment mix, refund
     fmt: n => Number(n).toLocaleString('en-US'),
     fa: String,
     _thermalReceiptBrand: () => ({ name: 'فروشگاه ایمنی' }),
+    _averageCostBook: () => null,
   });
 
   vm.runInContext([
