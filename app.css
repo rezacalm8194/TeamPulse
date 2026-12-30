@@ -12666,3 +12666,38 @@ label.fin-lock-line { cursor: pointer; align-items: flex-start; }
     display: none !important;
   }
 }
+
+/* ── بهینه‌سازی مینیمال صفحه پرونده‌های مشتریان روی موبایل ── */
+@media (max-width: 768px) {
+  .tp-page-head-bar:has(> .students-section-nav) {
+    display: flex; flex-wrap: nowrap; align-items: center; gap: 6px;
+    margin-block-end: 6px;
+  }
+  .tp-page-head-bar > .students-section-nav {
+    flex: 1 1 auto; width: auto; min-inline-size: 0; margin-block-end: 0;
+  }
+  .tp-page-head-bar:has(> .students-section-nav) > .tp-page-actions {
+    flex: 0 0 auto; width: auto;
+  }
+  .tp-page-head-bar .stu-tools-btn {
+    padding-inline: 8px; min-block-size: 32px; font-size: 11px; white-space: nowrap;
+  }
+  .stu-stats-row { gap: 4px; margin-block-end: 6px; }
+  .stu-stats-row .stat-card { padding-block: 4px; padding-inline: 8px; }
+  .stu-stats-row .stat-value { font-size: 13px !important; }
+  .stu-chips {
+    flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
+    padding-block-end: 2px;
+  }
+  .stu-chips::-webkit-scrollbar { display: none; }
+  .stu-chips .chip, .stu-chips button { flex-shrink: 0; }
+  .mstu-card { padding: 9px 11px; margin-block-end: 7px; border-radius: 12px; }
+  .mstu-top { gap: 8px; }
+  .mstu-top:has(.stu-table-actions-record) { flex-wrap: nowrap; }
+  .mstu-top .stu-table-actions-record { flex: 0 0 auto; gap: 4px; }
+  .mstu-top .stu-table-actions-record .btn { padding-inline: 7px; min-block-size: 30px; font-size: 11px; }
+  .mstu-top .avatar { width: 34px; height: 34px; font-size: 13px; }
+  .mstu-name { font-size: 13.5px; }
+  .mstu-balance-wrap, .mstu-status-line { margin-block: 6px 2px; }
+  .mstu-pkgs { margin-block-start: 4px; }
+}
