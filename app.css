@@ -12481,6 +12481,42 @@ label.fin-lock-line { cursor: pointer; align-items: flex-start; }
   border-color: var(--accent); background: rgba(124,106,247,.08);
 }
 
+.price-tier-row, .catalog-tier-prices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-block: 8px;
+  grid-column: 1 / -1;
+}
+.price-tier-row input, .catalog-tier-prices label {
+  flex: 1 1 130px;
+  min-inline-size: 0;
+}
+.tp-tier-toggle { flex-wrap: wrap; }
+
+/* ── پنجره جزئیات شاگرد / مشتری (مینیمال) ── */
+.customer-brief-box.is-slim { padding-block: 8px; padding-inline: 12px; margin-block-end: 10px; }
+.customer-brief-box.is-slim .customer-brief-head { gap: 8px; }
+.student-pinned-note.is-compact {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; flex-wrap: wrap;
+  padding-block: 9px;
+  padding-inline: 12px;
+  border: 1px solid var(--border2);
+  border-inline-start: 3px solid var(--amber);
+  background: rgba(251,191,36,.06);
+}
+.student-pinned-note.is-compact .spn-text {
+  flex: 1; min-inline-size: 180px; font-size: 12.5px; line-height: 1.65; color: var(--text);
+}
+.student-pinned-note.is-compact .spn-text strong {
+  color: var(--amber); font-weight: 700; margin-inline-end: 4px;
+}
+.student-pinned-note.is-compact .spn-actions {
+  display: flex; align-items: center; gap: 4px; flex-shrink: 0;
+}
+
 /* ── توقف موقت دوره / جلسات شاگرد ── */
 .stu-pause-banner {
   display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
@@ -12499,16 +12535,16 @@ label.fin-lock-line { cursor: pointer; align-items: flex-start; }
 }
 .stu-pause-badge:hover { background: rgba(251,191,36,.24); }
 .session-column.is-paused { opacity: .82; }
-.stu-pause-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.stu-pause-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-block-end: 6px; }
 .stu-resume-summary {
   padding: 8px 12px; border-radius: 10px; font-size: 12.5px; font-weight: 600;
   background: var(--bg3); border: 1px solid var(--border2); color: var(--text);
 }
 .stu-resume-check {
   display: flex; align-items: center; gap: 8px; cursor: pointer;
-  font-size: 12.5px; color: var(--text); margin-bottom: 8px;
+  font-size: 12.5px; color: var(--text); margin-block-end: 8px;
 }
-.stu-resume-check input { width: 15px; height: 15px; accent-color: var(--accent); }
+.stu-resume-check input { inline-size: 15px; block-size: 15px; accent-color: var(--accent); }
 .stu-resume-list {
   margin: 0; padding-inline-start: 18px; font-size: 12px; color: var(--text2);
   display: flex; flex-direction: column; gap: 4px;

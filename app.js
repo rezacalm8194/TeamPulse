@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpc0aae24fd5';
+const TP_ASSET_V = 'tp93562e8ffb';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp3eca0ae1f8','app-allocations.js':'tp8878cdd76b','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp5d3328f11f','app-finance.js':'tp72a38c17db','app-guide.js':'tp0c369a6740','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp5d85af0959','app-suppliers.js':'tp232d11b74b','app-todos.js':'tp3f2542ea1f','app.css':'tp23bc70180a','i18n-en.js':'tp10e7c31ffe','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp3eca0ae1f8','app-allocations.js':'tp8878cdd76b','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp5d3328f11f','app-finance.js':'tpc6deab7616','app-guide.js':'tpde514dd564','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp5d85af0959','app-suppliers.js':'tp576b0087f9','app-todos.js':'tp3f2542ea1f','app.css':'tpe4521e161c','i18n-en.js':'tpc75de060e8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -1632,12 +1632,98 @@ function _syncServiceCatalogs(d, { from = 'both' } = {}) {
 }
 
 function _pkgTypePrice(v) {
-  const n = Number(String(v == null ? '' : v).replace(/,/g, '').trim());
+  const n = Number(String(v == null ? '' : v).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))
+    .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[,٬،]/g, '').trim());
   return Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
+}
+
+function customPriceTiers() {
+  const tiers = _db?.meta?.price_tiers;
+  return Array.isArray(tiers) ? tiers.filter(t => /^tier_[a-z0-9-]+$/.test(t?.id) && typeof t.name === 'string') : [];
+}
+
+function priceTierOptions(selected = '') {
+  return customPriceTiers().map(t => `<option value="${t.id}" ${t.id === selected ? 'selected' : ''}>${escapeHtml(t.name)}</option>`).join('');
+}
+
+function customerPriceTierField(student) {
+  if (!customPriceTiers().length) return '';
+  const selected = student?.default_price_tier || '';
+  return `<label class="form-group">تیپ قیمتی پیش‌فرض
+    <select class="form-select" id="f-price-tier">
+      <option value="">خودکار طبق دسته‌بندی</option>
+      <option value="retail" ${selected === 'retail' ? 'selected' : ''}>قیمت پایه</option>
+      ${priceTierOptions(selected)}
+    </select>
+  </label>`;
+}
+
+function priceTierButtons(active, invoice) {
+  const action = invoice ? 'setInvoicePriceTier' : 'setNewPurchasePriceTier';
+  return customPriceTiers().map(t => `<button type="button" class="tp-tier-btn${active === t.id ? ' is-active' : ''}"
+    data-tier="${t.id}" onclick="${action}('${t.id}')">${escapeHtml(t.name)}</button>`).join('');
+}
+
+function openPriceTiers() {
+  if (_teamAccessSession()) return;
+  openModal('تیپ‌های قیمتی', `<p>اگر قیمت تیپ را خالی بگذارید، قیمت پایه استفاده می‌شود.</p>
+    ${customPriceTiers().map(t => `<div class="price-tier-row">
+      <input class="form-input" maxlength="40" id="${t.id}" value="${escapeHtml(t.name)}" aria-label="نام تیپ">
+      <button class="btn btn-ghost btn-sm" onclick="savePriceTier('${t.id}')">تغییر نام</button>
+      <button class="btn btn-danger btn-sm" onclick="deletePriceTier('${t.id}')">حذف</button>
+    </div>`).join('')}
+    <div class="price-tier-row"><input class="form-input" maxlength="40" id="new-price-tier" placeholder="نام تیپ، مثلاً عمده">
+    <button class="btn btn-primary" onclick="savePriceTier()">افزودن</button></div>`,
+    [{ label: 'تمام', cls: 'btn-ghost', action: 'closeModal()' }]);
+}
+
+function savePriceTier(id) {
+  if (_teamAccessSession()) return;
+  const name = document.getElementById(id || 'new-price-tier')?.value.trim();
+  const tiers = customPriceTiers();
+  if (!name || tiers.some(t => t.id !== id && _tpSearchNormalize(t.name) === _tpSearchNormalize(name))) {
+    return showToast('نام تازه و غیرتکراری وارد کنید', 'error');
+  }
+  if (id && !tiers.some(t => t.id === id)) return;
+  const next = id ? tiers.map(t => t.id === id ? { ...t, name } : t) :
+    [...tiers, { id: 'tier_' + crypto.randomUUID(), name }];
+  _db.meta.price_tiers = META.price_tiers = next;
+  _save(true, { urgent: true });
+  openPriceTiers();
+}
+
+async function deletePriceTier(id) {
+  if (_teamAccessSession() || !customPriceTiers().some(t => t.id === id)) return;
+  if (!await tpConfirm('این تیپ و قیمت‌های آن حذف شوند؟ مشتریان متصل به قیمت پایه برمی‌گردند.')) return;
+  await _ensureCompleteBusinessParts(['students', 'package_types']);
+  if (typeof _sbUser !== 'undefined' && _sbUser && !_businessPartCompleteAndFresh('students')) return showToast('فهرست مشتریان کامل دریافت نشد. دوباره تلاش کنید.', 'error');
+  if (_teamAccessSession() || !customPriceTiers().some(t => t.id === id)) return;
+  const now = new Date().toISOString();
+  _db.meta.price_tiers = META.price_tiers = customPriceTiers().filter(t => t.id !== id);
+  for (const student of _db.students || []) {
+    if (student.default_price_tier !== id) continue;
+    const before = _studentBeforeEdit(student);
+    student.default_price_tier = 'retail';
+    student.updated_at = now;
+    _stampStudentEdit(student, before);
+    _queueStudentRow(student);
+  }
+  for (const pt of _db.package_types || []) {
+    if (!Object.hasOwn(pt.tier_prices || {}, id)) continue;
+    delete pt.tier_prices[id];
+    pt.updated_at = now;
+    _enqueueDurableBusinessDelta('package_types', pt, 'upsert');
+  }
+  _save(true, { urgent: true });
+  openPriceTiers();
 }
 
 function _pkgTypeEffectivePrice(pt, tier = 'retail') {
   if (!pt) return 0;
+  if (tier !== 'retail' && tier !== 'partner') {
+    const price = _pkgTypePrice(pt.tier_prices?.[tier]);
+    if (price > 0) return price;
+  }
   if (tier === 'partner') {
     const pp = _pkgTypePrice(pt.partner_price);
     if (pp > 0) return pp;
@@ -6793,6 +6879,7 @@ window.api = {
         const imgPatch = typeof _pkgTypeImagePatch==='function'?_pkgTypeImagePatch(p):{};
         const catPatch = typeof _pkgTypeCategoryPatch==='function'?_pkgTypeCategoryPatch(p):{};
         const next={id,key:'pt'+id,label,color:p.color||'#7c6af7',price:_pkgTypePrice(p.price),...(_pkgTypePrice(p.partner_price)>0?{partner_price:_pkgTypePrice(p.partner_price)}:{}),..._pkgTypeUnitPatch(p),...(typeof _pkgTypeItemKindPatch==='function'?_pkgTypeItemKindPatch(p):{}),...(typeof _pkgTypeSkuPatch==='function'?_pkgTypeSkuPatch(p):{}),...(catPatch.category?{category:catPatch.category}:{}),...(imgPatch.image?{image:imgPatch.image}:{})};
+        if (p.tier_prices) next.tier_prices = { ...p.tier_prices };
         if (p.tax_exempt === true) next.tax_exempt = true;
         _applyPkgTypeBarcode(next,p);
         _db.package_types.push(next);
@@ -6866,6 +6953,10 @@ window.api = {
           if(it?.fill?.sku&&skuKey&&(!bySku.get(skuKey)||bySku.get(skuKey)===existing)&&(!existing.sku||_skuKey(existing.sku)===_skuKey(existing.barcode))){existing.sku=skuPatch.sku;bySku.set(skuKey,existing);changed=true;}
           if(it?.fill?.pack&&!_packQty(existing)&&_packQty({unit:existing.unit,pack_qty:it.pack_qty})){_applyPkgTypePack(existing,{pack_qty:it.pack_qty});changed=true;}
           if(!updateExisting){if(changed){existing.updated_at=new Date().toISOString();updated++;}else skipped++;return;}
+          if (allowField('tier_prices') && it.tier_prices) {
+            existing.tier_prices = { ...existing.tier_prices, ...it.tier_prices };
+            changed = true;
+          }
           if (allowField('tax_exempt') && typeof it.tax_exempt === 'boolean' && (existing.tax_exempt === true) !== it.tax_exempt) {
             existing.tax_exempt = it.tax_exempt;
             changed = true;
@@ -6919,7 +7010,7 @@ window.api = {
       if(added||updated){_forceNextServerSync();_save(true,{urgent:true});}
       return _P({ok:true,added,updated,skipped,ids});
     },
-    update: (p)=>{ const pt=_db.package_types.find(x=>String(x.id)===String(p.id));let merge={merged:0,reassigned:0};if(pt){if(typeof p.tax_exempt==='boolean')pt.tax_exempt=p.tax_exempt;if(p.label!=null)pt.label=String(p.label||'').trim();if(p.color!=null)pt.color=p.color;if(Object.prototype.hasOwnProperty.call(p,'price')){const prevP=_pkgTypePrice(pt.price);const nextP=_pkgTypePrice(p.price);if(prevP!==nextP&&typeof _recordPkgPriceHistory==='function')_recordPkgPriceHistory(pt,prevP,nextP,p.price_source||'ویرایش تکی');pt.price=nextP;}if(Object.prototype.hasOwnProperty.call(p,'partner_price')){const nextPP=_pkgTypePrice(p.partner_price);if(nextPP>0)pt.partner_price=nextPP;else delete pt.partner_price;}Object.assign(pt,_pkgTypeUnitPatch(p),typeof _pkgTypeItemKindPatch==='function'?_pkgTypeItemKindPatch(p):{},typeof _pkgTypeSkuPatch==='function'?_pkgTypeSkuPatch(p):{});_applyPkgTypeStockPatch(pt,p);_applyPkgTypeBarcode(pt,p);_applyPkgTypePack(pt,p);const catPatch=typeof _pkgTypeCategoryPatch==='function'?_pkgTypeCategoryPatch(p):{};if(Object.prototype.hasOwnProperty.call(catPatch,'category')){if(catPatch.category)pt.category=catPatch.category;else delete pt.category;}const imgPatch=typeof _pkgTypeImagePatch==='function'?_pkgTypeImagePatch(p):{};if(Object.prototype.hasOwnProperty.call(imgPatch,'image')){if(imgPatch.image)pt.image=imgPatch.image;else delete pt.image;}pt.updated_at=new Date().toISOString();merge=_mergeDuplicatePackageTypes(_db);delete _db._serviceCatalogMergeNeedsSave;if(merge.merged)_forceNextServerSync();_save(true,{urgent:true});} return _P({ok:true,...merge}); },
+    update: (p)=>{ const pt=_db.package_types.find(x=>String(x.id)===String(p.id));let merge={merged:0,reassigned:0};if(pt){if(p.tier_prices)pt.tier_prices={...p.tier_prices};if(typeof p.tax_exempt==='boolean')pt.tax_exempt=p.tax_exempt;if(p.label!=null)pt.label=String(p.label||'').trim();if(p.color!=null)pt.color=p.color;if(Object.prototype.hasOwnProperty.call(p,'price')){const prevP=_pkgTypePrice(pt.price);const nextP=_pkgTypePrice(p.price);if(prevP!==nextP&&typeof _recordPkgPriceHistory==='function')_recordPkgPriceHistory(pt,prevP,nextP,p.price_source||'ویرایش تکی');pt.price=nextP;}if(Object.prototype.hasOwnProperty.call(p,'partner_price')){const nextPP=_pkgTypePrice(p.partner_price);if(nextPP>0)pt.partner_price=nextPP;else delete pt.partner_price;}Object.assign(pt,_pkgTypeUnitPatch(p),typeof _pkgTypeItemKindPatch==='function'?_pkgTypeItemKindPatch(p):{},typeof _pkgTypeSkuPatch==='function'?_pkgTypeSkuPatch(p):{});_applyPkgTypeStockPatch(pt,p);_applyPkgTypeBarcode(pt,p);_applyPkgTypePack(pt,p);const catPatch=typeof _pkgTypeCategoryPatch==='function'?_pkgTypeCategoryPatch(p):{};if(Object.prototype.hasOwnProperty.call(catPatch,'category')){if(catPatch.category)pt.category=catPatch.category;else delete pt.category;}const imgPatch=typeof _pkgTypeImagePatch==='function'?_pkgTypeImagePatch(p):{};if(Object.prototype.hasOwnProperty.call(imgPatch,'image')){if(imgPatch.image)pt.image=imgPatch.image;else delete pt.image;}pt.updated_at=new Date().toISOString();merge=_mergeDuplicatePackageTypes(_db);delete _db._serviceCatalogMergeNeedsSave;if(merge.merged)_forceNextServerSync();_save(true,{urgent:true});} return _P({ok:true,...merge}); },
     // کدگذاری گروهی: فقط مورد بدون کد کد می‌گیرد و کد تکراری ثبت نمی‌شود؛ یک ذخیره برای همه.
     assignMissingSkus: (p)=>{
       const byId=new Map(_db.package_types.map(t=>[String(t.id),t]));
@@ -7119,6 +7210,7 @@ window.api = {
       else if(p.relationship_status!==undefined&&nextStatus!=='ناموفق')s.loss_reason='';
       const roles = _partyRoles({ is_supplier: p.is_supplier ?? s.is_supplier, is_client: p.is_client ?? s.is_client });
       Object.assign(s,{name:p.name,lname:p.lname,phone:_tpPhoneCanonical(p.phone),email:p.email!==undefined?String(p.email||'').trim().toLowerCase():(s.email||''),date_jalali:p.date||s.date_jalali,customer_category:p.customer_category||'',referral_source:p.referral_source??s.referral_source??'متفرقه',organization_name:p.organization_name||'',description,address:description,main_need:'',relationship_status:nextStatus,archive_data:p.archive_data??s.archive_data??{},note:p.note||'',family_id:p.family_id||null,is_supplier:roles.is_supplier,is_client:roles.is_client,supplier_category:p.supplier_category??s.supplier_category??'',payment_terms:p.payment_terms??s.payment_terms??'',supplier_rating:p.supplier_rating??s.supplier_rating??0,supplier_note:p.supplier_note??s.supplier_note??'',contact_name:String(p.contact_name??s.contact_name??'').trim().slice(0,120),updated_at:new Date().toISOString()});
+      if (p.default_price_tier !== undefined) s.default_price_tier = p.default_price_tier;
       for (const key of ['national_id', 'economic_code']) if (p[key] !== undefined && (p[key] || s[key])) s[key] = String(p[key] || '').slice(0, 20);
       _stampStudentEdit(s,before);
       _queueStudentRow(s);
@@ -13095,7 +13187,7 @@ function _taxIdFieldsError(ids) {
 function _newStudentRow(p, id, createdAt) {
   const description = p.description || p.address || p.main_need || '';
   const roles = _partyRoles({ is_supplier: !!p.is_supplier, is_client: p.is_client });
-  return {id,name:p.name,lname:p.lname,phone:_tpPhoneCanonical(p.phone),email:String(p.email||'').trim().toLowerCase(),date_jalali:p.date||'',customer_category:p.customer_category||'شخصی',referral_source:p.referral_source||'متفرقه',organization_name:p.organization_name||'',description,address:description,main_need:'',relationship_status:p.relationship_status===''?'':(p.relationship_status||'مشتری شد'),next_activity_type:'',next_activity_date:'',next_activity_note:'',last_activity_at:'',loss_reason:String(p.loss_reason||'').trim().slice(0,200),archive_data:{...(p.archive_data||{})},pinned_note:String(p.pinned_note||'').trim().slice(0,500),converted_from_archive_at:'',note_updated_at:p.note?createdAt:'',pinned_note_updated_at:p.pinned_note?createdAt:'',note:p.note||'',family_id:p.family_id||null,is_supplier:roles.is_supplier,is_client:roles.is_client,supplier_category:String(p.supplier_category||'').trim(),payment_terms:String(p.payment_terms||'').trim(),supplier_rating:Number(p.supplier_rating)||0,supplier_note:String(p.supplier_note||'').trim(),contact_name:String(p.contact_name||'').trim().slice(0,120),wallet:0,wallet_base:0,created_at:createdAt,updated_at:createdAt,...(p.national_id?{national_id:String(p.national_id).slice(0,20)}:{}),...(p.economic_code?{economic_code:String(p.economic_code).slice(0,20)}:{})};
+  return {id,...(p.default_price_tier?{default_price_tier:p.default_price_tier}:{}),name:p.name,lname:p.lname,phone:_tpPhoneCanonical(p.phone),email:String(p.email||'').trim().toLowerCase(),date_jalali:p.date||'',customer_category:p.customer_category||'شخصی',referral_source:p.referral_source||'متفرقه',organization_name:p.organization_name||'',description,address:description,main_need:'',relationship_status:p.relationship_status===''?'':(p.relationship_status||'مشتری شد'),next_activity_type:'',next_activity_date:'',next_activity_note:'',last_activity_at:'',loss_reason:String(p.loss_reason||'').trim().slice(0,200),archive_data:{...(p.archive_data||{})},pinned_note:String(p.pinned_note||'').trim().slice(0,500),converted_from_archive_at:'',note_updated_at:p.note?createdAt:'',pinned_note_updated_at:p.pinned_note?createdAt:'',note:p.note||'',family_id:p.family_id||null,is_supplier:roles.is_supplier,is_client:roles.is_client,supplier_category:String(p.supplier_category||'').trim(),payment_terms:String(p.payment_terms||'').trim(),supplier_rating:Number(p.supplier_rating)||0,supplier_note:String(p.supplier_note||'').trim(),contact_name:String(p.contact_name||'').trim().slice(0,120),wallet:0,wallet_base:0,created_at:createdAt,updated_at:createdAt,...(p.national_id?{national_id:String(p.national_id).slice(0,20)}:{}),...(p.economic_code?{economic_code:String(p.economic_code).slice(0,20)}:{})};
 }
 function _isClientStudent(s) {
   if (!_moduleEnabled('suppliers')) return true;
@@ -17530,7 +17622,7 @@ function studentPinnedNoteHtml(s) {
     <span>📌 یادداشت پین‌شده‌ای نیست</span>
     <button type="button" class="btn btn-ghost btn-sm" onclick="openStudentPinnedNote(${id})">+ افزودن</button>
   </section>`;
-  return `<section class="detail-section student-pinned-note" aria-label="یادداشت پین‌شده"><strong>یادداشت پین‌شده</strong><p>${escapeHtml(s.pinned_note)}</p><div><button type="button" class="btn btn-ghost btn-sm" onclick="openStudentPinnedNote(${id})">ویرایش</button><button type="button" class="btn btn-ghost btn-sm" onclick="saveStudentPinnedNote(${id},true)">برداشتن پین</button></div></section>`;
+  return `<section class="detail-section student-pinned-note is-compact" aria-label="یادداشت پین‌شده"><div class="spn-text"><strong>📌 پین‌شده:</strong> <span>${escapeHtml(s.pinned_note)}</span></div><div class="spn-actions"><button type="button" class="btn btn-ghost btn-sm" onclick="openStudentPinnedNote(${id})">ویرایش</button><button type="button" class="btn btn-ghost btn-sm" onclick="saveStudentPinnedNote(${id},true)">حذف پین</button></div></section>`;
 }
 
 // ── توقف موقت دوره / جلسات و از سرگیری با جابه‌جایی خودکار تمدید ──
@@ -17727,12 +17819,12 @@ async function openStudentDetail(id) {
   const optionalInfo = [
     ['تلفن', s.phone],
     ['دسته‌بندی مشتری', s.customer_category],
+    ['تیپ قیمتی پیش‌فرض', typeof customPriceTiers === 'function' ? customPriceTiers().find(t => t.id === s.default_price_tier)?.name : ''],
     ['نام مجموعه', s.organization_name],
     ['آدرس', s.address],
   ];
   const infoRows = [
-    ['نام', `${s.name || ''} ${s.lname || ''}`],
-    ['تاریخ رزرو/ثبت‌نام', DateService.disp(s.date_jalali)],
+    ['تاریخ ثبت‌نام', DateService.disp(s.date_jalali)],
     ...optionalInfo,
     ['کد ملی / شناسه ملی', s.national_id],
     ['کد اقتصادی', s.economic_code],
@@ -17740,7 +17832,6 @@ async function openStudentDetail(id) {
   ].filter(([, value]) => String(value ?? '').trim()).map(([label, value]) =>
     `<div class="detail-row"><span class="detail-key">${escapeHtml(label)}</span><span class="detail-val">${escapeHtml(value)}</span></div>`
   ).join('');
-  const canCompleteInfo = optionalInfo.some(([, value]) => !String(value ?? '').trim());
 
   const purchaseRows = studentPackages.length
     ? _invoicePackageGroupsHtml(studentPackages) + studentPackages.filter(p => !p.invoice_id).map(p => `
@@ -17817,33 +17908,32 @@ async function openStudentDetail(id) {
   }
 
   openModal(`جزئیات: ${escapeHtml(s.name)} ${escapeHtml(s.lname)}`, `
-    <div class="customer-brief-box" id="customer-brief-box" data-ai-text${_aiTextHidden()}>
+    <div class="customer-brief-box is-slim" id="customer-brief-box" data-ai-text${_aiTextHidden()}>
       <div class="customer-brief-head">
-        <span class="customer-brief-hint">✨ با هوش مصنوعی؛ نام و شماره مشتری فرستاده نمی‌شود</span>
+        <span class="customer-brief-hint" title="نام و شماره مشتری به هوش مصنوعی فرستاده نمی‌شود">✨ هوش مصنوعی</span>
         <span class="customer-brief-btns">
-        <button type="button" class="btn btn-ghost btn-sm customer-brief-btn" onclick="runCustomerPreCallBrief(${Number(id)},this)">✨ خلاصه قبل از تماس</button>
-        ${_aiReviewAllowed() ? `<button type="button" class="btn btn-ghost btn-sm customer-brief-btn" onclick="openCustomerReview(${Number(id)})">🔎 مرور جلسه‌ها</button>` : ''}
+        <button type="button" class="btn btn-ghost btn-sm customer-brief-btn" onclick="runCustomerPreCallBrief(${Number(id)},this)">خلاصه قبل از تماس</button>
+        ${_aiReviewAllowed() ? `<button type="button" class="btn btn-ghost btn-sm customer-brief-btn" onclick="openCustomerReview(${Number(id)})">مرور جلسه‌ها</button>` : ''}
         </span>
       </div>
       <div id="customer-brief-status" role="status" class="weekly-brief-status"></div>
       <div id="customer-brief-output" class="customer-brief-output"></div>
     </div>
     <div class="stu-detail-quickbar" role="group" aria-label="اقدام‌های سریع پرونده">
-      ${canAddSession ? `<button type="button" class="btn btn-primary btn-sm" onclick="${sessionAction}">📅 ثبت جلسه</button>` : ''}
-      <button type="button" class="btn btn-ghost btn-sm" onclick="${paymentAction}">💳 ثبت پرداخت</button>
-      <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();openNewPurchase(${id})">🛍 خرید جدید</button>
-      <button type="button" class="btn btn-ghost btn-sm" onclick="${statementAction}">📑 صورتحساب</button>
-      <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();${fam ? `openFamilySummaryStatement(${fam.id})` : `openQuickNewFamilyProject(0,${Number(id)})`}">📂 ${fam ? `پروژه‌ها (${fa(fam.members.length)})` : '+ پروژه'}</button>
+      ${canAddSession ? `<button type="button" class="btn btn-primary btn-sm" onclick="${sessionAction}">+ ثبت جلسه</button>` : ''}
+      <button type="button" class="btn btn-ghost btn-sm" onclick="${paymentAction}">ثبت پرداخت</button>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();openNewPurchase(${id})">فروش جدید</button>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="${statementAction}">صورتحساب</button>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();${fam ? `openFamilySummaryStatement(${fam.id})` : `openQuickNewFamilyProject(0,${Number(id)})`}">${fam ? `پروژه‌ها (${fa(fam.members.length)})` : '+ پروژه'}</button>
     </div>
     <div id="student-glance"></div>
     ${studentPauseBannerHtml(s)}
     ${studentPinnedNoteHtml(s)}
     ${customerFollowupSection(s)}
-    <div class="detail-section stu-detail-info">
+    ${(infoRows || studentExtraInfoRowsHtml(s)) ? `<div class="detail-section stu-detail-info">
       <h3>اطلاعات ${_entityWord()}</h3>
       <div class="stu-detail-info-grid">${infoRows}${studentExtraInfoRowsHtml(s)}</div>
-      ${canCompleteInfo ? `<button type="button" class="btn btn-ghost btn-sm stu-detail-complete" onclick="${editAction}">✏️ تکمیل مشخصات</button>` : ''}
-    </div>
+    </div>` : ''}
     ${_studentTodosSectionHtml(id)}
     <section class="detail-section" id="student-timeline">${studentTimelineHtml(id)}</section>
     <div class="detail-section">
@@ -17878,9 +17968,8 @@ async function openStudentDetail(id) {
       ${payRows}
     </div>
   `, [
-    { label: '💳 افزودن پرداخت', cls: 'btn-primary', action: paymentAction },
-    ...(canAddSession ? [{ label: '📅 ثبت جلسه', cls: 'btn-ghost', action: sessionAction }] : []),
-    { label: '✏️ ویرایش', cls: 'btn-ghost', action: editAction },
+    { label: 'ویرایش مشخصات', cls: 'btn-ghost', action: editAction },
+    { label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' },
   ], {
     overlayClass: 'stu-detail-modal',
     actionsSuffixHtml: `<details class="stu-detail-more">
@@ -18110,20 +18199,20 @@ function _hasAnyPartnerPrice() {
 }
 
 function _npActivePriceTier(fallbackStudentId = '') {
-  if (_npPriceTierOverride === 'partner' || _npPriceTierOverride === 'retail') return _npPriceTierOverride;
+  if (_npPriceTierOverride) return _npPriceTierOverride;
   const sid = document.getElementById('np-student-id')?.value || fallbackStudentId || '';
   return typeof _saleCustomerPriceTier === 'function' ? _saleCustomerPriceTier(sid) : 'retail';
 }
 
 function _syncNpPriceTierToggle(tier) {
-  const active = tier === 'partner' ? 'partner' : 'retail';
+  const active = tier || 'retail';
   document.querySelectorAll('#np-price-tier-toggle .tp-tier-btn').forEach(btn => {
     btn.classList.toggle('is-active', btn.dataset.tier === active);
   });
 }
 
 function _npApplyPriceTierToUi(tier) {
-  const active = tier === 'partner' ? 'partner' : 'retail';
+  const active = tier || 'retail';
   _syncNpPriceTierToggle(active);
   const products = new Map(_packageTypesList().map(pt => [String(pt.id), pt]));
   let changed = false;
@@ -18160,7 +18249,7 @@ function _npApplyPriceTierToUi(tier) {
 }
 
 function setNewPurchasePriceTier(tier) {
-  _npPriceTierOverride = tier === 'partner' ? 'partner' : 'retail';
+  _npPriceTierOverride = tier || 'retail';
   _npApplyPriceTierToUi(_npPriceTierOverride);
 }
 
@@ -18292,10 +18381,12 @@ function newPurchaseServicePickerHtml(preset = {}) {
   const initTier = typeof _npActivePriceTier === 'function' ? _npActivePriceTier(preset.student_id || '') : 'retail';
   const types = typeof _npSortedPackageTypes === 'function' ? _npSortedPackageTypes() : _packageTypesList();
   const hasPartnerPrices = typeof _hasAnyPartnerPrice === 'function' && _hasAnyPartnerPrice();
-  const tierToggleHtml = hasPartnerPrices ? `
+  const tierButtons = typeof priceTierButtons === 'function' ? priceTierButtons(initTier, false) : '';
+  const tierToggleHtml = hasPartnerPrices || tierButtons ? `
     <div class="tp-tier-toggle" id="np-price-tier-toggle" role="group" aria-label="نرخ قیمت">
-      <button type="button" class="tp-tier-btn${initTier !== 'partner' ? ' is-active' : ''}" data-tier="retail" onclick="setNewPurchasePriceTier('retail')">عادی</button>
-      <button type="button" class="tp-tier-btn${initTier === 'partner' ? ' is-active' : ''}" data-tier="partner" onclick="setNewPurchasePriceTier('partner')">🤝 همکاری</button>
+      <button type="button" class="tp-tier-btn${initTier === 'retail' ? ' is-active' : ''}" data-tier="retail" onclick="setNewPurchasePriceTier('retail')">عادی</button>
+      ${tierButtons}
+      ${hasPartnerPrices ? `<button type="button" class="tp-tier-btn${initTier === 'partner' ? ' is-active' : ''}" data-tier="partner" onclick="setNewPurchasePriceTier('partner')">🤝 همکاری</button>` : ''}
     </div>` : '';
   const productCount = types.filter(pt => _npKindOf(pt) === 'product').length;
   const serviceCount = types.filter(pt => _npKindOf(pt) === 'service').length;
@@ -19763,7 +19854,7 @@ async function refreshFamiliesAndOpenStudentModal(editing, s, id) {
         <input type="checkbox" class="fam-member-cb" value="${x.id}"> ${escapeHtml(x.name)} ${escapeHtml(x.lname)}
       </label>`).join('');
 
-  const hasExtraDetails = !!(editing && (s?.email || s?.auto_message_channel || (s?.customer_category && s.customer_category !== 'شخصی') || (s?.referral_source && s.referral_source !== 'متفرقه')));
+  const hasExtraDetails = !!(editing && (s?.email || s?.auto_message_channel || s?.family_id || s?.note || s?.pinned_note || (s?.customer_category && s.customer_category !== 'شخصی') || (s?.referral_source && s.referral_source !== 'متفرقه')));
   openModal(editing ? `ویرایش ${_formEntity}` : `افزودن ${_formEntity} جدید`, `
     <div class="form-grid stu-form-compact">
       <div class="form-group">
@@ -19788,7 +19879,7 @@ async function refreshFamiliesAndOpenStudentModal(editing, s, id) {
         <textarea class="form-textarea" id="f-description" rows="2" placeholder="آدرس، نیاز، مسئله یا سایر توضیحات">${escapeHtml(s?.description || [s?.address,s?.main_need].filter(Boolean).join('\n') || '')}</textarea>
       </div>
       <details class="form-group full stu-more-box" ${hasExtraDetails ? 'open' : ''}>
-        <summary class="stu-more-summary">جزئیات بیشتر (دسته‌بندی، ایمیل، تاریخ شروع، پیام خودکار)</summary>
+        <summary class="stu-more-summary">جزئیات بیشتر (دسته‌بندی، ایمیل، گروه، کیف پول، یادداشت پین‌شده)</summary>
         <div class="form-grid stu-more-grid">
           <div class="form-group">
             <label class="form-label">ایمیل</label>
@@ -19798,6 +19889,7 @@ async function refreshFamiliesAndOpenStudentModal(editing, s, id) {
             ${calendarDateFieldHtml('f-date', s?.date_jalali, 'شروع همکاری')}
           </div>
           <div ${_clientOnly('contents')}>
+            ${typeof customerPriceTierField === 'function' ? customerPriceTierField(s) : ''}
             ${archiveComboField('f-customer-category','دسته‌بندی',s?.customer_category||'شخصی',archiveCategoryOptions,'category','انتخاب کنید یا بنویسید')}
             <div class="form-group"><label class="form-label">نحوه آشنایی</label><input class="form-input" id="f-referral-source" value="${escapeHtml(s?.referral_source||'متفرقه')}" placeholder="مثلاً معرفی، اینستاگرام، متفرقه"></div>
             ${archiveComboField('f-relationship-status','وضعیت ارتباط',s?.relationship_status||'مشتری شد',archiveStatusOptions,'status','انتخاب کنید یا بنویسید')}
@@ -19811,6 +19903,34 @@ async function refreshFamiliesAndOpenStudentModal(editing, s, id) {
                 <option value="off" ${s?.auto_message_channel === 'off' ? 'selected' : ''}>خاموش برای این مشتری</option>
               </select>
             </div>
+            <div class="form-group">
+              <label class="form-label">عضو خانواده / گروه (حساب مشترک)</label>
+              <select class="form-select" id="f-family">
+                <option value="">— مستقل —</option>
+                ${familyOptions}
+                <option value="__new__">+ ایجاد گروه جدید...</option>
+              </select>
+            </div>
+            ${!editing ? `<div class="form-group">
+              <label class="form-label">موجودی اولیه کیف پول (${_curLabel()})</label>
+              <input class="form-input amount-input" id="f-wallet" type="text" inputmode="decimal" data-num placeholder="0">
+            </div>` : ''}
+            <div class="form-group full" id="f-family-new-wrap" style="display:none">
+              <label class="form-label">نام گروه جدید</label>
+              <input class="form-input" id="f-family-new" placeholder="مثلاً: خانواده محمدی">
+            </div>
+            <div class="form-group full" id="f-family-members-wrap" style="display:none">
+              <label class="form-label">سایر اعضای این گروه (از بین ${_entityWord(true)} ثبت‌شده)</label>
+              <div class="pkg-row" style="margin-top:6px">${familyMembersChecklist || '<span style="color:var(--text3);font-size:12px">موردی ثبت نشده</span>'}</div>
+            </div>
+          </div>
+          <div class="form-group full"${!editing && !s?.note ? ' hidden' : ''}>
+            <label class="form-label" for="f-note">یادداشت داخلی قبلی</label>
+            <textarea class="form-textarea" id="f-note" rows="2" placeholder="هدف، وضعیت، نکات مهم...">${escapeHtml(s?.note || '')}</textarea>
+          </div>
+          <div class="form-group full">
+            <label class="form-label" for="f-pinned-note">یادداشت پین‌شده بالای پرونده (اختیاری)</label>
+            <textarea class="form-textarea" id="f-pinned-note" rows="2" maxlength="500" placeholder="نکته‌ای که می‌خواهید همیشه بالای پرونده سنجاق بماند...">${escapeHtml(s?.pinned_note || '')}</textarea>
           </div>
         </div>
       </details>
@@ -19834,43 +19954,6 @@ async function refreshFamiliesAndOpenStudentModal(editing, s, id) {
         <p class="tp-desc" style="font-size:11px;color:var(--text3);margin-top:6px">می‌توانید چند خدمت را همزمان فعال کنید؛ مانده حساب از مجموع همه آن‌ها محاسبه می‌شود.</p>
       </div>
     </details>
-
-    <div class="form-section">حساب مشترک (اختیاری)</div>
-    <div class="form-grid">
-      <div class="form-group">
-        <label class="form-label">عضو خانواده/گروه</label>
-        <select class="form-select" id="f-family">
-          <option value="">— مستقل —</option>
-          ${familyOptions}
-          <option value="__new__">+ ایجاد گروه جدید...</option>
-        </select>
-      </div>
-      <div class="form-group" id="f-family-new-wrap" style="display:none">
-        <label class="form-label">نام گروه جدید</label>
-        <input class="form-input" id="f-family-new" placeholder="مثلاً: خانواده محمدی">
-        <p class="tp-desc" style="font-size:10px;color:var(--text3);margin-top:4px">این اسم فقط برای این گروه استفاده می‌شه. برای هر گروه می‌تونی اسم متفاوت بدی (مثلاً اسم خانوادگی همین فرد).</p>
-      </div>
-    </div>
-    <div id="f-family-members-wrap" style="display:none;margin-top:8px">
-      <label class="form-label">سایر اعضای این گروه (از بین ${_entityWord(true)} ثبت‌شده)</label>
-      <div class="pkg-row" style="margin-top:6px">${familyMembersChecklist || '<span style="color:var(--text3);font-size:12px">موردی ثبت نشده</span>'}</div>
-    </div>
-
-    ${!editing ? `
-    <div class="form-section">کیف پول اولیه (اختیاری)</div>
-    <div class="form-grid">
-      <div class="form-group">
-        <label class="form-label">موجودی اولیه کیف پول (${_curLabel()})</label>
-        <input class="form-input amount-input" id="f-wallet" type="text" inputmode="decimal" data-num placeholder="0">
-      </div>
-    </div>` : ''}
-    </div>
-
-    <div class="form-section">یادداشت</div>
-    <div class="form-group full">
-      <textarea class="form-textarea" id="f-note" rows="2" placeholder="هدف، وضعیت، نکات مهم...">${escapeHtml(s?.note || '')}</textarea>
-      <label class="form-label" for="f-pinned-note">یادداشت پین‌شده (اختیاری، حداکثر ۵۰۰ نویسه)</label>
-      <textarea class="form-textarea" id="f-pinned-note" rows="3" maxlength="500">${escapeHtml(s?.pinned_note || '')}</textarea>
     </div>
   `, [
     { label: 'ذخیره', cls: 'btn-primary', action: editing ? `saveStudentEdit(${id})` : 'saveStudentNew()' },
@@ -20048,6 +20131,7 @@ async function saveStudentNew() {
     phone: document.getElementById('f-phone')?.value || '',
     email: _studentEmailFromForm(),
     date: readCalendarDateField('f-date'),
+    ...(document.getElementById('f-price-tier') ? { default_price_tier: document.getElementById('f-price-tier').value } : {}),
     customer_category: document.getElementById('f-customer-category')?.value.trim() || 'شخصی',
     referral_source: document.getElementById('f-referral-source')?.value.trim() || 'متفرقه',
     organization_name: document.getElementById('f-organization-name')?.value.trim() || '',
@@ -20082,6 +20166,7 @@ function _readStudentEditForm() {
     phone: value('f-phone'),
     email: _studentEmailFromForm() || '',
     date: readCalendarDateField('f-date'),
+    ...(document.getElementById('f-price-tier') ? { default_price_tier: value('f-price-tier') } : {}),
     customer_category: value('f-customer-category').trim() || 'شخصی',
     referral_source: value('f-referral-source').trim() || 'متفرقه',
     organization_name: value('f-organization-name').trim(),
@@ -23546,6 +23631,7 @@ async function renderSettings() {
       const t = _invoiceText;
       return `<div class="detail-section" id="settings-finance-policy">
       <h3>💼 ${t('سیاست مالی', 'Financial policy')}</h3>
+      <button class="btn btn-ghost btn-sm" onclick="openPriceTiers()">تیپ‌های قیمتی</button>
       <p class="tp-desc" style="font-size:11px;color:var(--text3);margin-bottom:12px;line-height:1.8">${t('سه عدد اول برای سنجش فروش مدت‌دار و تحلیل مالی حساب به کار می‌روند. خالی گذاشتن هر فیلد یعنی «تنظیم نشده» (نه صفر).', 'The first three numbers are used for deferred-sale pricing and financial analysis. Leaving a field blank means unset, not zero.')}</p>
       <div class="form-grid">
         <div class="form-group">
@@ -47691,12 +47777,15 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
   // تبدیل پیش‌فاکتور همان مالیاتی را دارد که به مشتری گفته شده؛ در بقیه، مگر کاربر برداشته باشد، حساب می‌شود.
   const taxOn = convert ? Number(row.tax_rate) > 0 : !fill?.tax_exempt;
   const initInvoiceTier = typeof _saleCustomerPriceTier === 'function' ? _saleCustomerPriceTier(row?.student_id ?? customerId ?? '') : 'retail';
-  const invoiceTierBarHtml = (typeof _hasAnyPartnerPrice === 'function' && _hasAnyPartnerPrice()) ? `
+  const hasPartner = typeof _hasAnyPartnerPrice === 'function' && _hasAnyPartnerPrice();
+  const tierButtons = typeof priceTierButtons === 'function' ? priceTierButtons(initInvoiceTier, true) : '';
+  const invoiceTierBarHtml = hasPartner || tierButtons ? `
     <div class="invoice-lines-bar">
       <span class="form-label">${t('اقلام فاکتور', 'Items')}</span>
       <div class="tp-tier-toggle" id="invoice-price-tier-toggle" role="group" aria-label="${t('نرخ قیمت', 'Price tier')}">
-        <button type="button" class="tp-tier-btn${initInvoiceTier !== 'partner' ? ' is-active' : ''}" data-tier="retail" onclick="setInvoicePriceTier('retail')">${t('عادی', 'Retail')}</button>
-        <button type="button" class="tp-tier-btn${initInvoiceTier === 'partner' ? ' is-active' : ''}" data-tier="partner" onclick="setInvoicePriceTier('partner')">🤝 ${t('همکاری', 'Partner')}</button>
+        <button type="button" class="tp-tier-btn${initInvoiceTier === 'retail' ? ' is-active' : ''}" data-tier="retail" onclick="setInvoicePriceTier('retail')">${t('عادی', 'Retail')}</button>
+        ${tierButtons}
+        ${hasPartner ? `<button type="button" class="tp-tier-btn${initInvoiceTier === 'partner' ? ' is-active' : ''}" data-tier="partner" onclick="setInvoicePriceTier('partner')">🤝 ${t('همکاری', 'Partner')}</button>` : ''}
       </div>
     </div>` : '';
   const initialMethod = (!copy && row?.payment_method)
@@ -48545,7 +48634,12 @@ function updateInvoiceProduct(select, focusQuantity = false) {
   if (exemption) exemption.checked = product?.tax_exempt === true;
   // قیمتی که از عکس آمده با قیمت فهرست کالا عوض نشود.
   const tier = typeof _invoiceActivePriceTier === 'function' ? _invoiceActivePriceTier() : 'retail';
-  if (!item.dataset.photoPrice) item.querySelector('[data-invoice-line="unit_price"]').value = fmt(_pkgTypeEffectivePrice(product, tier));
+  if (!item.dataset.photoPrice) {
+    const price = item.querySelector('[data-invoice-line="unit_price"]');
+    const amount = _pkgTypeEffectivePrice(product, tier);
+    price.value = fmt(amount);
+    price.dataset.autoPrice = String(amount);
+  }
   if (focusQuantity) item.querySelector('[data-invoice-line="quantity"]').focus();
   refreshInvoiceTotals();
 }
@@ -50332,7 +50426,7 @@ function _invoiceCustomerCategories() {
 
 function _matchInvoiceProfileForCustomer(studentId, profiles) {
   if (!Array.isArray(profiles) || profiles.length <= 1) return 'default';
-  const stu = [...(allStudents || []), ...((_db && _db.students) || [])].find(x => String(x.id) === String(studentId));
+  const stu = [...((_db && _db.students) || []), ...(allStudents || [])].find(x => String(x.id) === String(studentId));
   const cat = String(stu?.customer_category || '').trim();
   if (!cat) return 'default';
   const matched = profiles.find(p => p && String(p.customer_category || '').trim() === cat);
@@ -50423,7 +50517,11 @@ async function _populateInvoiceProfileSelect(initialProfileId = '') {
 
 function _saleCustomerPriceTier(studentId) {
   if (!studentId) return 'retail';
-  const stu = [...(allStudents || []), ...((_db && _db.students) || [])].find(x => String(x.id) === String(studentId));
+  const stu = [...((_db && _db.students) || []), ...(allStudents || [])].find(x => String(x.id) === String(studentId));
+  if (stu?.default_price_tier) {
+    return typeof customPriceTiers === 'function' && customPriceTiers().some(t => t.id === stu.default_price_tier)
+      ? stu.default_price_tier : 'retail';
+  }
   const cat = String(stu?.customer_category || '').trim();
   if (!cat) return 'retail';
   const profiles = _invoiceProfilesCache.profiles || [];
@@ -50468,7 +50566,11 @@ function _syncInvoicePriceTierToggle() {
 }
 
 function setInvoicePriceTier(tier) {
-  _invoicePriceTierOverride = tier === 'partner' ? 'partner' : 'retail';
+  _invoicePriceTierOverride = tier || 'retail';
+  applyAutomaticInvoicePrices(_invoicePriceTierOverride);
+}
+
+function applyAutomaticInvoicePrices(tier) {
   _syncInvoicePriceTierToggle();
   const products = new Map((_db.package_types || []).map(r => [String(r.id), r]));
   let updated = false;
@@ -50476,14 +50578,17 @@ function setInvoicePriceTier(tier) {
     if (fs.dataset.photoPrice) continue;
     const typeId = fs.querySelector('[data-invoice-line="type_id"]')?.dataset.selected;
     const pt = typeId ? products.get(String(typeId)) : null;
-    if (!pt || !_pkgTypePrice(pt.partner_price)) continue;
+    if (!pt || (!_pkgTypePrice(pt.partner_price) && !pt.tier_prices)) continue;
     const priceInput = fs.querySelector('[data-invoice-line="unit_price"]');
     if (!priceInput) continue;
     const current = _invoiceInteger(priceInput.value);
     const retailP = _pkgTypePrice(pt.price);
     const partnerP = _pkgTypePrice(pt.partner_price);
-    const next = _pkgTypeEffectivePrice(pt, _invoicePriceTierOverride);
-    if (!current || current === retailP || current === partnerP) {
+    const next = _pkgTypeEffectivePrice(pt, tier);
+    const auto = priceInput.dataset?.autoPrice;
+    if (auto != null ? current === Number(auto) : !current || current === retailP || current === partnerP ||
+        Object.values(pt.tier_prices || {}).some(value => _pkgTypePrice(value) === current)) {
+      if (priceInput.dataset) priceInput.dataset.autoPrice = String(next);
       if (current !== next) {
         priceInput.value = fmt(next);
         updated = true;
@@ -50495,7 +50600,9 @@ function setInvoicePriceTier(tier) {
 }
 
 function _invoiceActivePriceTier() {
-  if (_invoicePriceTierOverride === 'partner' || _invoicePriceTierOverride === 'retail') return _invoicePriceTierOverride;
+  if (_invoicePriceTierOverride) return _invoicePriceTierOverride;
+  const customerId = document.getElementById('invoice-customer')?.dataset.selected;
+  if ((_db.students || []).some(s => String(s.id) === String(customerId) && s.default_price_tier)) return _saleCustomerPriceTier(customerId);
   const select = document.getElementById('invoice-profile');
   const group = document.getElementById('invoice-profile-group');
   const profiles = _invoiceProfilesCache.profiles || [];
@@ -50516,7 +50623,7 @@ function _maybeShowInvoiceTierRefresh() {
     if (fs.dataset.photoPrice) return false;
     const typeId = fs.querySelector('[data-invoice-line="type_id"]')?.dataset.selected;
     const pt = typeId ? products.get(String(typeId)) : null;
-    if (!pt || !_pkgTypePrice(pt.partner_price)) return false;
+    if (!pt || (!_pkgTypePrice(pt.partner_price) && !pt.tier_prices)) return false;
     const current = _invoiceInteger(fs.querySelector('[data-invoice-line="unit_price"]')?.value);
     return current !== _pkgTypeEffectivePrice(pt, tier);
   }).length;
@@ -50526,8 +50633,8 @@ function _maybeShowInvoiceTierRefresh() {
     return;
   }
   const t = _invoiceText;
-  const tierName = tier === 'partner' ? t('قیمت همکاری', 'partner price') : t('قیمت عادی', 'retail price');
-  box.innerHTML = `<span>${t(`نرخ این پروفایل «${tierName}» است.`, `This profile uses ${tierName}.`)}</span>
+  const tierName = (typeof customPriceTiers === 'function' && customPriceTiers().find(t => t.id === tier)?.name) || (tier === 'partner' ? t('قیمت همکاری', 'partner price') : t('قیمت عادی', 'retail price'));
+  box.innerHTML = `<span>${escapeHtml(t(`نرخ این پروفایل «${tierName}» است.`, `This profile uses ${tierName}.`))}</span>
     <button type="button" class="btn btn-ghost btn-sm" onclick="applyInvoicePriceTierToLines()">${t(`به‌روزرسانی ${fmt(diffCount)} ردیف`, `Update ${diffCount} line(s)`)}</button>`;
   box.hidden = false;
 }
@@ -50541,7 +50648,11 @@ function applyInvoicePriceTierToLines() {
     const pt = typeId ? products.get(String(typeId)) : null;
     if (!pt) continue;
     const priceInput = fs.querySelector('[data-invoice-line="unit_price"]');
-    if (priceInput) priceInput.value = fmt(_pkgTypeEffectivePrice(pt, tier));
+    if (priceInput) {
+      const amount = _pkgTypeEffectivePrice(pt, tier);
+      priceInput.value = fmt(amount);
+      priceInput.dataset.autoPrice = String(amount);
+    }
   }
   const box = document.getElementById('invoice-tier-refresh');
   if (box) { box.hidden = true; box.innerHTML = ''; }
@@ -50550,6 +50661,9 @@ function applyInvoicePriceTierToLines() {
 
 function _syncInvoiceProfileToCustomer(studentId) {
   _syncInvoicePriceTierToggle();
+  if (!_invoicePriceTierOverride && typeof customPriceTiers === 'function' && customPriceTiers().length) {
+    applyAutomaticInvoicePrices(_invoiceActivePriceTier());
+  }
   if (_invoiceProfileManual) return;
   const select = document.getElementById('invoice-profile');
   const group = document.getElementById('invoice-profile-group');
