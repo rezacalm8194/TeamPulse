@@ -12701,3 +12701,27 @@ label.fin-lock-line { cursor: pointer; align-items: flex-start; }
   .mstu-balance-wrap, .mstu-status-line { margin-block: 6px 2px; }
   .mstu-pkgs { margin-block-start: 4px; }
 }
+
+/* ── بهینه‌سازی مینیمال صفحه سرنخ‌ها و بایگانی روی موبایل ── */
+@media (max-width: 768px) {
+  .archive-toolbar { padding: 8px 10px; gap: 6px; }
+  .archive-toolbar-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .archive-toolbar-head .title { display: none; }
+  .archive-toolbar-actions {
+    width: auto; display: flex; align-items: center; gap: 6px;
+  }
+  .archive-toolbar-actions .btn { width: auto; min-block-size: 34px; padding-inline: 10px; }
+  .archive-quick-bar {
+    display: flex; flex-wrap: nowrap; overflow-x: auto; gap: 5px;
+    scrollbar-width: none; padding-block-end: 2px;
+  }
+  .archive-quick-bar::-webkit-scrollbar { display: none; }
+  .archive-quick-bar > * { flex-shrink: 0; }
+  .archive-view-btn { min-block-size: 32px; padding-block: 4px; font-size: 11.5px; }
+  .archive-mobile-selectbar { padding: 2px 8px; min-block-size: 34px; }
+  .archive-mobile-selectbar .archive-check-wrap { min-width: 32px; min-height: 32px; }
+  .archive-mobile-list { padding-block-start: 6px; }
+  .archive-mobile-card { padding: 9px 10px; margin-block-end: 7px; gap: 4px; }
+}
