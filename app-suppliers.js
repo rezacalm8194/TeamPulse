@@ -4602,6 +4602,7 @@ async function _renderSuppliersStockTab(search) {
           ${window._tpMinStockUndo?.workspace === window._activeDBKey ? '<button type="button" class="btn btn-ghost btn-sm" onclick="undoMinStocks()">↩️ برگرداندن نقطه سفارش‌ها</button>' : ''}
           ${_canLogLostDemand() ? '<button type="button" class="btn btn-ghost btn-sm" onclick="openLostDemandModal()">🙋 مشتری خواست، نداشتیم</button>' : ''}
           ${summary.tracked > 0 ? '<button type="button" class="btn btn-ghost btn-sm" onclick="openBulkStocktakeModal()">📋 انبارگردانی سریع</button>' : ''}
+          ${_lastStocktakeUndo?.workspace === window._activeDBKey ? '<button type="button" class="btn btn-ghost btn-sm" onclick="undoLastStocktake()">↩️ بازگردانی آخرین انبارگردانی</button>' : ''}
         </div>
       </div>
       ${_supListFoldHtml(view, 'کالا')}
@@ -4785,6 +4786,162 @@ function _applyBulkStocktake(plan, batchId, note) {
     if (move) moves.push(move);
   }
   return moves;
+}
+
+// ── انبارگردانی حرفه‌ای: پیش‌نویس خودکار، شمارش کور، بارکد +۱، کارتن/تجمعی، صدا، فروش حین شمارش، بررسی مغایرت و بازگردانی ──
+var _lastStocktakeUndo = null;
+var _stSession = null;
+
+function _stocktakeDraftKey(warehouseId) {
+  const ws = String((typeof window !== 'undefined' && window._activeDBKey) || 'default');
+  return `tp_stocktake_draft_v1:${ws}:${warehouseId || 'main'}`;
+}
+
+function _loadStocktakeDraft(warehouseId) {
+  try {
+    const raw = localStorage.getItem(_stocktakeDraftKey(warehouseId));
+    if (!raw) return null;
+    const data = JSON.parse(raw);
+    if (!data || typeof data !== 'object' || !data.entries || typeof data.entries !== 'object') return null;
+    return data;
+  } catch (_) { return null; }
+}
+
+function _saveStocktakeDraft(warehouseId, draft) {
+  try {
+    const entries = draft?.entries || {};
+    if (!Object.keys(entries).length && !draft?.note) {
+      localStorage.removeItem(_stocktakeDraftKey(warehouseId));
+      return;
+    }
+    localStorage.setItem(_stocktakeDraftKey(warehouseId), JSON.stringify({
+      warehouse_id: warehouseId || '',
+      blind: !!draft.blind,
+      scanPlusOne: !!draft.scanPlusOne,
+      note: String(draft.note || ''),
+      updated_at: new Date().toISOString(),
+      entries,
+    }));
+  } catch (_) {}
+}
+
+function _clearStocktakeDraft(warehouseId) {
+  try { localStorage.removeItem(_stocktakeDraftKey(warehouseId)); } catch (_) {}
+}
+
+function _parseStocktakeAddExpr(raw) {
+  const clean = enDigits(String(raw || '').trim())
+    .replace(/[٠-٩]/g, d => String(d.charCodeAt(0) & 15))
+    .replace(/[×xX*]/g, '*')
+    .replace(/٫/g, '.')
+    .replace(/\s+/g, '');
+  if (!clean) return NaN;
+  const mul = /^(\d+(?:\.\d+)?)\*(\d+(?:\.\d+)?)$/.exec(clean);
+  if (mul) return Math.round(Number(mul[1]) * Number(mul[2]) * 1000) / 1000;
+  if (/^\d+(?:\.\d+)?$/.test(clean)) return Math.round(Number(clean) * 1000) / 1000;
+  return NaN;
+}
+
+function _stocktakePostCountDelta(stockMoves, typeId, warehouseId, countedAtIso) {
+  const t0 = Date.parse(countedAtIso || '');
+  if (!Number.isFinite(t0)) return 0;
+  let delta = 0;
+  for (const m of stockMoves || []) {
+    if (!m || m.deleted_at || String(m.type_id) !== String(typeId)) continue;
+    if (m.ref_type === 'stocktake') continue;
+    if (warehouseId && String(m.warehouse_id || '') !== String(warehouseId)) continue;
+    const tm = Date.parse(m.created_at || m.updated_at || '');
+    if (Number.isFinite(tm) && tm > t0) delta += Number(m.delta) || 0;
+  }
+  return Math.round(delta * 1000) / 1000;
+}
+
+function _isStocktakeRowSuspicious(before, counted) {
+  const b = Number(before) || 0;
+  const c = Number(counted) || 0;
+  const absDiff = Math.abs(c - b);
+  if (absDiff === 0) return false;
+  if (absDiff >= 100) return true;
+  if (b >= 5 && (c >= b * 5 || c <= b * 0.2)) return true;
+  return false;
+}
+
+function _buildStocktakeReviewPlan(types, entries, warehouseId, stockMoves = []) {
+  const plan = [];
+  for (const pt of types || []) {
+    if (!pt || pt.track_stock !== true) continue;
+    const entry = entries && entries[String(pt.id)];
+    if (!entry || entry.qty == null || String(entry.qty).trim() === '') continue;
+    const rawCounted = typeof _stockParseQty === 'function' ? _stockParseQty(entry.qty) : Number(entry.qty);
+    if (!Number.isFinite(rawCounted) || rawCounted < 0) continue;
+    const before = warehouseId ? warehouseBalance(_db, pt.id, warehouseId) : Math.round((Number(pt.stock_qty) || 0) * 1000) / 1000;
+    const postDelta = entry.counted_at ? _stocktakePostCountDelta(stockMoves, pt.id, warehouseId, entry.counted_at) : 0;
+    const effectiveCounted = Math.max(0, Math.round((rawCounted + postDelta) * 1000) / 1000);
+    const diff = Math.round((effectiveCounted - before) * 1000) / 1000;
+    if (!diff) continue;
+    const unitCost = Math.max(0, Number(pt.buy_price) || 0);
+    const valueDiff = Math.round(diff * unitCost);
+    const suspicious = _isStocktakeRowSuspicious(before, rawCounted);
+    plan.push({
+      ...(warehouseId ? { warehouse_id: warehouseId } : {}),
+      type_id: pt.id,
+      label: pt.label || '',
+      sku: pt.sku || '',
+      unit: typeof _stockUnitLabel === 'function' ? _stockUnitLabel(pt) : '',
+      before,
+      rawCounted: Math.round(rawCounted * 1000) / 1000,
+      postDelta,
+      counted: effectiveCounted,
+      diff,
+      unitCost,
+      valueDiff,
+      suspicious,
+      checked: !suspicious,
+    });
+  }
+  return plan.sort((a, b) => Number(b.suspicious) - Number(a.suspicious) || Math.abs(b.valueDiff) - Math.abs(a.valueDiff) || Math.abs(b.diff) - Math.abs(a.diff));
+}
+
+function _parseStocktakeVoice(text, tracked) {
+  const norm = s => enDigits(String(s || ''))
+    .replace(/[ي]/g, 'ی').replace(/[ك]/g, 'ک').replace(/\u200c/g, ' ')
+    .replace(/[،,.!?؟]/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+  const s = norm(text);
+  if (!s) return null;
+  const isAdd = /(?:اضافه|بعلاوه|به اضافه|\+)/.test(s);
+  const numMatch = s.match(/(\d+(?:\.\d+)?)\s*(?:عدد|تا|بسته|کارتن|متر|کیلو|جفت|دست)?\s*$/);
+  if (!numMatch) return null;
+  const qty = Math.round(Number(numMatch[1]) * 1000) / 1000;
+  if (!Number.isFinite(qty) || qty < 0) return null;
+  const query = s.slice(0, numMatch.index).replace(/(?:اضافه|بعلاوه|به اضافه|تعداد|موجودی|شمارش|شد|عدد|تا|\+)/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!query) return null;
+  const tokens = query.split(' ').filter(w => w.length >= 2);
+  let best = null, bestScore = 0;
+  for (const pt of tracked || []) {
+    const hay = norm(`${pt.label || ''} ${pt.sku || ''} ${pt.barcode || ''}`);
+    if (!hay) continue;
+    let score = hay === query ? 100 : (hay.includes(query) ? 50 : 0);
+    for (const tk of tokens) if (hay.includes(tk)) score += 10;
+    if (score > bestScore) { bestScore = score; best = pt; }
+  }
+  if (!best || bestScore < 10) return null;
+  return { pt: best, qty, isAdd };
+}
+
+function _stocktakeBeep() {
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    const ctx = new Ctx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.frequency.value = 880;
+    gain.gain.value = 0.06;
+    osc.connect(gain); gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.07);
+    setTimeout(() => { try { ctx.close(); } catch (_) {} }, 140);
+  } catch (_) {}
 }
 
 // اگر پول به همه سفارش‌ها نرسد، اول کدام؟ کالایی که هر روز نبودنش سود بیشتری از دست می‌دهد و زودتر تمام می‌شود.
@@ -5426,44 +5583,235 @@ function openBulkStocktakeModal() {
   const tracked = (_db.package_types || []).filter(pt => pt && pt.track_stock === true)
     .sort((a, b) => String(a.label || '').localeCompare(String(b.label || ''), 'fa'));
   if (!tracked.length) { showToast('هنوز کالایی تحت پیگیری موجودی نیست', 'error'); return; }
-  const body = `<div class="stocktake-wrap">
-    ${typeof warehouseField === 'function' ? warehouseField('stocktake', warehouseFilterId(), 'refreshWarehouseCount()') : ''}
-    <p class="reorder-intro">عدد شمارش واقعی را فقط برای کالاهایی که شمردی وارد کن؛ ردیف‌های خالی دست نمی‌خورند.</p>
-    <div class="stocktake-find"><input class="form-input stocktake-search" id="stocktake-search" placeholder="جستجوی نام، کد یا بارکد…" oninput="_filterBulkStocktake(this.value)" onkeydown="_onStocktakeSearchKey(event)">
-      <button type="button" class="btn btn-ghost tp-scan-btn" onclick="scanStocktakeBarcode()" title="اسکن بارکد" aria-label="اسکن بارکد">📷</button></div>
-    <div class="stocktake-list" id="stocktake-list">${tracked.map(pt => `<div class="stocktake-row" data-st-row="${pt.id}" data-st-key="${escapeHtml(`${pt.label || ''} ${pt.sku || ''} ${pt.barcode || ''}`.toLowerCase())}">
-        <div class="stocktake-name"><strong>${escapeHtml(pt.label)}</strong><small>سیستم: ${fa(_stockQty(pt.stock_qty))} ${escapeHtml(_stockUnitLabel(pt))}</small></div>
-        <input class="form-input stocktake-input" type="text" data-num step="any" min="0" inputmode="decimal" data-st-id="${pt.id}" data-st-before="${_stockQty(pt.stock_qty)}" placeholder="شمارش" aria-label="شمارش واقعی ${escapeHtml(pt.label)}" oninput="_onBulkStocktakeInput(this)">
-        <span class="stocktake-diff" data-st-diff="${pt.id}"></span>
-      </div>`).join('')}</div>
-    <input class="form-input" id="stocktake-note" maxlength="200" placeholder="یادداشت (اختیاری) — مثلاً: انبارگردانی پایان ماه">
-    <p class="stocktake-summary" id="stocktake-summary" role="status">هنوز عددی وارد نشده</p>
+  const initialWh = typeof warehouseFilterId === 'function' ? (warehouseFilterId() || '') : '';
+  const draft = _loadStocktakeDraft(initialWh) || { warehouse_id: initialWh, blind: false, scanPlusOne: false, note: '', entries: {} };
+  const canCommit = typeof _stockWritable !== 'function' || _stockWritable();
+  _stSession = {
+    warehouse_id: initialWh,
+    blind: !!draft.blind,
+    scanPlusOne: !!draft.scanPlusOne,
+    note: String(draft.note || ''),
+    entries: { ...(draft.entries || {}) },
+    filterStatus: 'all',
+    filterCat: '',
+    filterSup: '',
+    search: '',
+    step: 'count',
+    reviewPlan: null,
+    canCommit,
+  };
+  const cats = [...new Set(tracked.map(pt => String(pt.category || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fa'));
+  const supIds = [...new Set(tracked.map(pt => pt.supplier_id).filter(v => v != null && v !== '').map(String))];
+  const supMap = new Map((_db.students || []).map(s => [String(s.id), _supplierDisplayName(s)]));
+  const supOpts = supIds.map(id => [id, supMap.get(id) || '']).filter(([, name]) => name).sort((a, b) => a[1].localeCompare(b[1], 'fa'));
+
+  const body = `<div class="stocktake-wrap${_stSession.blind ? ' is-blind' : ''}" id="stocktake-wrap">
+    <div id="stocktake-step-count">
+      <div class="st-top-controls">
+        ${typeof warehouseField === 'function' ? warehouseField('stocktake', initialWh, '_onStocktakeWarehouseChange()') : ''}
+        ${cats.length ? `<select class="form-select st-filter-sel" id="st-cat-filter" aria-label="فیلتر دسته" onchange="_onStocktakeFilterChange()">
+          <option value="">همه دسته‌ها</option>
+          ${cats.map(c => `<option value="${escapeHtml(c)}">📁 ${escapeHtml(c)}</option>`).join('')}
+        </select>` : ''}
+        ${supOpts.length ? `<select class="form-select st-filter-sel" id="st-sup-filter" aria-label="فیلتر تأمین‌کننده" onchange="_onStocktakeFilterChange()">
+          <option value="">همه برندها / تأمین‌کنندگان</option>
+          ${supOpts.map(([id, name]) => `<option value="${escapeHtml(id)}">🏭 ${escapeHtml(name)}</option>`).join('')}
+        </select>` : ''}
+      </div>
+      <div class="st-mode-bar">
+        <label class="st-toggle-chk"><input type="checkbox" id="st-blind-toggle"${_stSession.blind ? ' checked' : ''} onchange="_onStocktakeBlindToggle(this.checked)"><span>🙈 شمارش کور (مخفی کردن موجودی سیستم)</span></label>
+        <label class="st-toggle-chk"><input type="checkbox" id="st-scan-plus-toggle"${_stSession.scanPlusOne ? ' checked' : ''} onchange="_onStocktakeScanPlusToggle(this.checked)"><span>⚡ اسکن بارکد = +۱ خودکار</span></label>
+      </div>
+      <div class="st-progress-bar-wrap">
+        <div class="st-progress-head">
+          <span id="st-progress-text">۰ از ${fa(tracked.length)} کالا شمرده شده</span>
+          <button type="button" class="btn btn-ghost btn-sm st-clear-draft-btn" id="st-clear-draft-btn" onclick="_clearBulkStocktakeDraftUI()" hidden>🗑 پاک‌کردن پیش‌نویس</button>
+        </div>
+        <div class="st-progress-track"><span id="st-progress-fill" style="inline-size:0%"></span></div>
+      </div>
+      <div class="chip-bar st-status-chips" id="st-status-chips">
+        <button type="button" class="chip active" data-st-status="all" onclick="_setStocktakeStatusFilter('all')">همه</button>
+        <button type="button" class="chip" data-st-status="uncounted" onclick="_setStocktakeStatusFilter('uncounted')">شمارش‌نشده</button>
+        <button type="button" class="chip" data-st-status="counted" onclick="_setStocktakeStatusFilter('counted')">شمارش‌شده</button>
+        <button type="button" class="chip st-diff-chip" data-st-status="diff" onclick="_setStocktakeStatusFilter('diff')">دارای اختلاف</button>
+      </div>
+      <div class="stocktake-find">
+        <input class="form-input stocktake-search" id="stocktake-search" placeholder="جستجوی نام، کد یا بارکد…" oninput="_filterBulkStocktake(this.value)" onkeydown="_onStocktakeSearchKey(event)">
+        <button type="button" class="btn btn-ghost tp-scan-btn" onclick="scanStocktakeBarcode()" title="اسکن بارکد" aria-label="اسکن بارکد">📷</button>
+        <button type="button" class="btn btn-ghost tp-scan-btn" id="st-voice-btn" onclick="_stocktakeVoiceStart()" title="شمارش با صدا (مثلاً: مته ۸، ۳۵ عدد)" aria-label="شمارش با صدا">🎙</button>
+      </div>
+      <div class="stocktake-list" id="stocktake-list">${tracked.map(pt => {
+        const ent = _stSession.entries[String(pt.id)];
+        const val = ent && ent.qty != null ? String(ent.qty) : '';
+        return `<div class="stocktake-row" data-st-row="${pt.id}" data-st-cat="${escapeHtml(String(pt.category || '').trim())}" data-st-sup="${escapeHtml(String(pt.supplier_id ?? ''))}" data-st-key="${escapeHtml(`${pt.label || ''} ${pt.sku || ''} ${pt.barcode || ''}`.toLowerCase())}">
+          <div class="stocktake-name"><strong>${escapeHtml(pt.label)}</strong><small>سیستم: ${fa(_stockQty(pt.stock_qty))} ${escapeHtml(_stockUnitLabel(pt))}</small></div>
+          <div class="st-input-group">
+            <input class="form-input stocktake-input" type="text" data-num step="any" min="0" inputmode="decimal" data-st-id="${pt.id}" data-st-before="${_stockQty(pt.stock_qty)}" value="${escapeHtml(val)}" placeholder="شمارش" aria-label="شمارش واقعی ${escapeHtml(pt.label)}" oninput="_onBulkStocktakeInput(this)">
+            <button type="button" class="btn btn-ghost btn-sm st-add-btn" onclick="_stocktakeAddQty(${pt.id})" title="افزودن به شمارش (مثلاً +۱۲ یا 3*24)" aria-label="افزودن به شمارش">+</button>
+          </div>
+          <span class="stocktake-diff" data-st-diff="${pt.id}"></span>
+        </div>`;
+      }).join('')}</div>
+      <input class="form-input" id="stocktake-note" maxlength="200" value="${escapeHtml(_stSession.note)}" placeholder="یادداشت (اختیاری) — مثلاً: انبارگردانی قفسه ابزار برقی" oninput="_onStocktakeNoteInput(this.value)">
+      <p class="stocktake-summary" id="stocktake-summary" role="status">هنوز عددی وارد نشده</p>
+    </div>
+    <div id="stocktake-step-review" hidden></div>
   </div>`;
-  openModal('📋 انبارگردانی سریع', body, [
-    { label: 'ثبت انبارگردانی', cls: 'btn-primary', action: 'saveBulkStocktake()' },
-    { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
+  openModal('📋 انبارگردانی حرفه‌ای', body, [
+    { label: canCommit ? 'بررسی مغایرت‌ها و ثبت ←' : 'ذخیره پیش‌نویس برای مدیر', cls: 'btn-primary', action: canCommit ? '_stocktakeOpenReview()' : '_stocktakeSaveDraftOnly()' },
+    { label: 'بستن (با حفظ پیش‌نویس)', cls: 'btn-ghost', action: 'closeModal()' },
   ]);
   if (typeof refreshWarehouseCount === 'function') refreshWarehouseCount();
+  _syncStocktakeProgressUI();
+}
+
+function _onStocktakeWarehouseChange() {
+  if (!_stSession) return;
+  const wh = document.getElementById('stocktake-warehouse')?.value || '';
+  _stSession.warehouse_id = wh;
+  const draft = _loadStocktakeDraft(wh);
+  _stSession.entries = draft?.entries ? { ...draft.entries } : {};
+  document.querySelectorAll('#stocktake-list .stocktake-input').forEach(input => {
+    const ent = _stSession.entries[String(input.dataset.stId)];
+    input.value = ent && ent.qty != null ? String(ent.qty) : '';
+  });
+  if (typeof refreshWarehouseCount === 'function') refreshWarehouseCount();
+  _syncStocktakeProgressUI();
+}
+
+function _onStocktakeBlindToggle(on) {
+  if (!_stSession) return;
+  _stSession.blind = !!on;
+  document.getElementById('stocktake-wrap')?.classList.toggle('is-blind', _stSession.blind);
+  if (_stSession.blind && _stSession.filterStatus === 'diff') _setStocktakeStatusFilter('all');
+  _saveStocktakeDraft(_stSession.warehouse_id, _stSession);
+  _syncStocktakeProgressUI();
+}
+
+function _onStocktakeScanPlusToggle(on) {
+  if (!_stSession) return;
+  _stSession.scanPlusOne = !!on;
+  _saveStocktakeDraft(_stSession.warehouse_id, _stSession);
+}
+
+function _onStocktakeNoteInput(val) {
+  if (!_stSession) return;
+  _stSession.note = String(val || '');
+  _saveStocktakeDraft(_stSession.warehouse_id, _stSession);
+}
+
+function _onStocktakeFilterChange() {
+  if (!_stSession) return;
+  _stSession.filterCat = document.getElementById('st-cat-filter')?.value || '';
+  _stSession.filterSup = document.getElementById('st-sup-filter')?.value || '';
+  _filterBulkStocktake(document.getElementById('stocktake-search')?.value || '');
+}
+
+function _setStocktakeStatusFilter(status) {
+  if (!_stSession) return;
+  _stSession.filterStatus = status || 'all';
+  document.querySelectorAll('#st-status-chips .chip').forEach(b => b.classList.toggle('active', b.dataset.stStatus === _stSession.filterStatus));
+  _filterBulkStocktake(document.getElementById('stocktake-search')?.value || '');
 }
 
 function _filterBulkStocktake(q) {
   const key = String(q || '').trim().toLowerCase();
   const code = _normalizeCatalogBarcode(key);
+  const cat = _stSession?.filterCat || '';
+  const sup = _stSession?.filterSup || '';
+  const st = _stSession?.filterStatus || 'all';
   document.querySelectorAll('#stocktake-list .stocktake-row').forEach(row => {
     const hay = String(row.dataset.stKey || '');
-    row.hidden = !!key && !hay.includes(key) && !(code.length >= 3 && hay.includes(code));
+    const matchQ = !key || hay.includes(key) || (code.length >= 3 && hay.includes(code));
+    const matchCat = !cat || row.dataset.stCat === cat;
+    const matchSup = !sup || row.dataset.stSup === sup;
+    const inp = row.querySelector('.stocktake-input');
+    const raw = String(inp?.value || '').trim();
+    const counted = raw === '' ? NaN : _stockParseQty(raw);
+    const hasVal = Number.isFinite(counted);
+    const diff = hasVal ? Math.round((counted - Number(inp?.dataset.stBefore || 0)) * 1000) / 1000 : 0;
+    const matchSt = st === 'all' || (st === 'counted' && hasVal) || (st === 'uncounted' && !hasVal) || (st === 'diff' && hasVal && diff !== 0);
+    row.hidden = !(matchQ && matchCat && matchSup && matchSt);
   });
 }
 
-// اسکن در انبارگردانی: همان کالا پیدا و کادر شمارشش آماده نوشتن می‌شود؛ عدد را خود کاربر می‌نویسد.
+function _syncStocktakeProgressUI() {
+  const inputs = [...document.querySelectorAll('#stocktake-list .stocktake-input')];
+  const total = inputs.length;
+  let countedN = 0;
+  for (const inp of inputs) {
+    const raw = String(inp.value || '').trim();
+    if (raw !== '' && Number.isFinite(_stockParseQty(raw))) countedN++;
+  }
+  const txt = document.getElementById('st-progress-text');
+  const fill = document.getElementById('st-progress-fill');
+  const clr = document.getElementById('st-clear-draft-btn');
+  if (txt) txt.textContent = `${fa(countedN)} از ${fa(total)} کالا شمرده شده${countedN ? ' · پیش‌نویس ذخیره شد' : ''}`;
+  if (fill) fill.style.inlineSize = `${total ? Math.round((countedN / total) * 100) : 0}%`;
+  if (clr) clr.hidden = countedN === 0;
+  const plan = _bulkStocktakePlan(_db.package_types || [], _bulkStocktakeCounts(), document.getElementById('stocktake-warehouse')?.value);
+  const summary = document.getElementById('stocktake-summary');
+  if (summary) {
+    if (!countedN) summary.textContent = 'هنوز عددی وارد نشده';
+    else if (_stSession?.blind) summary.textContent = `${fa(countedN)} کالا در حالت شمارش کور ثبت شد — اختلاف‌ها در مرحله بررسی مدیر دیده می‌شود.`;
+    else summary.textContent = plan.length ? `${fa(countedN)} کالا شمرده شده · ${fa(plan.length)} کالا اختلاف دارد.` : `${fa(countedN)} کالا شمرده شده · بدون اختلاف ✓`;
+  }
+}
+
+async function _clearBulkStocktakeDraftUI() {
+  if (!await tpConfirm('همه اعداد پیش‌نویس این انبارگردانی پاک شود؟')) return;
+  if (_stSession) {
+    _stSession.entries = {};
+    _stSession.note = '';
+    _clearStocktakeDraft(_stSession.warehouse_id);
+  }
+  document.querySelectorAll('#stocktake-list .stocktake-input').forEach(inp => {
+    inp.value = '';
+    const d = document.querySelector(`[data-st-diff="${inp.dataset.stId}"]`);
+    if (d) { d.textContent = ''; d.className = 'stocktake-diff'; }
+  });
+  const noteEl = document.getElementById('stocktake-note');
+  if (noteEl) noteEl.value = '';
+  _syncStocktakeProgressUI();
+}
+
+async function _stocktakeAddQty(id) {
+  const input = document.querySelector(`#stocktake-list [data-st-id="${id}"]`);
+  if (!input) return;
+  const cur = String(input.value || '').trim() === '' ? 0 : (_stockParseQty(input.value) || 0);
+  const res = typeof tpPrompt === 'function'
+    ? await tpPrompt(`افزودن به شمارش فعلی (${fa(cur)}) — عدد یا کارتن×تعداد (مثلاً 12 یا 3*24):`, '')
+    : window.prompt(`افزودن به شمارش فعلی (${cur}) — عدد یا 3*24:`, '');
+  if (res == null || !String(res).trim()) return;
+  const add = _parseStocktakeAddExpr(res);
+  if (!Number.isFinite(add) || add <= 0) { showToast('مقدار معتبر نیست (مثلاً 12 یا 3*24)', 'error'); return; }
+  const next = Math.round((cur + add) * 1000) / 1000;
+  input.value = String(next);
+  _onBulkStocktakeInput(input);
+  showToast(`+${fa(add)} اضافه شد ← جمع: ${fa(next)}`, 'success');
+}
+
+// اسکن در انبارگردانی: در حالت +۱ خودکار ۱ عدد اضافه و بوق می‌زند؛ در حالت عادی روی کادر شمارش فوکوس می‌کند.
 function _stocktakeFocusByCode(code) {
   const pt = _findProductByBarcode(code);
   const input = pt ? document.querySelector(`#stocktake-list [data-st-id="${pt.id}"]`) : null;
   if (!input) { showToast(pt ? `پیگیری موجودی «${pt.label}» روشن نیست` : 'کالایی با این بارکد پیدا نشد: ' + code, 'error'); return false; }
   const search = document.getElementById('stocktake-search');
   if (search) search.value = '';
+  if (_stSession) { _stSession.filterCat = ''; _stSession.filterSup = ''; _stSession.filterStatus = 'all'; }
   _filterBulkStocktake('');
   input.scrollIntoView({ block: 'center' });
+  if (_stSession?.scanPlusOne) {
+    const cur = String(input.value || '').trim() === '' ? 0 : (_stockParseQty(input.value) || 0);
+    const next = Math.round((cur + 1) * 1000) / 1000;
+    input.value = String(next);
+    _onBulkStocktakeInput(input);
+    _stocktakeBeep();
+    const row = input.closest('.stocktake-row');
+    if (row) { row.classList.add('is-flash'); setTimeout(() => row.classList.remove('is-flash'), 650); }
+    showToast(`✓ ${pt.label}: ${fa(next)}`, 'success');
+    return true;
+  }
   input.focus();
   input.select?.();
   return true;
@@ -5479,6 +5827,35 @@ function scanStocktakeBarcode() {
   openBarcodeScannerModal({ title: '📷 اسکن بارکد برای شمارش', onDetect: _stocktakeFocusByCode });
 }
 
+function _stocktakeVoiceStart() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { showToast('مرورگر این دستگاه از تشخیص صدای مستقیم پشتیبانی نمی‌کند', 'info'); return; }
+  const btn = document.getElementById('st-voice-btn');
+  const rec = new SR();
+  rec.lang = 'fa-IR';
+  rec.interimResults = false;
+  rec.maxAlternatives = 1;
+  if (btn) btn.classList.add('is-listening');
+  rec.onresult = ev => {
+    const transcript = ev.results?.[0]?.[0]?.transcript || '';
+    const tracked = (_db.package_types || []).filter(pt => pt && pt.track_stock === true);
+    const parsed = _parseStocktakeVoice(transcript, tracked);
+    if (!parsed) { showToast(`متوجه نشدم: «${transcript}» — مثلاً بگو: مته ۸، ۲۵ عدد`, 'error'); return; }
+    const input = document.querySelector(`#stocktake-list [data-st-id="${parsed.pt.id}"]`);
+    if (!input) return;
+    const cur = String(input.value || '').trim() === '' ? 0 : (_stockParseQty(input.value) || 0);
+    const next = parsed.isAdd ? Math.round((cur + parsed.qty) * 1000) / 1000 : parsed.qty;
+    input.value = String(next);
+    _onBulkStocktakeInput(input);
+    input.scrollIntoView({ block: 'center' });
+    _stocktakeBeep();
+    showToast(`🎙 ${parsed.pt.label}: ${fa(next)}`, 'success');
+  };
+  rec.onerror = () => showToast('صدا دریافت نشد، دوباره تلاش کن', 'error');
+  rec.onend = () => { if (btn) btn.classList.remove('is-listening'); };
+  try { rec.start(); showToast('🎙 بگو: نام کالا و تعداد…', 'info'); } catch (_) { if (btn) btn.classList.remove('is-listening'); }
+}
+
 function _bulkStocktakeCounts() {
   const counts = new Map();
   document.querySelectorAll('#stocktake-list .stocktake-input').forEach(input => counts.set(String(input.dataset.stId), input.value));
@@ -5486,29 +5863,174 @@ function _bulkStocktakeCounts() {
 }
 
 function _onBulkStocktakeInput(input) {
-  const diffEl = document.querySelector(`[data-st-diff="${input.dataset.stId}"]`);
+  const id = String(input.dataset.stId);
+  const diffEl = document.querySelector(`[data-st-diff="${id}"]`);
   const raw = String(input.value || '').trim();
   const counted = raw === '' ? NaN : _stockParseQty(raw);
   const diff = Number.isFinite(counted) ? Math.round((counted - Number(input.dataset.stBefore || 0)) * 1000) / 1000 : NaN;
+  if (_stSession) {
+    if (Number.isFinite(counted) && counted >= 0) {
+      _stSession.entries[id] = { qty: Math.round(counted * 1000) / 1000, counted_at: new Date().toISOString() };
+    } else {
+      delete _stSession.entries[id];
+    }
+    _saveStocktakeDraft(_stSession.warehouse_id, _stSession);
+  }
   if (diffEl) {
     diffEl.className = 'stocktake-diff' + (Number.isFinite(diff) && diff ? (diff > 0 ? ' is-plus' : ' is-minus') : '');
     diffEl.textContent = !Number.isFinite(diff) ? '' : diff ? `${diff > 0 ? '+' : ''}${fa(diff)}` : '✓';
     diffEl.setAttribute('dir', 'ltr');
   }
-  const plan = _bulkStocktakePlan(_db.package_types || [], _bulkStocktakeCounts(), document.getElementById('stocktake-warehouse')?.value);
-  const summary = document.getElementById('stocktake-summary');
-  if (summary) summary.textContent = plan.length ? `${fa(plan.length)} کالا اختلاف دارد و اصلاح می‌شود.` : 'اختلافی برای ثبت نیست';
+  _syncStocktakeProgressUI();
+}
+
+function _stocktakeSaveDraftOnly() {
+  if (_stSession) _saveStocktakeDraft(_stSession.warehouse_id, _stSession);
+  closeModal();
+  showToast('پیش‌نویس شمارش ذخیره شد ✓ (تأیید نهایی با مدیر است)', 'success');
+}
+
+function _stocktakeOpenReview() {
+  if (!_stSession) return;
+  if (typeof _stockWritable === 'function' && !_stockWritable()) { _stocktakeSaveDraftOnly(); return; }
+  const wh = document.getElementById('stocktake-warehouse')?.value || _stSession.warehouse_id || '';
+  const plan = _buildStocktakeReviewPlan(_db.package_types || [], _stSession.entries, wh, _db.stock_moves || []);
+  if (!plan.length) { showToast('هیچ اختلافی برای ثبت وجود ندارد ✓', 'info'); return; }
+  _stSession.reviewPlan = plan;
+  _stSession.step = 'review';
+  const shortages = plan.filter(r => r.diff < 0);
+  const surpluses = plan.filter(r => r.diff > 0);
+  const shortVal = shortages.reduce((s, r) => s + Math.abs(r.valueDiff), 0);
+  const surpVal = surpluses.reduce((s, r) => s + r.valueDiff, 0);
+  const netVal = surpVal - shortVal;
+  const suspCount = plan.filter(r => r.suspicious).length;
+  const cur = _curShort();
+  const reviewEl = document.getElementById('stocktake-step-review');
+  const countEl = document.getElementById('stocktake-step-count');
+  if (!reviewEl || !countEl) return;
+  reviewEl.innerHTML = `
+    <div class="st-rev-head">
+      <button type="button" class="btn btn-ghost btn-sm" onclick="_stocktakeBackToCount()">→ بازگشت به شمارش</button>
+      <div class="st-rev-export">
+        <button type="button" class="btn btn-ghost btn-sm" onclick="_exportStocktakeReviewCsv()">📊 اکسل</button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="_printStocktakeReview()">🖨 چاپ صورت‌جلسه</button>
+      </div>
+    </div>
+    <div class="st-rev-kpis">
+      <div class="st-rev-kpi is-minus"><small>کسری (${fa(shortages.length)} کالا)</small><strong>−${fmt(shortVal)} ${cur}</strong></div>
+      <div class="st-rev-kpi is-plus"><small>اضافه (${fa(surpluses.length)} کالا)</small><strong>+${fmt(surpVal)} ${cur}</strong></div>
+      <div class="st-rev-kpi"><small>خالص ارزش اختلاف</small><strong style="color:${netVal < 0 ? 'var(--red)' : netVal > 0 ? 'var(--green)' : 'var(--text)'}">${netVal >= 0 ? '+' : '−'}${fmt(Math.abs(netVal))} ${cur}</strong></div>
+    </div>
+    ${suspCount ? `<div class="st-rev-warn">⚠️ ${fa(suspCount)} ردیف اختلاف غیرعادی دارد و برای جلوگیری از اشتباه تایپی به‌صورت پیش‌فرض بدون تیک است؛ در صورت اطمینان تیکش را بزنید.</div>` : ''}
+    <div class="st-rev-list">${plan.map((r, i) => `
+      <label class="st-rev-row${r.suspicious ? ' is-suspicious' : ''}">
+        <input type="checkbox" ${r.checked ? 'checked' : ''} onchange="_toggleStocktakeReviewRow(${i}, this.checked)">
+        <div class="st-rev-info">
+          <strong>${escapeHtml(r.label)}${r.sku ? ` <small class="st-rev-sku">${escapeHtml(r.sku)}</small>` : ''}</strong>
+          <div class="st-rev-meta">
+            <span>سیستم: ${fa(r.before)}</span>
+            <span>شمارش: ${fa(r.rawCounted)}</span>
+            ${r.postDelta ? `<span class="st-rev-post">🔄 ${fa(Math.abs(r.postDelta))} ${r.postDelta < 0 ? 'خروج/فروش' : 'ورود'} پس از شمارش ← مؤثر: ${fa(r.counted)}</span>` : ''}
+            ${r.suspicious ? '<span class="st-rev-flag">⚠️ نیاز به بازشماری</span>' : ''}
+          </div>
+        </div>
+        <div class="st-rev-nums">
+          <span class="stocktake-diff ${r.diff > 0 ? 'is-plus' : 'is-minus'}" dir="ltr">${r.diff > 0 ? '+' : ''}${fa(r.diff)} ${escapeHtml(r.unit)}</span>
+          ${r.unitCost > 0 ? `<small>${r.valueDiff > 0 ? '+' : '−'}${fmt(Math.abs(r.valueDiff))} ${cur}</small>` : ''}
+        </div>
+      </label>`).join('')}</div>
+    <div class="st-rev-actions">
+      <button type="button" class="btn btn-primary" id="st-confirm-commit-btn" onclick="saveBulkStocktake()">✓ تأیید و ثبت قطعی (${fa(plan.filter(r => r.checked).length)} کالا)</button>
+    </div>`;
+  countEl.hidden = true;
+  reviewEl.hidden = false;
+  const footerPrimary = document.querySelector('.modal-footer .btn-primary');
+  if (footerPrimary) footerPrimary.hidden = true;
+}
+
+function _toggleStocktakeReviewRow(idx, checked) {
+  if (!_stSession?.reviewPlan?.[idx]) return;
+  _stSession.reviewPlan[idx].checked = !!checked;
+  const n = _stSession.reviewPlan.filter(r => r.checked).length;
+  const btn = document.getElementById('st-confirm-commit-btn');
+  if (btn) {
+    btn.disabled = n === 0;
+    btn.textContent = `✓ تأیید و ثبت قطعی (${fa(n)} کالا)`;
+  }
+}
+
+function _stocktakeBackToCount() {
+  const reviewEl = document.getElementById('stocktake-step-review');
+  const countEl = document.getElementById('stocktake-step-count');
+  if (reviewEl) reviewEl.hidden = true;
+  if (countEl) countEl.hidden = false;
+  const footerPrimary = document.querySelector('.modal-footer .btn-primary');
+  if (footerPrimary) footerPrimary.hidden = false;
+  if (_stSession) _stSession.step = 'count';
+}
+
+function _exportStocktakeReviewCsv() {
+  const plan = _stSession?.reviewPlan || [];
+  if (!plan.length) return;
+  const header = ['نام کالا', 'کد کالا', 'موجودی سیستم', 'شمارش', 'تغییر پس از شمارش', 'شمارش مؤثر', 'اختلاف', 'قیمت خرید', 'ارزش اختلاف', 'وضعیت'];
+  const rows = plan.map(r => [r.label, r.sku, r.before, r.rawCounted, r.postDelta, r.counted, r.diff, r.unitCost, r.valueDiff, r.suspicious ? 'نیاز به بازشماری' : 'عادی']);
+  const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const csv = '\uFEFF' + [header, ...rows].map(r => r.map(esc).join(',')).join('\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `stocktake-${typeof _todayJalali === 'function' ? _formatJalali(..._todayJalali()).replace(/\//g, '-') : 'report'}.csv`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function _printStocktakeReview() {
+  const plan = _stSession?.reviewPlan || [];
+  if (!plan.length) return;
+  const today = typeof _todayJalali === 'function' ? DateService.disp(_formatJalali(..._todayJalali())) : '';
+  const cur = _curShort();
+  const win = window.open('', '_blank', 'width=820,height=640');
+  if (!win) { showToast('پنجره چاپ مسدود شد', 'error'); return; }
+  win.document.write(`<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><title>صورت‌جلسه انبارگردانی</title>
+    <style>body{font-family:tahoma,sans-serif;padding:20px;color:#111}h2{margin:0 0 6px}p{margin:0 0 14px;font-size:12px;color:#555}table{width:100%;border-collapse:collapse;font-size:12px}th,td{border:1px solid #ccc;padding:6px 8px;text-align:right}th{background:#f3f4f6}.num{direction:ltr;text-align:left}</style></head><body>
+    <h2>صورت‌جلسه مغایرت‌های انبارگردانی</h2>
+    <p>تاریخ: ${escapeHtml(today)}${_stSession?.note ? ` · یادداشت: ${escapeHtml(_stSession.note)}` : ''}</p>
+    <table><thead><tr><th>نام کالا</th><th>کد</th><th>سیستم</th><th>شمارش مؤثر</th><th>اختلاف</th><th>ارزش اختلاف (${cur})</th></tr></thead><tbody>
+    ${plan.map(r => `<tr><td>${escapeHtml(r.label)}</td><td>${escapeHtml(r.sku || '—')}</td><td class="num">${fa(r.before)}</td><td class="num">${fa(r.counted)}</td><td class="num">${r.diff > 0 ? '+' : ''}${fa(r.diff)}</td><td class="num">${r.valueDiff > 0 ? '+' : '−'}${fmt(Math.abs(r.valueDiff))}</td></tr>`).join('')}
+    </tbody></table><script>window.print()</script></body></html>`);
+  win.document.close();
 }
 
 async function saveBulkStocktake() {
   if (typeof _stockWritable === 'function' && !_stockWritable()) { showToast('ثبت موجودی فقط با حساب مدیر ممکن است', 'error'); return; }
-  const plan = _bulkStocktakePlan(_db.package_types || [], _bulkStocktakeCounts(), document.getElementById('stocktake-warehouse')?.value);
-  if (!plan.length) { showToast('اختلافی برای ثبت نیست', 'info'); return; }
-  const note = String(document.getElementById('stocktake-note')?.value || '').trim() || 'انبارگردانی سریع';
-  const moves = _applyBulkStocktake(plan, 'st' + Date.now().toString(36), note);
+  const wh = document.getElementById('stocktake-warehouse')?.value || _stSession?.warehouse_id || '';
+  const plan = _stSession?.reviewPlan
+    ? _stSession.reviewPlan.filter(r => r.checked)
+    : _bulkStocktakePlan(_db.package_types || [], _bulkStocktakeCounts(), wh);
+  if (!plan.length) { showToast('اختلافی برای ثبت انتخاب نشده است', 'info'); return; }
+  const note = String(document.getElementById('stocktake-note')?.value || _stSession?.note || '').trim() || 'انبارگردانی سریع';
+  const batchId = 'st' + Date.now().toString(36);
+  const moves = _applyBulkStocktake(plan, batchId, note);
+  _lastStocktakeUndo = { batchId, moves: moves.map(m => ({ id: m.id, type_id: m.type_id, warehouse_id: m.warehouse_id, delta: m.delta })), workspace: window._activeDBKey };
+  _clearStocktakeDraft(wh);
+  _stSession = null;
   _save(true, { urgent: true });
   closeModal();
   await _stockAfterChange(`انبارگردانی ثبت شد: ${fa(moves.length)} کالا اصلاح شد ✓`);
+}
+
+async function undoLastStocktake() {
+  if (!_lastStocktakeUndo || _lastStocktakeUndo.workspace !== window._activeDBKey) return;
+  if (typeof _stockWritable === 'function' && !_stockWritable()) { showToast('فقط مدیر می‌تواند انبارگردانی را برگرداند', 'error'); return; }
+  if (!await tpConfirm(`آخرین انبارگردانی (${fa(_lastStocktakeUndo.moves.length)} کالا) به حالت قبل برگردد؟`)) return;
+  const undo = _lastStocktakeUndo;
+  for (const m of undo.moves) {
+    _recordStockMove(m.type_id, -m.delta, { warehouse_id: m.warehouse_id, reason: 'adjust', ref_type: 'stocktake_undo', ref_id: undo.batchId, note: 'بازگردانی انبارگردانی' });
+  }
+  _lastStocktakeUndo = null;
+  _save(true, { urgent: true });
+  await _stockAfterChange('آخرین انبارگردانی به حالت قبل برگردانده شد ↩');
 }
 
 // اسکن بارکد در تب‌های «کالا و خدمات» و «انبار و موجودی»
