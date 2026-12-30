@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpa934874f33';
+const TP_ASSET_V = 'tpa99cc7cccd';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
 const TP_FILE_V = {'app-ai.js':'tp3eca0ae1f8','app-allocations.js':'tp306eeb2287','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp92b2287f45','app-finance.js':'tpf7b431ef02','app-guide.js':'tpf3728eb695','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp568e283e28','app-suppliers.js':'tp65de12b0b7','app-todos.js':'tp3f2542ea1f','app.css':'tp4de1ae348d','i18n-en.js':'tpf3630d7823','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
@@ -44174,8 +44174,10 @@ function _enhancePasswordVisibility(root=document) {
       wrapper.appendChild(button);
     }
 
+    const eyeOpenSvg = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
+    const eyeOffSvg = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a18.4 18.4 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c6.5 0 10 7 10 7a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
     button.type = 'button';
-    button.textContent = '👁️';
+    button.innerHTML = eyeOpenSvg;
     button.title = 'نمایش رمز عبور';
     button.setAttribute('aria-label', 'نمایش رمز عبور');
     button.setAttribute('aria-pressed', 'false');
@@ -44184,7 +44186,7 @@ function _enhancePasswordVisibility(root=document) {
       event.stopPropagation();
       const revealing = input.type === 'password';
       input.type = revealing ? 'text' : 'password';
-      button.textContent = revealing ? '🙈' : '👁️';
+      button.innerHTML = revealing ? eyeOffSvg : eyeOpenSvg;
       button.title = revealing ? 'مخفی‌کردن رمز عبور' : 'نمایش رمز عبور';
       button.setAttribute('aria-label', button.title);
       button.setAttribute('aria-pressed', revealing ? 'true' : 'false');
