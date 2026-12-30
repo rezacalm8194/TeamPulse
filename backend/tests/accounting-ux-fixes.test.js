@@ -147,7 +147,8 @@ test('_staffSummary computes current-month paid amount and zeroes remaining for 
   vm.runInContext(extractFunction(appSource, '_staffSummary'), sb);
 
   const activePaid = vm.runInContext('_staffSummary({ id: 10, name: "هستی", salary: 0, roles: [{ role_id: 1 }], is_active: true })', sb);
-  assert.equal(activePaid.paidThisMonthAmount, 22000000);
+  assert.equal(activePaid.paidThisMonthAmount, 21000000);
+  assert.equal(activePaid.adjThisMonth, 1000000);
   assert.equal(activePaid.remainingThisMonth, 0);
 
   const activeUnpaid = vm.runInContext('_staffSummary({ id: 11, name: "امیر", salary: 1330000, roles: [], is_active: true })', sb);

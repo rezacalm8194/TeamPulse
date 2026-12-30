@@ -5697,7 +5697,7 @@ async function renderStaff() {
       </td>
     </tr>`;
   };
-  html += `<div class="table-card"><div class="table-header"><div class="title-wrap"><span class="title">⏰ یادآوری‌های پرداخت حقوق</span><span class="subtitle">${openReminders.length ? `${fa(openReminders.length)} سررسید در انتظار` : 'همه سررسیدهای این دوره پرداخت شده‌اند'}${paidReminders.length ? ` · ${fa(paidReminders.length)} پرداخت‌شده` : ''}</span></div><button class="btn btn-primary btn-sm" style="margin-inline-start:auto" onclick="openAddStaffReminder()">+ یادآوری حقوق</button></div>`;
+  html += `<div class="table-card"><div class="table-header"><div class="title-wrap"><span class="title">⏰ یادآوری‌های پرداخت حقوق</span><span class="subtitle">${openReminders.length ? `${fa(openReminders.length)} سررسید در انتظار` : (reminders.length ? 'همه سررسیدهای این دوره پرداخت شده‌اند' : 'یادآوری سررسیدی ثبت نشده')}${paidReminders.length ? ` · ${fa(paidReminders.length)} پرداخت‌شده` : ''}</span></div><button class="btn btn-primary btn-sm" style="margin-inline-start:auto" onclick="openAddStaffReminder()">+ یادآوری حقوق</button></div>`;
   if (reminders.length === 0) {
     html += `<div class="empty"><span>⏰</span>یادآوری‌ای ثبت نشده — با ثبت پرداخت برای یک نفر، یادآوری به‌صورت خودکار اینجا اضافه می‌شود</div>`;
   } else {
@@ -7018,7 +7018,7 @@ function staffRoleTagSuffix(r) {
   }
   const rates = [...new Set(items.map(i => _staffRoleItemRate(r, i)).filter(n => n > 0))];
   const count = items.reduce((a, i) => a + Math.max(0, +(i.count || 0)), 0) || Math.max(0, +(r.count ?? 1));
-  if (rates.length > 1) return `: ${fmt(total)} (${fa(count)} نفر، نرخ‌های مختلف)`;
+  if (rates.length > 1) return `: ${fmt(total)} (${fa(count)} واحد، نرخ‌های مختلف)`;
   if (count > 1 && rates.length === 1) return `: ${fmt(rates[0])}×${fa(count)}`;
   return `: ${fmt(total)}`;
 }
@@ -7283,7 +7283,7 @@ async function refreshRolesAndOpenStaffModal(editing, id, personType = 'personne
   // Find existing reminder repeat setting for this staff member
   const allReminders = editing ? await window.api.staffReminders.getAll() : [];
   const existingRem = allReminders.find(r => r.staff_id === id);
-  const currentRepeat = existingRem ? existingRem.repeat_months : (editing ? -1 : 1); // -1 = no reminder yet
+  const currentRepeat = existingRem ? Number(existingRem.repeat_months || 0) : (editing ? Number(s?.repeat_months ?? 0) : 1);
   const roleRows = STAFF_ROLES.map(r => staffRoleRowHtml(r, (s?.roles || []).find(x => x.role_id === r.id))).join('');
 
   const hasExtraStaff = !!(editing && (s?.email || s?.card_number || s?.todo_reviewer_id || s?.note || (s?.payment_timing && s.payment_timing !== 'end')));
@@ -7372,8 +7372,8 @@ async function refreshRolesAndOpenStaffModal(editing, id, personType = 'personne
         <div class="form-group">
           <label class="form-label">تکرار یادآوری حقوق</label>
           <select class="form-select" id="st-repeat">
-            <option value="1" ${!editing || !currentRepeat ? 'selected' : ''}>ماهانه</option>
-            <option value="0" ${editing && currentRepeat === 0 ? 'selected' : ''}>بدون یادآوری</option>
+            <option value="1" ${currentRepeat > 0 ? 'selected' : ''}>ماهانه</option>
+            <option value="0" ${currentRepeat === 0 ? 'selected' : ''}>بدون یادآوری</option>
           </select>
         </div>
         <div class="form-group full">
@@ -7935,6 +7935,9 @@ async function deleteStaffAdjustment(id, staffId, name) {
 
 // ── Staff: register payment ────────────────────────────────────────────────
 function openStaffPayment(staffId, name) {
+  const { y: curJy, m: curJm } = DateService.currentMonth();
+  const prevM = curJm === 1 ? { y: curJy - 1, m: 12 } : { y: curJy, m: curJm - 1 };
+  const nextM = curJm === 12 ? { y: curJy + 1, m: 1 } : { y: curJy, m: curJm + 1 };
   openModal(`💳 ثبت پرداخت حقوق — ${name}`, `
     <div class="form-grid">
       <div class="form-group">
@@ -7946,12 +7949,21 @@ function openStaffPayment(staffId, name) {
         <input class="form-input jdate" id="sp-date" value="${formatJalali(...todayJalali())}">
       </div>
       <div class="form-group full">
+        <label class="form-label">تخصیص به ماه حقوق</label>
+        <select class="form-select" id="sp-alloc">
+          <option value="month:${curJy}:${curJm}" selected>علی‌الحساب / پرداخت حقوق ${DateService.recordMonthLabel(curJy, curJm)} (از مانده کسر می‌شود)</option>
+          <option value="month:${prevM.y}:${prevM.m}">بابت حقوق ${DateService.recordMonthLabel(prevM.y, prevM.m)}</option>
+          <option value="month:${nextM.y}:${nextM.m}">پیش‌پرداخت حقوق ${DateService.recordMonthLabel(nextM.y, nextM.m)}</option>
+          <option value="other">پرداخت غیرحقوقی (بدون کسر از مانده حقوق ماه)</option>
+        </select>
+      </div>
+      <div class="form-group full">
         <label class="form-label">پرداخت از حساب</label>
         <select class="form-select" id="sp-account">${financialAccountOptionsHtml()}</select>
       </div>
       <div class="form-group full">
         <label class="form-label">یادداشت</label>
-        <input class="form-input" id="sp-note" placeholder="مثلاً: حقوق خرداد">
+        <input class="form-input" id="sp-note" placeholder="مثلاً: علی‌الحساب حقوق دی">
       </div>
     </div>
   `, [
@@ -7962,10 +7974,19 @@ function openStaffPayment(staffId, name) {
 }
 async function saveStaffPayment(staffId) {
   const amount = +(document.getElementById('sp-amount')?.value||0);
-  if (!amount) { showToast('مبلغ را وارد کنید', 'error'); return; }
-  await window.api.staffPayments.add({ staff_id: staffId, amount, date: document.getElementById('sp-date')?.value, account_id: document.getElementById('sp-account')?.value||null, note: document.getElementById('sp-note')?.value });
+  if (!(amount > 0)) { showToast('مبلغ پرداخت باید بیشتر از صفر باشد', 'error'); return; }
+  const allocVal = document.getElementById('sp-alloc')?.value || '';
+  let alloc = {};
+  if (allocVal === 'other') alloc = { alloc_type: 'other' };
+  else if (allocVal.startsWith('month:')) {
+    const [, ay, am] = allocVal.split(':');
+    alloc = { alloc_type: 'month', alloc_jy: Number(ay), alloc_jm: Number(am) };
+  }
+  const res = await window.api.staffPayments.add({ staff_id: staffId, amount, date: document.getElementById('sp-date')?.value, account_id: document.getElementById('sp-account')?.value||null, note: document.getElementById('sp-note')?.value, ...alloc });
+  if (res && res.ok === false) { showToast(res.error || 'ثبت انجام نشد', 'error'); return; }
   closeModal();
   showToast('ثبت شد ✓', 'success');
+  if (typeof currentPage !== 'undefined' && currentPage === 'staff') await renderStaff();
   await openStaffDetail(staffId);
 }
 
@@ -8024,21 +8045,47 @@ async function openStaffMonthly(staffId, name) {
   const s = list.find(x => x.id === staffId);
   const { y: tjy, m: tjm } = DateService.currentMonth(); // تقویم حساب
 
-  const roleRows = (s.roles||[]).map(r => `
+  const roleRows = (s.roles||[]).flatMap(r => {
+    const items = typeof _staffRoleFilledItems === 'function' ? _staffRoleFilledItems(r) : [];
+    const hasSubItems = items.some(it => +(it.count || 0) > 0);
+    if (hasSubItems) {
+      return items.filter(it => +(it.count || 0) > 0).map(it => {
+        const rate = typeof _staffRoleItemRate === 'function' ? _staffRoleItemRate(r, it) : (Number(it.amount) > 0 ? Number(it.amount) : Number(r.amount || 0));
+        const cnt = Number(it.count || 0);
+        const noteSuffix = String(it.note || '').trim() ? ` (${escapeHtml(it.note)})` : '';
+        return `
+    <div class="role-row" style="align-items:flex-end">
+      <span style="min-width:100px;font-size:13px">${escapeHtml(r.role_label)}${noteSuffix}</span>
+      <div style="flex:1">
+        <label class="form-label">دستمزد هر واحد (${_curLabel()})</label>
+        <input class="form-input amount-input sm-role-rate" data-role-id="${r.role_id}" data-role-label="${escapeHtml(r.role_label)}" data-item-note="${escapeAttr(it.note || '')}" type="text" inputmode="decimal" data-num value="${rate}">
+      </div>
+      <div style="flex:1">
+        <label class="form-label">تعداد / ساعت</label>
+        <input class="form-input sm-role-count" type="text" inputmode="decimal" data-num min="0" value="${cnt}">
+      </div>
+      <div style="flex:1;font-size:11px;color:var(--text2)">
+        جمع: <span class="sm-role-total">${fmt(Math.round(rate * cnt * 100) / 100)}</span> ${_curLabel()}
+      </div>
+    </div>`;
+      });
+    }
+    return [`
     <div class="role-row" style="align-items:flex-end">
       <span style="min-width:100px;font-size:13px">${escapeHtml(r.role_label)}</span>
       <div style="flex:1">
-        <label class="form-label">دستمزد هر بار (${_curLabel()})</label>
+        <label class="form-label">دستمزد هر واحد (${_curLabel()})</label>
         <input class="form-input amount-input sm-role-rate" data-role-id="${r.role_id}" data-role-label="${escapeHtml(r.role_label)}" type="text" inputmode="decimal" data-num value="${r.amount||0}">
       </div>
       <div style="flex:1">
-        <label class="form-label">تعداد دفعات در این ماه</label>
+        <label class="form-label">تعداد / ساعت</label>
         <input class="form-input sm-role-count" type="text" inputmode="decimal" data-num min="0" value="${r.count ?? 1}">
       </div>
       <div style="flex:1;font-size:11px;color:var(--text2)">
         جمع: <span class="sm-role-total">${fmt((r.amount||0)*(r.count??1))}</span> ${_curLabel()}
       </div>
-    </div>`).join('');
+    </div>`];
+  }).join('');
 
   openModal(`📅 ثبت حقوق یک ماه — ${name}`, `
     <div class="form-grid">
@@ -8090,10 +8137,15 @@ async function openStaffMonthly(staffId, name) {
 async function saveStaffMonthly(staffId, name) {
   const roles = [...document.querySelectorAll('.sm-role-rate')].map(el => {
     const row = el.closest('.role-row');
+    const rate = +(el.value || 0);
+    const count = +(row.querySelector('.sm-role-count').value || 0);
     return {
       role_id: +el.dataset.roleId,
-      rate: +(el.value || 0),
-      count: +(row.querySelector('.sm-role-count').value || 0),
+      role_label: el.dataset.roleLabel || '',
+      note: el.dataset.itemNote || '',
+      rate,
+      count,
+      amount: Math.round(rate * count * 100) / 100,
     };
   });
   await window.api.staffMonthly.add({
@@ -8376,10 +8428,13 @@ async function payStaffSalary(staffId, name) {
   if (!await _staffCountsConfirmed(s)) return;
   const reminders = await window.api.staffReminders.getAll();
   const rem = reminders.find(r => r.staff_id === staffId);
-  const remainingAmount = rem ? rem.live_amount : s.expectedMonthly;
-
-  // پیش‌فرض سال: سال فعلی. ماه: ماه سررسید یادآوری (نه لزوماً ماه امروز)
   const { y: curJy, m: curJm } = DateService.currentMonth(); // تقویم حساب
+  const advCur = (_db.staff_payments || []).filter(p => String(p.staff_id) === String(staffId) && p.monthly_id == null && p.alloc_type !== 'other' && ((p.alloc_jy && p.alloc_jm) ? (Number(p.alloc_jy) === curJy && Number(p.alloc_jm) === curJm) : DateService.inMonth(p.date_jalali, { y: curJy, m: curJm }))).reduce((sum, p) => sum + Number(p.amount || 0), 0);
+  const remainingAmount = Math.max(0, rem ? Math.min(rem.live_amount, Math.max(0, (s.expectedMonthly || 0) - advCur)) : Math.max(0, (s.expectedMonthly || 0) - advCur));
+  if (!(s.expectedMonthly > 0) || !(remainingAmount > 0)) {
+    showToast(s.expectedMonthly > 0 ? 'کل حقوق این ماه قبلاً به‌صورت علی‌الحساب پرداخت شده است' : 'مبلغ حقوق این ماه صفر است و نیازی به ثبت پرداخت ندارد', 'info');
+    return;
+  }
   let defJy = curJy;
   let defJm = curJm;
   if (rem && rem.due_date_jalali) {
@@ -8442,6 +8497,7 @@ async function confirmPayStaffSalary(staffId) {
     for_jy: forYear,
     for_jm: forMonth,
   });
+  if (result && result.ok === false) { showToast(result.error || 'پرداخت ثبت نشد', 'error'); return; }
   closeModal();
   showToast(`پرداخت ${fmt(result.amount)} ${_curLabel()} ثبت شد ✓`, 'success');
   await renderStaff();
@@ -8502,11 +8558,20 @@ function _removeStaffReminderDateRow(btn) {
   row.remove();
 }
 
+function _markStaffReminderAmountEdited(el) {
+  if (el && el.dataset) el.dataset.userEdited = '1';
+}
+
 function _syncStaffReminderAmountFromStaff() {
   const staffId = +(document.getElementById('sr-staff')?.value || 0);
   const staff = (window._staffReminderStaffList || []).find(s => s.id === staffId);
   const amount = document.getElementById('sr-amount');
-  if (amount && staff && !amount.value) amount.value = staff.expectedMonthly || 0;
+  if (!amount || !staff) return;
+  const userEdited = amount.dataset.userEdited === '1';
+  if (!userEdited || !String(amount.value || '').trim() || Number(amount.value) === 0) {
+    amount.value = staff.remainingThisMonth ?? staff.expectedMonthly ?? 0;
+    delete amount.dataset.userEdited;
+  }
 }
 
 async function openAddStaffReminder() {
@@ -8553,7 +8618,7 @@ async function openAddStaffReminder() {
       </div>
       <div class="form-group">
         <label class="form-label">مبلغ مرجع (${_curLabel()})</label>
-        <input class="form-input amount-input" id="sr-amount" type="text" inputmode="decimal" data-num value="${defaultAmount ?? ''}">
+        <input class="form-input amount-input" id="sr-amount" type="text" inputmode="decimal" data-num value="${defaultAmount ?? ''}" oninput="_markStaffReminderAmountEdited(this)">
       </div>
       <div class="form-group">
         <label class="form-label">دوره تکرار</label>

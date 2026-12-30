@@ -1484,8 +1484,10 @@ function _todoStaffFilteredListHtml() {
   const _tpRk = t => (_tpTodoPrioSeqOf(t) || 99);
   const todayOpenItems = todayItems.filter(t => !t.done && !(hideRankedToday && _parseMainTodayRank(t.main_today_rank) > 0))
     .sort((a, b) => (_tpRk(a) - _tpRk(b)) || _sortByTime(a, b));
-  const doneTodayItems = _uniqueTodoStaffDoneItems(list.filter(t => _todoStaffDoneToday(t, todayKey)))
+  const doneTodayAll = _uniqueTodoStaffDoneItems(list.filter(t => _todoStaffDoneToday(t, todayKey)))
     .sort((a,b) => new Date(b.done_at || b.completed_at || 0) - new Date(a.done_at || a.completed_at || 0));
+  const pendingReviewToday = doneTodayAll.filter(t => t.status === 'pending_review' || t.review_status === 'pending');
+  const doneTodayItems = doneTodayAll.filter(t => t.status !== 'pending_review' && t.review_status !== 'pending');
   const tomorrowItems = list.filter(t => !t.done && t.date_jalali && tomorrowKey && _jalaliKey(t.date_jalali) === tomorrowKey).sort(_sortByTime);
   const futureItems = list.filter(t => !t.done && t.date_jalali && _jalaliKey(t.date_jalali) > (tomorrowKey || todayKey)).sort(sortByDateTime);
   const noDateItems = list.filter(t => !t.done && !_todoScheduledDate(t)).sort(_sortByTime);
@@ -1502,15 +1504,17 @@ function _todoStaffFilteredListHtml() {
     ? `<details class="todo-staff-block is-fold"><summary class="todo-staff-block-head"><span>${title}</span><span>${fa(count)}</span></summary>${body}</details>`
     : '';
   const rangeTitle = ({today:'امروز', week:'این هفته', month:'این ماه', year:'امسال', custom:'بازه دلخواه'})[_todoStaffFilter.range] || 'این بازه';
-  const summary = `<div class="todo-staff-summary"><span>${escapeHtml(staffName)}</span><span>${fa(todayOpenItems.length)} مانده · ${fa(doneTodayItems.length)} انجام</span></div>`;
+  const summary = `<div class="todo-staff-summary"><span>${escapeHtml(staffName)}</span><span>${fa(todayOpenItems.length)} مانده${pendingReviewToday.length ? ` · ${fa(pendingReviewToday.length)} منتظر تأیید` : ''} · ${fa(doneTodayItems.length)} تأییدشده</span></div>`;
   const rangeList = `${staff135Html}${summary}
     ${block('مانده', openItems.length, openItems.map(t => _todoStaffTaskRow(t, todayKey)).join('') || empty)}
+    ${block('منتظر تأیید', pendingReviewToday.length, pendingReviewToday.map(t => _todoStaffTaskRow(t, todayKey)).join(''))}
     ${fold('انجام‌شده امروز', doneTodayItems.length, doneTodayItems.map(t => _todoStaffTaskRow(t, todayKey)).join(''))}
     ${oldDoneItems.length && _todoStaffFilter.status === 'done' ? fold('قدیمی‌تر', oldDoneItems.length, oldDoneItems.map(t => _todoStaffTaskRow(t, todayKey)).join('')) : ''}`;
   const todayLayout = `${staff135Html}${summary}
     ${overdueItems.some(t => _todoCanEdit(t)) ? `<div style="display:flex;justify-content:flex-end;margin-block:4px"><button type="button" class="btn btn-ghost btn-sm" onclick="_openResolveAllOverdueTodos('staff')">تعیین تکلیف عقب‌افتاده‌ها</button></div>` : ''}
     ${block('عقب‌افتاده', overdueItems.length, overdueItems.map(t => _todoStaffTaskRow(t, todayKey)).join(''), 'is-overdue')}
     ${block('امروز', todayOpenItems.length, todayOpenItems.map(t => _todoStaffTaskRow(t, todayKey)).join(''), '', true)}
+    ${block('منتظر تأیید', pendingReviewToday.length, pendingReviewToday.map(t => _todoStaffTaskRow(t, todayKey)).join(''))}
     ${fold('انجام‌شده امروز', doneTodayItems.length, doneTodayItems.map(t => _todoStaffTaskRow(t, todayKey)).join(''))}
     ${fold('فردا', tomorrowItems.length, tomorrowItems.map(t => _todoStaffTaskRow(t, todayKey)).join(''))}
     ${fold('بعد', futureItems.length, futureItems.map(t => _todoStaffTaskRow(t, todayKey)).join(''))}
