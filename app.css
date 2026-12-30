@@ -12816,3 +12816,37 @@ label.fin-lock-line { cursor: pointer; align-items: flex-start; }
   }
   .stu-mobile-list { padding-block-end: 78px; }
 }
+
+/* ── رفع فضای خالی مشکی و تمرکز کامل هنگام تایپ یادداشت جلسه روی موبایل ── */
+@media (max-width: 768px) {
+  #content:has(.sessions-board :is(textarea, input):focus) {
+    padding-block: 6px;
+  }
+  #content:has(.sessions-board :is(textarea, input):focus) .tp-page-head-bar:has(.students-section-nav),
+  #content:has(.sessions-board :is(textarea, input):focus) #sessions-day-summary {
+    display: none;
+  }
+  .sessions-board:has(textarea:focus, input:focus) {
+    padding-block-end: 4px;
+  }
+  .sessions-board:has(textarea:focus, input:focus) .session-column {
+    max-block-size: calc(var(--app-vh, 100dvh) - 68px);
+    flex: 0 0 calc(100vw - 20px);
+    min-inline-size: calc(100vw - 20px);
+    max-inline-size: calc(100vw - 20px);
+  }
+  .sessions-board:has(textarea:focus, input:focus) .session-column-header {
+    padding-block: 8px;
+  }
+  .sessions-board .voice-mic-wide {
+    block-size: 28px;
+    padding-inline: 9px;
+    font-size: 11px;
+    inset-block-end: 6px;
+    inset-inline-end: 6px;
+  }
+  .sessions-board .scn-quick-note {
+    min-block-size: 86px;
+    padding-block-end: 36px;
+  }
+}
