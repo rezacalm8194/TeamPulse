@@ -135,6 +135,66 @@ function detachPaymentInvoice(payment, invoice) {
    last = آخرین قیمت خرید (پیش‌فرض). average = میانگین موزون متحرک: با هر خرید، کالای مانده در انبار و خرید تازه به نسبت تعداد
    میانگین گرفته می‌شود؛ پس خریدهای قدیمیِ فروخته‌شده دیگر قیمت را پایین نمی‌کشند. کالای بدون خرید به buy_price برمی‌گردد.
    dayOf: تاریخ → شماره روز. resolveId: ردیف خرید/فروش → شناسه کالا (نام قدیمی یا کالای ادغام‌شده). inMain: ارز اصلی است؟ */
+// بدون شناسه، گردش متعلق به انبار اصلی است. موجودی کل همچنان از جمع کاردکس به دست می‌آید.
+function warehouseList(meta, includeArchived = false) {
+  const saved = Array.isArray(meta?.warehouses) ? meta.warehouses : [];
+  const main = saved.find(row => row?.id === 'main');
+  return [{ id: 'main', name: main?.name || 'انبار اصلی' }, ...saved.filter(row =>
+    /^wh_[a-z0-9-]+$/.test(row?.id) && (includeArchived || !row.archived))];
+}
+
+function warehouseBalance(data, typeId, warehouseId = 'main') {
+  let total = 0;
+  let found = false;
+  for (const move of data.stock_moves || []) {
+    if (String(move?.type_id) !== String(typeId)) continue;
+    found = true;
+    if ((move.warehouse_id || 'main') === warehouseId) total += Math.round((Number(move.delta) || 0) * 1000);
+  }
+  if (!found && warehouseId === 'main') {
+    const pt = (data.package_types || []).find(pt => String(pt.id) === String(typeId));
+    return Number(pt?.stock_qty) || 0;
+  }
+  return total / 1000;
+}
+
+function warehouseOpening(data, pt) {
+  if (!pt?.stock_qty || (data.stock_moves || []).some(m => String(m.type_id) === String(pt.id))) return null;
+  return { id: 'wh_open_' + pt.id, type_id: pt.id, delta: Number(pt.stock_qty), qty_after: Number(pt.stock_qty),
+    warehouse_id: 'main', reason: 'opening', ref_type: 'warehouse_opening', ref_id: pt.id,
+    date_jalali: '', created_at: pt.track_stock_since || pt.created_at || '1970-01-01T00:00:00.000Z',
+    note: 'موجودی پیش از تفکیک انبارها' };
+}
+
+function warehouseHasStock(data, warehouseId) {
+  const totals = new Map();
+  for (const move of data.stock_moves || []) {
+    if ((move.warehouse_id || 'main') !== warehouseId) continue;
+    const id = String(move.type_id);
+    totals.set(id, (totals.get(id) || 0) + Math.round(Number(move.delta) * 1000));
+  }
+  return [...totals.values()].some(qty => qty !== 0);
+}
+
+function warehouseTransferPlan(data, from, to, lines) {
+  const active = warehouseList(data.meta);
+  if (from === to || !active.some(w => w.id === from) || !active.some(w => w.id === to) || !lines.length) return null;
+  const quantities = new Map();
+  for (const row of lines) {
+    const id = String(row.type_id);
+    const qty = Number(row.qty);
+    if (!Number.isFinite(qty) || qty <= 0 || Math.round(qty * 1000) / 1000 !== qty) return null;
+    quantities.set(id, (quantities.get(id) || 0) + Math.round(qty * 1000));
+  }
+  const plan = [];
+  for (const [id, units] of quantities) {
+    const pt = (data.package_types || []).find(row => String(row.id) === id && row.track_stock === true);
+    if (!pt || !Number.isSafeInteger(units) || units > Math.round(warehouseBalance(data, id, from) * 1000)) return null;
+    plan.push({ type_id: pt.id, qty: units / 1000 });
+  }
+  return plan;
+}
+
 const _COST_DOC_REFS = ['purchase', 'package', 'invoice', 'invoice_return'];
 function createCostBook({ method = 'last', types = [], purchases = [], packages = [], moves = [], dayOf = () => null, resolveId = null, inMain = () => true } = {}) {
   const average = method === 'average';
@@ -195,6 +255,7 @@ function createCostBook({ method = 'last', types = [], purchases = [], packages 
     for (const move of moves || []) {
       const id = has(move?.type_id) ? idOf(move) : '';
       if (!id) continue;
+      if (move.ref_type === 'warehouse_transfer') continue;
       if (_COST_DOC_REFS.includes(move.ref_type)) { recorded.add(id + '|' + move.ref_type + ':' + move.ref_id); continue; }
       const day = dayOf(move.date_jalali), opening = move.reason === 'opening';
       const counted = Number(move.qty_after);
@@ -1903,6 +1964,7 @@ if (typeof module !== 'undefined' && module.exports) {
     invoiceReturnAmount,
     invoiceReturnTax,
     normalizeInvoiceTaxRate,
+    warehouseList, warehouseBalance, warehouseHasStock, warehouseTransferPlan, warehouseOpening,
     invoiceTaxAmount, invoiceLineAmounts,
     customerTaxIds,
     invoiceReturnedCredit,

@@ -2626,6 +2626,7 @@ function _findPurDraft(purchaseId, supplierId) {
 function _capturePurDraft() {
   const val = id => document.getElementById(id)?.value || '';
   return {
+    ...(val('sp-warehouse') ? { warehouse_id: val('sp-warehouse') } : {}),
     supplier: val('sp-supplier'), date: readCalendarDateField('sp-date'), due: val('sp-due'), total: val('sp-total'),
     invoice: val('sp-invoice'), note: val('sp-note'), voiceText: val('sp-voice-text'), payNow: !!document.getElementById('sp-pay-now')?.checked,
     items: [...document.querySelectorAll('#sp-items .sp-item-row')].map(row => {
@@ -2704,6 +2705,7 @@ function _applyPurDraft(overlay, saved) {
   if ([...supplier.options].some(option => option.value === data.supplier)) supplier.value = data.supplier;
   supplier.dataset.chosen = '1';
   writeCalendarDateField('sp-date', data.date);
+  if (data.warehouse_id) set('sp-warehouse', data.warehouse_id);
   for (const [id, key] of [['sp-due', 'due'], ['sp-invoice', 'invoice'], ['sp-note', 'note'], ['sp-voice-text', 'voiceText']]) set(id, data[key]);
   const pay = document.getElementById('sp-pay-now');
   if (pay) pay.checked = !!data.payNow;
@@ -2911,6 +2913,7 @@ async function openSupplierPurchaseModal(supplierId, purchaseId, preset = null) 
       </div>
       <div class="form-group">
         ${calendarDateFieldHtml('sp-date', dateVal, 'تاریخ خرید')}
+        ${typeof warehouseField === 'function' ? warehouseField('sp', editing ? purchase.warehouse_id || 'main' : preset?.warehouse_id) : ''}
       </div>
       <div class="form-group">
         <label class="form-label">سررسید پرداخت</label>
@@ -3213,6 +3216,7 @@ async function saveSupplierPurchase(purchaseId) {
   if (!(total > 0)) { showToast('مبلغ خرید را وارد کنید', 'error'); return; }
   const payload = {
     supplier_id: supplierId,
+    ...(typeof warehouseSelection === 'function' ? warehouseSelection('sp') : {}),
     date_jalali: dateJalali,
     due_date_jalali: (document.getElementById('sp-due')?.value || '').trim(),
     items,
@@ -4107,6 +4111,223 @@ async function _applySupCatBulkTrackStock(on = true) {
     : `پیگیری موجودی ${fa(changed)} کالا خاموش شد`);
 }
 
+function warehouseToolbar() {
+  const active = activeWarehouses();
+  const owner = _stockWritable();
+  const manage = owner ? '<button class="btn btn-ghost btn-sm" onclick="openWarehouseManager()">🏬 مدیریت انبارها</button>' : '';
+  if (active.length < 2) return manage;
+  const selected = warehouseFilterId();
+  return `<div class="warehouse-actions">${manage}
+    ${owner ? '<button class="btn btn-primary btn-sm" onclick="openWarehouseTransfer()">🔄 انتقال بین انبارها</button>' : ''}
+    ${[{ id: '', name: 'همه انبارها' }, ...active].map(w => `<button class="chip ${selected === w.id ? 'active' : ''}"
+      onclick="filterWarehouse('${w.id}')">${escapeHtml(w.name)}</button>`).join('')}</div>`;
+}
+
+function warehouseFilterId() {
+  const id = window._stockWarehouseFilter;
+  return activeWarehouses().length > 1 && activeWarehouses().some(w => w.id === id) ? id : '';
+}
+
+function filterWarehouse(id) {
+  window._stockWarehouseFilter = id;
+  renderSuppliers(currentSuppliersSearch());
+}
+
+function warehouseBreakdown(pt) {
+  const active = activeWarehouses();
+  if (active.length < 2) return '';
+  return `<small>کل ${fa(pt.stock_qty)} · ${active.map(w =>
+    escapeHtml(w.name) + ' ' + fa(warehouseBalance(_db, pt.id, w.id))).join(' · ')}</small>`;
+}
+
+function openWarehouseManager() {
+  if (!_stockWritable()) return;
+  const active = activeWarehouses();
+  const defaults = active.length < 2 ? '' : ['sale', 'purchase'].map(kind =>
+    `<label class="form-group">پیش‌فرض ${kind === 'sale' ? 'فروش' : 'خرید'}
+      <select class="form-select" onchange="setWarehouseDefault('${kind}',this.value)">
+        ${warehouseOptions(_db.meta[kind + '_warehouse_id'] || 'main')}
+      </select></label>`).join('');
+  openModal('🏬 مدیریت انبارها', `<p>با افزودن انبار دوم، انتخاب انبار در فرم‌ها فعال می‌شود.</p>
+    ${warehouseList(_db.meta, true).map(w => `<div class="warehouse-actions">
+      <input class="form-input" id="warehouse-${w.id}" maxlength="50" value="${escapeHtml(w.name)}" aria-label="نام انبار">
+      <button class="btn btn-ghost btn-sm" onclick="saveWarehouse('${w.id}')">تغییر نام</button>
+      ${w.id === 'main' ? '' : w.archived ?
+        `<button class="btn btn-ghost btn-sm" onclick="archiveWarehouse('${w.id}',false)">فعال‌سازی</button>` :
+        `<button class="btn btn-ghost btn-sm" onclick="archiveWarehouse('${w.id}',true)">بایگانی</button>`}
+    </div>`).join('')}
+    <div class="warehouse-actions"><input class="form-input" id="warehouse-new" maxlength="50" placeholder="نام انبار جدید">
+      <button class="btn btn-primary" onclick="saveWarehouse()">افزودن انبار</button></div>
+    ${defaults}`, [{ label: 'تمام', cls: 'btn-ghost', action: 'closeModal()' }]);
+}
+
+function saveWarehouseConfig(patch) {
+  Object.assign(_db.meta, patch);
+  Object.assign(META, patch);
+  _save(true, { urgent: true });
+  if (currentPage === 'suppliers') renderSuppliers(currentSuppliersSearch());
+}
+
+function setWarehouseDefault(kind, id) {
+  if (!_stockWritable() || !['sale', 'purchase'].includes(kind) || !activeWarehouses().some(w => w.id === id)) return;
+  saveWarehouseConfig({ [kind + '_warehouse_id']: id });
+}
+
+function saveWarehouse(id) {
+  if (!_stockWritable()) return;
+  const name = document.getElementById('warehouse-' + (id || 'new'))?.value.trim();
+  const rows = warehouseList(_db.meta, true);
+  if (!name || rows.some(w => w.id !== id && _tpSearchNormalize(w.name) === _tpSearchNormalize(name))) {
+    return showToast('نام انبار را وارد کنید. نام‌ها باید متفاوت باشند.', 'error');
+  }
+  if (id && !rows.some(w => w.id === id)) return;
+  const warehouses = id ? rows.map(w => w.id === id ? { ...w, name } : w) :
+    [...rows, { id: 'wh_' + crypto.randomUUID(), name }];
+  saveWarehouseConfig({ warehouses });
+  openWarehouseManager();
+}
+
+async function archiveWarehouse(id, archived) {
+  if (!_stockWritable() || id === 'main') return;
+  if (archived && !await tpConfirm('این انبار بایگانی شود؟ گردش‌های قبلی در کاردکس می‌مانند.')) return;
+  const rows = warehouseList(_db.meta, true);
+  if (!rows.some(w => w.id === id)) return;
+  if (archived && warehouseHasStock(_db, id)) {
+    return showToast('این انبار موجودی غیرصفر دارد. ابتدا انتقال یا انبارگردانی کنید.', 'error');
+  }
+  const patch = { warehouses: rows.map(w => w.id === id ? { ...w, archived } : w) };
+  for (const key of ['sale_warehouse_id', 'purchase_warehouse_id']) {
+    if (archived && _db.meta[key] === id) patch[key] = 'main';
+  }
+  saveWarehouseConfig(patch);
+  openWarehouseManager();
+}
+
+function warehouseTransferRows() {
+  const grouped = new Map();
+  for (const move of _db.stock_moves || []) {
+    if (move.ref_type !== 'warehouse_transfer') continue;
+    if (!grouped.has(move.ref_id)) grouped.set(move.ref_id, []);
+    grouped.get(move.ref_id).push(move);
+  }
+  return [...grouped.values()].sort((a, b) => String(b[0].created_at).localeCompare(String(a[0].created_at)));
+}
+
+function warehouseTransferHistory() {
+  return warehouseTransferRows().slice(0, 20).map(moves => {
+    const out = moves.filter(m => m.delta < 0);
+    const incoming = moves.find(m => m.delta > 0);
+    if (!out.length || !incoming) return '';
+    const items = out.map(m => {
+      const pt = (_db.package_types || []).find(t => String(t.id) === String(m.type_id));
+      return escapeHtml(pt?.label || m.type_id) + ' × ' + fa(-m.delta);
+    }).join('، ');
+    return `<div class="detail-section"><strong>${escapeHtml(warehouseName(out[0].warehouse_id))} ← ${escapeHtml(warehouseName(incoming.warehouse_id))}</strong>
+      <p>${escapeHtml(out[0].date_jalali)} · ${items} · ${escapeHtml(out[0].note || '')}</p>
+      <button class="btn btn-danger btn-sm" data-transfer="${escapeHtml(out[0].ref_id)}" onclick="undoWarehouseTransfer(this.dataset.transfer)">برگرداندن انتقال</button></div>`;
+  }).join('');
+}
+
+function openWarehouseTransfer() {
+  const active = activeWarehouses();
+  if (!_stockWritable() || active.length < 2) return;
+  openModal('🔄 انتقال بین انبارها', `<div class="form-grid">
+    <label>مبدأ<select class="form-select" id="transfer-from" onchange="refreshWarehouseTransfer()">${warehouseOptions('main')}</select></label>
+    <label>مقصد<select class="form-select" id="transfer-to" onchange="refreshWarehouseTransfer()">${warehouseOptions(active[1].id)}</select></label>
+    ${calendarDateFieldHtml('transfer-date', '', 'تاریخ')}
+    <label>یادداشت<input class="form-input" maxlength="200" id="transfer-note"></label></div>
+    <div id="transfer-lines"></div>
+    <button class="btn btn-ghost btn-sm" onclick="addWarehouseTransferLine()">+ افزودن کالا</button>
+    <p id="transfer-error" role="alert"></p>
+    <details><summary>انتقال‌های اخیر</summary>${warehouseTransferHistory() || 'هنوز انتقالی ثبت نشده است.'}</details>`, [
+    { label: 'ثبت انتقال', cls: 'btn-primary', action: 'saveWarehouseTransfer()' },
+    { label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+  addWarehouseTransferLine();
+  initDatePickers();
+}
+
+function addWarehouseTransferLine() {
+  const options = (_db.package_types || []).filter(t => t.track_stock === true)
+    .map(t => `<option value="${escapeHtml(t.id)}">${escapeHtml(t.label)}</option>`).join('');
+  document.getElementById('transfer-lines').insertAdjacentHTML('beforeend', `<div class="warehouse-actions">
+    <select class="form-select" aria-label="کالا" onchange="refreshWarehouseTransfer()"><option value="">انتخاب کالا</option>${options}</select>
+    <input class="form-input" inputmode="decimal" aria-label="تعداد" placeholder="تعداد" oninput="refreshWarehouseTransfer()">
+    <small></small><button class="btn btn-ghost btn-sm" onclick="removeWarehouseTransferLine(this)">حذف</button></div>`);
+  refreshWarehouseTransfer();
+}
+
+function removeWarehouseTransferLine(button) {
+  button.closest('.warehouse-actions').remove();
+  refreshWarehouseTransfer();
+}
+
+function refreshWarehouseTransfer() {
+  const from = document.getElementById('transfer-from').value;
+  const to = document.getElementById('transfer-to').value;
+  const rows = [...document.querySelectorAll('#transfer-lines .warehouse-actions')];
+  const lines = rows.map(row => {
+    const type_id = row.querySelector('select').value;
+    const qty = _stockParseQty(row.querySelector('input').value);
+    const current = warehouseBalance(_db, type_id, from);
+    row.querySelector('small').textContent = type_id ? 'موجودی مبدأ ' + fa(current) : '';
+    return { type_id, qty };
+  });
+  const plan = warehouseTransferPlan(_db, from, to, lines);
+  document.getElementById('transfer-error').textContent = from === to ? 'مبدأ و مقصد باید متفاوت باشند.' :
+    plan ? '' : 'کالا و تعداد معتبر وارد کنید. جمع تعداد هر کالا نباید از موجودی مبدأ بیشتر باشد.';
+  return { from, to, plan };
+}
+
+function recordWarehouseTransfer(data, from, to, lines, date, note) {
+  const plan = warehouseTransferPlan(data, from, to, lines);
+  if (!plan || !date) return [];
+  const ref_id = 'wt_' + crypto.randomUUID();
+  const moves = [];
+  for (const row of plan) {
+    for (const [warehouse_id, delta] of [[from, -row.qty], [to, row.qty]]) {
+      const move = _recordStockMove(row.type_id, delta, {
+        db: data, warehouse_id, reason: 'transfer', ref_type: 'warehouse_transfer', ref_id,
+        date_jalali: date, note, allowRepeat: true,
+      });
+      moves.push(move);
+    }
+  }
+  return moves;
+}
+
+async function saveWarehouseTransfer() {
+  if (!_stockWritable()) return;
+  const { from, to, plan } = refreshWarehouseTransfer();
+  if (!plan) return;
+  const date = readCalendarDateField('transfer-date');
+  if (!date || !_invoiceDueFromDate(date, 0)) return showToast('تاریخ انتقال را بررسی کنید', 'error');
+  const moves = recordWarehouseTransfer(_db, from, to, plan, date, document.getElementById('transfer-note').value);
+  if (!moves.length) return;
+  _enqueueDurableBusinessDeltas('stock_moves', moves);
+  closeModal();
+  await _stockAfterChange('انتقال ثبت شد ✓');
+}
+
+async function undoWarehouseTransfer(id) {
+  if (!_stockWritable() || !await tpConfirm('هر دو سمت این انتقال از کاردکس حذف شوند؟')) return;
+  const moves = warehouseTransferRows().find(group => group[0].ref_id === id);
+  if (!moves) return;
+  const incoming = moves.filter(m => m.delta > 0);
+  const outgoing = moves.filter(m => m.delta < 0);
+  if (!incoming.length || incoming.length !== outgoing.length || incoming.some(m =>
+    !outgoing.some(out => String(out.type_id) === String(m.type_id) && out.delta === -m.delta) ||
+    warehouseBalance(_db, m.type_id, m.warehouse_id) < m.delta)) {
+    return showToast('گردش ناقص است یا موجودی مقصد برای برگشت کافی نیست.', 'error');
+  }
+  const ids = new Set(moves.map(m => m.id));
+  _recordDeletedItems('stock_moves', [...ids]);
+  _db.stock_moves = _db.stock_moves.filter(m => !ids.has(m.id));
+  _enqueueDurableBusinessDeltas('stock_moves', moves, 'delete');
+  closeModal();
+  await _stockAfterChange('انتقال برگشت داده شد ✓');
+}
+
 function openStockTab(filter) {
   _suppliersStockFilter = ['all', 'low', 'out', 'alert'].includes(filter) ? filter : 'all';
   _tpSuppliersTab('stock');
@@ -4126,7 +4347,8 @@ function openStockAdjustModal(typeId, mode) {
   const unit = escapeHtml(_stockUnitLabel(pt));
   const opt = (v, l) => `<option value="${v}"${initial === v ? ' selected' : ''}>${l}</option>`;
   const body = `<div class="stock-adjust-form">
-    <div class="stock-adjust-now">موجودی فعلی: <strong>${fa(_stockQty(pt.stock_qty))} ${unit}</strong> ${_stockBadgeHtml(pt)}</div>
+    ${typeof warehouseField === 'function' ? warehouseField('adjust', warehouseFilterId(), 'refreshWarehouseCount()') : ''}
+    <div class="stock-adjust-now" data-adjust-id="${pt.id}">موجودی فعلی: <strong>${fa(_stockQty(pt.stock_qty))} ${unit}</strong> ${_stockBadgeHtml(pt)}</div>
     <div class="form-group"><label class="form-label" for="stock-adj-mode">نوع ثبت</label>
       <select class="form-select" id="stock-adj-mode" onchange="_onStockAdjustModeChange()">
         ${opt('opening', 'موجودی اول دوره')}${opt('count', 'انبارگردانی (شمارش واقعی)')}${opt('in', 'افزایش دستی (+)')}${opt('out', 'کاهش / ضایعات (−)')}
@@ -4144,6 +4366,7 @@ function openStockAdjustModal(typeId, mode) {
     { label: 'ثبت', cls: 'btn-primary', action: `saveStockAdjust(${pt.id})` },
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
   ]);
+  if (typeof refreshWarehouseCount === 'function') refreshWarehouseCount();
   setTimeout(_onStockAdjustModeChange, 0);
   const hint = document.getElementById('stock-adj-min-hint');
   if (hint && _canSellCatalogItem() && ['packages', 'purchases'].every(_sbUser ? _businessPartCompleteAndFresh : _tpPartLoaded)) {
@@ -4181,25 +4404,28 @@ async function saveStockAdjust(typeId) {
   if (rawQty && (qty < 0 || !Number.isFinite(qty))) { showToast('تعداد معتبر نیست', 'error'); return; }
   let move = null;
   if (rawQty) {
-    const current = _stockQty(pt.stock_qty);
+    const warehouse_id = document.getElementById('adjust-warehouse')?.value;
+    const current = warehouse_id ? warehouseBalance(_db, pt.id, warehouse_id) : _stockQty(pt.stock_qty);
     const delta = mode === 'in' ? qty : mode === 'out' ? -qty : _stockQty(qty - current);
     if (!delta && !minChanged) { showToast('موجودی همین عدد است؛ تغییری لازم نبود', 'info'); closeModal(); return; }
     if (delta) {
       move = _recordStockMove(pt.id, delta, {
-        reason: mode === 'opening' ? 'opening' : 'adjust',
+        warehouse_id, reason: mode === 'opening' ? 'opening' : 'adjust',
         note: note || (mode === 'count' ? 'انبارگردانی' : mode === 'out' ? 'کاهش / ضایعات' : ''),
       });
     }
   }
   if (minChanged) await window.api.packageTypes.update({ id: pt.id, min_stock: minRaw });
   closeModal();
-  await _stockAfterChange(move ? `موجودی «${pt.label}»: ${fa(move.qty_after)} ${_stockUnitLabel(pt)} ✓` : 'ذخیره شد ✓');
+  await _stockAfterChange(move ? `موجودی «${pt.label}»: ${fa(move.warehouse_id ? warehouseBalance(_db, pt.id, move.warehouse_id) : move.qty_after)} ${_stockUnitLabel(pt)} ✓` : 'ذخیره شد ✓');
 }
 
 function openStockKardexModal(typeId) {
   const pt = (_db.package_types || []).find(x => String(x.id) === String(typeId));
   if (!pt) return;
-  const moves = (_db.stock_moves || []).filter(m => m && String(m.type_id) === String(pt.id))
+  const selected = typeof warehouseFilterId === 'function' ? warehouseFilterId() : '';
+  const moves = (_db.stock_moves || []).filter(m => m && String(m.type_id) === String(pt.id) &&
+    (!selected || (m.warehouse_id || 'main') === selected))
     .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
   const refLabel = m => m.ref_type === 'purchase' ? `خرید #${fa(m.ref_id)}`
     : m.ref_type === 'invoice' ? 'فاکتور فروش'
@@ -4207,14 +4433,14 @@ function openStockKardexModal(typeId) {
       : m.ref_type === 'package' ? `فروش #${fa(m.ref_id)}` : '';
   const rows = moves.map(m => `<tr class="${m.delta < 0 ? 'is-out' : 'is-in'}">
       <td>${escapeHtml(typeof _invoiceDisplayDate === 'function' ? _invoiceDisplayDate(m.date_jalali) : (m.date_jalali || ''))}</td>
-      <td>${escapeHtml(STOCK_MOVE_REASON_LABELS[m.reason] || m.reason || '')}${refLabel(m) ? `<small>${escapeHtml(refLabel(m))}</small>` : ''}${m.note ? `<small>${escapeHtml(m.note)}</small>` : ''}</td>
+      <td>${typeof activeWarehouses === 'function' && activeWarehouses().length > 1 ? `<small>${escapeHtml(warehouseName(m.warehouse_id))}</small>` : ''}${escapeHtml(STOCK_MOVE_REASON_LABELS[m.reason] || m.reason || '')}${refLabel(m) ? `<small>${escapeHtml(refLabel(m))}</small>` : ''}${m.note ? `<small>${escapeHtml(m.note)}</small>` : ''}</td>
       <td class="stock-kardex-delta" dir="ltr">${m.delta > 0 ? '+' : ''}${fa(m.delta)}</td>
       <td class="stock-kardex-after" dir="ltr">${fa(m.qty_after)}</td>
     </tr>`).join('');
   const body = moves.length
-    ? `<div class="stock-kardex-now">موجودی فعلی: <strong>${fa(_stockQty(pt.stock_qty))} ${escapeHtml(_stockUnitLabel(pt))}</strong> ${_stockBadgeHtml(pt)}</div>
+    ? `<div class="stock-kardex-now">موجودی فعلی: <strong>${fa(selected ? warehouseBalance(_db, pt.id, selected) : _stockQty(pt.stock_qty))} ${escapeHtml(_stockUnitLabel(pt))}</strong> ${_stockBadgeHtml(pt)}</div>
       <div class="stock-kardex-wrap"><table class="stock-kardex-table">
-        <thead><tr><th>تاریخ</th><th>شرح</th><th>تغییر</th><th>مانده</th></tr></thead>
+        <thead><tr><th>تاریخ</th><th>شرح</th><th>تغییر</th><th>${selected ? 'مانده کل' : 'مانده'}</th></tr></thead>
         <tbody>${rows}</tbody></table></div>`
     : '<div class="empty" style="padding:20px">هنوز گردشی برای این کالا ثبت نشده است.</div>';
   openModal(`📜 کاردکس «${escapeHtml(pt.label)}»`, body, [
@@ -4228,7 +4454,9 @@ async function _renderSuppliersStockTab(search) {
   PKG_TYPES = await window.api.packageTypes.getAll();
   if (typeof _reconcileStockFromMoves === 'function' && _reconcileStockFromMoves(_db)) PKG_TYPES = await window.api.packageTypes.getAll();
   const mainCur = typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان';
-  const tracked = (PKG_TYPES || []).filter(pt => pt && pt.track_stock === true);
+  const warehouse = typeof warehouseFilterId === 'function' ? warehouseFilterId() : '';
+  const tracked = (PKG_TYPES || []).filter(pt => pt && pt.track_stock === true)
+    .map(pt => warehouse ? warehouseStockType(pt, warehouse) : pt);
   // قیمت خرید واردشده از اکسل (هلو) تا وقتی خریدی ثبت نشده مبنای ارزش است.
   const valuePrices = canFinance ? _stockCostPrices(tracked) : new Map();
   const average = _costMethod() === 'average';
@@ -4285,6 +4513,7 @@ async function _renderSuppliersStockTab(search) {
     const canEdit = !_teamAccessSession();
     const lostQty = _canLogLostDemand() ? _recentLostDemand().filter(row => String(row.type_id) === id).reduce((sum, row) => sum + Number(row.qty), 0) : 0;
     const facts = [
+      typeof warehouseBreakdown === 'function' ? warehouseBreakdown(PKG_TYPES.find(t => String(t.id) === id)) : '',
       canFinance ? _supFactHtml('ارزش موجودی', buy ? _supMoneyShort(Math.max(0, qty) * buy.price) : 'قیمت خرید ندارد') : '',
       canFinance && buy ? _supFactHtml(average ? 'میانگین خرید' : 'آخرین خرید', fmt(Math.round(buy.price))) : '',
       salesReady ? _supFactHtml('فروش ۹۰ روز اخیر', sales?.qty90 ? `${fa(_stockQty(sales.qty90))} ${unit}` : 'ندارد') : '',
@@ -4318,7 +4547,7 @@ async function _renderSuppliersStockTab(search) {
     ].filter(Boolean);
     return _supListRowHtml('stock', id, `is-${status}`, `data-stock-row="${pt.id}"`, `
       <span class="sup-cat-thumb${img ? ' has-img' : ''}" aria-hidden="true" style="background:${img ? 'transparent' : escapeHtml(pt.color || '#7c6af7')}">${img ? `<img src="${escapeHtml(img)}" alt="" class="sup-cat-thumb-img">` : `<span class="sup-cat-thumb-letter">${escapeHtml(String(pt.label || '').trim().slice(0, 1) || '•')}</span>`}</span>
-      <span class="sup-cat-mini-text"><b>${escapeHtml(pt.label)}</b>${parts.length ? `<small>${parts.map(part => `<span class="sup-cat-part">${part}</span>`).join('')}</small>` : ''}</span>
+      <span class="sup-cat-mini-text"><b>${escapeHtml(pt.label)}</b>${typeof warehouseBreakdown === 'function' ? warehouseBreakdown(PKG_TYPES.find(t => String(t.id) === id)) : ''}${parts.length ? `<small>${parts.map(part => `<span class="sup-cat-part">${part}</span>`).join('')}</small>` : ''}</span>
       <span class="sup-cat-mini-price">${status === 'out' ? `<span class="sup-danger">ناموجود</span>${qty < 0 ? ` <small>(<bdi>${fa(qty)}</bdi>)</small>` : ''}` : `${fa(qty)} <small>${escapeHtml(_stockUnitLabel(pt))}</small>`}</span>`);
   }).join('') : `<div class="empty" style="padding:24px 12px"><span>🏬</span>${tracked.length ? 'موردی با این فیلتر پیدا نشد' : 'هنوز پیگیری موجودی برای هیچ کالایی روشن نشده است.'}</div>`;
 
@@ -4330,6 +4559,7 @@ async function _renderSuppliersStockTab(search) {
     </details>` : '';
 
   return `${suppliersTabsHtml('stock')}
+    ${typeof warehouseToolbar === 'function' ? warehouseToolbar() : ''}
     ${typeof _migrationUndoBannerHtml === 'function' ? _migrationUndoBannerHtml() : ''}
     ${kpi}
     <div class="table-card stock-card">
@@ -4486,7 +4716,24 @@ function _lowStockReorderGroups(types, supplierMap, prices) {
 }
 
 // counts: Map/Object شناسه کالا → متن واردشده. خالی، نامعتبر و بدون اختلاف رد می‌شود.
-function _bulkStocktakePlan(types, counts) {
+function refreshWarehouseCount() {
+  const adjust = document.querySelector('[data-adjust-id]');
+  const id = document.getElementById('adjust-warehouse')?.value || document.getElementById('stocktake-warehouse')?.value;
+  if (!id) return;
+  if (adjust) {
+    const pt = _db.package_types.find(t => String(t.id) === adjust.dataset.adjustId);
+    adjust.querySelector('strong').textContent = fa(warehouseBalance(_db, pt.id, id)) + ' ' + _stockUnitLabel(pt);
+    adjust.querySelector('.stock-badge')?.remove();
+  }
+  for (const input of document.querySelectorAll('#stocktake-list [data-st-id]')) {
+    const pt = _db.package_types.find(t => String(t.id) === input.dataset.stId);
+    input.dataset.stBefore = String(warehouseBalance(_db, pt.id, id));
+    input.closest('.stocktake-row').querySelector('small').textContent = 'سیستم: ' + fa(input.dataset.stBefore) + ' ' + _stockUnitLabel(pt);
+    _onBulkStocktakeInput(input);
+  }
+}
+
+function _bulkStocktakePlan(types, counts, warehouse_id) {
   const get = id => (counts && typeof counts.get === 'function' ? counts.get(String(id)) : counts?.[String(id)]);
   const plan = [];
   for (const pt of types || []) {
@@ -4495,10 +4742,10 @@ function _bulkStocktakePlan(types, counts) {
     if (raw == null || String(raw).trim() === '') continue;
     const counted = typeof _stockParseQty === 'function' ? _stockParseQty(raw) : Number(raw);
     if (!Number.isFinite(counted) || counted < 0) continue;
-    const before = Math.round((Number(pt.stock_qty) || 0) * 1000) / 1000;
+    const before = warehouse_id ? warehouseBalance(_db, pt.id, warehouse_id) : Math.round((Number(pt.stock_qty) || 0) * 1000) / 1000;
     const diff = Math.round((counted - before) * 1000) / 1000;
     if (!diff) continue;
-    plan.push({ type_id: pt.id, before, counted: Math.round(counted * 1000) / 1000, diff });
+    plan.push({ ...(warehouse_id ? { warehouse_id } : {}), type_id: pt.id, before, counted: Math.round(counted * 1000) / 1000, diff });
   }
   return plan;
 }
@@ -4506,7 +4753,7 @@ function _bulkStocktakePlan(types, counts) {
 function _applyBulkStocktake(plan, batchId, note) {
   const moves = [];
   for (const row of plan || []) {
-    const move = _recordStockMove(row.type_id, row.diff, { reason: 'adjust', ref_type: 'stocktake', ref_id: batchId, note: note || 'انبارگردانی سریع' });
+    const move = _recordStockMove(row.type_id, row.diff, { warehouse_id: row.warehouse_id, reason: 'adjust', ref_type: 'stocktake', ref_id: batchId, note: note || 'انبارگردانی سریع' });
     if (move) moves.push(move);
   }
   return moves;
@@ -5152,6 +5399,7 @@ function openBulkStocktakeModal() {
     .sort((a, b) => String(a.label || '').localeCompare(String(b.label || ''), 'fa'));
   if (!tracked.length) { showToast('هنوز کالایی تحت پیگیری موجودی نیست', 'error'); return; }
   const body = `<div class="stocktake-wrap">
+    ${typeof warehouseField === 'function' ? warehouseField('stocktake', warehouseFilterId(), 'refreshWarehouseCount()') : ''}
     <p class="reorder-intro">عدد شمارش واقعی را فقط برای کالاهایی که شمردی وارد کن؛ ردیف‌های خالی دست نمی‌خورند.</p>
     <div class="stocktake-find"><input class="form-input stocktake-search" id="stocktake-search" placeholder="جستجوی نام، کد یا بارکد…" oninput="_filterBulkStocktake(this.value)" onkeydown="_onStocktakeSearchKey(event)">
       <button type="button" class="btn btn-ghost tp-scan-btn" onclick="scanStocktakeBarcode()" title="اسکن بارکد" aria-label="اسکن بارکد">📷</button></div>
@@ -5167,6 +5415,7 @@ function openBulkStocktakeModal() {
     { label: 'ثبت انبارگردانی', cls: 'btn-primary', action: 'saveBulkStocktake()' },
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
   ]);
+  if (typeof refreshWarehouseCount === 'function') refreshWarehouseCount();
 }
 
 function _filterBulkStocktake(q) {
@@ -5218,14 +5467,14 @@ function _onBulkStocktakeInput(input) {
     diffEl.textContent = !Number.isFinite(diff) ? '' : diff ? `${diff > 0 ? '+' : ''}${fa(diff)}` : '✓';
     diffEl.setAttribute('dir', 'ltr');
   }
-  const plan = _bulkStocktakePlan(_db.package_types || [], _bulkStocktakeCounts());
+  const plan = _bulkStocktakePlan(_db.package_types || [], _bulkStocktakeCounts(), document.getElementById('stocktake-warehouse')?.value);
   const summary = document.getElementById('stocktake-summary');
   if (summary) summary.textContent = plan.length ? `${fa(plan.length)} کالا اختلاف دارد و اصلاح می‌شود.` : 'اختلافی برای ثبت نیست';
 }
 
 async function saveBulkStocktake() {
   if (typeof _stockWritable === 'function' && !_stockWritable()) { showToast('ثبت موجودی فقط با حساب مدیر ممکن است', 'error'); return; }
-  const plan = _bulkStocktakePlan(_db.package_types || [], _bulkStocktakeCounts());
+  const plan = _bulkStocktakePlan(_db.package_types || [], _bulkStocktakeCounts(), document.getElementById('stocktake-warehouse')?.value);
   if (!plan.length) { showToast('اختلافی برای ثبت نیست', 'info'); return; }
   const note = String(document.getElementById('stocktake-note')?.value || '').trim() || 'انبارگردانی سریع';
   const moves = _applyBulkStocktake(plan, 'st' + Date.now().toString(36), note);

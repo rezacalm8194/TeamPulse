@@ -12567,3 +12567,18 @@ label.fin-lock-line { cursor: pointer; align-items: flex-start; }
   color: var(--text);
   background: rgba(124,106,247,.10);
 }
+
+.warehouse-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-block: 10px;
+}
+.warehouse-actions .form-input, .warehouse-actions .form-select {
+  flex: 1 1 120px;
+  min-inline-size: 0;
+}
+.warehouse-actions small { flex: 1 1 100%; }
+#transfer-error { color: var(--red); }
+#transfer-lines { margin-block: 10px; }
