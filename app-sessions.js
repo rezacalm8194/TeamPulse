@@ -588,7 +588,14 @@ function _sessOpenQuickNote(ev,sid){
   const open=((e&&e.items)||[]).find(x=>(x.state==='today'||x.state==='overdue')&&!_sessTodoIsAuto(x.t));
   window._sessTodoAsk={sid,id:open?String(open.t.id):null,title:open?String(open.t.title||''):'',beforeDate:'',at:Date.now(),ready:true,manual:true,autoTickId:open?String(open.t.id):null};
   _sessionsRefreshTodayStrips();
-  setTimeout(()=>{const ta=document.getElementById('scn-quick-note-'+sid);if(ta){ta.focus();try{ta.scrollIntoView({block:'nearest'});}catch(_){}}},0);
+  setTimeout(()=>{
+    const ta=document.getElementById('scn-quick-note-'+sid);
+    if(!ta)return;
+    ta.focus();
+    const box=ta.closest('.scn-today-ask')||ta;
+    try{box.scrollIntoView({block:'center',behavior:'smooth'});}catch(_){}
+    setTimeout(()=>{if(box.isConnected){try{box.scrollIntoView({block:'center',behavior:'smooth'});}catch(_){}}},320);
+  },0);
 }
 async function _sessAutoTickTodo(id){
   try{if(typeof _tpEnsureChunk==='function')await _tpEnsureChunk('app-todos.js');}catch(_){return false;}
