@@ -12334,6 +12334,7 @@ function _goalPace(g, now = Date.now()) {
   const created = Date.parse(g.created_at || '');
   const daysGone = Number.isFinite(created) ? Math.max(0, Math.floor((now - created) / 86400000)) : null;
   if (daysGone === null) return { label: 'در جریان', color: 'var(--text2)', text: left };
+  if (progress >= 99) return { label: 'آماده ثبت دستاورد', color: 'var(--green)', text: 'همه مراحل انجام شد؛ برای ثبت دستاورد تأیید کن' };
   const total = daysGone + daysLeft;
   // در یک‌دهم اول راه (دست‌کم سه روز) هنوز قضاوتی نمی‌شود.
   if (daysGone < Math.max(3, total * .1) && daysLeft > 0) return { label: 'تازه شروع شده', color: 'var(--accent2)', text: left };
@@ -12577,7 +12578,7 @@ function renderGoals() {
   const activeCount = activeGoals.length;
   const doneCount = doneGoals.length;
   const pausedCount = pausedGoals.length;
-  const avgActiveProgress = activeCount ? Math.round(activeGoals.reduce((s, g) => s + (g.progress || 0), 0) / activeCount) : (doneCount ? 100 : 0);
+  const avgActiveProgress = activeCount ? Math.round(activeGoals.reduce((s, g) => s + (g.progress || 0), 0) / activeCount) : null;
 
   if (_goalsStatusFilter === 'active' && activeCount === 0 && doneCount > 0) {
     _goalsStatusFilter = 'done';
@@ -12595,7 +12596,7 @@ function renderGoals() {
         ${goalFilterTabs.map(tab => `<button type="button" role="tab" class="goals-filter-chip${_goalsStatusFilter === tab.key ? ' is-active' : ''}" aria-selected="${_goalsStatusFilter === tab.key}" onclick="setGoalsStatusFilter('${tab.key}')">${tab.icon} ${tab.label} <span>(${fa(tab.count)})</span></button>`).join('')}
       </div>
       <div class="goals-top-meta">
-        <span class="goals-avg-pill" title="میانگین پیشرفت اهداف در جریان">📈 ${fa(avgActiveProgress)}٪</span>
+        <span class="goals-avg-pill" title="میانگین پیشرفت اهداف در جریان">📈 ${avgActiveProgress != null ? `${fa(avgActiveProgress)}٪` : '—'}</span>
         <button id="goals-view-toggle" type="button" onclick="_toggleGoalsView()" title="تغییر نما" class="goals-view-btn">
           <span id="goals-view-icon">${_goalsViewMode === 'compact' ? '📋' : '🗂'}</span><span id="goals-view-label">${_goalsViewMode === 'compact' ? 'نمای بازه‌ای' : 'نمای شبکه‌ای'}</span>
         </button>
@@ -14072,7 +14073,10 @@ function _goalJourneyData(id) {
   if (typeof _todosInit === 'function') _todosInit();
   const g = (_db.goals || []).find(x => x.id === id);
   if (!g) return null;
-  const doneTasks = _goalLinkedTasks(id).filter(t => t.done).sort((a, b) =>
+  const linkedAll = (_db.todos || []).filter(t => t && Number(t.goal_id) === Number(id) && t.done && !t._deleted && t.status !== 'deleted');
+  const seenIds = new Set(linkedAll.map(t => String(t.id)));
+  const extraLinked = _goalLinkedTasks(id).filter(t => t.done && !seenIds.has(String(t.id)));
+  const doneTasks = [...linkedAll, ...extraLinked].sort((a, b) =>
     (_goalTodoDoneStamp(a) - _goalTodoDoneStamp(b)) || (_goalTodoCreatedStamp(a) - _goalTodoCreatedStamp(b)));
   const doneActions = doneTasks.filter(t => _goalActionKind(t) !== 'micro');
   const doneMicros = doneTasks.filter(t => _goalActionKind(t) === 'micro');
@@ -14874,12 +14878,13 @@ function _habitLastDone(habitId) {
   const logs = _db.habit_logs || [];
   const todayStr = _todayJalaliStr ? _todayJalaliStr() : '';
   const fa = n => String(n).replace(/[0-9]/g, d => '۰۱۲۳۴۵۶۷۸۹'[+d]);
-  const doneLogs = logs.filter(l => l.habit_id === habitId && l.done && l.logged_at).sort((a,b)=> new Date(b.logged_at)-new Date(a.logged_at));
+  const doneLogs = logs.filter(l => String(l.habit_id) === String(habitId) && l.done && (l.date || l.logged_at))
+    .sort((a, b) => (_jalaliKey(b.date) - _jalaliKey(a.date)) || (new Date(b.logged_at || 0) - new Date(a.logged_at || 0)));
   if (!doneLogs.length) return null;
   const last = doneLogs[0];
-  const dt = _timeZoneParts(new Date(last.logged_at));
-  const timeStr = fa(String(dt.hour).padStart(2,'0')) + ':' + fa(String(dt.minute).padStart(2,'0'));
-  if (last.date === todayStr) return `امروز ساعت ${timeStr}`;
+  const dt = last.logged_at ? _timeZoneParts(new Date(last.logged_at)) : null;
+  const timeStr = dt ? (fa(String(dt.hour).padStart(2,'0')) + ':' + fa(String(dt.minute).padStart(2,'0'))) : '';
+  if (last.date === todayStr) return timeStr ? `امروز ساعت ${timeStr}` : 'امروز';
   try {
     const daysAgo = _jalaliOrdinal(todayStr) - _jalaliOrdinal(last.date);
     if (daysAgo === 1) return 'دیروز';
