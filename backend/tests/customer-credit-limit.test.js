@@ -438,3 +438,16 @@ test('the customer list shows who is over the limit, largest excess first', () =
   assert.doesNotMatch(hidden.studentAccountChipBarHtml(hidden._db.students), /overlimit/);
   assert.equal(hidden.creditOverBadgeHtml(hidden._db.students[1]), '');
 });
+
+test('value added tax is part of what the customer owes, so it counts toward the limit', t => {
+  // ۷۰۰ بدهی + ۴۰۰ فاکتور = ۱۱۰۰؛ با ۱۰٪ مالیات ۱۱۴۰
+  const finalize = limit => {
+    const db = new Database(':memory:');
+    t.after(() => db.close());
+    writeWorkspaceDocument(db, 'k', business('block', limit), { replaceAll: true });
+    transactInvoice(db, 'k', 'owner', 'save-branding', { name: 'نمونه', vat_enabled: true, vat_rate: 10 });
+    return transactInvoice(db, 'k', 'seller', 'final', invoiceInput(1, { tax_rate: 10 }), { isStaff: true });
+  };
+  assert.throws(() => finalize(1130), error => error.message === 'invoice_credit_limit_exceeded' && error.credit.over === 10);
+  assert.equal(finalize(1140).invoice.total_amount, 440);
+});
