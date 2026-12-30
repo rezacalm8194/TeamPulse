@@ -1999,6 +1999,7 @@ async function _renderSuppliersCatalogTab(search) {
         <input class="form-input amount-input" id="svc-cat-new-partner-price" type="text" data-num min="0" inputmode="numeric" placeholder="قیمت همکاری (اختیاری)" title="قیمت همکاری / عمده (اختیاری)" oninput="_tpSyncFieldWords(this)">
         <span class="tp-money-words sup-cat-field-words" hidden></span>
       </div>
+      ${typeof catalogTierPricesHtml === 'function' ? catalogTierPricesHtml() : ''}
       <div class="sup-cat-add-kind">
         ${typeof _pkgItemKindSelectHtml === 'function' ? _pkgItemKindSelectHtml({}, { id: 'svc-cat-new-kind', onchange: '_syncNewItemSku()' }) : ''}
       </div>
@@ -2145,6 +2146,7 @@ async function _renderSuppliersCatalogTab(search) {
       </div>
       ${!hasRefs ? `<button type="button" class="btn btn-ghost btn-sm sup-cat-del" title="حذف" aria-label="حذف" onclick="_deleteCatalogItem(${pt.id})">🗑</button>` : '<button type="button" class="btn btn-ghost btn-sm sup-cat-lock" title="در سوابق فروش یا خرید استفاده شده" aria-label="قفل: در سوابق استفاده شده" onclick="showToast(\'این مورد در سوابق فروش یا خرید استفاده شده و برای حفظ آمار قابل حذف نیست\',\'info\')">🔒</button>'}
       <div class="sup-cat-meta-bar">
+        ${typeof catalogTierPricesHtml === 'function' ? catalogTierPricesHtml(pt) : ''}
         ${typeof catalogTaxExemptionHtml === 'function' ? catalogTaxExemptionHtml(pt) : ''}
         <div class="sup-cat-partner-wrap">
           <input class="form-input amount-input sup-cat-inline sup-cat-partner-price" type="text" data-num min="0" inputmode="numeric" placeholder="قیمت همکاری (اختیاری)" title="قیمت همکاری / عمده (اختیاری)" value="${_pkgTypePrice(pt.partner_price) || ''}" oninput="_tpSyncFieldWords(this)" onchange="saveServiceProductPartnerPrice(${pt.id}, this.value)">
@@ -2253,6 +2255,7 @@ async function _renderSuppliersCatalogTab(search) {
               ${_canReadSales() ? '<button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openCatalogInsightsModal()">📊 تحلیل فروش و کالاهای راکد</button>' : ''}
               ${!_teamAccessSession() ? '<button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openBarcodeRegisterModal()">⚡ ثبت سریع بارکد</button>' : ''}
               <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();_openSupCatLabelsFromTools()">🏷️ چاپ اتیکت و بارکد</button>` : ''}
+              ${!_teamAccessSession() ? '<button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openPriceTiers()">تیپ‌های قیمتی</button>' : ''}
               <div class="sup-tools-group-label">اکسل و اشتراک</div>
               ${!_teamAccessSession() ? '<button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openMigrationWizardModal()">🚀 انتقال از نرم‌افزار قبلی</button>' : ''}
               <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openPriceListShareModal()">📋 اشتراک لیست قیمت</button>

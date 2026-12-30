@@ -66,6 +66,7 @@ test('session followup due date creates one session_followup reminder and marks 
 
 test('sessions board filter matches open, overdue, no month and key columns', () => {
   const match = load('sessionGroupMatchesBoardFilter', {
+    _db: { students: [] },
     _todayJalali: () => [1405, 6, 15],
     _jalaliParse: str => String(str || '').split('/').map(Number),
     _sessionFollowupOverdue: f => !f.done && f.due_date_jalali === 'past',

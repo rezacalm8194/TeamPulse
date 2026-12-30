@@ -62,7 +62,7 @@ test('the recording bar stays focused on sale and receipt and needs the payments
   assert.equal(bar(false), '');
 });
 
-test('the sale form offers «ثبت فروش + چک» with its hint, only with the payments permission', async () => {
+test('the sale form offers «ثبت فروش + چک» only with the payments permission', async () => {
   const open = async permitted => {
     let shown;
     const stub = () => '';
@@ -83,7 +83,7 @@ test('the sale form offers «ثبت فروش + چک» with its hint, only with t
     ['ثبت فروش', 'saveNewPurchase(7, 0)'], ['🧾 ثبت فروش + چک', 'saveNewPurchase(7, 0, true)']]);
   // updateNewPurchaseSummary اولین btn-primary را عوض می‌کند؛ دکمه چک نباید آن کلاس را داشته باشد.
   assert.equal(actions.filter(a => a.cls.includes('btn-primary')).length, 1);
-  assert.match(body, /برای فروش چکی، دکمه «ثبت فروش \+ چک» را بزنید/);
+  assert.doesNotMatch(body, /برای فروش چکی/);
   const staff = await open(false);
   assert.equal(staff.actions.length, 2);
   assert.doesNotMatch(staff.body, /فروش چکی/);
@@ -196,7 +196,8 @@ test('earlier callers keep working, and a sale of another customer is not linked
   const empty = await chequeForm(null, customers);
   assert.equal(empty.els['gp-student'].value, '');
   assert.match(empty.html, /id="gp-date"[^>]*value="1405\/10\/04"/);
-  assert.match(empty.html, /new-sale-hint/);
+  assert.match(empty.html, /id="gp-pkg"/);
+  assert.doesNotMatch(empty.html, /new-sale-hint/);
   assert.doesNotMatch(empty.html, /cheque-prefill-note/);
   assert.equal(empty.ctx.window._gpSaleFlow, null);
   const photo = await chequeForm({ party_name: 'علی', amount: 90, cheque: {} }, customers);

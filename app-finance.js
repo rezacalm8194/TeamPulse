@@ -1256,6 +1256,29 @@ function _openSlowProductFollowup(productId) {
   });
 }
 
+function catalogTierPricesHtml(pt) {
+  if (typeof customPriceTiers !== 'function') return '';
+  const tiers = customPriceTiers();
+  if (!tiers.length) return '';
+  return `<div class="catalog-tier-prices">${tiers.map(t => `<label>${escapeHtml(t.name)}
+    <input class="form-input amount-input" data-num inputmode="numeric" placeholder="قیمت پایه"
+      value="${pt?.tier_prices?.[t.id] ? fmt(pt.tier_prices[t.id]) : ''}"
+      ${pt ? `onchange="saveCatalogTierPrice(${pt.id},'${t.id}',this)"` : `data-new-tier="${t.id}"`}>
+  </label>`).join('')}</div>`;
+}
+
+async function saveCatalogTierPrice(id, tier, input) {
+  const pt = (_db.package_types || []).find(row => String(row.id) === String(id));
+  if (!pt || !customPriceTiers().some(t => t.id === tier)) return;
+  const prices = { ...pt.tier_prices };
+  const amount = _pkgTypePrice(input.value);
+  if (amount > 0) prices[tier] = amount;
+  else delete prices[tier];
+  await window.api.packageTypes.update({ id, tier_prices: prices });
+  PKG_TYPES = await window.api.packageTypes.getAll();
+  input.value = amount ? fmt(amount) : '';
+}
+
 function catalogTaxExemptionHtml(pt) {
   if (typeof _invoiceTaxRate !== 'function' || !(_invoiceTaxRate() > 0)) return '';
   return `<label class="service-tax-exempt"><input type="checkbox" ${pt.tax_exempt === true ? 'checked' : ''}
@@ -1323,6 +1346,7 @@ async function openServiceProductsCatalog() {
         <span class="tp-money-words sup-cat-field-words"${_pkgTypePrice(pt.partner_price) && typeof _tpFormatMoneyWords === 'function' ? '' : ' hidden'}>${_pkgTypePrice(pt.partner_price) && typeof _tpFormatMoneyWords === 'function' ? escapeHtml(_tpFormatMoneyWords(pt.partner_price)) : ''}</span>
         ${buyInfo ? `<small class="tp-field-hint">${_invoiceText('آخرین خرید', 'Last bought')}: ${fmt(buyInfo.price)}</small>` : ''}
       </div>
+      ${typeof catalogTierPricesHtml === 'function' ? catalogTierPricesHtml(pt) : ''}
       ${typeof catalogTaxExemptionHtml === 'function' ? catalogTaxExemptionHtml(pt) : ''}
       ${marginState.html}
       ${slowChip}
@@ -1359,6 +1383,7 @@ async function openServiceProductsCatalog() {
         <span class="tp-money-words sup-cat-field-words" hidden></span>
       </div>
       <div class="service-price-amount">
+        ${typeof catalogTierPricesHtml === 'function' ? catalogTierPricesHtml() : ''}
         <input class="form-input amount-input" id="svc-cat-new-partner-price" type="text" inputmode="decimal" data-num min="0" placeholder="قیمت همکاری (اختیاری)" title="قیمت همکاری / عمده (اختیاری)" oninput="_tpSyncFieldWords(this)">
         <span class="tp-money-words sup-cat-field-words" hidden></span>
       </div>
@@ -1901,7 +1926,14 @@ async function addServiceProductFromCatalog() {
   const dupSku = sku ? _findDuplicateSkuItem(sku, same?.id) : null;
   const barcode = _normalizeCatalogBarcode(document.getElementById('svc-cat-new-barcode')?.value);
   const dupBarcode = _findDuplicateBarcodeItem(barcode, same?.id);
-  const added = await window.api.packageTypes.add({ label, color, price, ...(partner_price > 0 ? { partner_price } : {}), unit, unit_label, ...(item_kind ? { item_kind } : {}), ...(sku ? { sku } : {}), ...(barcode ? { barcode } : {}), ...(category ? { category } : {}) });
+  const tier_prices = {};
+  if (typeof customPriceTiers === 'function') {
+    for (const tier of customPriceTiers()) {
+      const amount = _pkgTypePrice(document.querySelector(`[data-new-tier="${tier.id}"]`)?.value);
+      if (amount > 0) tier_prices[tier.id] = amount;
+    }
+  }
+  const added = await window.api.packageTypes.add({ label, color, price, ...(Object.keys(tier_prices).length ? { tier_prices } : {}), ...(partner_price > 0 ? { partner_price } : {}), unit, unit_label, ...(item_kind ? { item_kind } : {}), ...(sku ? { sku } : {}), ...(barcode ? { barcode } : {}), ...(category ? { category } : {}) });
   PKG_TYPES = await window.api.packageTypes.getAll();
   if (dupSku) showToast(`اضافه شد — توجه: کد ${sku} قبلاً برای «${dupSku.label}» استفاده شده`, 'warning');
   else if (dupBarcode) showToast(`اضافه شد — توجه: این بارکد قبلاً برای «${dupBarcode.label}» ثبت شده`, 'warning');
@@ -2765,6 +2797,7 @@ function _recordCatalogBulkUndo(source, idsToTrack) {
       label: pt.label,
       price: _pkgTypePrice(pt.price),
       partner_price: _pkgTypePrice(pt.partner_price),
+      tier_prices: { ...pt.tier_prices },
       unit: pt.unit || '',
       unit_label: pt.unit_label || '',
       item_kind: pt.item_kind || '',
@@ -2794,6 +2827,7 @@ async function undoLastCatalogBulkUpdate() {
       ...(Object.prototype.hasOwnProperty.call(prev, 'barcode') ? { barcode: prev.barcode } : {}),
       ...(typeof prev.tax_exempt === 'boolean' ? { tax_exempt: prev.tax_exempt } : {}),
       ...(Object.prototype.hasOwnProperty.call(prev, 'pack_qty') ? { pack_qty: prev.pack_qty } : {}),
+      ...(prev.tier_prices ? { tier_prices: prev.tier_prices } : {}),
       price_source: 'بازگشت',
     });
   }
@@ -2948,8 +2982,9 @@ function _bulkPriceMatchedItems() {
     .replace(/[,٬،\s]/g, '');
   const delta = rawVal === '' ? NaN : Number(rawVal);
   const step = Number(document.getElementById('bpu-round')?.value || 0);
-  const baseOf = pt => target === 'partner' ? _pkgTypePrice(pt.partner_price) : _pkgTypePrice(pt.price);
-  const oldOf = pt => target === 'price' ? _pkgTypePrice(pt.price) : _pkgTypePrice(pt.partner_price);
+  const custom = target.startsWith('tier_');
+  const baseOf = pt => custom ? _pkgTypeEffectivePrice(pt, target) : target === 'partner' ? _pkgTypePrice(pt.partner_price) : _pkgTypePrice(pt.price);
+  const oldOf = pt => custom ? baseOf(pt) : target === 'price' ? _pkgTypePrice(pt.price) : _pkgTypePrice(pt.partner_price);
   return (PKG_TYPES || []).filter(pt => {
     const kind = typeof _pkgTypeItemKind === 'function' ? _pkgTypeItemKind(pt.item_kind) : '';
     const p = baseOf(pt);
@@ -3033,6 +3068,7 @@ async function openBulkPriceUpdateModal(selectedIds) {
         <label class="form-label" for="bpu-target">کدام قیمت عوض شود؟</label>
         <select class="form-select" id="bpu-target" onchange="_renderBulkPricePreview()">
           <option value="price">قیمت فروش عادی (مصرف‌کننده)</option>
+          ${typeof priceTierOptions === 'function' ? priceTierOptions() : ''}
           <option value="partner">قیمت همکاری فعلی</option>
           <option value="partner_from_retail">ساخت / تنظیم قیمت همکاری از روی قیمت عادی (مثلاً ۱۵-٪)</option>
         </select>
@@ -3086,28 +3122,33 @@ async function openBulkPriceUpdateModal(selectedIds) {
 async function applyBulkPriceUpdate() {
   const target = document.getElementById('bpu-target')?.value || 'price';
   const isPartner = target === 'partner' || target === 'partner_from_retail';
+  const custom = target.startsWith('tier_');
+  const tier = custom ? customPriceTiers().find(t => t.id === target) : null;
+  if (custom && !tier) return showToast('این تیپ دیگر وجود ندارد', 'error');
+  const title = tier ? 'قیمت ' + tier.name : isPartner ? 'قیمت همکاری' : 'قیمت';
   const rows = _bulkPriceMatchedItems().filter(r => r.changed && !_bulkPriceUnchecked.has(String(r.pt.id)));
   if (!rows.length) {
     showToast('موردی برای تغییر قیمت انتخاب نشده است', 'error');
     return;
   }
-  if (!await tpConfirm(`${isPartner ? 'قیمت همکاری' : 'قیمت'} ${fa(rows.length)} کالا/خدمت به‌روزرسانی شود؟`)) return;
-  _recordCatalogBulkUndo(isPartner ? 'تغییر گروهی قیمت همکاری' : 'تغییر گروهی قیمت', rows.map(r => r.pt.id));
+  if (!await tpConfirm(`${title} ${fa(rows.length)} کالا/خدمت به‌روزرسانی شود؟`)) return;
+  _recordCatalogBulkUndo('تغییر گروهی ' + title, rows.map(r => r.pt.id));
   const res = await window.api.packageTypes.addMany({
     updateExisting: true,
     addNew: false,
-    updateFields: isPartner ? { partner_price: true } : { price: true },
+    updateFields: custom ? { tier_prices: true } : isPartner ? { partner_price: true } : { price: true },
     price_source: 'تغییر گروهی',
     items: rows.map(r => ({
       label: r.pt.label,
-      ...(isPartner ? { partner_price: r.nextPrice } : { price: r.nextPrice, allowZeroPrice: true }),
+      ...(custom ? { tier_prices: { [target]: r.nextPrice } } :
+        isPartner ? { partner_price: r.nextPrice } : { price: r.nextPrice, allowZeroPrice: true }),
     })),
   });
   if (!(res?.updated > 0)) window._tpCatalogPriceUndo = null;
   try { await _syncToServer(); } catch (e) {}
   PKG_TYPES = await window.api.packageTypes.getAll();
   closeModal();
-  showToast(`${isPartner ? 'قیمت همکاری' : 'قیمت'} ${fa(res?.updated || rows.length)} مورد به‌روزرسانی شد ✓`, 'success');
+  showToast(`${title} ${fa(res?.updated || rows.length)} مورد به‌روزرسانی شد ✓`, 'success');
   if (currentPage === 'suppliers' && typeof _suppliersTab !== 'undefined' && _suppliersTab === 'catalog' && typeof renderSuppliers === 'function') {
     await renderSuppliers(typeof currentSuppliersSearch === 'function' ? currentSuppliersSearch() : '');
   }
@@ -3168,7 +3209,7 @@ function _buildCustomerPriceListText(items, opts = {}) {
 
   const showSku = !!opts.showSku;
   const showKind = !!opts.showKind;
-  const tier = opts.tier === 'partner' ? 'partner' : 'retail';
+  const tier = opts.tier || 'retail';
   const priceOf = pt => typeof _pkgTypeEffectivePrice === 'function' ? _pkgTypeEffectivePrice(pt, tier) : _pkgTypePrice(pt.price);
   const fmtRow = pt => {
     const unit = _priceListUnitText(pt);
@@ -3224,7 +3265,7 @@ function _buildCustomerPriceListHtml(items, opts = {}) {
   const cur = opts.currency || 'تومان';
   const showSku = !!opts.showSku;
   const showKind = !!opts.showKind;
-  const tier = opts.tier === 'partner' ? 'partner' : 'retail';
+  const tier = opts.tier || 'retail';
   const priceOf = pt => typeof _pkgTypeEffectivePrice === 'function' ? _pkgTypeEffectivePrice(pt, tier) : _pkgTypePrice(pt.price);
   const logo = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(opts.logo || '') ? opts.logo : '';
   const hasCats = items.some(pt => String(pt?.category || '').trim());
@@ -3309,7 +3350,7 @@ function _buildCustomerPriceListHtml(items, opts = {}) {
 
 function _priceListSelectedItems() {
   const scope = document.getElementById('pls-scope')?.value || 'priced';
-  const tier = document.getElementById('pls-tier')?.value === 'partner' ? 'partner' : 'retail';
+  const tier = document.getElementById('pls-tier')?.value || 'retail';
   const priceOf = pt => typeof _pkgTypeEffectivePrice === 'function' ? _pkgTypeEffectivePrice(pt, tier) : _pkgTypePrice(pt.price);
   return (PKG_TYPES || []).filter(pt => {
     if (scope === 'selected') {
@@ -3327,7 +3368,7 @@ function _priceListSelectedItems() {
 function _priceListCurrentOpts() {
   const b = _priceListShareState.branding || {};
   const today = typeof _todayJalaliStr === 'function' ? DateService.disp(_todayJalaliStr()) : '';
-  const tier = document.getElementById('pls-tier')?.value === 'partner' ? 'partner' : 'retail';
+  const tier = document.getElementById('pls-tier')?.value || 'retail';
   return {
     title: document.getElementById('pls-title')?.value?.trim() || (tier === 'partner' ? 'لیست قیمت همکاری' : 'لیست قیمت'),
     tagline: b.tagline || '',
@@ -3345,13 +3386,14 @@ function _priceListCurrentOpts() {
 }
 
 function _onPriceListTierChange() {
-  const tier = document.getElementById('pls-tier')?.value === 'partner' ? 'partner' : 'retail';
+  const tier = document.getElementById('pls-tier')?.value || 'retail';
   const titleEl = document.getElementById('pls-title');
   if (titleEl && _priceListShareState) {
-    const prevAuto = tier === 'partner' ? _priceListShareState.retailTitle : _priceListShareState.partnerTitle;
-    if (!titleEl.value.trim() || titleEl.value.trim() === prevAuto) {
-      titleEl.value = tier === 'partner' ? _priceListShareState.partnerTitle : _priceListShareState.retailTitle;
-    }
+    const state = _priceListShareState;
+    const custom = typeof customPriceTiers === 'function' ? customPriceTiers().find(t => t.id === tier) : null;
+    const next = custom ? 'لیست قیمت ' + custom.name : tier === 'partner' ? state.partnerTitle : state.retailTitle;
+    if (!titleEl.value.trim() || titleEl.value.trim() === (state.autoTitle || state.retailTitle)) titleEl.value = next;
+    state.autoTitle = next;
   }
   _renderPriceListSharePreview();
 }
@@ -3372,7 +3414,7 @@ function _renderPriceListSharePreview() {
   if (countEl) countEl.textContent = `${fa(chosen.length)} مورد انتخاب شده (قیمت خرید و سود نمایش داده نمی‌شود)`;
   if (listBox) {
     const cur = typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان';
-    const tier = document.getElementById('pls-tier')?.value === 'partner' ? 'partner' : 'retail';
+    const tier = document.getElementById('pls-tier')?.value || 'retail';
     const priceOf = pt => typeof _pkgTypeEffectivePrice === 'function' ? _pkgTypeEffectivePrice(pt, tier) : _pkgTypePrice(pt.price);
     listBox.innerHTML = all.length ? all.map(pt => {
       const checked = !_priceListShareState.unchecked.has(String(pt.id));
@@ -3417,6 +3459,7 @@ async function openPriceListShareModal(selectedIds) {
         <select class="form-select" id="pls-tier" onchange="_onPriceListTierChange()">
           <option value="retail">قیمت عادی (مشتریان)</option>
           <option value="partner">قیمت همکاری (عمده)</option>
+          ${typeof priceTierOptions === 'function' ? priceTierOptions() : ''}
         </select>
       </div>
       <div class="form-group">
@@ -3546,7 +3589,6 @@ async function openGeneralPaymentModal(chequeOnly = false, prefill = null) {
         <select class="form-select" id="gp-pkg" onchange="onReceiptSaleChange('gp')"></select>
         ${_receiptSaleFillBtnHtml('gp')}
       </div>
-      ${fromSale ? '' : newPurchaseHintHtml()}
       ${quickNewPackageFieldsHtml('gp')}
       <div class="form-group full">
         <label class="form-label" for="gp-amount" id="gp-amount-label">مبلغ دریافتی الان *</label>
@@ -3596,12 +3638,15 @@ async function openGeneralPaymentModal(chequeOnly = false, prefill = null) {
         <span class="tp-field-warn" id="gp-account-warn" hidden></span>
         ${_receiptChequeHintHtml('gp')}
       </div>
-      <div class="form-group full">
-        <label class="form-label">🔒 یادداشت داخلی</label>
+      ${chequeOnly ? `<div class="form-group full">
+        <label class="form-label">یادداشت داخلی</label>
         <input class="form-input" id="gp-note" placeholder="مثلاً: دریافت نقدی امروز" value="${escapeHtml(prefill?.note || '')}">
-        <span class="tp-field-hint">فقط برای خودتان؛ در صورتحساب، چاپ و لینک به مشتری نمی‌رود</span>
-      </div>
-      ${chequeOnly ? '</div></details>' : ''}
+      </div></div></details>` : `<details class="form-group full stu-more-box" ${prefill?.note ? 'open' : ''}>
+        <summary class="stu-more-summary">یادداشت داخلی (اختیاری)</summary>
+        <div style="margin-top:8px">
+          <input class="form-input" id="gp-note" placeholder="فقط برای خودتان — در رسید مشتری نمی‌رود" value="${escapeHtml(prefill?.note || '')}">
+        </div>
+      </details>`}
       ${_receiptMessageToggleHtml('gp')}
     </div>
   `, [
