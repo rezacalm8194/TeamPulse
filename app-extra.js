@@ -4615,7 +4615,7 @@ async function _renderSupplierDebtsTab() {
         <button type="button" class="chip ${_supplierDebtsFilter === 'debt' ? 'active' : ''}" onclick="_setSupplierDebtsFilter('debt')">بدهی ما (${fa(debtCount)})</button>
         <button type="button" class="chip ${_supplierDebtsFilter === 'all' ? 'active' : ''}" onclick="_setSupplierDebtsFilter('all')">همه تأمین‌کنندگان (${fa(allSuppliers.length)})</button>
       </div>
-      <div class="table-search exp-search-wrap" style="flex:1;min-inline-size:180px">
+      <div class="table-search exp-search-wrap tp-list-search-source" style="flex:1;min-inline-size:180px">
         <input class="form-input" type="search" placeholder="جست‌وجوی نام یا دستهٔ تأمین‌کننده..." value="${escapeHtml(_supplierDebtsQuery)}" oninput="_setSupplierDebtsQuery(this.value)">
       </div>
     </div>
@@ -4752,7 +4752,7 @@ async function renderExpenses() {
       <button type="button" class="btn btn-sm ${f.hidePayroll ? 'btn-primary' : 'btn-ghost'} exp-payroll-toggle" onclick="toggleExpensesHidePayroll()">${f.hidePayroll ? '✓ حقوق خودکار مخفی است' : 'مخفی‌کردن حقوق خودکار'}</button>
     </div>
     <div class="exp-filter-grid">
-      <div class="table-search exp-search-wrap">
+      <div class="table-search exp-search-wrap tp-list-search-source">
         <input class="form-input" id="exp-search" type="search" value="${escapeHtml(f.query)}" placeholder="${_expIsPhone() ? 'جست‌وجو در هزینه‌ها…' : 'جست‌وجو در شرح، دسته، نام پرسنل یا حساب...'}" aria-label="جست‌وجو در شرح، دسته، نام پرسنل یا حساب" oninput="updateExpensesFilterField('query', this.value)">
       </div>
       <button type="button" class="btn btn-ghost btn-sm sales-mobile-filter-btn${foldedFilterCount ? ' is-active' : ''}" onclick="_toggleExpMobileFilters(this)" aria-expanded="${filtersOpen ? 'true' : 'false'}">🎛 فیلترها${foldedFilterCount ? ` (${fa(foldedFilterCount)})` : ''}</button>
