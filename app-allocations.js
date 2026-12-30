@@ -1536,6 +1536,8 @@ function buildWeeklyFinanceSummary({
   slowThresholdDays = 90,
   jalaliDayNumFn = null,
   resolveProductIdFn = null,
+  fxOpenBalances = [],
+  liquiditySnapshot = null,
 } = {}) {
   const rawPolicy = sanitizeFinancePolicy(policy);
   const cleanPolicy = (includeFixedCost ? rawPolicy : stripFinancePolicyForStaff(rawPolicy)) || {};
@@ -1694,6 +1696,7 @@ function buildWeeklyFinanceSummary({
         minUpfrontPct: advice.minUpfrontPct,
         openBalance: openBal,
         bouncedCheques: bounced,
+        creditLimit: hist.creditLimit != null && Number.isFinite(Number(hist.creditLimit)) ? Number(hist.creditLimit) : null,
         delayDays: hist.delayDays != null && Number.isFinite(Number(hist.delayDays)) ? Math.round(Number(hist.delayDays)) : null,
       });
     }
@@ -1803,16 +1806,32 @@ function buildWeeklyFinanceSummary({
   });
 
   // بخش مشتریان و اعتبار
-  lines.push(`۳. وضعیت مشتریان: جمع مانده باز ${_formatSummaryNum(totalOpenBalance)} ${currency}، چک برگشتی ${totalBouncedCheques} فقره، ${strictCount} مشتری با شرایط سخت (فقط نقد یا پیش‌پرداخت 50 درصد)، ${cautionCount} مشتری با شرایط احتیاطی (حداکثر 30 روز و پیش‌پرداخت 30 درصد).`);
+  const policyConfigured = missingPolicyFields.length === 0;
+  const fxList = (Array.isArray(fxOpenBalances) ? fxOpenBalances : []).filter(x => x && Number(x.amount) > 0 && x.currency);
+  const fxText = fxList.length ? `؛ مطالبات ارزی باز: ${fxList.map(x => `${_formatSummaryNum(x.amount)} ${x.currency}`).join('، ')}` : '';
+  const strictDesc = policyConfigured ? 'شرایط سخت (نقدی یا پیش‌پرداخت بیشتر)' : 'ریسک بالا (نیاز به بازبینی اعتبار)';
+  const cautionDesc = policyConfigured ? 'شرایط احتیاطی' : 'نیاز به احتیاط';
+  lines.push(`۳. وضعیت مشتریان: جمع مانده باز ${_formatSummaryNum(totalOpenBalance)} ${currency}${fxText}، چک برگشتی ${totalBouncedCheques} فقره، ${strictCount} مشتری با ${strictDesc}، ${cautionCount} مشتری با ${cautionDesc}.`);
   riskyCustomers.slice(0, 8).forEach(c => {
     const cCode = codeForCustomer(c.studentId, c.customerName);
     const parts = [];
+    if (c.creditLimit === 0) parts.push('سقف اعتبار صفر (بدون نسیه)');
     if (c.bouncedCheques > 0) parts.push(`${c.bouncedCheques} چک برگشتی`);
     if (c.delayDays != null && c.delayDays > 15) parts.push(`میانگین دیرکرد ${c.delayDays} روز`);
     if (c.openBalance > 0) parts.push(`مانده باز ${_formatSummaryNum(c.openBalance)} ${currency}`);
-    const rule = c.level === 'strict' ? 'پیشنهاد: نقد یا پیش‌پرداخت 50 درصد' : 'پیشنهاد: حداکثر 30 روز، پیش‌پرداخت 30 درصد';
+    const rule = c.creditLimit === 0
+      ? 'محدودیت ثبت‌شده: فقط نقدی (سقف اعتبار صفر)'
+      : !policyConfigured
+        ? (c.level === 'strict' ? 'نیاز به بازبینی اعتبار (سیاست مالی تنظیم نشده)' : 'نیاز به احتیاط در نسیه (سیاست مالی تنظیم نشده)')
+        : (c.level === 'strict' ? 'پیشنهاد: نقد یا پیش‌پرداخت 50 درصد' : 'پیشنهاد: حداکثر 30 روز، پیش‌پرداخت 30 درصد');
     lines.push(`- ${cCode}: ${parts.join('، ')} (${rule}).`);
   });
+
+  if (liquiditySnapshot && (liquiditySnapshot.payableCheques7d > 0 || liquiditySnapshot.receivableCheques7d > 0)) {
+    const netCh = Number(liquiditySnapshot.netCheques7d) || 0;
+    const netLabel = netCh < 0 ? `کسری ${_formatSummaryNum(Math.abs(netCh))}` : `مازاد ${_formatSummaryNum(netCh)}`;
+    lines.push(`۳-ب. نقدینگی کوتاه‌مدت (۷ روز آینده): چک پرداختی ${_formatSummaryNum(liquiditySnapshot.payableCheques7d || 0)} ${currency}، چک دریافتی ${_formatSummaryNum(liquiditySnapshot.receivableCheques7d || 0)} ${currency} (تراز چک‌ها: ${netLabel} ${currency})، نقدینگی حساب‌ها ${_formatSummaryNum(liquiditySnapshot.totalCash || 0)} ${currency}.`);
+  }
 
   // بخش تأمین‌کنندگان
   if (cheaperDeals.length || priceIncreases.length) {

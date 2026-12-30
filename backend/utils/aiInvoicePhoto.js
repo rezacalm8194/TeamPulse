@@ -37,7 +37,7 @@ function readImage(body) {
 
 const PROMPT = [
   'این عکس یک فاکتور، لیست بار یا سفارش فارسی است (چاپی یا دست‌نویس). آن را دقیق بخوان و فقط یک شیء JSON برگردان:',
-  '{"is_invoice":true,"handwritten":false,"currency":"rial|toman|unknown","customer":"","number":"","date":"","lines":[{"name":"","quantity":"","unit":"","unit_price":"","discount_percent":"","discount":"","total":"","unsure":false}],"discount":"","tax":"","total":"","total_words":""}',
+  '{"is_invoice":true,"handwritten":false,"currency":"rial|toman|unknown","customer":"","number":"","date":"","lines":[{"name":"","quantity":"","unit":"","unit_price":"","discount_percent":"","discount":"","total":"","unsure":false}],"discount":"","tax":"","total":"","total_words":"","paid":"","payment_method":""}',
   'قواعد:',
   '- هر ردیف جدول کالا یک عضو lines است، به همان ترتیب. هیچ ردیفی را جا نینداز و چیزی از خودت اضافه نکن. ردیف‌های خالی را نیاور.',
   '- همه عددها را با رقم لاتین و بدون جداکننده هزارگان بنویس، دقیقاً همان که روی کاغذ است. حساب نکن، اصلاح نکن و ریال و تومان را به هم تبدیل نکن؛ حتی اگر ضرب یا جمع غلط است. هرگز عددی را برای جور شدن جمع عوض نکن؛ کنترل جمع کار برنامه است.',
@@ -45,7 +45,10 @@ const PROMPT = [
   '- در فاکتور دستی، ستون مبلغ گاهی خانه‌خانه است: هر خانه یک رقم است و نقطه داخل خانه یک صفر. همه صفرها را بشمار؛ مثلاً ۹، ۶ و چهار نقطه یعنی 960000.',
   '- total_words: مبلغ به حروف (مثل «دو میلیون و ...») را کلمه‌به‌کلمه از روی کاغذ بنویس، با واحد ریال یا تومان اگر دارد. از روی عدد نساز؛ اگر نوشته نشده یا خوانا نیست خالی بگذار.',
   '- handwritten: اگر نام کالا یا عددهای ردیف‌ها با دست نوشته شده true، حتی اگر خود برگه فرم چاپی باشد.',
-  '- name: نام کامل کالا با کد، مدل و اندازه. کد کالا یا شماره ردیف را جدا از نام نیاور.',
+  '- name: نام کامل کالا با کد، مدل و اندازه؛ کدهای حرفی-عددی و خط تیره مثل E6013 یا QA-1004 را دقیقاً و کامل حفظ کن و حروف لاتین را حذف نکن. شماره ردیف جدول را نیاور.',
+  '- number: شماره فاکتور را دقیقاً با تمام حروف لاتین، پیشوند و خط تیره بنویس (مثل QA-501).',
+  '- paid: مبلغی که به عنوان پیش‌پرداخت یا دریافت اولیه روی فاکتور نوشته شده (مثلاً «دریافت نقدی» یا «پرداخت‌شده»)؛ فقط رقم لاتین، اگر نیست "".',
+  '- payment_method: روش پرداخت پیش‌پرداخت اگر روی فاکتور نوشته شده (نقدی، کارت‌به‌کارت، کارت‌خوان، چک یا "").',
   '- quantity ستون تعداد است، نه کارتن یا بسته. unit همان واژه ستون واحد است (عدد، کیلو، متر...).',
   '- discount مبلغ تخفیف همان ردیف و discount_percent درصد آن است.',
   '- total پایین فاکتور، مبلغ قابل پرداخت همین فاکتور است. مانده قبلی، بدهی و «با احتساب این فاکتور» را نیاور.',
@@ -160,6 +163,12 @@ function parseInvoiceReply(text) {
   if (tax) issues.push('tax');
   if (data.lines.length > MAX_LINES) issues.push('too_many_lines');
   const date = latin(clean(data.date, 20)).match(/^(?:(1[34]\d\d|\d\d)[/\-.])?(\d{1,2})[/\-.](\d{1,2})$/);
+  const paid = number(data.paid) || 0;
+  const rawPayMethod = clean(data.payment_method, 30);
+  const payment_method = /نقد/.test(rawPayMethod) ? 'نقدی'
+    : /کارت.?خوان|پوز/i.test(rawPayMethod) ? 'کارت‌خوان'
+    : /کارت.?به.?کارت|واریز|انتقال/i.test(rawPayMethod) ? 'کارت‌به‌کارت'
+    : /چک/.test(rawPayMethod) ? 'چک' : '';
   return {
     currency,
     handwritten,
@@ -173,6 +182,8 @@ function parseInvoiceReply(text) {
     total,
     total_words: wordsTotal,
     computed,
+    paid,
+    payment_method,
     issues,
   };
 }

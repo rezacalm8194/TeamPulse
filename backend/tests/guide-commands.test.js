@@ -38,7 +38,7 @@ const COMMANDS = {
   record_expense: ['سیصد هزار تومن پیک موتوری دادم', { title: 'پیک موتوری', amount: 'سیصد هزار تومن', category: 'حمل‌ونقل', date_jalali: null, method: 'نقدی' },
     { title: 'پیک موتوری', amount: 300000, category: 'حمل‌ونقل', date_jalali: null, method: 'نقدی' }],
   create_todo: ['فردا ساعت ۵ با علی تماس بگیرم', { title: 'تماس با علی', date_jalali: 'فردا', time: 'ساعت ۵', customer_name: 'علی', note: null },
-    { title: 'تماس با علی', date_jalali: 'فردا', time: 'ساعت ۵', customer_name: 'علی', note: null }],
+    { title: 'تماس با علی', date_jalali: 'فردا', time: 'ساعت ۵', duration: null, customer_name: 'علی', note: null }],
   create_session: ['امروز با مریم جلسه داشتم درباره بودجه حرف زدیم', { customer_name: 'مریم', date_jalali: 'امروز', title: 'بودجه', note: 'درباره بودجه حرف زدیم' },
     { customer_name: 'مریم', date_jalali: 'امروز', title: 'بودجه', note: 'درباره بودجه حرف زدیم' }],
   create_reminder: ['یادم بنداز ۱۵ بهمن ۲ میلیون تومان بابت تمدید از علی بگیرم', { customer_name: 'علی', amount: '۲ میلیون تومان', date_jalali: '۱۵ بهمن', title: 'تمدید', note: null },
@@ -400,7 +400,7 @@ test('live chips count today\'s own data, come first, and stop at five', () => {
   const chips = r.chips();
   assert.deepEqual(chips.slice(0, 3), [
     { label: '⏰ 2 کار امروز و 1 عقب‌افتاده مونده — نشون بده', q: 'امروز چه کارهایی دارم؟' },
-    { label: '🧾 3 چک نزدیک سررسید', q: 'چک‌های این هفته را نشان بده' },
+    { label: '🧾 4 چک تا ۷ روز آینده', q: 'چک‌های این هفته را نشان بده' },
     { label: '🔔 2 یادآوری پرداخت امروز و عقب‌افتاده', q: 'یادآوری‌های پرداخت امروز را نشان بده' },
   ]);
   assert.equal(chips.length, 5);
@@ -408,7 +408,7 @@ test('live chips count today\'s own data, come first, and stop at five', () => {
   const late = live({}, { todos: [TODAY_DATA.todos[2]] }).chips()[0];
   assert.match(late.label, /1 کار عقب‌افتاده/);
   assert.match(late.q, /عقب‌افتاده/);
-  assert.doesNotMatch(JSON.stringify(live({}, {}).chips()), /⏰|چک نزدیک|یادآوری پرداخت امروز/);
+  assert.doesNotMatch(JSON.stringify(live({}, {}).chips()), /⏰|چک تا ۷ روز|یادآوری پرداخت امروز/);
 });
 
 test('live chips carry no name, phone, title or amount, and make no request', () => {
@@ -418,7 +418,7 @@ test('live chips carry no name, phone, title or amount, and make no request', ()
 });
 
 test('live chips follow permissions and switched-off sections', () => {
-  const shown = options => { const text = JSON.stringify(live(options, TODAY_DATA).chips()); return [/⏰/.test(text), /چک نزدیک/.test(text), /یادآوری پرداخت (?:امروز|عقب)/.test(text)]; };
+  const shown = options => { const text = JSON.stringify(live(options, TODAY_DATA).chips()); return [/⏰/.test(text), /چک تا ۷ روز/.test(text), /یادآوری پرداخت (?:امروز|عقب)/.test(text)]; };
   assert.deepEqual(shown({}), [true, true, true]);
   assert.deepEqual(shown({ perms: ['todolist'] }), [true, false, false]);
   assert.deepEqual(shown({ perms: ['payments'] }), [false, true, false]);
@@ -426,7 +426,7 @@ test('live chips follow permissions and switched-off sections', () => {
   assert.deepEqual(shown({ modules: { todolist: false } }), [false, true, true]);
   assert.deepEqual(shown({ modules: { dashboard: false } }), [true, false, false]);
   // چک پرداختی فقط برای کسی که بخش تأمین‌کنندگان را می‌بیند.
-  assert.match(JSON.stringify(live({ perms: ['payments'] }, TODAY_DATA).chips()), /2 چک نزدیک/);
+  assert.match(JSON.stringify(live({ perms: ['payments'] }, TODAY_DATA).chips()), /3 چک تا ۷ روز/);
 });
 
 test('chips hide once a chat starts and come back after clearing; without AI a live chip opens the page itself', () => {

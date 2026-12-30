@@ -5,20 +5,24 @@
 
 const { readJson } = require('./aiExpenseVoice');
 const { normalize, spokenNumbers } = require('./spokenNumbers');
+const { gregorianToJalali } = require('./pushDueIndex');
 const { _tpLocalReportQuery } = require('../../app-guide');
 
 const QUERIES = {
-  sales_summary: { ranges: ['today', 'yesterday', 'this_week', 'this_month', 'last_month', 'this_year'], fallback: 'this_month', metric: ['all', 'sales', 'payments', 'expenses'] },
+  sales_summary: { ranges: ['today', 'yesterday', 'this_week', 'this_month', 'last_month', 'this_year', 'custom'], fallback: 'this_month', metric: ['all', 'sales', 'payments', 'expenses'] },
   customer_balance: { name: true },
   top_debtors: {},
-  top_customers: { ranges: ['all', 'today', 'yesterday', 'this_week', 'this_month', 'last_month', 'this_year'], fallback: 'all' },
-  top_products: { ranges: ['all', 'today', 'yesterday', 'this_week', 'this_month', 'last_month', 'this_year'], fallback: 'all', metric: ['sales', 'profit'] },
+  top_customers: { ranges: ['all', 'today', 'yesterday', 'this_week', 'this_month', 'last_month', 'this_year', 'custom'], fallback: 'all' },
+  top_products: { ranges: ['all', 'today', 'yesterday', 'this_week', 'this_month', 'last_month', 'this_year', 'custom'], fallback: 'all', metric: ['sales', 'profit'] },
   account_balances: {},
   net_worth: {},
   monthly_profit: { ranges: ['this_month', 'last_month'], fallback: 'this_month' },
   low_stock: {},
+  stock_item: { item: true },
+  goals_progress: {},
+  staff_performance: { name: true },
   schedule_agenda: { ranges: ['today', 'tomorrow', 'this_week', 'overdue'], fallback: 'today', scope: ['all', 'todos', 'sessions'] },
-  upcoming_cheques: { ranges: ['today', 'this_week', 'this_month', 'overdue', 'bounced'], fallback: 'this_week', direction: ['all', 'incoming', 'outgoing'] },
+  upcoming_cheques: { ranges: ['today', 'this_week', 'this_month', 'overdue', 'bounced', 'all_statuses'], fallback: 'this_week', direction: ['all', 'incoming', 'outgoing'] },
   payment_reminders: { ranges: ['today', 'this_week', 'this_month', 'overdue'], fallback: 'today' },
   session_notes: { name: true, ranges: ['all', 'today', 'yesterday', 'this_week', 'this_month'], fallback: 'all' },
   knowledge_search: { topic: true },
@@ -36,6 +40,9 @@ const PROMPT = [
   '- ارزش خالص کسب‌وکار یا جمع کل دارایی‌ها منهای بدهی‌ها: {"query":"net_worth","params":{}}',
   '- سود و زیان کل کسب‌وکار در این ماه یا ماه قبل: {"query":"monthly_profit","params":{"range":null}}',
   '- کالاهای ناموجود یا رو به اتمام: {"query":"low_stock","params":{}}',
+  '- موجودی یک کالای مشخص در انبار (مثل «موجودی الکترود E6013 چقدره؟»): {"query":"stock_item","params":{"item_name":null}}',
+  '- پیشرفت اهداف و عادت‌های کاربر: {"query":"goals_progress","params":{}}',
+  '- عملکرد، درصد انجام کارها یا وضعیت یک همکار/پرسنل: {"query":"staff_performance","params":{"customer_name":null}}',
   '- کارها، قرارها یا جلسه‌های پیش رو یا عقب‌افتاده: {"query":"schedule_agenda","params":{"range":null,"scope":"all"}}',
   '- چک‌های نزدیک سررسید، عقب‌افتاده یا برگشتی: {"query":"upcoming_cheques","params":{"range":null,"direction":"all"}}',
   '- یادآوری‌های پرداخت یا سررسید تمدید مشتری‌ها (امروز، این هفته، این ماه یا عقب‌افتاده): {"query":"payment_reminders","params":{"range":null}}',
@@ -65,8 +72,62 @@ const PROMPT = [
   'اگر پرسیده کجا یا چطور ببیند، سؤال راهنماست؛ جواب راهنما را بده.',
 ].join('\n');
 
+const JALALI_MONTHS = ['فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور', 'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند'];
+const JALALI_MONTH_NUM = Object.fromEntries(JALALI_MONTHS.map((m, idx) => [m, idx + 1]));
+const jalaliDaysInMonth = (y, m) => (m <= 6 ? 31 : m <= 11 ? 30 : (((((y - 474) % 2820) + 2820) % 2820 + 474 + 38) * 682) % 2816 < 682 ? 30 : 29);
+const pad2 = n => String(n).padStart(2, '0');
+const fmtJalali = (y, m, d) => `${y}/${pad2(m)}/${pad2(d)}`;
+const currentJalaliYear = () => {
+  const now = new Date();
+  return gregorianToJalali(now.getFullYear(), now.getMonth() + 1, now.getDate())[0];
+};
+
+function parseExplicitJalaliRange(rawText) {
+  const text = normalize(rawText);
+  // ۱) بازه عددی صریح: از 1405/09/01 تا 1405/09/30
+  const numRange = text.match(/(?:از\s*)?(1[34]\d{2})[/.-](\d{1,2})[/.-](\d{1,2})\s*(?:تا|الی|-|–)\s*(1[34]\d{2})[/.-](\d{1,2})[/.-](\d{1,2})/);
+  if (numRange) {
+    const [, y1, m1, d1, y2, m2, d2] = numRange.map(Number);
+    if (m1 >= 1 && m1 <= 12 && m2 >= 1 && m2 <= 12 && d1 >= 1 && d1 <= jalaliDaysInMonth(y1, m1) && d2 >= 1 && d2 <= jalaliDaysInMonth(y2, m2)) {
+      const from = fmtJalali(y1, m1, d1), to = fmtJalali(y2, m2, d2);
+      if (from <= to) return { from, to, label: `از ${from} تا ${to}` };
+    }
+  }
+  const monthAlt = JALALI_MONTHS.join('|');
+  // ۲) بازه با نام ماه: از ۱ آذر ۱۴۰۵ تا ۳۰ آذر ۱۴۰۵ یا از ۱ تا ۳۰ آذر ۱۴۰۵
+  const namedFull = text.match(new RegExp(`(?:از\\s*)?(\\d{1,2})\\s*(${monthAlt})(?:\\s*(1[34]\\d{2}))?\\s*(?:تا|الی)\\s*(\\d{1,2})\\s*(${monthAlt})(?:\\s*(1[34]\\d{2}))?`));
+  if (namedFull) {
+    const d1 = Number(namedFull[1]), m1 = JALALI_MONTH_NUM[namedFull[2]];
+    const d2 = Number(namedFull[4]), m2 = JALALI_MONTH_NUM[namedFull[5]];
+    const y2 = Number(namedFull[6] || namedFull[3] || currentJalaliYear());
+    const y1 = Number(namedFull[3] || y2);
+    if (d1 >= 1 && d1 <= jalaliDaysInMonth(y1, m1) && d2 >= 1 && d2 <= jalaliDaysInMonth(y2, m2)) {
+      const from = fmtJalali(y1, m1, d1), to = fmtJalali(y2, m2, d2);
+      if (from <= to) return { from, to, label: m1 === m2 && y1 === y2 && d1 === 1 && d2 === jalaliDaysInMonth(y1, m1) ? `${JALALI_MONTHS[m1 - 1]} ${y1}` : `از ${from} تا ${to}` };
+    }
+  }
+  const namedShort = text.match(new RegExp(`(?:از\\s*)?(\\d{1,2})\\s*(?:تا|الی)\\s*(\\d{1,2})\\s*(${monthAlt})(?:\\s*(1[34]\\d{2}))?`));
+  if (namedShort) {
+    const d1 = Number(namedShort[1]), d2 = Number(namedShort[2]), m = JALALI_MONTH_NUM[namedShort[3]];
+    const y = Number(namedShort[4] || currentJalaliYear());
+    if (d1 >= 1 && d2 >= d1 && d2 <= jalaliDaysInMonth(y, m)) {
+      const from = fmtJalali(y, m, d1), to = fmtJalali(y, m, d2);
+      return { from, to, label: d1 === 1 && d2 === jalaliDaysInMonth(y, m) ? `${JALALI_MONTHS[m - 1]} ${y}` : `از ${from} تا ${to}` };
+    }
+  }
+  // ۳) تک ماه نام‌دار: مثلاً «آذر ۱۴۰۵» یا «ماه آذر»
+  const singleMonth = text.match(new RegExp(`(?:^|\\s)(?:ماه\\s+)?(${monthAlt})(?:\\s+(1[34]\\d{2}))?(?=$|\\s|[؟?.!،])`));
+  if (singleMonth) {
+    const m = JALALI_MONTH_NUM[singleMonth[1]];
+    const y = Number(singleMonth[2] || currentJalaliYear());
+    return { from: fmtJalali(y, m, 1), to: fmtJalali(y, m, jalaliDaysInMonth(y, m)), label: `${JALALI_MONTHS[m - 1]} ${y}` };
+  }
+  return null;
+}
+
 // بازه از کلمه‌های خود کاربر خوانده می‌شود تا «هفته پیش» با عدد «این هفته» جواب نگیرد.
 const RANGE_WORDS = [
+  ['this_week', /(?:7|هفت)\s*روز\s*(?:آینده|پیش\s*رو|بعد|دیگه|دیگر)/],
   ['', /(?:هفته|سال) ?(?:ی )?(?:پیش|قبل|گذشته)|پارسال|پریروز|(?:ماه|هفته|سال) ?(?:ی )?(?:بعد|بعدی|آینده|دیگه|دیگر)|(?:\d+|دو|سه|چهار|پنج|شش|هفت|ده|سی|چند) (?:روز|هفته|ماه|سال)|1[34]\d\d|فروردین|اردیبهشت|خرداد|(?:^| )تیر(?: |$)|مرداد|شهریور|(?:^| )مهر(?: |$)|آبان|آذر|(?:^| )دی(?: |$)|بهمن|اسفند|(?:^| )(?:یک|دو|سه|چهار|پنج)? ?شنبه|جمعه|فصل|پس ?فردا/],
   ['bounced', /برگشت/],
   ['overdue', /عقب ?افتاده|معوق|سررسید ?گذشته|گذشته از سررسید|جا ?مانده/],
@@ -81,7 +142,19 @@ const RANGE_WORDS = [
 
 const squeeze = text => normalize(text).replace(/\s+/g, '');
 
-function readRange(text, spec, given) {
+function readRange(text, spec, given, queryName = '') {
+  if (queryName === 'upcoming_cheques' && spec.ranges.includes('all_statuses')) {
+    const hasNear = /نزدیک|آینده|این\s*هفته|(?:7|هفت)\s*روز/.test(text);
+    const hasOverdue = /عقب ?افتاده|معوق|سررسید ?گذشته/.test(text);
+    const hasBounced = /برگشت/.test(text);
+    if ([hasNear, hasOverdue, hasBounced].filter(Boolean).length >= 2) {
+      return { range: 'all_statuses', clear: true };
+    }
+  }
+  if (spec.ranges.includes('custom')) {
+    const custom = parseExplicitJalaliRange(text);
+    if (custom) return { range: 'custom', custom, clear: true };
+  }
   const found = RANGE_WORDS.find(([, words]) => words.test(text));
   if (!found) return { range: spec.ranges.includes(given) ? given : spec.fallback, clear: true };
   // «الان چک برگشتی داریم؟» و «بدهی الان» بازه نیستند؛ فقط اگر گزارش آن بازه را ندارد کنار می‌رود.
@@ -100,14 +173,23 @@ function parseQueryReply(reply, text) {
   const params = {};
   const issues = [];
   if (spec.ranges) {
-    const { range, clear } = readRange(normalize(text), spec, given.range);
+    const { range, custom, clear } = readRange(normalize(text), spec, given.range, data.query);
     params.range = range;
+    if (custom) {
+      params.custom_from = custom.from;
+      params.custom_to = custom.to;
+      params.custom_label = custom.label;
+    }
     if (!clear) issues.push('range_unsupported');
   }
   for (const key of ['metric', 'scope', 'direction']) if (spec[key]) params[key] = spec[key].includes(given[key]) ? given[key] : spec[key][0];
   if (spec.name) {
     const name = typeof given.customer_name === 'string' ? given.customer_name.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 80) : '';
     params.customer_name = name && squeeze(text).includes(squeeze(name)) ? name : null;
+  }
+  if (spec.item) {
+    const item = typeof given.item_name === 'string' ? given.item_name.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 80) : '';
+    params.item_name = item && squeeze(text).includes(squeeze(item)) ? item : null;
   }
   if (spec.topic) {
     const topic = typeof given.topic === 'string' ? given.topic.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 80) : '';
