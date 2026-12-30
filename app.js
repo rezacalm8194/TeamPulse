@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp109488964a';
+const TP_ASSET_V = 'tp480913f95a';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp3eca0ae1f8','app-allocations.js':'tpdb88645b6b','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tpc740cd09bb','app-finance.js':'tpbddb610b51','app-guide.js':'tp4994416deb','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tpba67ce0a46','app-suppliers.js':'tpf5ab522dee','app-todos.js':'tp3f2542ea1f','app.css':'tp9000c7a5cd','i18n-en.js':'tp864aac3631','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp3eca0ae1f8','app-allocations.js':'tpdb88645b6b','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp465c17c0be','app-finance.js':'tpbddb610b51','app-guide.js':'tp4994416deb','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tpba67ce0a46','app-suppliers.js':'tpf5ab522dee','app-todos.js':'tp3f2542ea1f','app.css':'tp34e3539f46','i18n-en.js':'tp864aac3631','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -47085,7 +47085,7 @@ function _tpSearchEnsureMobileBtn() {
   btn.className = 'tp-search-open-btn';
   btn.setAttribute('aria-label', 'جست‌وجوی سریع');
   btn.title = 'جست‌وجو';
-  btn.textContent = '🔍';
+  btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="9" cy="9" r="6" stroke="currentColor" stroke-width="2"/><path d="M15 15l3 3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span class="tp-search-open-label">جست‌وجو…</span>';
   btn.addEventListener('click', () => { void _tpSearchOpen(); });
   if (actions && actions.parentNode === topbar) topbar.insertBefore(btn, actions);
   else topbar.appendChild(btn);
