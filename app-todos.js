@@ -5367,7 +5367,8 @@ function _todoSubtaskDeferLabel(item) {
 
 function _todoSubtaskProgress(t) {
   const list = _todoSubtasks(t);
-  return { total: list.length, done: list.filter(item => item.done).length };
+  const done = t?._occurrence ? 0 : list.filter(item => item.done).length;
+  return { total: list.length, done };
 }
 
 function _todoSubtaskBadgeHtml(t) {
@@ -5444,10 +5445,12 @@ function _todoSubtaskAddRowHtml(todoId) {
 
 function _todoSubtasksBlockHtml(t) {
   const list = _todoSubtasks(t);
-  const canEdit = _todoCanEdit(t);
-  const canComplete = _todoCanComplete(t);
+  const isFutureOcc = !!t?._occurrence;
+  const canEdit = !isFutureOcc && _todoCanEdit(t);
+  const canComplete = !isFutureOcc && _todoCanComplete(t);
   if (!list.length && !canEdit) return '';
-  const items = list.map(item => {
+  const items = list.map(rawItem => {
+    const item = isFutureOcc ? { ...rawItem, done: false, deferred: false, defer_to: '' } : rawItem;
     const colors = _todoSubtaskTickColors(t, item);
     const dest = _todoSubtaskDeferTo(item);
     const deferBtn = (canComplete || canEdit) && !item.done
@@ -5582,23 +5585,33 @@ function _persistTodoSubtasks(t) {
 
 function _paintTodoSubtasks(t) {
   if (!t) return;
+  const parseEl = html => {
+    if (!html) return null;
+    const tmp = document.createElement('div');
+    tmp.innerHTML = html;
+    return tmp.firstElementChild;
+  };
   document.querySelectorAll('.todo-row[data-todo-id="' + t.id + '"]').forEach(row => {
-    const nextBlock = _todoSubtasksBlockHtml(t);
+    const nextEl = parseEl(_todoSubtasksBlockHtml(t));
     const current = row.querySelector('.todo-subtasks');
-    if (current) current.outerHTML = nextBlock || '';
-    else if (nextBlock) row.insertAdjacentHTML('beforeend', nextBlock);
+    if (current) {
+      if (nextEl) current.replaceWith(nextEl);
+      else current.remove();
+    } else if (nextEl) {
+      row.appendChild(nextEl);
+    }
     const badge = row.querySelector('[data-todo-sub-progress]');
-    const nextBadge = _todoSubtaskBadgeHtml(t);
+    const nextBadgeEl = parseEl(_todoSubtaskBadgeHtml(t));
     if (badge) {
-      if (nextBadge) badge.outerHTML = nextBadge;
+      if (nextBadgeEl) badge.replaceWith(nextBadgeEl);
       else badge.remove();
-    } else if (nextBadge) {
-      row.querySelector('[data-todo-title]')?.insertAdjacentHTML('afterend', nextBadge);
+    } else if (nextBadgeEl) {
+      row.querySelector('[data-todo-title]')?.after(nextBadgeEl);
     }
   });
   document.querySelectorAll('.todo-135-item[data-todo-id="' + t.id + '"] [data-todo-sub-progress]').forEach(badge => {
-    const nextBadge = _todoSubtaskBadgeHtml(t);
-    if (nextBadge) badge.outerHTML = nextBadge;
+    const nextBadgeEl = parseEl(_todoSubtaskBadgeHtml(t));
+    if (nextBadgeEl) badge.replaceWith(nextBadgeEl);
     else badge.remove();
   });
 }
@@ -7430,8 +7443,8 @@ function _extractQuickTodoTime(line) {
 function _cleanQuickTodoTitle(s) {
   return String(s || '')
     .replace(/بعد[\s]*از[\s]*ظهر/g, ' ')
-    .replace(/\d+\s*(?:روز|ماه|سال)/g, ' ')
-    .replace(/(?:^|[\s،,;؛])(?:ساعت|تاریخ|روز|ماه|سال|مدت|انجام|هفته|آینده|دیگر|دیگه|صبح|ظهر|عصر|شب)(?=[\s،,;؛]|$)/g, ' ')
+    .replace(/\d+\s*(?:روز|ماه|سال)\s*(?:دیگه|دیگر|بعد)/g, ' ')
+    .replace(/(?:^|[\s،,;؛])(?:ساعت|تاریخ|مدت|آینده|دیگر|دیگه|صبح|ظهر|عصر|شب)(?=[\s،,;؛]|$)/g, ' ')
     .replace(/^[و،,؛;:.+\-*/|\\()\[\]{}"'\s]+/g, '')
     .replace(/[،,؛;:.+\-*/|\\()\[\]{}"'\s]+$/g, '')
     .replace(/\s{2,}/g, ' ')
@@ -7567,7 +7580,7 @@ function _quickTodoTokenSpecs() {
     { type: 'time', re: new RegExp('^ساعت\\s*\\d{1,2}(?:[:.]\\d{2})?(?:\\s*' + period + ')?') },
     { type: 'time', re: /^\d{1,2}[:.]\d{2}/ },
     { type: 'time', re: new RegExp('^\\d{1,2}\\s*' + period) },
-    { type: 'time', re: /^(?:1[3-9]|2[0-3])(?!\s*(?:دقیقه|ساعت|روز|ماه|سال|\d))/ },
+    { type: 'time', re: /^(?:1[3-9]|2[0-3])(?!\s*(?:دقیقه|ساعت|روز|ماه|سال|هفته|قلم|کالا|محصول|مورد|قطعه|جلسه|سفارش|فاکتور|پکیج|عدد|تا|نفر|تومان|ریال|\d))/ },
     { type: 'time', re: /^\d+(?:\.\d+)?\s*(?:دقیقه|ساعت)(?!\s*\d)/ },
     { type: 'title', re: new RegExp('^(?:جلسه|تماس|زنگ|قرار)' + _QUICK_TODO_VERB_NEXT + '\\s+(?:با\\s+)?\\S+') },
   ];
@@ -9651,6 +9664,18 @@ async function _onTodoGcalToggleInner(cb) {
 }
 
 
+function _isValidTodoJalaliDate(str) {
+  const raw = String(str || '').trim();
+  if (!raw) return true;
+  const norm = typeof enDigits === 'function' ? enDigits(raw) : raw;
+  const m = norm.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})$/);
+  if (!m) return false;
+  const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+  if (y < 1200 || y > 1600 || mo < 1 || mo > 12 || d < 1) return false;
+  const maxD = typeof _jalaliDaysInMonth === 'function' ? _jalaliDaysInMonth(y, mo) : (mo <= 6 ? 31 : 30);
+  return d <= maxD;
+}
+
 function _todoCreateMetaFromForm() {
   const repeat = document.getElementById('todo-repeat')?.value || 'none';
   const weekdays = repeat === 'custom_weekdays'
@@ -9660,6 +9685,13 @@ function _todoCreateMetaFromForm() {
   const isQuick = !!String(document.getElementById('todo-quick')?.value || '').trim();
   const formSched = isQuick ? { date: '', time: '' } : (() => { const c = _todoFormCollect(); return c && c.form ? _todoFormSchedule(c.form, c.form_values) : { date: '', time: '' }; })();
   const dateJalali = formSched.date || _quickTodoScheduleDefault('date').trim() || _todayJalaliStr();
+  if (!_isValidTodoJalaliDate(dateJalali)) {
+    return { error: 'تاریخ واردشده معتبر نیست؛ تاریخ شمسی صحیح وارد کن (مثلاً ۱۴۰۵/۱۰/۱۰)' };
+  }
+  const rawDurVal = String(document.getElementById('todo-duration')?.value || '').trim();
+  if (rawDurVal && Number(typeof enDigits === 'function' ? enDigits(rawDurVal) : rawDurVal) < 0) {
+    return { error: 'مدت زمان کار نمی‌تواند منفی باشد' };
+  }
   const time = formSched.time || _quickTodoScheduleDefault('time');
   const durationMin = time ? (_todoDurationMinutes(document.getElementById('todo-duration')?.value || '30') || 30) : 0;
   const priority = document.getElementById('todo-priority')?.value || 'medium';
@@ -10418,6 +10450,17 @@ async function updateTodo(id) {
   const remindMin = parseInt(document.getElementById('todo-remind')?.value || '0');
   const formSched = (() => { const c = _todoFormCollect(); return c && c.form ? _todoFormSchedule(c.form, c.form_values) : { date: '', time: '' }; })();
   const dateJalali = formSched.date || document.getElementById('todo-date')?.value.trim() || t.date_jalali;
+  if (!_isValidTodoJalaliDate(dateJalali)) {
+    showToast('تاریخ واردشده معتبر نیست؛ تاریخ شمسی صحیح وارد کن (مثلاً ۱۴۰۵/۱۰/۱۰)', 'error');
+    _focusTodoInvalidField('todo-date');
+    return;
+  }
+  const rawDurEdit = String(document.getElementById('todo-duration')?.value || '').trim();
+  if (rawDurEdit && Number(typeof enDigits === 'function' ? enDigits(rawDurEdit) : rawDurEdit) < 0) {
+    showToast('مدت زمان کار نمی‌تواند منفی باشد', 'error');
+    _focusTodoInvalidField('todo-duration');
+    return;
+  }
   const time = formSched.time || document.getElementById('todo-time')?.value || '';
   const durationMin = time ? (_todoDurationMinutes(document.getElementById('todo-duration')?.value || '30') || 30) : 0;
   const mainTodayRank = _parseMainTodayRank(document.getElementById('todo-main-today-rank')?.value);
@@ -10854,7 +10897,19 @@ async function _clearTodoArchive(kind = window._todoArchiveTab || 'mine') {
 
 function _restoreTodo(id) {
   const t = _db.todos.find(x => x.id == id);
-  if (t) { t.archived = false; t.done = false; t.done_at = null; _save(); closeModal(); renderTodoList(); }
+  if (t) {
+    t.archived = false;
+    t.done = false;
+    t.done_at = null;
+    t.completed_at = null;
+    t.completedAt = null;
+    t.status = 'pending';
+    t.updated_at = new Date().toISOString();
+    _save(true, { scheduleServerSync: false });
+    void _syncTodoDelta(t, 'edit');
+    closeModal();
+    renderTodoList();
+  }
 }
 
 function _deleteTodoForever(id) {
