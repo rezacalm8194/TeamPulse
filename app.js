@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpfda7cc59e4';
+const TP_ASSET_V = 'tp9984f44a66';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpfbe18a666f','app-allocations.js':'tp339563950f','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tpbc11186e9e','app-finance.js':'tp84f56ff08c','app-guide.js':'tp3b66d22f70','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp568e283e28','app-suppliers.js':'tp6366cebb05','app-todos.js':'tp8b2fe30293','app.css':'tpdf2b9db162','i18n-en.js':'tp57d564ede1','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp3eca0ae1f8','app-allocations.js':'tpdf8c4136d2','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tpe3993d86d2','app-finance.js':'tpda8c2f8018','app-guide.js':'tpc554acf00b','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp568e283e28','app-suppliers.js':'tpccffc721d4','app-todos.js':'tp8b2fe30293','app.css':'tpfcee3d5b30','i18n-en.js':'tp94f99a63b5','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -7014,6 +7014,7 @@ window.api = {
           if (p.description !== undefined) s.description = s.address = p.description;
           if (typeof p.is_client === 'boolean') s.is_client = p.is_client;
         }
+        for (const key of ['national_id', 'economic_code']) if (p[key] !== undefined && (p[key] || s[key])) s[key] = String(p[key] || '').slice(0, 20);
         s.updated_at = new Date().toISOString();
         _stampStudentEdit(s, before);
         _queueStudentRow(s);
@@ -7036,6 +7037,7 @@ window.api = {
       else if(p.relationship_status!==undefined&&nextStatus!=='ناموفق')s.loss_reason='';
       const roles = _partyRoles({ is_supplier: p.is_supplier ?? s.is_supplier, is_client: p.is_client ?? s.is_client });
       Object.assign(s,{name:p.name,lname:p.lname,phone:_tpPhoneCanonical(p.phone),email:p.email!==undefined?String(p.email||'').trim().toLowerCase():(s.email||''),date_jalali:p.date||s.date_jalali,customer_category:p.customer_category||'',referral_source:p.referral_source??s.referral_source??'متفرقه',organization_name:p.organization_name||'',description,address:description,main_need:'',relationship_status:nextStatus,archive_data:p.archive_data??s.archive_data??{},note:p.note||'',family_id:p.family_id||null,is_supplier:roles.is_supplier,is_client:roles.is_client,supplier_category:p.supplier_category??s.supplier_category??'',payment_terms:p.payment_terms??s.payment_terms??'',supplier_rating:p.supplier_rating??s.supplier_rating??0,supplier_note:p.supplier_note??s.supplier_note??'',contact_name:String(p.contact_name??s.contact_name??'').trim().slice(0,120),updated_at:new Date().toISOString()});
+      for (const key of ['national_id', 'economic_code']) if (p[key] !== undefined && (p[key] || s[key])) s[key] = String(p[key] || '').slice(0, 20);
       _stampStudentEdit(s,before);
       _queueStudentRow(s);
       const selectedPackages = p.packages || [];
@@ -12981,10 +12983,35 @@ function _partyRoles(s) {
   }
   return { is_supplier: isSupplier, is_client: !!isClient };
 }
+// ── کد ملی و کد اقتصادی طرف حساب (اختیاری) ──
+// فقط وقتی پر شده باشد روی پرونده می‌نشیند؛ در فاکتور و بسته اکسل حسابدار می‌آید.
+const _taxIdText = value => enDigits(String(value ?? '')).replace(/[\s-]/g, '');
+function _taxIdFieldsHtml(prefix, s) {
+  const own = { national_id: s?.national_id || '', economic_code: s?.economic_code || '' };
+  const field = (key, label, hint) => `<div class="form-group"><label class="form-label" for="${prefix}-${key}">${label}</label>
+          <input class="form-input" id="${prefix}-${key}" dir="ltr" inputmode="numeric" autocomplete="off" maxlength="24" placeholder="${hint}" value="${escapeHtml(own[key])}"></div>`;
+  return `<details class="form-group full tax-id-fields"${own.national_id || own.economic_code ? ' open' : ''}>
+        <summary>🏛 اطلاعات رسمی برای فاکتور و حسابدار (اختیاری)</summary>
+        <div class="form-grid">
+          ${field('national_id', 'کد ملی / شناسه ملی', '۱۰ رقم برای شخص، ۱۱ رقم برای شرکت')}
+          ${field('economic_code', 'کد اقتصادی', 'اختیاری')}
+        </div>
+        <span class="tp-field-hint">اگر پر باشد، روی چاپ و لینک فاکتورهای بعدی این شخص و در بسته اکسل حسابدار می‌آید.</span>
+      </details>`;
+}
+function _readTaxIdFields(prefix) {
+  const read = key => _taxIdText(document.getElementById(`${prefix}-${key}`)?.value);
+  return { national_id: read('national_id'), economic_code: read('economic_code') };
+}
+function _taxIdFieldsError(ids) {
+  if (ids.national_id && !/^\d{10,12}$/.test(ids.national_id)) return 'کد ملی باید ۱۰ رقم و شناسه ملی شرکت ۱۱ رقم باشد';
+  if (ids.economic_code && !/^\d{10,16}$/.test(ids.economic_code)) return 'کد اقتصادی باید فقط عدد و بین ۱۰ تا ۱۶ رقم باشد';
+  return '';
+}
 function _newStudentRow(p, id, createdAt) {
   const description = p.description || p.address || p.main_need || '';
   const roles = _partyRoles({ is_supplier: !!p.is_supplier, is_client: p.is_client });
-  return {id,name:p.name,lname:p.lname,phone:_tpPhoneCanonical(p.phone),email:String(p.email||'').trim().toLowerCase(),date_jalali:p.date||'',customer_category:p.customer_category||'شخصی',referral_source:p.referral_source||'متفرقه',organization_name:p.organization_name||'',description,address:description,main_need:'',relationship_status:p.relationship_status===''?'':(p.relationship_status||'مشتری شد'),next_activity_type:'',next_activity_date:'',next_activity_note:'',last_activity_at:'',loss_reason:String(p.loss_reason||'').trim().slice(0,200),archive_data:{...(p.archive_data||{})},pinned_note:String(p.pinned_note||'').trim().slice(0,500),converted_from_archive_at:'',note_updated_at:p.note?createdAt:'',pinned_note_updated_at:p.pinned_note?createdAt:'',note:p.note||'',family_id:p.family_id||null,is_supplier:roles.is_supplier,is_client:roles.is_client,supplier_category:String(p.supplier_category||'').trim(),payment_terms:String(p.payment_terms||'').trim(),supplier_rating:Number(p.supplier_rating)||0,supplier_note:String(p.supplier_note||'').trim(),contact_name:String(p.contact_name||'').trim().slice(0,120),wallet:0,wallet_base:0,created_at:createdAt,updated_at:createdAt};
+  return {id,name:p.name,lname:p.lname,phone:_tpPhoneCanonical(p.phone),email:String(p.email||'').trim().toLowerCase(),date_jalali:p.date||'',customer_category:p.customer_category||'شخصی',referral_source:p.referral_source||'متفرقه',organization_name:p.organization_name||'',description,address:description,main_need:'',relationship_status:p.relationship_status===''?'':(p.relationship_status||'مشتری شد'),next_activity_type:'',next_activity_date:'',next_activity_note:'',last_activity_at:'',loss_reason:String(p.loss_reason||'').trim().slice(0,200),archive_data:{...(p.archive_data||{})},pinned_note:String(p.pinned_note||'').trim().slice(0,500),converted_from_archive_at:'',note_updated_at:p.note?createdAt:'',pinned_note_updated_at:p.pinned_note?createdAt:'',note:p.note||'',family_id:p.family_id||null,is_supplier:roles.is_supplier,is_client:roles.is_client,supplier_category:String(p.supplier_category||'').trim(),payment_terms:String(p.payment_terms||'').trim(),supplier_rating:Number(p.supplier_rating)||0,supplier_note:String(p.supplier_note||'').trim(),contact_name:String(p.contact_name||'').trim().slice(0,120),wallet:0,wallet_base:0,created_at:createdAt,updated_at:createdAt,...(p.national_id?{national_id:String(p.national_id).slice(0,20)}:{}),...(p.economic_code?{economic_code:String(p.economic_code).slice(0,20)}:{})};
 }
 function _isClientStudent(s) {
   if (!_moduleEnabled('suppliers')) return true;
@@ -17309,6 +17336,8 @@ async function openStudentDetail(id) {
     ['نام', `${s.name || ''} ${s.lname || ''}`],
     ['تاریخ رزرو/ثبت‌نام', DateService.disp(s.date_jalali)],
     ...optionalInfo,
+    ['کد ملی / شناسه ملی', s.national_id],
+    ['کد اقتصادی', s.economic_code],
     ['یادداشت', s.note],
   ].filter(([, value]) => String(value ?? '').trim()).map(([label, value]) =>
     `<div class="detail-row"><span class="detail-key">${escapeHtml(label)}</span><span class="detail-val">${escapeHtml(value)}</span></div>`
@@ -19359,6 +19388,7 @@ async function refreshFamiliesAndOpenStudentModal(editing, s, id) {
           <option value="off" ${s?.auto_message_channel === 'off' ? 'selected' : ''}>خاموش برای این مشتری</option>
         </select>
       </div>
+      ${_taxIdFieldsHtml('f', s)}
       ${archiveExtraFieldsHtml(s||{},'student')}
     </div>
 
@@ -19579,6 +19609,8 @@ async function saveStudentNew() {
     return;
   }
   if (_studentEmailFromForm() === null) { showToast('ایمیل مشتری درست نیست', 'error'); return; }
+  const taxIds = _readTaxIdFields('f');
+  if (_taxIdFieldsError(taxIds)) { showToast(_taxIdFieldsError(taxIds), 'error'); return; }
   if (!await _tpConfirmDuplicatePhone(document.getElementById('f-phone')?.value)) return;
   const family_id = await resolveFamilyId();
   await window.api.students.add({
@@ -19602,6 +19634,7 @@ async function saveStudentNew() {
     payment_terms: document.getElementById('f-payment-terms')?.value || '',
     supplier_rating: Number(document.getElementById('f-supplier-rating')?.value) || 0,
     supplier_note: document.getElementById('f-supplier-note')?.value.trim() || '',
+    ...taxIds,
     wallet: +(document.getElementById('f-wallet')?.value || 0),
     packages: collectPackagesFromForm(),
   });
@@ -19633,6 +19666,7 @@ function _readStudentEditForm() {
     payment_terms: value('f-payment-terms'),
     supplier_rating: Number(value('f-supplier-rating')) || 0,
     supplier_note: value('f-supplier-note').trim(),
+    ..._readTaxIdFields('f'),
   };
 }
 // The fields of a form whose value differs from when it was opened; all of them without a start.
@@ -19678,6 +19712,8 @@ async function saveStudentEdit(id) {
   const start = window._tpStudentForm && window._tpStudentForm.id === id ? window._tpStudentForm : null;
   const form = _readStudentEditForm();
   const edited = _tpChangedFields(start?.fields, form);
+  const taxIdError = _taxIdFieldsError({ national_id: edited.national_id, economic_code: edited.economic_code });
+  if (taxIdError) { showToast(taxIdError, 'error'); return; }
   if ('phone' in edited && !await _tpConfirmDuplicatePhone(edited.phone, id)) return;
   if ('family_id' in edited) edited.family_id = await resolveFamilyId();
   // Only what this form changed is written; the rest comes from the row as it is now, which may
@@ -22908,7 +22944,7 @@ async function renderSettings() {
     ${_moduleEnabled('invoices') && !_teamAccessSession() ? `<div class="detail-section settings-invoice-card">
       <div class="settings-invoice-card-main">
         <div class="settings-card-title">🧾 ${_invoiceText('اطلاعات و ظاهر فاکتور', 'Invoice information & layout')}</div>
-        <p class="tp-desc settings-invoice-card-desc">${_invoiceText('نام و لوگوی کسب‌وکار، مشخصات قانونی، اطلاعات بانکی (شماره حساب، کارت، شبا)، متن پایین فاکتور، قالب چاپ و شماره‌گذاری.', 'Business identity & logo, legal IDs, bank details, footer terms, print layout and numbering.')}</p>
+        <p class="tp-desc settings-invoice-card-desc">${_invoiceText('نام و لوگوی کسب‌وکار، مشخصات قانونی، اطلاعات بانکی (شماره حساب، کارت، شبا)، مالیات بر ارزش افزوده، متن پایین فاکتور، قالب چاپ و شماره‌گذاری.', 'Business identity & logo, legal IDs, bank details, VAT, footer terms, print layout and numbering.')}</p>
       </div>
       <button type="button" class="btn btn-primary btn-sm" onclick="openInvoiceBranding()">${_invoiceText('تنظیم اطلاعات فاکتور', 'Configure invoice')}</button>
     </div>` : ''}
@@ -46997,6 +47033,7 @@ function _captureInvDraft() {
     initial: val('initial'), method: val('method'), account: val('account'), picked: document.getElementById('invoice-account')?.dataset.userPicked === '1',
     currency: val('currency'), discount: val('discount'), internal: val('internal'), description: val('description'),
     cheque: Object.fromEntries(_invChequeInputs().map(el => [el.id, /-(due|cleared)$/.test(el.id) ? readCalendarDateField(el.id) : el.value])),
+    tax: document.getElementById('invoice-tax')?.checked !== false,
     voiceText: voice?.querySelector('textarea')?.value || '', dateChosen: !!voice?.dateChosen,
   };
 }
@@ -47110,6 +47147,7 @@ function _applyInvDraft(overlay, saved) {
     else field.value = data.cheque[field.id];
   }
   updateSayadCounter(el('cheque-sayad_id'));
+  if (el('tax') && typeof data.tax === 'boolean') el('tax').checked = data.tax;
   set('account', data.account);
   if (data.picked) el('account').dataset.userPicked = '1';
   const voice = el('voice');
@@ -47167,6 +47205,8 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
   _invoicePriceTierOverride = '';
   const t = _invoiceText;
   const fill = row || prefill;
+  // تبدیل پیش‌فاکتور همان مالیاتی را دارد که به مشتری گفته شده؛ در بقیه، مگر کاربر برداشته باشد، حساب می‌شود.
+  const taxOn = convert ? Number(row.tax_rate) > 0 : !fill?.tax_exempt;
   const initInvoiceTier = typeof _saleCustomerPriceTier === 'function' ? _saleCustomerPriceTier(row?.student_id ?? customerId ?? '') : 'retail';
   const invoiceTierBarHtml = (typeof _hasAnyPartnerPrice === 'function' && _hasAnyPartnerPrice()) ? `
     <div class="invoice-lines-bar">
@@ -47228,6 +47268,10 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
     <div id="invoice-lines" oninput="refreshInvoiceTotals()"></div>
     <button class="btn btn-ghost btn-sm" onclick="addInvoiceLine()">+ ${t('افزودن قلم', 'Add item')}</button>
     <button type="button" class="btn btn-ghost btn-sm tp-scan-btn" onclick="scanInvoiceBarcode()" title="${t('اسکن بارکد', 'Scan barcode')}" aria-label="${t('اسکن بارکد', 'Scan barcode')}">📷 ${t('بارکد', 'Barcode')}</button>
+    <label class="invoice-tax-row" id="invoice-tax-row" hidden>
+      <input type="checkbox" id="invoice-tax" ${taxOn ? 'checked' : ''} onchange="_refreshInvoiceTax()">
+      <span id="invoice-tax-label"></span><strong id="invoice-tax-amount"></strong>
+    </label>
     <div class="form-grid invoice-pay-grid">
       <div class="form-group full invoice-initial-group">
         <label class="form-label" for="invoice-initial">${t('دریافت اولیه', 'Initial receipt')}</label>
@@ -47901,6 +47945,30 @@ function _readInvoiceDraftCheque() {
   return out;
 }
 
+// مالیات بر ارزش افزوده: نرخ از تنظیم فاکتور حساب می‌آید (۰ = خاموش، undefined = هنوز نرسیده) و تیک فرم فقط همین فاکتور را معاف می‌کند.
+function _invoiceTaxRate() {
+  return _invoiceProfilesCache.workspace === (window._activeDBKey || '') ? _invoiceProfilesCache.tax_rate : undefined;
+}
+function _invoiceTaxLabel(rate) {
+  return `${_invoiceText('مالیات بر ارزش افزوده', 'VAT')}${Number(rate) > 0 ? ` (${_invoiceText(`${fa(String(rate).replace('.', '٫'))}٪`, `${rate}%`)})` : ''}`;
+}
+// اگر «تسویه کامل» زده شده بود، با آمدن یا رفتن مالیات هم کامل بماند.
+function _refreshInvoiceTax() {
+  const before = Number(document.getElementById('invoice-total')?.dataset?.total) || 0;
+  const paid = _invoiceInteger(document.getElementById('invoice-initial')?.value || 0);
+  const totals = refreshInvoiceTotals();
+  if (totals && paid > 0 && paid === before && totals.total_amount !== paid) setInvoiceInitialShare(1);
+}
+function _syncInvoiceTaxRow() {
+  const row = document.getElementById('invoice-tax-row');
+  if (!row) return;
+  const rate = _invoiceTaxRate() || 0;
+  row.hidden = !rate;
+  document.getElementById('invoice-tax-label').textContent = _invoiceTaxLabel(rate);
+  _refreshInvoiceTax();
+  if (typeof _renderInvoicePhotoPanel === 'function') _renderInvoicePhotoPanel();
+}
+
 function _readInvoiceForm() {
   const read = key => document.getElementById('invoice-' + key)?.value || '';
   const products = new Map((_db.package_types || []).map(row => [String(row.id), row]));
@@ -47923,6 +47991,8 @@ function _readInvoiceForm() {
     date_jalali: readCalendarDateField('invoice-date'), due_date_jalali: readCalendarDateField('invoice-due'),
     currency: read('currency'), discount: _invoiceInteger(read('discount')), initial_payment: _invoiceInteger(read('initial')),
     payment_method: read('method'), ...(cheque ? { cheque } : {}), ...(_invoiceSourceQuote ? { source_quote_id: _invoiceSourceQuote } : {}),
+    ...(typeof _invoiceTaxRate === 'function' && _invoiceTaxRate() > 0
+      ? (document.getElementById('invoice-tax')?.checked === false ? { tax_exempt: true } : { tax_rate: _invoiceTaxRate() }) : {}),
     account_id: read('account'), internal_note: read('internal'), description: read('description'), lines };
 }
 
@@ -47975,7 +48045,13 @@ function refreshInvoiceTotals() {
     }
   }
   valid = valid && Number.isSafeInteger(subtotal) && draft.discount <= subtotal - lineDiscount;
-  const totalAmount = subtotal - lineDiscount - draft.discount;
+  const netAmount = subtotal - lineDiscount - draft.discount;
+  const taxAmount = valid && draft.tax_rate ? invoiceTaxAmount(netAmount, draft.tax_rate) : 0;
+  const totalAmount = netAmount + taxAmount;
+  valid = valid && Number.isSafeInteger(totalAmount);
+  const taxEl = document.getElementById('invoice-tax-amount');
+  if (taxEl) taxEl.textContent = taxAmount > 0 ? `${fmt(taxAmount)} ${draft.currency}` : '';
+  if (target.dataset) target.dataset.total = valid ? String(totalAmount) : '';
   const initPay = Number.isSafeInteger(draft.initial_payment) && draft.initial_payment > 0 ? draft.initial_payment : 0;
   const payHintEl = document.getElementById('invoice-pay-hint');
   if (payHintEl) payHintEl.hidden = initPay > 0;
@@ -47985,7 +48061,7 @@ function refreshInvoiceTotals() {
       : ` · ${_invoiceText('مانده', 'Remaining')} ${fmt(totalAmount - initPay)} ${draft.currency}`)
     : '';
   target.textContent = valid
-    ? `${_invoiceText('جمع', 'Subtotal')} ${fmt(subtotal)} · ${_invoiceText('تخفیف', 'Discount')} ${fmt(lineDiscount + draft.discount)} · ${_invoiceText('نهایی', 'Total')} ${fmt(totalAmount)} ${draft.currency}${remainSuffix}`
+    ? `${_invoiceText('جمع', 'Subtotal')} ${fmt(subtotal)} · ${_invoiceText('تخفیف', 'Discount')} ${fmt(lineDiscount + draft.discount)}${taxAmount > 0 ? ` · ${_invoiceText('مالیات', 'VAT')} ${fmt(taxAmount)}` : ''} · ${_invoiceText('نهایی', 'Total')} ${fmt(totalAmount)} ${draft.currency}${remainSuffix}`
     : _invoiceText('مبلغ یا تخفیف نامعتبر است', 'Invalid amount or discount');
   const totalWordsEl = document.getElementById('invoice-total-words');
   if (totalWordsEl) {
@@ -48001,7 +48077,7 @@ function refreshInvoiceTotals() {
   if (typeof _renderInvoiceStockHints === 'function') _renderInvoiceStockHints(draft, fieldsets);
   if (typeof _renderInvoiceProfitSummary === 'function') _renderInvoiceProfitSummary(draft, valid);
   if (typeof _scheduleInvoiceCreditCalc === 'function') _scheduleInvoiceCreditCalc();
-  return valid ? { subtotal, line_discount: lineDiscount, total_amount: totalAmount } : null;
+  return valid ? { subtotal, line_discount: lineDiscount, ...(draft.tax_rate ? { tax_amount: taxAmount } : {}), total_amount: totalAmount } : null;
 }
 
 // نشانگر موجودی زیر هر ردیف فاکتور؛ فقط برای اقلام تحت پیگیری. جلوی ثبت را نمی‌گیرد.
@@ -48303,7 +48379,8 @@ function _invoiceCreditSnapshot() {
     lineDiscount += row.discount;
   });
   valid = valid && Number.isSafeInteger(subtotal) && draft.discount <= subtotal - lineDiscount;
-  const invoiceTotal = valid ? subtotal - lineDiscount - draft.discount : 0;
+  const netTotal = valid ? subtotal - lineDiscount - draft.discount : 0;
+  const invoiceTotal = netTotal + (draft.tax_rate ? invoiceTaxAmount(netTotal, draft.tax_rate) : 0);
   const initialPayment = Number.isSafeInteger(draft.initial_payment) && draft.initial_payment > 0 ? draft.initial_payment : 0;
   const principal = Math.max(0, invoiceTotal - initialPayment);
   const mainCurrency = _mainCurrency();
@@ -48562,6 +48639,8 @@ function _invoiceError(error) {
     invalid_invoice_cheque_due: t('تاریخ سررسید چک معتبر نیست.', 'Enter a valid cheque due date.'),
     invalid_invoice_cheque_cleared: t('تاریخ وصول چک معتبر نیست.', 'Enter a valid cheque clearing date.'),
     invoice_receipts_changed: t('دریافت‌ها تغییر کرده‌اند. ابطال را دوباره بررسی کنید.', 'Receipts changed. Review the void request again.'),
+    invoice_tax_changed: t('تنظیم مالیات بر ارزش افزوده عوض شده و مبلغ نهایی تازه شد. مبلغ را ببینید و دوباره ثبت کنید.', 'The VAT setting changed and the total was updated. Check it and submit again.'),
+    invalid_invoice_tax_rate: t('نرخ مالیات باید عددی بیشتر از ۰ و حداکثر ۱۰۰ با دو رقم اعشار باشد.', 'VAT rate must be above 0 and up to 100, with at most two decimals.'),
     invalid_invoice_profile_label: t('نام پروفایل فاکتور را وارد کنید.', 'Enter a name for the invoice profile.'),
     invalid_invoice_profile: t('پروفایل فاکتور پیدا نشد.', 'Invoice profile not found.'),
     too_many_invoice_profiles: t('حداکثر ۱۰ پروفایل اضافه می‌توانید بسازید.', 'You can create up to 10 extra profiles.'),
@@ -48643,6 +48722,11 @@ function _invoiceFormError(message, field) {
 
 async function saveInvoiceForm(action) {
   if (_invoiceSubmitting || !_moduleEnabled('invoices') || !_teamPerm('payments')) return;
+  // تا تنظیم مالیات نرسیده، مبلغ نهایی قطعی نیست؛ پیش از ثبت یک بار دیگر گرفته می‌شود.
+  if (action !== 'draft' && typeof _invoiceTaxRate === 'function' && _invoiceTaxRate() === undefined) {
+    await _loadInvoiceProfiles(true);
+    if (!document.getElementById('invoice-lines')) return;
+  }
   const draft = _readInvoiceForm();
   const totals = refreshInvoiceTotals();
   const field = key => document.getElementById('invoice-' + key);
@@ -48739,6 +48823,7 @@ async function saveInvoiceForm(action) {
     await openInvoiceDetail(result.invoice.id);
   } catch (error) {
     _markInvDraftSent(false);
+    if (error.message === 'invoice_tax_changed') await _loadInvoiceProfiles(true);
     const byError = { invalid_invoice_account: 'account', invalid_invoice_date: 'date', invalid_invoice_payment: 'initial',
       invalid_invoice_payment_method: 'method', invalid_invoice_customer: 'customer', invalid_invoice_currency: 'currency',
       invalid_invoice_discount: 'discount', invalid_invoice_cheque: 'cheque-sayad_id',
@@ -48853,6 +48938,7 @@ async function openInvoiceDetail(id) {
   const amountRow = (label, amount, cls = '') => `<div class="detail-row${cls ? ' ' + cls : ''}"><span>${label}</span><span>${_moneyLabel(amount, invoice.currency)}</span></div>`;
   const hasBalance = invoice.status === 'final' && Number(coverage.uncovered || 0) > 0;
   const hasDiscount = Number(invoice.line_discount || 0) > 0 || Number(invoice.discount || 0) > 0;
+  const hasTax = Number(invoice.tax_amount || 0) > 0;
   const canVoid = invoice.status === 'final' && !_teamAccessSession() && _sbUser?.id;
   const actions = [];
   if (_teamPerm('payments') && invoice.status === 'draft') {
@@ -48896,9 +48982,10 @@ async function openInvoiceDetail(id) {
       ${returnState[i]?.returned ? `<small class="inv-return-mark">↩ ${t('مرجوع‌شده', 'Returned')} ${_invoiceQuantityLabel({ ...row, quantity: returnState[i].returned })}</small>` : ''}
       ${row.discount ? `<small style="display:block">${t('تخفیف ردیف', 'Line discount')} ${_moneyLabel(row.discount, invoice.currency)}</small>` : ''}</span>
       <span>${_moneyLabel(row.gross ?? invoiceLineGross(row.quantity, row.unit_price, row.unit), invoice.currency)}</span></div>`).join('')}
-    ${hasDiscount ? amountRow(t('جمع اقلام پیش از تخفیف', 'Subtotal before discounts'), invoice.subtotal) : ''}
+    ${hasDiscount || hasTax ? amountRow(hasDiscount ? t('جمع اقلام پیش از تخفیف', 'Subtotal before discounts') : t('جمع اقلام', 'Subtotal'), invoice.subtotal) : ''}
     ${Number(invoice.line_discount || 0) > 0 ? amountRow(t('تخفیف ردیف‌ها', 'Line discounts'), invoice.line_discount) : ''}
     ${Number(invoice.discount || 0) > 0 ? amountRow(t('تخفیف کل', 'Invoice discount'), invoice.discount) : ''}
+    ${hasTax ? amountRow(_invoiceTaxLabel(invoice.tax_rate), invoice.tax_amount) : ''}
     ${amountRow(t('مبلغ نهایی', 'Final total'), invoice.total_amount, 'is-final-total')}
     ${invoice.status === 'final' ? (
       (Number(coverage.settled || 0) > 0 || hasBalance ? amountRow(t('وصول قطعی', 'Settled receipts'), coverage.settled) : '') +
@@ -48935,7 +49022,7 @@ function _invoiceReturnsHtml(invoice) {
     <div class="inv-return-entry${row.cancelled_at ? ' is-cancelled' : ''}">
       <div class="detail-row"><span>${t('مرجوعی', 'Return')} ${fmt(row.number)} · ${_invoiceDisplayDate(row.date_jalali) || ''}${row.cancelled_at ? ` · <b>${t('لغو شد', 'Cancelled')} ${_invoiceDisplayDate(studentIsoJalali(row.cancelled_at)) || ''}</b>` : ''}</span><span>−${money(row.amount)}</span></div>
       <small>${(row.lines || []).map(line => `${escapeHtml(line.name || '')} × ${_invoiceQuantityLabel(line)}`).join('، ')}</small>
-      <small>${parts(row)}${row.reason ? ` · ${escapeHtml(row.reason)}` : ''}</small>
+      <small>${parts(row)}${row.tax_amount > 0 ? ` · ${t('شامل مالیات', 'incl. VAT')} ${money(row.tax_amount)}` : ''}${row.reason ? ` · ${escapeHtml(row.reason)}` : ''}</small>
       ${canCancel(row) ? `<button type="button" class="btn btn-ghost btn-sm" onclick="cancelInvoiceReturn('${invoice.id}','${row.id}')">✕ ${t('لغو این مرجوعی', 'Cancel this return')}</button>` : ''}
     </div>`).join('')}</div>`;
 }
@@ -49006,6 +49093,8 @@ function _invoiceReturnPlan(invoice) {
     const amount = invoiceReturnAmount(line, state[i], quantity);
     plan.lines.push({ line: i, quantity, amount });
     plan.amount += amount;
+    const tax = invoiceReturnTax(line, state[i], quantity);
+    if (tax) plan.tax = (plan.tax || 0) + tax;
   }
   return plan;
 }
@@ -49046,7 +49135,7 @@ function _syncInvoiceReturn(id) {
   const result = mode === 'deduct' ? `${t('مانده فاکتور', 'Invoice balance')}: ${money(coverage.uncovered)} ← ${money(coverage.uncovered - cut)}${plan.amount > cut ? ` · ${money(plan.amount - cut)} ${t('بستانکاری مشتری می‌شود', 'becomes customer credit')}` : ''}`
     : mode === 'refund' ? `${t('به مشتری برگردانده می‌شود', 'Goes back to the customer')}${coverage.settled < plan.amount ? ` · ⚠️ ${t('روی این فاکتور فقط', 'only')} ${money(coverage.settled)} ${t('دریافت ثبت شده', 'was received on this invoice')}` : ''}`
       : t('در حساب مشتری بستانکار می‌ماند', 'Stays as customer credit');
-  box.innerHTML = `${t('مبلغ مرجوعی', 'Return amount')}: <strong>${money(plan.amount)}</strong><br>${result}`;
+  box.innerHTML = `${t('مبلغ مرجوعی', 'Return amount')}: <strong>${money(plan.amount)}</strong>${plan.tax > 0 ? ` <small>(${t('شامل مالیات', 'incl. VAT')} ${money(plan.tax)})</small>` : ''}<br>${result}`;
 }
 
 async function saveInvoiceReturn(id) {
@@ -49399,7 +49488,8 @@ async function _loadInvoiceProfiles(force = false) {
   try {
     const res = await _requestInvoiceAction('profiles', {});
     const profiles = Array.isArray(res?.profiles) ? res.profiles : [];
-    _invoiceProfilesCache = { workspace: ws, profiles };
+    _invoiceProfilesCache = { workspace: ws, profiles, tax_rate: Number(res?.tax_rate) || 0 };
+    _syncInvoiceTaxRow();
     return profiles;
   } catch (_) {
     return [];
@@ -49457,6 +49547,7 @@ async function _populateInvoiceProfileSelect(initialProfileId = '') {
   if (!group || !select) return;
   const profiles = await _loadInvoiceProfiles();
   if (!group.isConnected || !select.isConnected) return;
+  _syncInvoiceTaxRow();
   if (profiles.length <= 1) {
     group.hidden = true;
     select.innerHTML = '';
@@ -49625,6 +49716,11 @@ function onInvoiceProfileChange() {
   _applyInvoiceProfileDefaults(_invoiceActiveProfile(), { forceDue: true });
 }
 
+function _toggleInvoiceVatRate(box) {
+  const rate = document.getElementById('invoice-vat-rate-box');
+  if (rate) rate.hidden = !box.checked;
+}
+
 function _renderInvoiceBrandingModal() {
   if (!_invoiceBrandState) return;
   const t = _invoiceText;
@@ -49715,6 +49811,17 @@ function _renderInvoiceBrandingModal() {
         ${inp('reg_no', t('شماره ثبت', 'Registration No.'), active.reg_no, { ltr: true, num: true, ph: t('اختیاری', 'Optional') })}
       </div>
     </fieldset>
+
+    ${isDefault ? `<fieldset class="detail-section invoice-brand-sec" id="invoice-vat-settings">
+      <legend>🧮 ${t('مالیات بر ارزش افزوده (اختیاری)', 'VAT (optional)')}</legend>
+      <label class="invoice-brand-check"><input type="checkbox" id="invoice-vat-enabled" ${_invoiceBrandState.vatEnabled ? 'checked' : ''} onchange="_toggleInvoiceVatRate(this)">
+        <span>${t('محاسبه مالیات بر ارزش افزوده روی فاکتورها', 'Add VAT to invoices')}</span></label>
+      <div class="form-group invoice-vat-rate" id="invoice-vat-rate-box"${_invoiceBrandState.vatEnabled ? '' : ' hidden'}>
+        <label class="form-label" for="invoice-vat-rate">${t('نرخ پیش‌فرض (درصد)', 'Default rate (%)')}</label>
+        <input class="form-input" id="invoice-vat-rate" type="text" dir="ltr" inputmode="decimal" value="${escapeHtml(String(_invoiceBrandState.vatRate ?? 10))}">
+      </div>
+      <p class="invoice-brand-hint">${t('بعد از همه تخفیف‌ها به فاکتورهای تازه (همه پروفایل‌ها) اضافه می‌شود. فاکتورهای قبلی و فروش تکی عوض نمی‌شوند. در هر فاکتور می‌توانید تیکش را بردارید.', 'Added after all discounts to new invoices on every profile. Earlier invoices and single sales do not change. You can untick it on any invoice.')}</p>
+    </fieldset>` : ''}
 
     <fieldset class="detail-section invoice-brand-sec">
       <legend>💳 ${t('اطلاعات بانکی و واریز', 'Bank & payment details')}</legend>
@@ -49818,7 +49925,7 @@ async function deleteCurrentInvoiceProfile() {
     _invoiceBrandState.profiles = res.profiles || [];
     _invoiceBrandState.logos = res.logos || {};
     _invoiceBrandState.activeId = 'default';
-    _invoiceProfilesCache = { workspace: window._activeDBKey || '', profiles: _invoiceProfileCacheList(_invoiceBrandState.profiles) };
+    _invoiceProfilesCache = { workspace: window._activeDBKey || '', profiles: _invoiceProfileCacheList(_invoiceBrandState.profiles), tax_rate: Number(res.tax_rate) || 0 };
     _renderInvoiceBrandingModal();
     showToast(t('پروفایل فاکتور حذف شد', 'Invoice profile deleted'), 'success');
   } catch (error) {
@@ -49829,7 +49936,7 @@ async function deleteCurrentInvoiceProfile() {
 async function openInvoiceBranding() {
   if (_teamAccessSession() || !_moduleEnabled('invoices')) return;
   try {
-    const { branding, logo, profiles, logos, next } = await _requestInvoiceAction('branding', {});
+    const { branding, logo, profiles, logos, next, tax_rate } = await _requestInvoiceAction('branding', {});
     const resolvedProfiles = Array.isArray(profiles) && profiles.length
       ? profiles
       : [{ ...branding, id: 'default', label: branding.profile_label || '', customer_category: branding.customer_category || '' }];
@@ -49842,9 +49949,11 @@ async function openInvoiceBranding() {
       isNew: false,
       draft: null,
       voiceProductNames: branding.voice_product_names,
+      vatEnabled: branding.vat_enabled === true,
+      vatRate: branding.vat_rate,
       next,
     };
-    _invoiceProfilesCache = { workspace: window._activeDBKey || '', profiles: _invoiceProfileCacheList(resolvedProfiles) };
+    _invoiceProfilesCache = { workspace: window._activeDBKey || '', profiles: _invoiceProfileCacheList(resolvedProfiles), tax_rate: Number(tax_rate) || 0 };
     _renderInvoiceBrandingModal();
   } catch (error) { showToast(_invoiceError(error), 'error'); }
 }
@@ -49871,7 +49980,13 @@ async function saveInvoiceBranding() {
     input.copy_logo_hash = _invoiceBrandState.draft.logo_hash;
   }
   input.template = _readInvoiceTemplate(field('template'));
-  if (activeId === 'default') input.voice_product_names = !!field('voice-product-names')?.checked;
+  if (activeId === 'default') {
+    input.voice_product_names = !!field('voice-product-names')?.checked;
+    if (field('vat-enabled')) {
+      input.vat_enabled = field('vat-enabled').checked;
+      if (input.vat_enabled) input.vat_rate = enDigits(field('vat-rate')?.value || '').trim();
+    }
+  }
   const image = field('brand-logo')?.files?.[0];
   const t = _invoiceText;
   if (activeId !== 'default' && !input.profile_label) {
@@ -49889,7 +50004,7 @@ async function saveInvoiceBranding() {
     }
     const res = await _requestInvoiceAction('save-branding', input);
     if (Array.isArray(res?.profiles)) {
-      _invoiceProfilesCache = { workspace: window._activeDBKey || '', profiles: _invoiceProfileCacheList(res.profiles) };
+      _invoiceProfilesCache = { workspace: window._activeDBKey || '', profiles: _invoiceProfileCacheList(res.profiles), tax_rate: Number(res.tax_rate) || 0 };
     } else {
       _invoiceProfilesCache = { workspace: '', profiles: [] };
     }
@@ -49903,6 +50018,7 @@ async function saveInvoiceBranding() {
       invalid_invoice_account_number: ['brand-account_number', t('شماره حساب معتبر وارد کنید (۴ تا ۴۰ رقم).', 'Enter a valid account number (4–40 digits).')],
       invalid_invoice_card: ['brand-card', t('شماره کارت باید ۱۶ رقم باشد.', 'Enter a 16-digit card number.')],
       invalid_invoice_iban: ['brand-iban', t('شبا باید با IR و ۲۴ رقم وارد شود.', 'Enter IR followed by 24 digits.')],
+      invalid_invoice_tax_rate: ['vat-rate', _invoiceError(new Error('invalid_invoice_tax_rate'))],
       invalid_invoice_logo: ['brand-logo', t('تصویر PNG، JPEG یا WebP تا ۱۴۵ کیلوبایت انتخاب کنید.', 'Choose a PNG, JPEG or WebP up to 145 KB.')],
     };
     const issue = messages[error.message];
@@ -49923,6 +50039,7 @@ function _invoicePublicView(invoice, coverage, logo = '') {
       ['تومان', 'ریال'].includes(invoice.currency) && Number.isSafeInteger(invoice.total_amount) && invoice.total_amount >= 0 && invoice.total_amount < 1e15
       ? numberToPersianWords(invoice.total_amount) + ' ' + invoice.currency : '',
     voidLabel: t('باطل شد', 'VOID'), customer: invoice.customer_name || '',
+    buyer: [[t('کد ملی/شناسه ملی', 'National ID'), invoice.customer_national_id], [t('کد اقتصادی', 'Economic code'), invoice.customer_economic_code]].filter(row => row[1]),
     date: _invoiceDisplayDate(invoice.date_jalali), due: _invoiceDisplayDate(invoice.due_date_jalali),
     dateLabel: t('تاریخ', 'Date'), dueLabel: t('سررسید', 'Due date'),
     logo: /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(logo) ? logo : '',
@@ -49953,6 +50070,7 @@ function _invoicePublicView(invoice, coverage, logo = '') {
     totals: [[t('جمع', 'Subtotal'), money(invoice.subtotal)],
       ...(Number(invoice.line_discount) > 0 ? [[t('تخفیف ردیف‌ها', 'Line discounts'), money(invoice.line_discount)]] : []),
       ...(Number(invoice.discount) > 0 ? [[t('تخفیف کل', 'Invoice discount'), money(invoice.discount)]] : []),
+      ...(Number(invoice.tax_amount) > 0 ? [[_invoiceTaxLabel(invoice.tax_rate), money(invoice.tax_amount)]] : []),
       [t('مبلغ نهایی', 'Final total'), money(invoice.total_amount)],
       ...(invoice.status === 'final' ? [[t('دریافت‌شده', 'Received'), money(coverage.settled)],
         ...(coverage.returned > 0 ? [[t('مرجوعی', 'Returned'), money(coverage.returned)]] : []),
@@ -49994,7 +50112,7 @@ function _invoiceDocumentHtml(view, paper) {
 <header>${view.logo ? `<img alt="" src="${e(view.logo)}">` : ''}<h1>${e(template?.title || view.title)}</h1>${template?.title && template.title !== view.title ? `<p>${e(view.title)}</p>` : ''}
 ${view.voided ? `<div class="void">${e(view.voidLabel)}</div>` : ''}
 ${view.merchant.map(([label, value, ltr]) => `<p>${label ? e(label) + ': ' : ''}${ltr ? `<bdi dir="ltr">${e(value)}</bdi>` : e(value)}</p>`).join('')}
-<p><strong>${e(view.customer)}</strong></p><p>${e(view.dateLabel)} ${e(view.date)}</p>
+<p><strong>${e(view.customer)}</strong></p>${(view.buyer || []).map(([label, value]) => `<p>${e(label)}: <bdi dir="ltr">${e(value)}</bdi></p>`).join('')}<p>${e(view.dateLabel)} ${e(view.date)}</p>
 ${view.due ? `<p>${e(view.dueLabel)} ${e(view.due)}</p>` : ''}</header>
 <table><thead><tr>${columns.map(key => `<th${template ? ` class="${key}"` : ''} scope="col">${e(labels[key])}${['price', 'discount', 'net'].includes(key) ? ` (${e(view.currency)})` : ''}</th>`).join('')}</tr></thead>
 <tbody>${rows.slice(0, -1).map(renderRow).join('')}</tbody>
@@ -50008,6 +50126,7 @@ ${view.footer ? `<p class="description">${e(view.footer)}</p>` : ''}${signatures
 
 function _invoicePublicText(view) {
   return [view.title, view.voided && view.voidLabel, ...view.merchant.map(([label, value]) => label ? label + ': ' + value : value), view.customer,
+    ...(view.buyer || []).map(row => row.join(': ')),
     view.date && view.dateLabel + ' ' + view.date, view.due && view.dueLabel + ' ' + view.due,
     ...view.lines.map(row => '- ' + row.name + ': ' + row.quantity + ' × ' + row.price +
       (row.discount ? ' − ' + row.discount : '') + ' = ' + row.net + ' ' + view.currency),
@@ -50250,6 +50369,7 @@ body{margin:0 auto;max-width:${is58 ? '52mm' : '74mm'};padding:${is58 ? '4px' : 
 <div class="rc-sums">
   <div class="rc-sum-row"><span>تعداد اقلام:</span><span>${fa(totalQty)} عدد</span></div>
   ${discount > 0 ? `<div class="rc-sum-row"><span>تخفیف:</span><span>${e(money(discount))}</span></div>` : ''}
+  ${Number(data.tax) > 0 ? `<div class="rc-sum-row"><span>${e(data.taxLabel || 'مالیات بر ارزش افزوده')}:</span><span>${e(money(data.tax))}</span></div>` : ''}
   <div class="rc-sum-row is-total"><span>جمع کل:</span><strong>${e(money(total))}</strong></div>
   ${total > 0 && typeof _numToPersianWords === 'function' ? `<div class="rc-words">(${e(_numToPersianWords(Math.round(total)))} ${e(cur)})</div>` : ''}
   ${paid > 0 ? `<div class="rc-sum-row"><span>پرداخت‌شده:</span><span>${e(money(paid))}</span></div>` : ''}
@@ -50276,6 +50396,7 @@ function _thermalReceiptPlainText(data) {
     '──────────',
     ...(data.lines || []).map(i => `• ${i.name || i.label} (${fa(i.quantity || 1)} × ${fmt(i.unit_price || 0)}) = ${fmt(i.total_amount ?? ((i.quantity || 1) * (i.unit_price || 0)))} ${cur}`),
     '──────────',
+    Number(data.tax) > 0 ? `${data.taxLabel || 'مالیات بر ارزش افزوده'}: ${fmt(data.tax)} ${cur}` : '',
     `جمع کل: ${fmt(data.total || 0)} ${cur}`,
     Number(data.paid || 0) > 0 ? `پرداخت‌شده: ${fmt(data.paid)} ${cur}` : '',
     Math.max(0, Number(data.total || 0) - Number(data.paid || 0)) > 0 ? `مانده: ${fmt(Math.max(0, Number(data.total || 0) - Number(data.paid || 0)))} ${cur}` : '✓ تسویه شد',
@@ -50483,6 +50604,7 @@ function _renderThermalReceiptCanvas(data, paper = '80') {
     rowList.push({ type: 'pair', right: `${fa(qty)} × ${fmt(unit)}`, left: fmt(lt) });
   });
   rowList.push({ type: 'hr' });
+  if (Number(data.tax) > 0) rowList.push({ type: 'pair', right: `${data.taxLabel || 'مالیات بر ارزش افزوده'}:`, left: `${fmt(data.tax)} ${cur}` });
   rowList.push({ type: 'total', right: 'جمع کل:', left: `${fmt(total)} ${cur}` });
   if (paid > 0) rowList.push({ type: 'pair', right: 'پرداخت‌شده:', left: `${fmt(paid)} ${cur}` });
   if (remaining > 0) rowList.push({ type: 'pair', right: 'مانده:', left: `${fmt(remaining)} ${cur}` });
@@ -51147,6 +51269,7 @@ function printInvoiceThermalReceipt(invoiceId) {
       total_amount: Number(l.net ?? ((Number(l.quantity || 1) * Number(l.unit_price || 0)) - Number(l.discount || 0))),
     })),
     discount: Number(inv.discount || 0) + Number(inv.line_discount || 0),
+    ...(Number(inv.tax_amount) > 0 ? { tax: Number(inv.tax_amount), taxLabel: _invoiceTaxLabel(inv.tax_rate) } : {}),
     total: Number(inv.total_amount || 0) - (cov.returned || 0),
     paid: Number(cov.settled || 0),
     publicNote: [inv.description, cov.returned > 0 ? `مرجوعی: ${fmt(cov.returned)} ${inv.currency} از جمع کم شده` : ''].filter(Boolean).join(' · '),

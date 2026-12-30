@@ -4019,7 +4019,7 @@ function _computeDailyRegisterReport(range = 'today', refJalali = null) {
     if (!p?.sale_return || !isMain(p.currency) || !scope.match(p.start_date)) continue;
     returnsTotal -= Math.round(Number(p.total_amount || 0));
     if (!seenReturns.has(p.invoice_return_id)) { seenReturns.add(p.invoice_return_id); returnsCount += 1; }
-    addItemStat(ptById.get(String(p.type_id))?.label || p.type_label, _packageQuantity(p), Number(p.total_amount || 0), p.type_id);
+    addItemStat(ptById.get(String(p.type_id))?.label || p.type_label, _packageQuantity(p), Number(p.total_amount || 0) - Number(p.tax_amount || 0), p.type_id);
   }
   salesTotal -= returnsTotal;
 
@@ -7516,6 +7516,8 @@ function _refreshPartyTxView(view) {
   view.periodPaid = view.items.reduce((sum, it) => sum + (it.kind === 'payment' && it.currency === _mainCurrency() ? Number(it.credit || 0) : 0), 0);
   view.statPurchases = view.period === 'all' ? view.totalAmount : view.periodPurchases;
   view.statPaid = view.period === 'all' ? view.totalPaid : view.periodPaid;
+  // مالیاتِ داخل جمع خرید همین بازه، پس از کسر مرجوعی؛ فقط ارز اصلی.
+  view.statTax = view.items.reduce((sum, it) => sum + (it.tax && it.currency === _mainCurrency() ? it.tax : 0), 0);
 }
 
 
@@ -7583,6 +7585,11 @@ function applyPartyTxCustomPeriod() {
   if (periodNote) periodNote.textContent = view.periodLabel || '';
   if (purch) purch.textContent = `${fmt(view.statPurchases)} ${_curShort()}`;
   if (paid) paid.textContent = `${fmt(view.statPaid)} ${_curShort()}`;
+  const taxBox = document.getElementById('tx-stat-tax-box');
+  if (taxBox) {
+    taxBox.hidden = !(view.statTax > 0);
+    document.getElementById('tx-stat-tax').textContent = `${fmt(view.statTax || 0)} ${_curShort()}`;
+  }
   if (thead) thead.innerHTML = _partyTxHeadHtml(view);
   if (tbody) tbody.innerHTML = _partyTxRowsHtml(view);
   _partyTxScrollToEnd();
@@ -7638,7 +7645,9 @@ function _buildPartyTxItems(payload) {
       memberName: `${p.member?.name || p.name || ''} ${p.member?.lname || p.lname || ''}`.trim(),
       ...(p.sale_return ? { isReturn: true } : {}),
       title: p.sale_return ? `${p.type_label} (${_invoiceNumber(p.invoice_number)})` : p.type_label || (supplierMode ? 'خرید از تامین‌کننده' : 'خرید'),
-      publicNote: supplierMode ? '' : String(p.public_note || '').trim(),
+      publicNote: supplierMode ? '' : [String(p.public_note || '').trim(),
+        Number(p.tax_amount) ? `شامل ${money(Math.abs(Number(p.tax_amount)), currency)} مالیات بر ارزش افزوده` : ''].filter(Boolean).join(' · '),
+      ...(!supplierMode && Number(p.tax_amount) ? { tax: Number(p.tax_amount) } : {}),
       note: p.note || '',
       invoiceNo: supplierMode ? String(p.invoice_no || '').trim() : '',
       periodText,
@@ -7773,6 +7782,7 @@ function _partyTxModalHtml(view) {
       </div>
       <div class="tx-invoice-stats">
         <div class="tx-invoice-stat"><div class="k">جمع خرید</div><div class="v" id="tx-stat-purchases">${fmt(view.statPurchases)} ${_curShort()}</div></div>
+        <div class="tx-invoice-stat" id="tx-stat-tax-box"${view.statTax > 0 ? '' : ' hidden'}><div class="k">مالیات بر ارزش افزوده (داخل جمع خرید)</div><div class="v" id="tx-stat-tax">${fmt(view.statTax || 0)} ${_curShort()}</div></div>
         <div class="tx-invoice-stat"><div class="k" id="tx-stat-paid-k">جمع ${_partyTxPayWord(view)}</div><div class="v" id="tx-stat-paid" style="color:var(--green)">${fmt(view.statPaid)} ${_curShort()}</div></div>
         ${walletCard}
         <div class="tx-invoice-stat tx-status ${status > 0 ? 'debt' : status < 0 ? 'credit' : 'settled'}"><div class="k">وضعیت حساب</div><div class="v">${escapeHtml(_partyTxBalanceText(view, status))}</div><div class="k">${escapeHtml(_partyTxStatusTitle(view, status))}</div></div>
@@ -7841,6 +7851,7 @@ th{background:#f3f4f6;font-size:11px;color:#4b5563;border-bottom:1px solid #d1d5
 ${internal ? '<div class="internal">نسخه‌ی داخلی — شامل یادداشت‌های داخلی؛ برای ارسال به مشتری نیست.</div>' : ''}
 <div class="stats">
   <div class="stat"><div class="k">جمع خرید دوره</div><div class="v">${fmt(view.statPurchases)} ${_curLabel()}</div></div>
+  ${view.statTax > 0 ? `<div class="stat"><div class="k">مالیات بر ارزش افزوده (داخل جمع خرید)</div><div class="v">${fmt(view.statTax)} ${_curLabel()}</div></div>` : ''}
   <div class="stat"><div class="k">جمع ${_partyTxPayWord(view)} دوره</div><div class="v">${fmt(view.statPaid)} ${_curLabel()}</div></div>
   ${Number(view.wallet || 0) ? `<div class="stat"><div class="k">کیف پول</div><div class="v">${fmt(view.wallet)} ${_curLabel()}</div></div>` : ''}
   <div class="stat"><div class="k">وضعیت حساب</div><div class="v">${escapeHtml(_partyTxBalanceText(view, status))}</div></div>
@@ -7910,6 +7921,7 @@ function _partyTxPlainText(view) {
   });
   if (!(view.items || []).length) lines.push('خرید یا پرداختی ثبت نشده');
   if (view.hasOpening) lines.push(`مانده پایان دوره: ${_partyTxBalanceText(view, view.closingBalance)}`);
+  if (view.statTax > 0) lines.push(`مالیات بر ارزش افزوده (داخل جمع خرید): ${fmt(view.statTax)} ${_curLabel()}`);
   if (Number(view.wallet || 0)) lines.push(`کیف پول: ${fmt(view.wallet)} ${_curLabel()}`);
   lines.push(`${_partyTxStatusTitle(view, status)}: ${_partyTxBalanceText(view, status)} ${_curLabel()}`);
   return lines.filter(line => line !== undefined && line !== null).join('\n');
@@ -9732,7 +9744,7 @@ function _managerDeckSales(ref, previousStart, currentStart, currency) {
       net += amount;
       add(row, line, amount, quantity);
     }
-    const total = Number(inv.total_amount ?? net);
+    const total = Number(inv.total_amount ?? net) - Number(inv.tax_amount || 0); // مالیات، فروش و سود نیست
     row.sales += total;
     if (!inv.lines?.length) row.missing++;
     else if (net > 0) row.pricedSales = pricedBefore + (row.pricedSales - pricedBefore) * total / net;
@@ -9748,8 +9760,9 @@ function _managerDeckSales(ref, previousStart, currentStart, currency) {
   for (const back of _db.packages || []) {
     const row = back?.sale_return && back.invoice_id && main(back) ? period(back.start_date) : null;
     if (!row) continue;
-    row.sales += Number(back.total_amount || 0);
-    add(row, back, Number(back.total_amount || 0), _packageQuantity(back));
+    const backNet = Number(back.total_amount || 0) - Number(back.tax_amount || 0);
+    row.sales += backNet;
+    add(row, back, backNet, _packageQuantity(back));
   }
   for (const row of [current, previous]) {
     const base = row.missing ? row.pricedSales : row.sales;

@@ -1,7 +1,7 @@
 'use strict';
 
 const { paymentAllocationParts, paymentInvoiceShare, detachPaymentInvoice, invoiceReturnState, invoiceReturnAmount,
-  invoiceReturnedCredit } = require('../../app-allocations');
+  invoiceReturnTax, invoiceReturnedCredit, invoiceTaxAmount, normalizeInvoiceTaxRate, customerTaxIds } = require('../../app-allocations');
 const { randomUUID, createHash } = require('node:crypto');
 const { loadWorkspaceDocument, writeWorkspaceDocument } = require('./documentStore');
 const { upsertRows, deleteRows } = require('./businessStore');
@@ -32,7 +32,22 @@ function invoiceLineGross(quantity, price, unit) {
   return Number((thousandths * BigInt(price) + 500n) / 1000n);
 }
 
-function calculateInvoice(lines, discount = 0) {
+// یک مبلغ صحیح را به نسبت وزن‌ها پخش می‌کند (بزرگ‌ترین باقی‌مانده)؛ جمع سهم‌ها همیشه دقیقاً همان مبلغ است.
+function spreadAmount(amount, weights) {
+  const denominator = BigInt(weights.reduce((sum, weight) => sum + weight, 0) || 1);
+  const parts = weights.map((weight, index) => {
+    const product = BigInt(weight) * BigInt(amount);
+    return { index, share: Number(product / denominator), remainder: product % denominator };
+  });
+  const shares = parts.map(part => part.share);
+  const remaining = amount - shares.reduce((sum, share) => sum + share, 0);
+  parts.sort((a, b) => a.remainder === b.remainder ? a.index - b.index : a.remainder > b.remainder ? -1 : 1);
+  parts.slice(0, remaining).forEach(({ index }) => { shares[index]++; });
+  return shares;
+}
+
+// taxRate: درصد مالیات بر ارزش افزوده روی مبلغ پس از همه تخفیف‌ها. بدون نرخ، خروجی عین فاکتورهای قدیمی است.
+function calculateInvoice(lines, discount = 0, taxRate = 0) {
   if (!Array.isArray(lines) || !lines.length || lines.length > 200) invalid('invalid_invoice_lines');
   const rows = lines.map(line => {
     const thousandths = invoiceQuantityThousandths(line?.quantity, line?.unit);
@@ -48,17 +63,18 @@ function calculateInvoice(lines, discount = 0) {
   const eligible = integer(rows.reduce((sum, row) => sum + row.net, 0));
   integer(discount);
   if (discount > eligible) invalid('invalid_invoice_discount');
-  const denominator = BigInt(eligible || 1);
-  const shares = rows.map((row, index) => {
-    const weight = BigInt(row.net) * BigInt(discount);
-    row.invoice_discount = Number(weight / denominator);
-    return { index, remainder: weight % denominator };
+  spreadAmount(discount, rows.map(row => row.net)).forEach((share, i) => {
+    rows[i].invoice_discount = share;
+    rows[i].net -= share;
   });
-  const remaining = discount - rows.reduce((sum, row) => sum + row.invoice_discount, 0);
-  shares.sort((a, b) => a.remainder === b.remainder ? a.index - b.index : a.remainder > b.remainder ? -1 : 1);
-  shares.slice(0, remaining).forEach(({ index }) => rows[index].invoice_discount++);
-  for (const row of rows) row.net -= row.invoice_discount;
-  return { lines: rows, subtotal, line_discount: subtotal - eligible, discount, total_amount: eligible - discount };
+  const net = eligible - discount;
+  const totals = { lines: rows, subtotal, line_discount: subtotal - eligible, discount, total_amount: net };
+  if (!taxRate) return totals;
+  const rate = normalizeInvoiceTaxRate(taxRate);
+  if (rate === null) invalid('invalid_invoice_tax_rate');
+  const tax_amount = integer(invoiceTaxAmount(net, rate));
+  spreadAmount(tax_amount, rows.map(row => row.net)).forEach((share, i) => { rows[i].tax = share; });
+  return { ...totals, tax_rate: rate, tax_amount, total_amount: integer(net + tax_amount) };
 }
 
 function ensureInvoiceSchema(db) {
@@ -324,11 +340,13 @@ function returnInvoiceLines(db, storageKey, data, invoice, input, actorId, now) 
     if (thousandths === null) invalid('invalid_invoice_quantity');
     const quantity = Number(thousandths) / 1000;
     if (quantity > state[row.line].remaining) invalid('invoice_return_too_many', 409);
+    const tax = integer(invoiceReturnTax(line, state[row.line], quantity));
     return { line: row.line, type_id: line.type_id, name: line.name || '', unit: line.unit, unit_label: line.unit_label || '',
-      quantity, amount: integer(invoiceReturnAmount(line, state[row.line], quantity)) };
+      quantity, amount: integer(invoiceReturnAmount(line, state[row.line], quantity)), ...(tax ? { tax } : {}) };
   });
   if (!lines.length) invalid('invalid_invoice_return_line');
   const amount = integer(lines.reduce((sum, row) => sum + row.amount, 0));
+  const tax_amount = lines.reduce((sum, row) => sum + (row.tax || 0), 0);
   const reason = typeof input.reason === 'string' ? input.reason.trim().slice(0, 500) : '';
   const today = invoiceDate(input.date_jalali, true);
   const date_jalali = today < invoice.date_jalali ? invoice.date_jalali : today;
@@ -337,7 +355,7 @@ function returnInvoiceLines(db, storageKey, data, invoice, input, actorId, now) 
   const { uncovered } = invoiceBalance(data, invoice, main);
   if (settlement === 'deduct' && amount && !uncovered) invalid('invoice_return_no_balance', 409);
   const deducted = settlement === 'deduct' ? Math.min(amount, Math.floor(uncovered)) : 0;
-  const entry = { id: input.return_id, number: invoice.returns.length + 1, date_jalali, reason, settlement, amount, deducted,
+  const entry = { id: input.return_id, number: invoice.returns.length + 1, date_jalali, reason, settlement, amount, ...(tax_amount ? { tax_amount } : {}), deducted,
     credited: settlement === 'refund' ? 0 : amount - deducted, refunded: settlement === 'refund' ? amount : 0,
     lines, created_by: actorId, created_at: now };
 
@@ -365,7 +383,7 @@ function returnInvoiceLines(db, storageKey, data, invoice, input, actorId, now) 
     left -= invoice_credit;
     return { id: nextRowId(data, 'packages'), sale_return: true, invoice_id: invoice.id, invoice_number: invoice.number, invoice_return_id: entry.id,
       invoice_credit, student_id: invoice.student_id, type_id: row.type_id, type_label: 'مرجوعی: ' + row.name, unit: row.unit, unit_label: row.unit_label,
-      quantity: -row.quantity, unit_price: Math.round(row.amount / row.quantity), total_amount: -row.amount, currency: invoice.currency, defer_until_due: false,
+      quantity: -row.quantity, unit_price: Math.round((row.amount - (row.tax || 0)) / row.quantity), total_amount: -row.amount, ...(row.tax ? { tax_amount: -row.tax } : {}), currency: invoice.currency, defer_until_due: false,
       start_date: date_jalali, payment_due_date: '', note: reason, updated_at: now, created_at: now };
   });
   data.packages.push(...packages);
@@ -449,7 +467,14 @@ function _brandingProfileFields(raw) {
   const out = { ...(raw || {}) };
   delete out.profiles;
   delete out.voice_product_names;
+  delete out.vat_enabled;
+  delete out.vat_rate;
   return out;
+}
+
+// تنظیم مالیات مال کل کسب‌وکار است، نه یک پروفایل؛ ۰ یعنی خاموش.
+function workspaceTaxRate(branding) {
+  return branding?.vat_enabled === true ? normalizeInvoiceTaxRate(branding.vat_rate) || 0 : 0;
 }
 
 function listInvoiceProfiles(branding) {
@@ -588,6 +613,13 @@ function saveInvoiceBranding(db, storageKey, input) {
   const details = sanitizeBrandingFields(db, storageKey, input, current);
   if (typeof input.voice_product_names === 'boolean') details.voice_product_names = input.voice_product_names;
   else if (typeof current.voice_product_names === 'boolean') details.voice_product_names = current.voice_product_names;
+  // برنامه قدیمی‌تر این دو خانه را نمی‌فرستد؛ تنظیم قبلی نباید پاک شود.
+  details.vat_enabled = typeof input.vat_enabled === 'boolean' ? input.vat_enabled : current.vat_enabled === true;
+  const rawRate = input.vat_rate === undefined ? current.vat_rate : input.vat_rate;
+  const rate = rawRate === undefined || rawRate === '' ? null : normalizeInvoiceTaxRate(rawRate);
+  if (rate !== null) details.vat_rate = rate;
+  else if (details.vat_enabled) invalid('invalid_invoice_tax_rate');
+  if (!details.vat_enabled) delete details.vat_enabled;
   if (profileLabel) details.profile_label = profileLabel;
   if (existingProfiles.length) details.profiles = existingProfiles;
   db.prepare(`INSERT INTO workspace_invoice_branding VALUES (?,?)
@@ -645,13 +677,14 @@ function transactInvoice(db, storageKey, actorId, action, input, { recordStock =
       const profiles = listInvoiceProfiles(branding);
       const logos = collectProfileLogos(db, storageKey, profiles);
       const logo = branding.logo_hash ? (logos[branding.logo_hash] || '') : '';
-      return { branding, logo, profiles, logos, next: invoiceNextNumbers(db, storageKey, data.invoices) };
+      return { branding, logo, profiles, logos, tax_rate: workspaceTaxRate(branding), next: invoiceNextNumbers(db, storageKey, data.invoices) };
     }
     if (action === 'profiles') {
-      const profiles = listInvoiceProfiles(invoiceBranding(db, storageKey)).map(({ id, label, customer_category, price_tier, default_discount_pct, default_due_days }) => ({
+      const branding = invoiceBranding(db, storageKey);
+      const profiles = listInvoiceProfiles(branding).map(({ id, label, customer_category, price_tier, default_discount_pct, default_due_days }) => ({
         id, label, customer_category, price_tier, default_discount_pct, default_due_days,
       }));
-      return { profiles };
+      return { profiles, tax_rate: workspaceTaxRate(branding) };
     }
     if (action === 'set-next-number') {
       const { kind, number } = input;
@@ -665,13 +698,13 @@ function transactInvoice(db, storageKey, actorId, action, input, { recordStock =
       const { branding, profile } = saveInvoiceBranding(db, storageKey, input);
       const profiles = listInvoiceProfiles(branding);
       const logos = collectProfileLogos(db, storageKey, profiles);
-      return { branding, profile, profiles, logos };
+      return { branding, profile, profiles, logos, tax_rate: workspaceTaxRate(branding) };
     }
     if (action === 'delete-profile') {
       const branding = deleteInvoiceProfile(db, storageKey, input.profile_id);
       const profiles = listInvoiceProfiles(branding);
       const logos = collectProfileLogos(db, storageKey, profiles);
-      return { branding, profiles, logos };
+      return { branding, profiles, logos, tax_rate: workspaceTaxRate(branding) };
     }
     data.invoices ||= [];
     const existing = data.invoices.find(row => sameId(row.id, input.id));
@@ -815,7 +848,12 @@ function transactInvoice(db, storageKey, actorId, action, input, { recordStock =
       return { ...line, type_id: type.id, unit: type.unit || 'count', unit_label: type.unit_label || '',
         name: type.label || type.name || '' };
     });
-    const totals = calculateInvoice(lines, input.discount);
+    // نرخ از تنظیم حساب می‌آید. اگر فرم کاربر نرخ دیگری نشان داده یا از روشن شدن مالیات خبر نداشته، مبلغی که دیده درست نیست.
+    const taxRate = workspaceTaxRate(invoiceBranding(db, storageKey));
+    const shownRate = Number(input.tax_rate) || 0;
+    const exempt = taxRate > 0 && !shownRate && input.tax_exempt === true;
+    if (shownRate !== taxRate && !exempt) invalid('invoice_tax_changed', 409);
+    const totals = calculateInvoice(lines, input.discount, shownRate);
     totals.lines.forEach((row, i) => Object.assign(row, { unit: lines[i].unit, unit_label: lines[i].unit_label, name: lines[i].name }));
     const payment = integer(input.initial_payment ?? 0);
     if (payment > totals.total_amount || (payment && action !== 'final')) invalid('invalid_invoice_payment');
@@ -833,12 +871,15 @@ function transactInvoice(db, storageKey, actorId, action, input, { recordStock =
       ON CONFLICT(storage_key, kind) DO UPDATE SET number = number + 1 RETURNING number
     `).get(storageKey, action);
     const resolved = resolveInvoiceProfileBranding(db, storageKey, input.profile_id);
+    const taxIds = customerTaxIds(customer);
     const invoice = {
       id: input.id, type: 'sale', status: action, number, student_id: customer.id,
       customer_name: [customer.name, customer.lname].filter(Boolean).join(' '),
+      ...(taxIds.national_id ? { customer_national_id: taxIds.national_id } : {}),
+      ...(taxIds.economic_code ? { customer_economic_code: taxIds.economic_code } : {}),
       branding: resolved.branding,
       ...(resolved.profile_id !== 'default' ? { profile_id: resolved.profile_id, profile_label: resolved.profile_label } : {}),
-      date_jalali, due_date_jalali, currency, ...totals, package_ids: [],
+      date_jalali, due_date_jalali, currency, ...totals, ...(exempt ? { tax_exempt: true } : {}), package_ids: [],
       internal_note: String(input.internal_note || '').slice(0, 4000),
       description: String(input.description || '').slice(0, 4000),
       created_by: existing?.created_by || actorId, created_at: existing?.created_at || now, updated_at: now,
@@ -851,11 +892,13 @@ function transactInvoice(db, storageKey, actorId, action, input, { recordStock =
       for (const row of invoice.lines) {
         const id = nextRowId(data, 'packages');
         invoice.package_ids.push(id);
+        // بدهی مشتری با مالیات است؛ tax_amount جدا می‌ماند تا گزارش‌ها آن را فروش حساب نکنند.
+        const due = row.net + (row.tax || 0);
         data.packages.push({ id, invoice_id: invoice.id, invoice_number: number, student_id: customer.id,
           type_id: row.type_id, type_label: row.name, unit: row.unit, unit_label: row.unit_label, quantity: row.quantity, defer_until_due: false,
-          unit_price: row.unit_price, total_amount: row.net, currency, start_date: date_jalali,
+          unit_price: row.unit_price, total_amount: due, ...(row.tax ? { tax_amount: row.tax } : {}), currency, start_date: date_jalali,
           payment_due_date: due_date_jalali, updated_at: now, created_at: now });
-        const amount = Math.min(row.net, unallocated);
+        const amount = Math.min(due, unallocated);
         if (amount > 0) {
           data.payments ||= [];
           data.payments.push({ id: nextRowId(data, 'payments'), invoice_id: invoice.id, student_id: customer.id,
