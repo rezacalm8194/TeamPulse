@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp08aae73518';
+const TP_ASSET_V = 'tpa982da3042';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp3eca0ae1f8','app-allocations.js':'tpdb88645b6b','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp465c17c0be','app-finance.js':'tpeed8453f2b','app-guide.js':'tpb1aa80bd1b','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tpba67ce0a46','app-suppliers.js':'tp904b7863ec','app-todos.js':'tp74e8e7d194','app.css':'tp3347be3675','i18n-en.js':'tp864aac3631','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp3eca0ae1f8','app-allocations.js':'tpdb88645b6b','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp465c17c0be','app-finance.js':'tpeed8453f2b','app-guide.js':'tpb1aa80bd1b','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tpba67ce0a46','app-suppliers.js':'tpdf067a42a0','app-todos.js':'tp74e8e7d194','app.css':'tp14738c6f44','i18n-en.js':'tp864aac3631','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -7231,7 +7231,7 @@ window.api = {
         if (typeof p.is_supplier === 'boolean') s.is_supplier = p.is_supplier;
         if (typeof p.supplier_archived === 'boolean') s.supplier_archived = p.supplier_archived;
         if (p.supplierProfile === true) {
-          for (const key of ['name', 'lname', 'supplier_category', 'payment_terms', 'supplier_rating']) {
+          for (const key of ['name', 'lname', 'supplier_category', 'payment_terms', 'supplier_rating', 'default_margin_pct', 'default_margin_round', 'price_list_updated_at', 'price_list_updated_jalali']) {
             if (p[key] !== undefined) s[key] = p[key];
           }
           if (p.phone !== undefined) s.phone = _tpPhoneCanonical(p.phone);
@@ -13263,7 +13263,7 @@ function _taxIdFieldsError(ids) {
 function _newStudentRow(p, id, createdAt) {
   const description = p.description || p.address || p.main_need || '';
   const roles = _partyRoles({ is_supplier: !!p.is_supplier, is_client: p.is_client });
-  return {id,...(p.default_price_tier?{default_price_tier:p.default_price_tier}:{}),name:p.name,lname:p.lname,phone:_tpPhoneCanonical(p.phone),email:String(p.email||'').trim().toLowerCase(),date_jalali:p.date||'',customer_category:p.customer_category||'شخصی',referral_source:p.referral_source||'متفرقه',organization_name:p.organization_name||'',description,address:description,main_need:'',relationship_status:p.relationship_status===''?'':(p.relationship_status||'مشتری شد'),next_activity_type:'',next_activity_date:'',next_activity_note:'',last_activity_at:'',loss_reason:String(p.loss_reason||'').trim().slice(0,200),archive_data:{...(p.archive_data||{})},pinned_note:String(p.pinned_note||'').trim().slice(0,500),converted_from_archive_at:'',note_updated_at:p.note?createdAt:'',pinned_note_updated_at:p.pinned_note?createdAt:'',note:p.note||'',family_id:p.family_id||null,is_supplier:roles.is_supplier,is_client:roles.is_client,supplier_category:String(p.supplier_category||'').trim(),payment_terms:String(p.payment_terms||'').trim(),supplier_rating:Number(p.supplier_rating)||0,supplier_note:String(p.supplier_note||'').trim(),contact_name:String(p.contact_name||'').trim().slice(0,120),wallet:0,wallet_base:0,created_at:createdAt,updated_at:createdAt,...(p.national_id?{national_id:String(p.national_id).slice(0,20)}:{}),...(p.economic_code?{economic_code:String(p.economic_code).slice(0,20)}:{})};
+  return {id,...(p.default_price_tier?{default_price_tier:p.default_price_tier}:{}),name:p.name,lname:p.lname,phone:_tpPhoneCanonical(p.phone),email:String(p.email||'').trim().toLowerCase(),date_jalali:p.date||'',customer_category:p.customer_category||'شخصی',referral_source:p.referral_source||'متفرقه',organization_name:p.organization_name||'',description,address:description,main_need:'',relationship_status:p.relationship_status===''?'':(p.relationship_status||'مشتری شد'),next_activity_type:'',next_activity_date:'',next_activity_note:'',last_activity_at:'',loss_reason:String(p.loss_reason||'').trim().slice(0,200),archive_data:{...(p.archive_data||{})},pinned_note:String(p.pinned_note||'').trim().slice(0,500),converted_from_archive_at:'',note_updated_at:p.note?createdAt:'',pinned_note_updated_at:p.pinned_note?createdAt:'',note:p.note||'',family_id:p.family_id||null,is_supplier:roles.is_supplier,is_client:roles.is_client,supplier_category:String(p.supplier_category||'').trim(),payment_terms:String(p.payment_terms||'').trim(),supplier_rating:Number(p.supplier_rating)||0,supplier_note:String(p.supplier_note||'').trim(),...(Number(p.default_margin_pct)>0?{default_margin_pct:Number(p.default_margin_pct),default_margin_round:Number(p.default_margin_round)||1000}:{}),contact_name:String(p.contact_name||'').trim().slice(0,120),wallet:0,wallet_base:0,created_at:createdAt,updated_at:createdAt,...(p.national_id?{national_id:String(p.national_id).slice(0,20)}:{}),...(p.economic_code?{economic_code:String(p.economic_code).slice(0,20)}:{})};
 }
 function _isClientStudent(s) {
   if (!_moduleEnabled('suppliers')) return true;
