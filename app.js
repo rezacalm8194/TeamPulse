@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp46e9a255b7';
+const TP_ASSET_V = 'tpa934874f33';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp3eca0ae1f8','app-allocations.js':'tp306eeb2287','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp92b2287f45','app-finance.js':'tpf7b431ef02','app-guide.js':'tpf3728eb695','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp568e283e28','app-suppliers.js':'tp65de12b0b7','app-todos.js':'tp3f2542ea1f','app.css':'tpce2b9a7aad','i18n-en.js':'tpf3630d7823','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp3eca0ae1f8','app-allocations.js':'tp306eeb2287','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp92b2287f45','app-finance.js':'tpf7b431ef02','app-guide.js':'tpf3728eb695','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp568e283e28','app-suppliers.js':'tp65de12b0b7','app-todos.js':'tp3f2542ea1f','app.css':'tp4de1ae348d','i18n-en.js':'tpf3630d7823','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -37305,148 +37305,136 @@ function _authHTML(mode) {
   const savedEmail = isLogin || isReset ? escapeHtml(savedCreds.email || '') : '';
   const savedPass = isLogin ? escapeHtml(savedCreds.password || '') : '';
 
-const logo = '<img src="/app-icon-192-v3.png" alt="" style="width:70px;height:70px;border-radius:18px;object-fit:cover;box-shadow:0 8px 24px rgba(0,0,0,.4)" onerror="_tpHideBrokenImg(this)">';
-  const features = [
-    { icon: '👥', text: `مدیریت ${_entityWord(true)}` },
-    { icon: '📅', text: 'ثبت جلسات' },
-    { icon: '💰', text: 'حسابداری دقیق' },
-    { icon: '✅', text: 'فهرست کارها' },
-  ];
-
-  const featureHtml = features.map(f =>
-    '<div style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text2)">' +
-    '<span style="font-size:14px">' + f.icon + '</span><span>' + f.text + '</span></div>'
-  ).join('');
+  const logo = '<img src="/app-icon-192-v3.png" alt="" class="auth-logo" onerror="_tpHideBrokenImg(this)">';
+  const eyeSvg = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
+  const refreshSvg = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>';
+  const googleSvg = '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.8Z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.1 0-5.8-2.1-6.7-5H1.3v3.1C3.3 21.4 7.3 24 12 24Z"/><path fill="#FBBC05" d="M5.3 14.3c-.2-.7-.4-1.5-.4-2.3s.1-1.6.4-2.3V6.6H1.3C.5 8.2 0 10.1 0 12s.5 3.8 1.3 5.4l4-3.1Z"/><path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4C18 1.2 15.2 0 12 0 7.3 0 3.3 2.6 1.3 6.6l4 3.1c.9-2.9 3.6-4.9 6.7-4.9Z"/></svg>';
 
   // بازیابی رمز دو مرحله‌ای: با شماره موبایل (پیامک) یا ایمیل/جیمیل.
   window._authResetMethod = 'phone';
-  const codeField = '<div class="auth-otp-step2" style="display:none"><label id="auth-code-label" style="font-size:12px;color:var(--text2);display:block;margin-bottom:6px">کد پیامک‌شده</label>' +
-    '<input class="form-input" id="auth-code" name="one-time-code" autocomplete="one-time-code" inputmode="numeric" maxlength="5" placeholder="کد ۵ رقمی" style="direction:ltr;width:100%;letter-spacing:6px;text-align:center;font-size:18px">' +
-    '<button type="button" id="auth-resend-btn" onclick="_authResendCode()" style="background:none;border:none;cursor:pointer;font-size:12px;color:var(--accent2);margin-top:6px">ارسال دوباره‌ی کد</button></div>';
+  const codeField = '<div class="auth-otp-step2" style="display:none"><label id="auth-code-label" class="auth-label">کد پیامک‌شده</label>' +
+    '<input class="form-input auth-code-input" id="auth-code" name="one-time-code" autocomplete="one-time-code" inputmode="numeric" maxlength="5" placeholder="کد ۵ رقمی">' +
+    '<button type="button" id="auth-resend-btn" onclick="_authResendCode()" class="auth-link-btn">ارسال دوباره‌ی کد</button></div>';
   const resetForm =
-    '<form id="auth-form" method="post" action="#" autocomplete="on" autocapitalize="off" spellcheck="false" onsubmit="event.preventDefault();_doReset()" style="display:flex;flex-direction:column;gap:14px">' +
-    '<div class="payments-segmented" role="tablist" aria-label="روش بازیابی رمز" style="display:flex;width:100%">' +
-    '<button type="button" id="auth-reset-tab-phone" class="active" role="tab" aria-selected="true" style="flex:1" onclick="_authSetResetMethod(\'phone\')">📱 با شماره موبایل</button>' +
-    '<button type="button" id="auth-reset-tab-email" role="tab" aria-selected="false" style="flex:1" onclick="_authSetResetMethod(\'email\')">📧 با ایمیل / جیمیل</button>' +
+    '<form id="auth-form" class="auth-form" method="post" action="#" autocomplete="on" autocapitalize="off" spellcheck="false" onsubmit="event.preventDefault();_doReset()">' +
+    '<div class="payments-segmented auth-seg" role="tablist" aria-label="روش بازیابی رمز">' +
+    '<button type="button" id="auth-reset-tab-phone" class="active" role="tab" aria-selected="true" onclick="_authSetResetMethod(\'phone\')">با شماره موبایل</button>' +
+    '<button type="button" id="auth-reset-tab-email" role="tab" aria-selected="false" onclick="_authSetResetMethod(\'email\')">با ایمیل / جیمیل</button>' +
     '</div>' +
-    '<p class="tp-desc" id="auth-reset-desc" style="font-size:12px;color:var(--text3);margin:0;line-height:1.8">شماره تماس حسابت را وارد کن تا کد بازیابی برایت پیامک شود.</p>' +
-    '<div id="auth-reset-phone-wrap"><label style="font-size:12px;color:var(--text2);display:block;margin-bottom:6px">شماره تماس</label>' +
-    '<input class="form-input" id="auth-phone" name="tel" autocomplete="tel" inputmode="tel" type="tel" placeholder="09123456789" style="direction:ltr;width:100%"></div>' +
-    '<div id="auth-reset-email-wrap" style="display:none"><label style="font-size:12px;color:var(--text2);display:block;margin-bottom:6px">ایمیل / جیمیل حساب</label>' +
-    '<input class="form-input" id="auth-reset-email" name="email" autocomplete="email" inputmode="email" type="email" placeholder="example@gmail.com" value="' + savedEmail + '" style="direction:ltr;width:100%"></div>' +
+    '<p class="tp-desc auth-desc" id="auth-reset-desc">شماره تماس حسابت را وارد کن تا کد بازیابی برایت پیامک شود.</p>' +
+    '<div id="auth-reset-phone-wrap"><label class="auth-label">شماره تماس</label>' +
+    '<input class="form-input auth-ltr" id="auth-phone" name="tel" autocomplete="tel" inputmode="tel" type="tel" placeholder="09123456789"></div>' +
+    '<div id="auth-reset-email-wrap" style="display:none"><label class="auth-label">ایمیل / جیمیل حساب</label>' +
+    '<input class="form-input auth-ltr" id="auth-reset-email" name="email" autocomplete="email" inputmode="email" type="email" placeholder="example@gmail.com" value="' + savedEmail + '"></div>' +
     codeField +
-    '<div class="auth-otp-step2" style="display:none"><label style="font-size:12px;color:var(--text2);display:block;margin-bottom:6px">رمز عبور جدید</label>' +
-    '<input class="form-input" id="auth-pass" name="new-password" autocomplete="new-password" type="password" placeholder="حداقل ۸ کاراکتر" style="width:100%"></div>' +
-    '<div class="auth-otp-step2" style="display:none"><label style="font-size:12px;color:var(--text2);display:block;margin-bottom:6px">تکرار رمز عبور جدید</label>' +
-    '<input class="form-input" id="auth-pass2" name="new-password-confirm" autocomplete="new-password" type="password" placeholder="رمز عبور را تکرار کنید" style="width:100%"></div>' +
-    '<button type="submit" class="btn btn-primary" id="auth-submit-btn" style="width:100%;padding:13px;font-size:15px;border-radius:12px">📩 ارسال کد</button>' +
-    '<button type="button" class="btn btn-ghost" style="width:100%;text-align:center" onclick="_showAuthScreen(&#39;login&#39;)">← بازگشت به ورود</button>' +
-    '<div id="auth-msg" style="display:none;padding:10px 14px;border-radius:10px;font-size:13px;text-align:center"></div>' +
+    '<div class="auth-otp-step2" style="display:none"><label class="auth-label">رمز عبور جدید</label>' +
+    '<input class="form-input" id="auth-pass" name="new-password" autocomplete="new-password" type="password" placeholder="حداقل ۸ کاراکتر"></div>' +
+    '<div class="auth-otp-step2" style="display:none"><label class="auth-label">تکرار رمز عبور جدید</label>' +
+    '<input class="form-input" id="auth-pass2" name="new-password-confirm" autocomplete="new-password" type="password" placeholder="رمز عبور را تکرار کنید"></div>' +
+    '<button type="submit" class="btn btn-primary auth-submit" id="auth-submit-btn">ارسال کد</button>' +
+    '<button type="button" class="btn btn-ghost auth-secondary-btn" onclick="_showAuthScreen(&#39;login&#39;)">← بازگشت به ورود</button>' +
+    '<div id="auth-msg" class="auth-msg" style="display:none"></div>' +
     '</form>';
 
   // ورود با شماره و کد پیامکی (فقط برای شماره‌ی تأییدشده در تنظیمات).
   const otpForm =
-    '<form id="auth-form" method="post" action="#" autocomplete="on" autocapitalize="off" spellcheck="false" onsubmit="event.preventDefault();_doOtpLogin()" style="display:flex;flex-direction:column;gap:14px">' +
-    '<p class="tp-desc" style="font-size:12px;color:var(--text3);margin:0;line-height:1.8">شماره تماس حسابت را بزن تا کد ورود پیامک شود. این روش برای شماره‌ای کار می‌کند که در تنظیمات تأیید شده باشد.</p>' +
-    '<div><label style="font-size:12px;color:var(--text2);display:block;margin-bottom:6px">شماره تماس</label>' +
-    '<input class="form-input" id="auth-phone" name="tel" autocomplete="tel" inputmode="tel" type="tel" placeholder="09123456789" style="direction:ltr;width:100%"></div>' +
+    '<form id="auth-form" class="auth-form" method="post" action="#" autocomplete="on" autocapitalize="off" spellcheck="false" onsubmit="event.preventDefault();_doOtpLogin()">' +
+    '<p class="tp-desc auth-desc">شماره تماس حسابت را بزن تا کد ورود پیامک شود. این روش برای شماره‌ای کار می‌کند که در تنظیمات تأیید شده باشد.</p>' +
+    '<div><label class="auth-label">شماره تماس</label>' +
+    '<input class="form-input auth-ltr" id="auth-phone" name="tel" autocomplete="tel" inputmode="tel" type="tel" placeholder="09123456789"></div>' +
     codeField +
-    '<button type="submit" class="btn btn-primary" id="auth-submit-btn" style="width:100%;padding:13px;font-size:15px;border-radius:12px">📩 ارسال کد</button>' +
-    '<button type="button" class="btn btn-ghost" style="width:100%;text-align:center" onclick="_showAuthScreen(&#39;login&#39;)">← ورود با ایمیل و رمز</button>' +
-    '<div id="auth-msg" style="display:none;padding:10px 14px;border-radius:10px;font-size:13px;text-align:center"></div>' +
+    '<button type="submit" class="btn btn-primary auth-submit" id="auth-submit-btn">ارسال کد</button>' +
+    '<button type="button" class="btn btn-ghost auth-secondary-btn" onclick="_showAuthScreen(&#39;login&#39;)">← ورود با ایمیل و رمز</button>' +
+    '<div id="auth-msg" class="auth-msg" style="display:none"></div>' +
     '</form>';
 
-  const pass2 = !isLogin ? (
-    '<div><label style="font-size:12px;color:var(--text2);display:block;margin-bottom:6px">تکرار رمز عبور</label>' +
-    '<input class="form-input" id="auth-pass2" name="new-password-confirm" autocomplete="new-password" type="password" placeholder="رمز عبور را تکرار کنید" style="width:100%"></div>'
-  ) : '';
-
   const rememberRow = isLogin ? (
-    '<div style="display:flex;align-items:center;justify-content:space-between">' +
-    '<label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;color:var(--text2)">' +
-    '<input type="checkbox" id="remember-me" checked style="width:16px;height:16px;cursor:pointer"> مرا به خاطر بسپار</label>' +
-    (_tpIsStaging() ? '' : '<button type="button" onclick="_showAuthScreen(&#39;reset&#39;)" style="background:none;border:none;cursor:pointer;font-size:12px;color:var(--accent2)">فراموشی رمز؟</button>') +
+    '<div class="auth-meta-row">' +
+    '<label class="auth-check">' +
+    '<input type="checkbox" id="remember-me" checked> مرا به خاطر بسپار</label>' +
+    (_tpIsStaging() ? '' : '<button type="button" onclick="_showAuthScreen(&#39;reset&#39;)" class="auth-link-btn">فراموشی رمز؟</button>') +
     '</div>'
   ) : '';
-  const otpLoginLink = _tpIsStaging() ? '' : (isLogin
-    ? '<button type="button" class="btn btn-ghost" style="width:100%;text-align:center" onclick="_showAuthScreen(&#39;otp&#39;)">📱 ورود با شماره و کد پیامکی</button>'
-    : '') +
-    '<button type="button" class="btn btn-ghost" id="auth-google-btn" style="width:100%;text-align:center;font-weight:700" onclick="_doGoogleLogin()">' +
-    '<span style="display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;background:#fff;color:#1f2937;font-weight:800;font-size:13px;margin-left:6px;font-family:Arial,sans-serif">G</span>' +
-    (isLogin ? 'ورود با حساب گوگل' : 'ثبت‌نام با حساب گوگل') + '</button>';
+
+  const googleTop = _tpIsStaging() ? '' : (
+    '<button type="button" class="btn btn-ghost auth-google-btn" id="auth-google-btn" onclick="_doGoogleLogin()">' +
+    googleSvg + '<span>' + (isLogin ? 'ادامه با حساب گوگل' : 'ثبت‌نام سریع با حساب گوگل') + '</span></button>' +
+    '<div class="auth-divider"><span>' + (isLogin ? 'یا با ایمیل / موبایل' : 'یا ثبت‌نام با ایمیل') + '</span></div>'
+  );
+
+  const otpLoginBtn = !_tpIsStaging() && isLogin
+    ? '<button type="button" class="btn btn-ghost auth-secondary-btn" onclick="_showAuthScreen(&#39;otp&#39;)">ورود با شماره و کد پیامکی</button>'
+    : '';
 
   const captchaSection = !isLogin ? (
-    '<div style="background:var(--bg3);border:1px solid var(--border2);border-radius:12px;padding:14px">' +
-    '<p style="font-size:12px;color:var(--text2);margin:0 0 10px">تأیید امنیتی — جواب را وارد کن:</p>' +
-    '<div style="display:flex;align-items:center;gap:10px">' +
-    '<div id="captcha-question" style="font-size:22px;font-weight:700;color:var(--accent2);background:var(--bg2);padding:8px 14px;border-radius:8px;letter-spacing:2px;flex-shrink:0;direction:ltr;font-family:monospace"></div>' +
-    '<span style="font-size:18px;color:var(--text3)">=</span>' +
-    '<input class="form-input" id="captcha-answer" type="text" inputmode="decimal" data-num placeholder="؟" style="width:80px;text-align:center;font-size:16px">' +
-    '<button type="button" onclick="_refreshCaptcha()" style="background:none;border:none;cursor:pointer;font-size:16px;color:var(--text3)" title="سؤال جدید">🔄</button>' +
+    '<div class="auth-captcha">' +
+    '<span class="auth-captcha-label">تأیید امنیتی</span>' +
+    '<div class="auth-captcha-math">' +
+    '<div id="captcha-question" class="auth-captcha-q"></div>' +
+    '<span class="auth-captcha-eq">=</span>' +
+    '<input class="form-input auth-captcha-inp" id="captcha-answer" type="text" inputmode="decimal" data-num placeholder="؟" aria-label="جواب تأیید امنیتی">' +
+    '<button type="button" class="auth-icon-btn" onclick="_refreshCaptcha()" title="سؤال جدید" aria-label="سؤال جدید">' + refreshSvg + '</button>' +
     '</div></div>'
   ) : '';
 
-  const switchText = _tpIsStaging() ? '' : isLogin
-    ? 'حساب نداری؟ <button type="button" onclick="_showAuthScreen(\'register\')" style="background:none;border:none;cursor:pointer;color:var(--accent2);font-weight:600;font-size:13px">ثبت‌نام رایگان ←</button>'
-    : 'حساب داری؟ <button type="button" onclick="_showAuthScreen(\'login\')" style="background:none;border:none;cursor:pointer;color:var(--accent2);font-weight:600;font-size:13px">وارد شو</button>';
+  const passwordFields = isLogin
+    ? '<div><label class="auth-label">رمز عبور</label>' +
+      '<div class="auth-pass-wrap"><input class="form-input auth-pass-inp" id="auth-pass" name="password" autocomplete="current-password" type="password" placeholder="رمز عبور" value="' + savedPass + '">' +
+      '<button type="button" class="auth-eye-btn" onclick="_tpTogglePassword(\'auth-pass\')" aria-label="نمایش رمز">' + eyeSvg + '</button></div></div>'
+    : '<div class="auth-row-2">' +
+      '<div><label class="auth-label">رمز عبور</label>' +
+      '<div class="auth-pass-wrap"><input class="form-input auth-pass-inp" id="auth-pass" name="password" autocomplete="new-password" type="password" placeholder="حداقل ۸ کاراکتر">' +
+      '<button type="button" class="auth-eye-btn" onclick="_tpTogglePassword(\'auth-pass\')" aria-label="نمایش رمز">' + eyeSvg + '</button></div></div>' +
+      '<div><label class="auth-label">تکرار رمز عبور</label>' +
+      '<div class="auth-pass-wrap"><input class="form-input auth-pass-inp" id="auth-pass2" name="new-password-confirm" autocomplete="new-password" type="password" placeholder="تکرار رمز">' +
+      '<button type="button" class="auth-eye-btn" onclick="_tpTogglePassword(\'auth-pass2\')" aria-label="نمایش تکرار رمز">' + eyeSvg + '</button></div></div>' +
+      '</div>';
+
+  const modeTabs = !_tpIsStaging() && !isReset && !isOtp ? (
+    '<div class="payments-segmented auth-seg" role="tablist" aria-label="ورود یا ثبت‌نام">' +
+    '<button type="button" class="' + (isLogin ? 'active' : '') + '" role="tab" aria-selected="' + isLogin + '" onclick="_showAuthScreen(\'login\')">ورود</button>' +
+    '<button type="button" class="' + (!isLogin ? 'active' : '') + '" role="tab" aria-selected="' + (!isLogin) + '" onclick="_showAuthScreen(\'register\')">ثبت‌نام رایگان</button>' +
+    '</div>'
+  ) : '';
 
   const mainForm =
-    '<form id="auth-form" method="post" action="#" autocomplete="on" autocapitalize="off" spellcheck="false" onsubmit="event.preventDefault();_doAuth(&#39;' + mode + '&#39;)" style="display:flex;flex-direction:column;gap:14px">' +
-    (!isLogin ? '<div><label style="font-size:12px;color:var(--text2);display:block;margin-bottom:6px">نام و نام خانوادگی</label>' +
-    '<input class="form-input" id="auth-name" name="name" type="text" placeholder="مثلاً: رضا صفری" ' +
-    'autocomplete="name" style="width:100%;font-size:14px" onkeydown="_tpFocusOnEnter(event,\'auth-phone\')"></div>' +
-    '<div><label id="auth-phone-label" style="font-size:12px;color:var(--text2);display:block;margin-bottom:6px">شماره موبایل</label>' +
-    '<input class="form-input" id="auth-phone" name="tel" autocomplete="tel" inputmode="tel" type="tel" placeholder="09123456789" ' +
-    'style="direction:ltr;width:100%;font-size:14px" onkeydown="_tpFocusOnEnter(event,\'auth-email\')">' +
-    '<label style="display:flex;align-items:center;gap:6px;margin-top:6px;font-size:12px;color:var(--text3);cursor:pointer">' +
-    '<input type="checkbox" id="auth-foreign" onchange="_authToggleForeign(this.checked)" style="width:14px;height:14px"> خارج از ایران هستم</label></div>' : '') +
-    '<div><label style="font-size:12px;color:var(--text2);display:block;margin-bottom:6px">' + (isLogin ? 'ایمیل یا شماره موبایل' : 'ایمیل') + '</label>' +
-    '<input class="form-input" id="auth-email" name="username" autocomplete="username" ' + (isLogin ? 'inputmode="text" type="text" placeholder="example@gmail.com یا 09123456789"' : 'inputmode="email" type="email" placeholder="example@gmail.com"') + ' autocapitalize="none" autocorrect="off" value="' + savedEmail + '" ' +
-    'style="direction:ltr;width:100%;font-size:14px" onkeydown="_tpFocusOnEnter(event,\'auth-pass\')"></div>' +
-    '<div><label style="font-size:12px;color:var(--text2);display:block;margin-bottom:6px">رمز عبور</label>' +
-    '<div style="position:relative"><input class="form-input" id="auth-pass" name="password" autocomplete="' + (isLogin ? 'current-password' : 'new-password') + '" type="password" placeholder="' + (isLogin ? 'رمز عبور' : 'حداقل ۸ کاراکتر') + '" value="' + savedPass + '" ' +
-    'style="width:100%;padding-left:44px;font-size:14px">' +
-    '<button type="button" onclick="_tpTogglePassword(\'auth-pass\')" ' +
-    'style="position:absolute;left:10px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:var(--text3);font-size:16px">👁</button></div></div>' +
-    pass2 +
+    '<form id="auth-form" class="auth-form" method="post" action="#" autocomplete="on" autocapitalize="off" spellcheck="false" onsubmit="event.preventDefault();_doAuth(&#39;' + mode + '&#39;)">' +
+    googleTop +
+    (!isLogin ? '<div><label class="auth-label">نام و نام خانوادگی</label>' +
+    '<input class="form-input" id="auth-name" name="name" type="text" placeholder="مثلاً: رضا صفری" autocomplete="name" onkeydown="_tpFocusOnEnter(event,\'auth-phone\')"></div>' +
+    '<div><div class="auth-label-row"><label id="auth-phone-label" class="auth-label" for="auth-phone">شماره موبایل</label>' +
+    '<label class="auth-check auth-foreign-check"><input type="checkbox" id="auth-foreign" onchange="_authToggleForeign(this.checked)"> خارج از ایران هستم</label></div>' +
+    '<input class="form-input auth-ltr" id="auth-phone" name="tel" autocomplete="tel" inputmode="tel" type="tel" placeholder="09123456789" onkeydown="_tpFocusOnEnter(event,\'auth-email\')"></div>' : '') +
+    '<div><label class="auth-label">' + (isLogin ? 'ایمیل یا شماره موبایل' : 'ایمیل') + '</label>' +
+    '<input class="form-input auth-ltr" id="auth-email" name="username" autocomplete="username" ' + (isLogin ? 'inputmode="text" type="text" placeholder="example@gmail.com یا 09123456789"' : 'inputmode="email" type="email" placeholder="example@gmail.com"') + ' autocapitalize="none" autocorrect="off" value="' + savedEmail + '" onkeydown="_tpFocusOnEnter(event,\'auth-pass\')"></div>' +
+    passwordFields +
     (isLogin ? rememberRow : captchaSection) +
-    (!isLogin ? '<div id="auth-reg-code-wrap" style="display:none"><label style="font-size:12px;color:var(--text2);display:block;margin-bottom:6px">کد پیامک‌شده به موبایلت</label>' +
-      '<input class="form-input" id="auth-code" name="one-time-code" autocomplete="one-time-code" inputmode="numeric" maxlength="5" placeholder="کد ۵ رقمی" style="direction:ltr;width:100%;letter-spacing:6px;text-align:center;font-size:18px">' +
-      '<button type="button" id="auth-resend-btn" onclick="_authResendRegisterCode()" style="background:none;border:none;cursor:pointer;font-size:12px;color:var(--accent2);margin-top:6px">ارسال دوباره‌ی کد</button></div>' : '') +
-    '<button type="submit" class="btn btn-primary" id="auth-submit-btn" ' +
-    'style="width:100%;padding:14px;font-size:15px;font-weight:700;border-radius:12px;letter-spacing:.3px">' +
-    (isLogin ? '🔐 ورود به TeamPulse' : '✅ ایجاد حساب رایگان') + '</button>' +
-    otpLoginLink +
-    '<div id="auth-msg" style="display:none;padding:10px 14px;border-radius:10px;font-size:13px;text-align:center"></div>' +
-    '<div style="text-align:center;font-size:13px;color:var(--text3)">' + switchText + '</div>' +
+    (!isLogin ? '<div id="auth-reg-code-wrap" style="display:none"><label class="auth-label">کد پیامک‌شده به موبایلت</label>' +
+      '<input class="form-input auth-code-input" id="auth-code" name="one-time-code" autocomplete="one-time-code" inputmode="numeric" maxlength="5" placeholder="کد ۵ رقمی">' +
+      '<button type="button" id="auth-resend-btn" onclick="_authResendRegisterCode()" class="auth-link-btn">ارسال دوباره‌ی کد</button></div>' : '') +
+    '<button type="submit" class="btn btn-primary auth-submit" id="auth-submit-btn">' +
+    (isLogin ? 'ورود به TeamPulse' : 'ایجاد حساب رایگان') + '</button>' +
+    otpLoginBtn +
+    '<div id="auth-msg" class="auth-msg" style="display:none"></div>' +
     '</form>';
 
+  const cardHeading = (isReset || isOtp || _tpIsStaging())
+    ? '<h2 class="auth-card-title">' + (isReset ? 'بازیابی رمز عبور' : isOtp ? 'ورود با شماره تماس' : 'ورود به حساب') + '</h2>'
+    : '';
+
   return (
-    '<div style="min-height:100vh;display:grid;grid-template-columns:1fr;align-items:center;' +
-    'justify-items:center;padding:20px;background:var(--bg)">' +
-    '<div style="width:100%;max-width:440px">' +
-
-    // هدر با لوگو و معرفی
-    '<div style="text-align:center;margin-bottom:28px">' +
+    '<div class="auth-shell"><div class="auth-wrap">' +
+    '<div class="auth-hero">' +
     logo +
-    '<h1 style="margin:14px 0 6px;font-size:26px;font-weight:800;background:linear-gradient(135deg,var(--text),#a78bfa);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text">TeamPulse</h1>' +
-    '<p style="font-size:13px;color:var(--text3);margin:0 0 14px">' +
-    (isReset ? '🔑 بازیابی رمز عبور' : isOtp ? '📱 ورود با کد پیامکی' : isLogin ? 'خوش برگشتی! ✨' : '۱۴ روز رایگان — بدون نیاز به پرداخت') + '</p>' +
-    (!isReset ? '<div style="display:flex;justify-content:center;gap:14px;flex-wrap:wrap">' + featureHtml + '</div>' : '') +
+    '<h1 class="auth-brand">TeamPulse</h1>' +
+    '<p class="auth-sub">' +
+    (isReset ? 'بازیابی رمز عبور حساب' : isOtp ? 'ورود سریع با کد پیامکی' : isLogin ? 'خوش برگشتی' : '۱۴ روز رایگان · بدون نیاز به کارت بانکی') + '</p>' +
     '</div>' +
-
-    // کارت فرم
-    '<div style="background:var(--bg2);border:1px solid var(--border);border-radius:20px;padding:28px 24px;box-shadow:0 20px 60px rgba(0,0,0,.3)">' +
-    '<h2 style="font-size:16px;font-weight:700;margin:0 0 18px;text-align:center">' +
-    (isReset ? 'بازیابی رمز عبور' : isOtp ? 'ورود با شماره تماس' : isLogin ? 'ورود به حساب' : 'ثبت‌نام رایگان') + '</h2>' +
+    '<div class="auth-card">' +
+    modeTabs + cardHeading +
     (isReset ? resetForm : isOtp ? otpForm : mainForm) +
     '</div>' +
-
-    // لینک بستن
-    '<div style="text-align:center;margin-top:14px">' +
-    '<button onclick="_tpHideAuthShowApp()" ' +
-    'style="background:none;border:none;cursor:pointer;font-size:12px;color:var(--text3)">✕ ادامه بدون ورود</button>' +
-    '</div>' +
+    '<div class="auth-footer"><button type="button" class="auth-guest-btn" onclick="_tpHideAuthShowApp()">ادامه بدون ورود</button></div>' +
     '</div></div>'
   );
 }
