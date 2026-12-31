@@ -878,9 +878,16 @@ function _tpSuppliersTab(tab, keepSearch) {
   Object.values(_supLists).forEach(list => { list.open.clear(); list.newIds = []; });
   _suppliersListRenderKey = '';
   const search = keepSearch ? currentSuppliersSearch() : '';
-  if (currentPage === 'suppliers') renderSuppliers(search);
-  else {
+  if (currentPage === 'suppliers') {
+    if (typeof setActiveMenu === 'function') setActiveMenu('suppliers');
+    if (typeof updatePageTitle === 'function') updatePageTitle();
+    renderSuppliers(search);
+  } else {
     currentPage = 'suppliers';
+    try { localStorage.setItem('tp_last_page', 'suppliers'); } catch (_) {}
+    if (location.hash !== '#suppliers') location.hash = 'suppliers';
+    if (typeof setActiveMenu === 'function') setActiveMenu('suppliers');
+    if (typeof updatePageTitle === 'function') updatePageTitle();
     renderPage();
   }
 }

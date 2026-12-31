@@ -73,9 +73,10 @@ test('finance nav fits its tabs on one row and finance tools computes live stats
   const navRules = cssSource.match(/^\s*\.finance-nav-(?:main|btn)\s*\{[^}]*\}/gm).join('\n');
   assert.match(navRules, /padding-inline:/);
   assert.doesNotMatch(navRules, /\b(?:left|right)\b/);
-  assert.match(appSource, /ورودی سریع و دفترکل/);
-  assert.match(appSource, /تحلیل و برنامه‌ریزی/);
-  assert.match(appSource, /عملیات پایان دوره/);
+  assert.match(appSource, /حساب‌ها و جریان وجه/);
+  assert.match(appSource, /مطالبات و تعهدات/);
+  assert.match(appSource, /تحلیل و گزارش/);
+  assert.match(appSource, /دوره و کنترل/);
 
   const sb = {
     _db: {
@@ -101,7 +102,7 @@ test('finance nav fits its tabs on one row and finance tools computes live stats
   assert.match(meta['بودجه‌بندی'], /1 بودجه فعال/);
 });
 
-test('finance nav: cheques sit under Tools, reminders and balances under Receivables, and sales have left the bar', () => {
+test('finance nav: cheques and transactions are direct tabs, reminders and balances under Receivables, and sales have left the bar', () => {
   const sb = vm.createContext({
     currentPage: 'payments',
     _paymentsTab: 'cheques',
@@ -113,15 +114,19 @@ test('finance nav: cheques sit under Tools, reminders and balances under Receiva
   });
   vm.runInContext(extractFunction(appSource, '_financeNavHtml'), sb);
   const nav = () => sb._financeNavHtml();
-  assert.equal((nav().match(/<button/g) || []).length, 4);
-  assert.match(nav(), /class="finance-nav-btn active"[^>]+openFinanceTools\(\)/);
-  assert.doesNotMatch(nav(), /openFinanceDestination\('income'\)|openFinanceDestination\('cheques'\)|finance-nav-cheque-count/);
+  assert.equal((nav().match(/<button/g) || []).length, 6);
+  assert.match(nav(), /class="finance-nav-btn active"[^>]+openFinanceDestination\('cheques'\)/);
+  assert.match(nav(), /openFinanceDestination\('transactions'\)/);
+  assert.doesNotMatch(nav(), /openFinanceDestination\('income'\)|finance-nav-cheque-count/);
   sb._paymentsTab = 'reminders';
   assert.match(nav(), /class="finance-nav-btn active"[^>]+openFinanceDestination\('receivables'\)/);
   sb._paymentsTab = 'families';
   assert.match(nav(), /class="finance-nav-btn active"[^>]+openFinanceDestination\('receivables'\)/);
+  sb.currentPage = 'transactions';
+  assert.match(nav(), /class="finance-nav-btn active"[^>]+openFinanceDestination\('transactions'\)/);
   // Staff without the finance overview get a way back to sales in its place and still reach receivables.
   sb.canFinance = false;
+  sb.currentPage = 'payments';
   sb._paymentsTab = 'purchases';
   assert.match(nav(), /class="finance-nav-btn active"[^>]+openFinanceDestination\('income'\)/);
   assert.match(nav(), /class="finance-nav-btn "[^>]+openFinanceDestination\('receivables'\)/);

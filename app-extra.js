@@ -854,7 +854,6 @@ async function renderFinancialTransactions() {
       <div style="display:flex;gap:7px;flex-wrap:wrap">
         ${canTransfer ? `<button type="button" class="btn btn-primary btn-sm" onclick="openAccountTransfer(${selAcc ? Number(selAcc.id) : 'null'})">🔄 انتقال بین حساب‌ها</button>` : ''}
         ${selAcc ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openAccountReconcile(${Number(selAcc.id)})">⚖️ مغایرت‌گیری</button>` : ''}
-        <button type="button" class="btn btn-ghost btn-sm" onclick="openFiscalYearClosing()">🏁 بستن سال</button>
         <button type="button" class="btn btn-ghost btn-sm" onclick="downloadFinancialTransactionsCsv()">↓ اکسل</button>
       </div>
     </div>
@@ -865,12 +864,12 @@ async function renderFinancialTransactions() {
         ${hasFilters ? `<button type="button" class="btn btn-ghost btn-sm" onclick="resetFinancialTransactionsFilters()">✕ پاک‌کردن فیلترها</button>` : ''}
       </div>
     </div>
-    <div class="form-grid" style="padding:0 16px 14px">
-      <div class="form-group"><label class="form-label">حساب مالی</label><select class="form-select" id="ft-account" onchange="updateFinancialTransactionsFilters()"><option value="all">همه حساب‌ها</option>${accountOptions}<option value="__none__" ${f.account==='__none__'?'selected':''}>⚠️ بدون حساب مالی${unlinkedCount ? ` (${fa(unlinkedCount)})` : ''}</option></select></div>
-      <div class="form-group"><label class="form-label">نوع تراکنش</label><select class="form-select" id="ft-type" onchange="updateFinancialTransactionsFilters()"><option value="all">همه</option><option value="income" ${f.type==='income'?'selected':''}>دریافت مشتری</option><option value="salary" ${f.type==='salary'?'selected':''}>حقوق و پرسنل</option><option value="expense" ${f.type==='expense'?'selected':''}>هزینه</option><option value="loan" ${f.type==='loan'?'selected':''}>🏦 قسط وام</option><option value="transfer" ${f.type==='transfer'?'selected':''}>انتقال بین حساب‌ها</option></select></div>
-      <div class="form-group"><label class="form-label">سال مالی</label><select class="form-select" id="ft-year" onchange="updateFinancialTransactionsFilters()"><option value="all">همه سال‌ها</option>${yearOptions}</select></div>
-      <div class="form-group"><label class="form-label">از تاریخ</label><input class="form-input jdate" id="ft-from" value="${escapeHtml(f.from)}" onchange="updateFinancialTransactionsFilters()" placeholder="۱۴۰۵/۰۱/۰۱"></div>
-      <div class="form-group"><label class="form-label">تا تاریخ</label><input class="form-input jdate" id="ft-to" value="${escapeHtml(f.to)}" onchange="updateFinancialTransactionsFilters()" placeholder="۱۴۰۵/۱۲/۲۹"></div>
+    <div class="ft-filters-row">
+      <div class="form-group"><label class="form-label" for="ft-account">حساب مالی</label><select class="form-select" id="ft-account" onchange="updateFinancialTransactionsFilters()"><option value="all">همه حساب‌ها</option>${accountOptions}<option value="__none__" ${f.account==='__none__'?'selected':''}>⚠️ بدون حساب مالی${unlinkedCount ? ` (${fa(unlinkedCount)})` : ''}</option></select></div>
+      <div class="form-group"><label class="form-label" for="ft-type">نوع تراکنش</label><select class="form-select" id="ft-type" onchange="updateFinancialTransactionsFilters()"><option value="all">همه</option><option value="income" ${f.type==='income'?'selected':''}>دریافت مشتری</option><option value="salary" ${f.type==='salary'?'selected':''}>حقوق و پرسنل</option><option value="expense" ${f.type==='expense'?'selected':''}>هزینه</option><option value="loan" ${f.type==='loan'?'selected':''}>🏦 قسط وام</option><option value="transfer" ${f.type==='transfer'?'selected':''}>انتقال بین حساب‌ها</option></select></div>
+      <div class="form-group"><label class="form-label" for="ft-year">سال مالی</label><select class="form-select" id="ft-year" onchange="updateFinancialTransactionsFilters()"><option value="all">همه سال‌ها</option>${yearOptions}</select></div>
+      <div class="form-group"><label class="form-label" for="ft-from">از تاریخ</label><input class="form-input jdate" id="ft-from" value="${escapeHtml(f.from)}" onchange="updateFinancialTransactionsFilters()" placeholder="۱۴۰۵/۰۱/۰۱"></div>
+      <div class="form-group"><label class="form-label" for="ft-to">تا تاریخ</label><input class="form-input jdate" id="ft-to" value="${escapeHtml(f.to)}" onchange="updateFinancialTransactionsFilters()" placeholder="۱۴۰۵/۱۲/۲۹"></div>
     </div>
   </div>
   <div class="stats-row" style="margin-bottom:12px">
@@ -1672,20 +1671,41 @@ function _commitmentAlerts(f) {
     alerts.push({ kind: 'commitment', title: item.title, urgent: item.dueIn <= 0,
       detail: _forecastDueLabel(item.dueIn) + ' · ' + fmt(item.amount) + ' ' + item.currency });
   }
-  if (f.undated.length) alerts.push({ kind: 'commitment', title: `${fa(f.undated.length)} تعهد بدون سررسید`,
-    detail: `جمع ${fmt(f.undated.reduce((sum, item) => sum + item.amount, 0))} ${_curLabel()}؛ تا تاریخ نداشته باشد هشدار نمی‌گیرد`, urgent: false });
+  if (f.undated.length) {
+    const undatedSum = f.undated.reduce((sum, item) => sum + item.amount, 0);
+    const shortIfPaid = f.hasAccounts && (f.withoutUncertainReceipts - undatedSum) < 0;
+    alerts.push({ kind: 'commitment', title: `${fa(f.undated.length)} تعهد بدون سررسید`,
+      detail: `جمع ${fmt(undatedSum)} ${_curLabel()} در پیش‌بینی نیامده${shortIfPaid ? ` · با لحاظ آن‌ها احتمال کسری ${fmt(undatedSum - f.withoutUncertainReceipts)} ${_curLabel()}` : '؛ برای دقت پیش‌بینی تاریخ بگذار'}`,
+      urgent: shortIfPaid });
+  }
   return alerts;
 }
 
 function _commitmentPlanHtml(f, plan) {
-  if (!f.outgoing.length) return '';
+  if (!f.outgoing.length && !(f.undated && f.undated.length)) return '';
   const money = value => `${fmt(value)} ${escapeHtml(_curShort())}`;
   const box = (cls, body) => `<div class="commit-plan ${cls}">${body}</div>`;
+  const undated = Array.isArray(f.undated) ? f.undated : [];
+  const undatedSum = undated.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+  const afterUndated = (Number(f.withoutUncertainReceipts) || 0) - undatedSum;
+  const undatedNoteHtml = undated.length ? `<div class="commit-plan-undated-note">
+    <strong>⚠️ ${fa(undated.length)} تعهد بدون سررسید (${money(undatedSum)}) در محاسبه بالا نیامده است</strong>
+    <p>${afterUndated < 0
+      ? `در صورت پرداخت این موارد در همین بازه، احتمال کسری <b>${money(-afterUndated)}</b> وجود دارد.`
+      : `در صورت پرداخت این موارد در همین بازه، مانده بدون دریافت نامطمئن حدود <b>${money(afterUndated)}</b> می‌شود.`}</p>
+    ${_teamCan('staff') ? '<button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();_homeNavigate(\'staff\')">تنظیم تاریخ سررسید / بررسی پرسنل</button>' : ''}
+  </div>` : '';
   if (!f.hasAccounts) return box('is-warn', `<b>موجودی حساب‌ها ثبت نشده است</b>
     <p>برای اینکه بگوییم پول کدام تعهد آماده است، اول موجودی بانک و صندوق را ثبت کن.</p>
-    <button type="button" class="btn btn-primary btn-sm" onclick="openFinancialAccounts()">ثبت حساب‌ها</button>`);
+    <button type="button" class="btn btn-primary btn-sm" onclick="openFinancialAccounts()">ثبت حساب‌ها</button>${undatedNoteHtml}`);
   const { first } = plan;
-  if (!first) return box('is-ok', '<b>✓ پول همه تعهدهای این بازه آماده است</b><p>بدون حساب کردن روی دریافتی‌های نامطمئن.</p>');
+  if (!first) {
+    if (undated.length) {
+      return box(afterUndated < 0 ? 'is-warn' : 'is-ok', `<b>${afterUndated < 0 ? '⚠️ تعهدهای تاریخ‌دار پوشش دارند، اما تعهد بدون سررسید دارید' : '✓ پول تعهدهای تاریخ‌دار این بازه آماده است'}</b>
+        <p>بدون حساب کردن روی دریافتی‌های نامطمئن.</p>${undatedNoteHtml}`);
+    }
+    return box('is-ok', '<b>✓ پول همه تعهدهای این بازه آماده است</b><p>بدون حساب کردن روی دریافتی‌های نامطمئن.</p>');
+  }
   const late = first.dueIn <= 0;
   return box(first.state === 'depends' ? 'is-warn' : 'is-danger', `
     <b>اولین کمبود: ${escapeHtml(first.title)} · ${escapeHtml(first.name)}</b>
@@ -1694,7 +1714,7 @@ function _commitmentPlanHtml(f, plan) {
     ${plan.sources.length ? `<p>دریافتی‌هایی که تا آن روز باید برسد؛ این‌ها را پیگیری کن:</p>
       <ul>${plan.sources.slice(0, 5).map(r => `<li>${escapeHtml(r.name)} · ${money(r.amount)} · ${_forecastDueLabel(r.dueIn)}</li>`).join('')}</ul>`
       : '<p>تا آن روز دریافتی تاریخ‌داری ثبت نشده است.</p>'}
-    ${_teamCan('reports') ? '<button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();openDashboardFinanceSection(\'reports\')">پیگیری بدهکاران</button>' : ''}`);
+    ${_teamCan('reports') ? '<button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();openDashboardFinanceSection(\'reports\')">پیگیری بدهکاران</button>' : ''}${undatedNoteHtml}`);
 }
 
 function _cashForecastReady() {
@@ -9314,7 +9334,7 @@ async function renderInstructions(instrSearch) {
       sortItems(notes).forEach(item => {
         const color = _instrAccent(item);
         const isKey = item.importance === 'key';
-        const excerptText = (item.content||'').replace(/\*\*|==|`/g,'').slice(0,90);
+        const excerptText = _instrPlainExcerpt(item.content, 95);
         const lastEdit = item.updated_at ? _relTime(item.updated_at) : '';
         html += `
           <div class="_ifcard _ifcard-gallery" data-id="${item.id}" data-type="note"
@@ -9330,7 +9350,7 @@ async function renderInstructions(instrSearch) {
             ${isKey ? `<span style="display:inline-block;font-size:10px;background:rgba(251,191,36,.15);color:var(--amber);border-radius:5px;padding:2px 7px;font-weight:600;margin-bottom:8px">⭐ مهم</span>` : ''}
             ${_instrTagsHtml(item.tags||[], true)}
             ${_instrPhotoBadge(item)}
-            ${excerptText ? `<div class="_ifcard-preview" style="font-size:12px;color:var(--text2);line-height:1.65;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical">${escapeHtml(excerptText)}${(item.content||'').length>90?'…':''}</div>` : '<div style="flex:1"></div>'}
+            ${excerptText ? `<div class="_ifcard-preview" style="font-size:12px;color:var(--text2);line-height:1.65;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical">${escapeHtml(excerptText)}</div>` : '<div style="flex:1"></div>'}
             ${lastEdit ? `<div style="font-size:10px;color:var(--text3);margin-top:10px;padding-top:8px;border-top:1px solid var(--border)">✏️ ${lastEdit}</div>` : ''}
             <button type="button" class="_ifcard-more-btn" aria-label="گزینه‌ها" aria-haspopup="menu" style="position:absolute;top:8px;left:8px" title="بیشتر">⋮</button>
             <div class="_ifcard-actions" style="position:absolute;top:8px;left:8px;display:flex;gap:3px;opacity:0;transition:opacity .15s;pointer-events:none">
@@ -9350,7 +9370,7 @@ async function renderInstructions(instrSearch) {
       sortItems(notes).forEach((item, idx, arr) => {
         const color = _instrAccent(item);
         const isKey = item.importance === 'key';
-        const excerptText = (item.content||'').replace(/\*\*|==|`/g,'').slice(0,80);
+        const excerptText = _instrPlainExcerpt(item.content, 85);
         const lastEdit = item.updated_at ? _relTime(item.updated_at) : '';
         const isLast = idx === arr.length - 1;
         html += `
@@ -9366,7 +9386,7 @@ async function renderInstructions(instrSearch) {
                 ${item.pinned ? `<span style="font-size:11px;flex-shrink:0">📌</span>` : ''}
                 ${_instrPhotoBadge(item)}
               </div>
-              ${excerptText ? `<div style="font-size:11px;color:var(--text3);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(excerptText)}${(item.content||'').length>80?'…':''}</div>` : ''}
+              ${excerptText ? `<div style="font-size:11px;color:var(--text3);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(excerptText)}</div>` : ''}
               ${_instrTagsHtml(item.tags||[], true)}
             </div>
             ${lastEdit ? `<div style="font-size:10px;color:var(--text3);flex-shrink:0;white-space:nowrap">${lastEdit}</div>` : ''}
@@ -9434,6 +9454,26 @@ async function renderInstructions(instrSearch) {
       + '<button class="btn btn-primary" onclick="renderInstructions()">🔄 تلاش مجدد</button>'
       + '</div>');
   }
+}
+
+function _instrPlainExcerpt(raw, maxLen = 90) {
+  const clean = String(raw || '')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$/gm, ' ')
+    .replace(/\|/g, ' · ')
+    .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+    .replace(/^\s*[-*+]\s+\[[ xX]\]\s+/gm, '✓ ')
+    .replace(/^\s*[-*+]\s+/gm, '')
+    .replace(/^\s*>\s?/gm, '')
+    .replace(/\*\*|__|==|~~|`/g, '')
+    .replace(/\s*·\s*(?:·\s*)+/g, ' · ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!clean) return '';
+  return clean.length > maxLen ? clean.slice(0, maxLen).trimEnd() + '…' : clean;
 }
 
 /* ── Helpers ───────────────────────────────────────────────────────────────── */

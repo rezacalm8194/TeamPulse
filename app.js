@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp57d03ba07e';
+const TP_ASSET_V = 'tp333afc0450';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp16a9e08fcd','app-allocations.js':'tp11daad0592','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tpc49dbc5e7d','app-finance.js':'tpf4dd340782','app-guide.js':'tp842e2b3ac1','app-ltr.css':'tp32ec67eff1','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tpef7a4a9e92','app-suppliers.js':'tpcd8f64f8e1','app-todos.js':'tp7561536bdc','app.css':'tp96e68311bc','i18n-en.js':'tp3a1f0e688d','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp16a9e08fcd','app-allocations.js':'tp11daad0592','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp127c0a5ee9','app-finance.js':'tpf36fc5fba9','app-guide.js':'tp842e2b3ac1','app-ltr.css':'tp32ec67eff1','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tpef7a4a9e92','app-suppliers.js':'tpa12b9e3f97','app-todos.js':'tp7561536bdc','app.css':'tp747ec1d8a5','i18n-en.js':'tp3a1f0e688d','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -15365,11 +15365,15 @@ function _homeNavigate(page, tab) {
     try { localStorage.setItem('tp_settings_tab', _settingsActiveTab); } catch (e) {}
   }
   currentPage = page;
+  try { localStorage.setItem('tp_last_page', page); } catch (_) {}
+  const targetHash = page === 'settings' && tab ? `settings/${_settingsActiveTab}` : page;
+  if (location.hash !== '#' + targetHash) location.hash = targetHash;
   if (page === 'students' && tab === 'sessions') _studentsTab = 'sessions';
   if (page === 'payments') {
     if (tab) _paymentsTab = tab;
     _paymentsTab = _resolvePaymentsTabForTeam(_paymentsTab);
   }
+  if (typeof setActiveMenu === 'function') setActiveMenu(currentPage);
   updatePageTitle();
   renderPage();
 }
@@ -15490,6 +15494,68 @@ function _homeConfirmStaffPick() {
   closeModal();
   if (!id) return;
   openStaffPayment(id, name);
+}
+function _homeReminderBalanceMap(reminders) {
+  const list = Array.isArray(reminders) ? reminders : [];
+  if (typeof reminderBalances === 'function') {
+    try { return reminderBalances(list, _db.packages || [], _db.payments || []); } catch (_) {}
+  }
+  const pkgs = _db.packages || [];
+  const pays = _db.payments || [];
+  const sales = new Map(pkgs.map(row => [String(row.id), row]));
+  const curOf = v => (typeof _moneyCurrency === 'function' ? _moneyCurrency(v) : (v || _mainCurrency()));
+  const received = new Map();
+  for (const pay of pays) {
+    if (!pay || pay.deleted_at) continue;
+    const sale = sales.get(String(pay.package_id));
+    if (!pay.package_id && pay.allocations?.length && typeof paymentAllocationParts === 'function') {
+      for (const share of paymentAllocationParts(pay).shares) {
+        const key = 'i' + share.invoice_id;
+        const matching = list.some(row => String(row.invoice_id) === String(share.invoice_id) &&
+          String(row.student_id) === String(pay.student_id) && curOf(row.currency) === curOf(pay.currency));
+        if (!matching) continue;
+        if (!received.has(key)) received.set(key, { settled: 0, pending: 0 });
+        const sum = received.get(key);
+        if (!pay.cheque || Number(pay.cheque.status) === 1) sum.settled += Number(share.amount) || 0;
+        else if (Number(pay.cheque.status) === 0) sum.pending += Number(share.amount) || 0;
+      }
+    }
+    if (!sale || curOf(pay.currency) !== curOf(sale.currency)) continue;
+    const key = sale.invoice_id ? 'i' + sale.invoice_id : 'p' + sale.id;
+    if (!received.has(key)) received.set(key, { settled: 0, pending: 0 });
+    const sum = received.get(key);
+    if (!pay.cheque || Number(pay.cheque.status) === 1) sum.settled += Number(pay.amount) || 0;
+    else if (Number(pay.cheque.status) === 0) sum.pending += Number(pay.cheque.amount) || 0;
+  }
+  for (const row of pkgs) {
+    if (!row || !row.sale_return || !(Number(row.invoice_credit) > 0)) continue;
+    const key = 'i' + row.invoice_id;
+    if (!received.has(key)) received.set(key, { settled: 0, pending: 0 });
+    received.get(key).settled += Number(row.invoice_credit);
+  }
+  const result = new Map();
+  const left = new Map();
+  for (const r of [...list].sort((a, b) => _jalaliKey(a.due_date_jalali || '') - _jalaliKey(b.due_date_jalali || ''))) {
+    const amount = Number(r.amount) || 0;
+    const sale = sales.get(String(r.package_id));
+    const currency = curOf(r.currency || sale?.currency);
+    const bal = { amount, remaining: amount, pending: 0, currency };
+    const ownDue = sale && !r.invoice_id && !(Number(r.repeat_months) > 0) && !(Number(sale.repeat_months) > 0) &&
+      _jalaliKey(sale.payment_due_date || '') && _jalaliKey(sale.payment_due_date || '') === _jalaliKey(r.due_date_jalali || '') &&
+      curOf(sale.currency) === currency;
+    const key = r.invoice_id ? 'i' + r.invoice_id : ownDue ? 'p' + sale.id : '';
+    if (key && !r.done) {
+      const sum = received.get(key) || { settled: 0, pending: 0 };
+      if (!left.has(key)) {
+        left.set(key, Math.max(0, (r.invoice_id ? amount : (Number(sale.total_amount) || 0) + (Number(sale.initial_cost) || 0)) - sum.settled));
+      }
+      bal.remaining = Math.min(amount, left.get(key));
+      bal.pending = Math.min(bal.remaining, sum.pending);
+      left.set(key, left.get(key) - bal.remaining);
+    }
+    result.set(String(r.id), bal);
+  }
+  return result;
 }
 function _homeQuickPayStudent(ev, studentId, amount) {
   if (ev) ev.stopPropagation();
@@ -15723,15 +15789,29 @@ async function renderHome() {
   </div>
   <div style="height:5px;border-radius:99px;background:var(--bg3);margin:-4px 0 6px;overflow:hidden"><div style="height:100%;width:${Math.min(100, Math.max(0, Number(g.progress || 0)))}%;border-radius:99px;background:linear-gradient(90deg,var(--accent),var(--accent2))"></div></div>`).join('');
   const canQuickPay = typeof _teamPerm !== 'function' || _teamPerm('payments');
-  const reminderRows = pendingPayReminders.slice(0, 5).map(r => {
+  const homeRemBalances = _homeReminderBalanceMap(pendingPayReminders);
+  const openHomePayReminders = pendingPayReminders.filter(r => {
+    const b = homeRemBalances.get(String(r.id));
+    return !(b && b.amount > 0 && b.remaining <= 0);
+  });
+  const reminderRows = openHomePayReminders.slice(0, 5).map(r => {
     const st = (allStudents || _db.students || []).find(s => String(s.id) === String(r.student_id));
     const who = st ? [st.name, st.lname].filter(Boolean).join(' ') : (r.title || 'یادآوری');
-    const payBtn = (canQuickPay && r.student_id)
-      ? `<button type="button" class="btn btn-primary btn-sm home-rem-pay" onclick="_homeQuickPayStudent(event,${Number(r.student_id)},${Number(r.amount || 0)})" title="ثبت دریافت">دریافت</button>`
+    const bal = homeRemBalances.get(String(r.id)) || { amount: Number(r.amount || 0), remaining: Number(r.amount || 0), pending: 0, currency: _mainCurrency() };
+    const dueAmt = bal.amount > 0 ? bal.remaining : 0;
+    const isPartial = bal.amount > 0 && bal.remaining > 0 && bal.remaining < bal.amount;
+    const amtLabel = dueAmt > 0
+      ? (typeof _moneyLabel === 'function' ? _moneyLabel(dueAmt, bal.currency) : fmt(dueAmt))
+      : '';
+    const origSub = isPartial
+      ? `<small class="home-rem-orig">از ${typeof _moneyLabel === 'function' ? _moneyLabel(bal.amount, bal.currency) : fmt(bal.amount)}</small>`
+      : '';
+    const payBtn = (canQuickPay && r.student_id && dueAmt > 0)
+      ? `<button type="button" class="btn btn-primary btn-sm home-rem-pay" onclick="_homeQuickPayStudent(event,${Number(r.student_id)},${Number(dueAmt || 0)})" title="ثبت دریافت مانده">دریافت</button>`
       : '';
     return `<div class="home-row" style="cursor:pointer" onclick="_homeNavigate('payments','reminders')">
     <span class="home-row-title">${escapeHtml(who)} <span style="color:var(--text3)">· ${escapeHtml(r.title || '')}</span></span>
-    ${r.amount ? `<span class="home-row-meta">${fmt(r.amount)}</span>` : ''}
+    ${amtLabel ? `<span class="home-row-meta home-rem-amt"><strong>${amtLabel}</strong>${origSub}</span>` : ''}
     ${r.due_date_jalali ? `<span class="home-row-meta">${escapeHtml(DateService.disp(r.due_date_jalali))}</span>` : ''}
     ${payBtn}
   </div>`; }).join('');
@@ -15742,7 +15822,7 @@ async function renderHome() {
         <div style="cursor:pointer" onclick="_homeGotoSessions()" title="رفتن به جلسات امروز"><strong>${_homeFa(sessions.length)}</strong><span>جلسات برگزارشده امروز</span></div>
         <div style="cursor:pointer" onclick="_homeNavigate('todolist')" title="رفتن به فهرست کارها"><strong>${_homeFa(doneTodayTodos)} از ${_homeFa(totalTodayTodos)}</strong><span>کار انجام‌شده امروز</span></div>
         <div style="cursor:pointer" onclick="_homeNavigate('habits')" title="رفتن به عادت‌ها"><strong>${_homeFa(doneHabitsCount)} از ${_homeFa(dueHabits.length)}</strong><span>عادت انجام‌شده امروز</span></div>
-        <div${pendingPayReminders.length ? ' class="is-alert"' : ''} style="cursor:pointer" onclick="_homeNavigate('payments','reminders')" title="رفتن به یادآوری‌ها"><strong>${_homeFa(pendingPayReminders.length)}</strong><span>یادآوری پرداخت</span></div>
+        <div${openHomePayReminders.length ? ' class="is-alert"' : ''} style="cursor:pointer" onclick="_homeNavigate('payments','reminders')" title="رفتن به یادآوری‌ها"><strong>${_homeFa(openHomePayReminders.length)}</strong><span>یادآوری پرداخت</span></div>
       </div>
     </header>
     <div class="home-grid">
@@ -15751,7 +15831,7 @@ async function renderHome() {
       <section class="home-card"><div class="home-card-head"><h3>عادت‌های امروز${dueHabits.length ? ` (${_homeFa(doneHabitsCount)} از ${_homeFa(dueHabits.length)})` : ''}</h3><button class="home-link" onclick="_homeNavigate('habits')">همه عادت‌ها</button></div>${habitProgressHtml}${habitRows || empty(habitEmpty || 'عادت سررسیدشده‌ای برای امروز نیست.')}</section>
       <section class="home-card">${homeTodoHead}${homeTodoBody}</section>
       <section class="home-card"><div class="home-card-head"><h3>اهداف مهم</h3><button class="home-link" onclick="_homeNavigate('goals')">همه اهداف</button></div>${goalRows || empty('هدف فعالی برای نمایش نیست.')}</section>
-      <section class="home-card"><div class="home-card-head"><h3>یادآوری پرداخت (${_homeFa(pendingPayReminders.length)})</h3><button class="home-link" onclick="_homeNavigate('payments','reminders')">همه یادآوری‌ها</button></div>${reminderRows || empty('یادآوری پرداختی نیست.')}</section>
+      <section class="home-card"><div class="home-card-head"><h3>یادآوری پرداخت (${_homeFa(openHomePayReminders.length)})</h3><button class="home-link" onclick="_homeNavigate('payments','reminders')">همه یادآوری‌ها</button></div>${reminderRows || empty('یادآوری پرداختی نیست.')}</section>
       <section class="home-card home-finance"><div class="home-card-head"><h3>گزارش مالی و دسترسی سریع</h3><button class="home-link" onclick="_homeNavigate('dashboard')">مدیریت مالی کامل</button></div>
         <div id="home-commit-slot">${window._homeCommit?.workspace === window._activeDBKey ? window._homeCommit.html : ''}</div>
         <div class="home-stats" aria-label="خلاصه مالی" style="margin-bottom:10px">
@@ -15804,7 +15884,10 @@ function _homeRefreshCommitments() {
 function setActiveMenu(page) {
   const menuPage = _menuPageFor(page);
   document.querySelectorAll('.nav-item[data-page]').forEach(x => {
-    x.classList.toggle('active', x.dataset.page === menuPage);
+    const on = x.dataset.page === menuPage;
+    x.classList.toggle('active', on);
+    if (on) x.setAttribute('aria-current', 'page');
+    else x.removeAttribute('aria-current');
   });
   document.querySelectorAll('.bn-item[data-page]').forEach(x => {
     const on = x.dataset.page === menuPage;
@@ -16692,12 +16775,12 @@ function studentAccountTableRowsHtml(filtered, menuPrefix, financeReady = true, 
       : '';
     return `<tr${roleSelect && _stuBulkRoleIds.has(String(s.id)) ? ' class="is-role-selected"' : ''}>
         ${roleSelect ? `<td class="stu-role-col">${_stuBulkRoleCheckHtml(s)}</td>` : ''}<td>${studentAccountNameCellHtml(s, i)}${accountBalanceView ? '' : customerFollowupSummary(s)}</td>
-        ${extraColumns.map(c => { const v = archiveColumnValue(s, c).trim(); return `<td class="stu-col-extra" title="${escapeHtml(v)}"><bdi>${escapeHtml(v || '—')}</bdi></td>`; }).join('')}
+        <td class="stu-num-cell stu-col-balance">${balanceTd}</td>
         <td class="stu-pkgs-cell">${financeReady ? pkgTagsHtml(s.packages) : '—'}</td>
-        <td class="stu-num-cell">${financeReady ? `<span class="amount amount-neutral">${fmt(s.totalAmount)}</span>${fxBooksHtml(s.fxBooks, 'contract')}` : '—'}</td>
-        <td class="stu-num-cell">${financeReady ? `<span class="amount amount-paid">${fmt(s.totalPaid)}</span>${fxBooksHtml(s.fxBooks, 'paid')}` : '—'}</td>
+        <td class="stu-num-cell stu-col-secondary">${financeReady ? `<span class="amount amount-neutral">${fmt(s.totalAmount)}</span>${fxBooksHtml(s.fxBooks, 'contract')}` : '—'}</td>
+        <td class="stu-num-cell stu-col-secondary">${financeReady ? `<span class="amount amount-paid">${fmt(s.totalPaid)}</span>${fxBooksHtml(s.fxBooks, 'paid')}` : '—'}</td>
         ${walletTd}
-        <td class="stu-num-cell">${balanceTd}</td>
+        ${extraColumns.map(c => { const v = archiveColumnValue(s, c).trim(); return `<td class="stu-col-extra" title="${escapeHtml(v)}"><bdi>${escapeHtml(v || '—')}</bdi></td>`; }).join('')}
         <td class="stu-actions-cell">${studentAccountRowMenuHtml(s, tableMenuId, accountBalanceView, canAddSession)}</td>
       </tr>`;
   }).join('');
@@ -16837,13 +16920,13 @@ function studentAccountOverviewHtml(students, filtered, {
       <thead>
         <tr>
           ${roleSelect ? `<th class="stu-role-col">${_stuBulkRoleAllHtml()}</th>` : ''}<th>نام</th>
-          ${extraColumns.map(c => `<th class="stu-col-extra" title="${escapeHtml(c)}">${escapeHtml(c)}${archiveFieldForHeader(c) || archiveHeaderKey(c) === 'شهر' ? '' : `<small>${_invoiceText('از اکسل', 'from Excel')}</small>`}</th>`).join('')}
+          <th class="stu-col-balance">مانده حساب</th>
           <th>${_tpShopTerms() ? 'خریدها' : 'پکیج‌ها'}</th>
-          <th>${_tpShopTerms() ? 'جمع خرید' : 'قرارداد کل'}</th>
-          <th>پرداخت‌شده</th>
+          <th class="stu-col-secondary">${_tpShopTerms() ? 'جمع خرید' : 'قرارداد کل'}</th>
+          <th class="stu-col-secondary">پرداخت‌شده</th>
           ${walletTh}
-          <th>مانده حساب</th>
-          <th>عملیات</th>
+          ${extraColumns.map(c => `<th class="stu-col-extra" title="${escapeHtml(c)}">${escapeHtml(c)}${archiveFieldForHeader(c) || archiveHeaderKey(c) === 'شهر' ? '' : `<small>${_invoiceText('از اکسل', 'from Excel')}</small>`}</th>`).join('')}
+          <th class="stu-actions-col">عملیات</th>
         </tr>
       </thead>
       <tbody>${(_isCompactStudentViewport() ? '' : studentAccountTableRowsHtml(view.rows, menuPrefix, financeReady, tableOpts))}</tbody>
@@ -32121,17 +32204,24 @@ function _canSeeSupplierDebts() {
 function _financeNavHtml() {
   const canOverview=_teamCan('dashboard');
   const canReceivables=_teamPerm('reminders')||_teamPerm('payments');
+  const canCheques=_teamCan('payments');
   const expenseLabel=(typeof _canSeeSupplierDebts==='function'&&_canSeeSupplierDebts())?'هزینه و بدهی':'هزینه';
-  const active=currentPage==='dashboard'?'overview':currentPage==='payments'?(_paymentsTab==='cheques'?'tools':(_paymentsTab==='reminders'||_paymentsTab==='families')?'receivables':'income'):currentPage==='expenses'?'expense':currentPage==='transactions'||currentPage==='reports'||currentPage==='assets'?'tools':'';
+  const active=currentPage==='dashboard'?'overview':currentPage==='payments'?(_paymentsTab==='cheques'?'cheques':(_paymentsTab==='reminders'||_paymentsTab==='families')?'receivables':'income'):currentPage==='transactions'?'transactions':currentPage==='expenses'?'expense':currentPage==='reports'||currentPage==='assets'?'tools':'';
   const overviewIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="4" height="9" rx="1"/><rect x="10" y="5" width="4" height="15" rx="1"/><rect x="17" y="13" width="4" height="7" rx="1"/></svg>';
   const incomeIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18V9m6 9V5m6 13v-7m4-5-5 5-4-3-6 6"/></svg>';
   const receivablesIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>';
+  const chequeIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h7m-7 4h3m4 .5c1-2 2-2 2.4-.5s1.3.8 2.1-.5"/></svg>';
+  const ledgerIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h13v18H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM8.5 8H15m-6.5 4H15m-6.5 4h3.5"/></svg>';
   const expenseIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z"/><path d="M9 8h6m-6 4h6"/></svg>';
   const remRaw = parseInt(document.getElementById('payments-reminder-badge')?.dataset?.raw || '0', 10) || 0;
   const remBadge = `<span class="finance-nav-badge" id="finance-receivables-badge" data-raw="${remRaw}" style="display:${remRaw ? 'inline-block' : 'none'}">${remRaw ? fa(remRaw) : ''}</span>`;
+  const chqRaw = typeof _pendingChequesCount === 'function' ? _pendingChequesCount() : 0;
+  const chqBadge = chqRaw ? `<span class="finance-nav-badge is-subtle" data-raw="${chqRaw}">${fa(chqRaw)}</span>` : '';
   return `<nav class="finance-nav" aria-label="میانبرهای مالی"><div class="finance-nav-main">
     ${canOverview?`<button type="button" class="finance-nav-btn ${active==='overview'?'active':''}" onclick="openFinanceDestination('overview')"><span class="finance-icon">${overviewIcon}</span><span class="finance-nav-title">نمای کلی</span></button>`:`<button type="button" class="finance-nav-btn ${active==='income'?'active':''}" onclick="openFinanceDestination('income')"><span class="finance-icon">${incomeIcon}</span><span class="finance-nav-title">فروش و دریافت</span></button>`}
     ${canReceivables?`<button type="button" class="finance-nav-btn ${active==='receivables'?'active':''}" onclick="openFinanceDestination('receivables')"><span class="finance-icon">${receivablesIcon}</span><span class="finance-nav-title">مطالبات</span>${remBadge}</button>`:''}
+    ${canCheques?`<button type="button" class="finance-nav-btn ${active==='cheques'?'active':''}" onclick="openFinanceDestination('cheques')"><span class="finance-icon">${chequeIcon}</span><span class="finance-nav-title">چک‌ها</span>${chqBadge}</button>`:''}
+    <button type="button" class="finance-nav-btn ${active==='transactions'?'active':''}" onclick="openFinanceDestination('transactions')"><span class="finance-icon">${ledgerIcon}</span><span class="finance-nav-title">تراکنش‌ها</span></button>
     <button type="button" class="finance-nav-btn ${active==='expense'?'active':''}" onclick="openFinanceDestination('expense')"><span class="finance-icon">${expenseIcon}</span><span class="finance-nav-title">${expenseLabel}</span></button>
     <button type="button" class="finance-nav-btn ${active==='tools'?'active':''}" onclick="openFinanceTools()" aria-label="ابزارهای مالی"><span class="finance-icon">•••</span><span class="finance-nav-title">ابزارها</span></button>
   </div></nav>`;
@@ -32145,13 +32235,20 @@ function _pendingChequesCount() {
 function openFinanceDestination(destination) {
   if(destination==='overview'){currentPage='dashboard';}
   if(destination==='expense'){currentPage='expenses';}
+  if(destination==='transactions'){currentPage='transactions';}
+  if(destination==='reports'){currentPage='reports';}
+  if(destination==='assets'){currentPage='assets';}
   if(destination==='income'){_paymentsTab='purchases';window._paymentsTab='purchases';currentPage='payments';}
   if(destination==='receivables'){const t=_teamPerm('reminders')?'reminders':'families';_paymentsTab=t;window._paymentsTab=t;currentPage='payments';}
   if(destination==='reminders'){_paymentsTab='reminders';window._paymentsTab='reminders';currentPage='payments';}
   if(destination==='families'){_paymentsTab='families';window._paymentsTab='families';currentPage='payments';}
   if(destination==='cheques'){_paymentsTab='cheques';window._paymentsTab='cheques';currentPage='payments';}
   if(destination==='staff')currentPage='staff';
-  location.hash=currentPage;renderPage();
+  try { localStorage.setItem('tp_last_page', currentPage); } catch (_) {}
+  if (location.hash !== '#' + currentPage) location.hash=currentPage;
+  if (typeof setActiveMenu === 'function') setActiveMenu(currentPage);
+  if (typeof updatePageTitle === 'function') updatePageTitle();
+  renderPage();
 }
 function _financeToolLiveMeta() {
   const accounts = _db.financial_accounts || [];
@@ -32220,16 +32317,17 @@ function openFinanceTools() {
   if (_canImportFinance()) tools.splice(1, 0, ['excel', 'ورود داده‌های مالی از اکسل', () => openFinanceImportModal()]);
   const meta = _financeToolLiveMeta();
   const tierOf = label => {
-    if (label === 'اتاق فرمان ۵ عددی مدیر') return 'daily';
-    if (['ثبت از پیامک بانک', 'حساب‌های مالی', 'چک‌ها', 'ورود داده‌های مالی از اکسل', 'تراکنش‌ها', 'حقوق و پرسنل'].includes(label)) return 'daily';
+    if (['حساب‌های مالی', 'صندوق امروز (گزارش روزانه)', 'ثبت از پیامک بانک', 'تراکنش‌ها', 'ورود داده‌های مالی از اکسل'].includes(label)) return 'cash';
+    if (['چک‌ها', 'پروژه‌ها و گروه‌های حساب', 'حقوق و پرسنل'].includes(label)) return 'obligations';
     if (label === 'بستن سال مالی' || label === 'گزارش تغییرات مالی') return 'period';
-    return 'plan';
+    return 'reports';
   };
   const indexed = tools.map((t, idx) => ({ icon: t[0], label: t[1], fn: t[2], idx, sub: meta[t[1]] || '', tier: tierOf(t[1]) }));
   const groups = [
-    ['daily', 'ورودی سریع و دفترکل'],
-    ['plan', 'تحلیل و برنامه‌ریزی'],
-    ['period', 'عملیات پایان دوره'],
+    ['cash', 'حساب‌ها و جریان وجه'],
+    ['obligations', 'مطالبات و تعهدات'],
+    ['reports', 'تحلیل و گزارش'],
+    ['period', 'دوره و کنترل'],
   ].map(([key, title]) => {
     const items = indexed.filter(x => x.tier === key);
     if (!items.length) return '';
@@ -46909,11 +47007,15 @@ const _TP_SEARCH_PAGE_DEFS = [
   { page: 'habits', tab: '', label: 'عادت‌ها', icon: '🔥', keys: 'habits' },
   { page: 'instructions', tab: '', label: 'مرکز دانش', icon: '💡', keys: 'دانش instructions' },
   { page: 'settings', tab: '', label: 'تنظیمات', icon: '⚙️', keys: 'settings' },
-  { page: 'settings', tab: 'account', label: 'امنیت حساب', icon: '🔐', keys: 'security رمز account' },
-  { page: 'settings', tab: 'business', label: 'خدمات و برچسب‌ها', icon: '🏢', keys: 'services general business خدمت برچسب' },
-  { page: 'settings', tab: 'connections', label: 'اتصال گوگل و بله‌پی', icon: '🔌', keys: 'gcal gdrive google bale calendar drive' },
-  { page: 'settings', tab: 'personal', label: 'ظاهر و نوتیفیکیشن', icon: '🎨', keys: 'personal theme push voice نوتیف' },
-  { page: 'settings', tab: 'data', label: 'پشتیبان و داده', icon: '💾', keys: 'backup data advanced پشتیبان' },
+  { page: 'settings', tab: 'profile', label: 'تنظیمات ← نمایه و حساب من', icon: '👤', keys: 'profile account شماره موبایل رمز عبور' },
+  { page: 'settings', tab: 'appearance', label: 'تنظیمات ← ظاهر، زبان و اعلان‌ها', icon: '🎨', keys: 'appearance personal theme language dark light push voice نوتیف تقویم' },
+  { page: 'settings', tab: 'account', label: 'تنظیمات ← امنیت و نشست‌ها', icon: '🔐', keys: 'security رمز account devices نشست‌ها دستگاه‌ها' },
+  { page: 'settings', tab: 'business', label: 'تنظیمات ← هویت و ماژول‌ها', icon: '🏢', keys: 'services general business خدمت برچسب فرم کار ماژول' },
+  { page: 'settings', tab: 'finance', label: 'تنظیمات ← مالی، فاکتور و سیاست‌ها', icon: '🧾', keys: 'invoice currency سقف اعتبار فاکتور ارز تیپ قیمت پیامک' },
+  { page: 'settings', tab: 'team', label: 'تنظیمات ← تیم و دسترسی‌ها', icon: '👥', keys: 'team staff invite دعوت همکار مجوز دسترسی' },
+  { page: 'settings', tab: 'connections', label: 'تنظیمات ← اتصال‌ها و پیام‌رسان‌ها', icon: '🔌', keys: 'gcal gdrive google bale calendar drive بله‌پی' },
+  { page: 'settings', tab: 'data', label: 'تنظیمات ← پشتیبان و داده', icon: '💾', keys: 'backup data import export پشتیبان مهاجرت اکسل' },
+  { page: 'settings', tab: 'advanced', label: 'تنظیمات ← ابزارهای تخصصی', icon: '🧪', keys: 'advanced تخصصی پاکسازی' },
   { page: 'tutorial', tab: '', label: 'دستیار هوشمند', icon: '✨', keys: 'آموزش راهنما دستیار هوشمند راهنمای نرم‌افزار دستور tutorial' },
 ];
 const _TP_SEARCH_COMMAND_DEFS = [
@@ -46924,7 +47026,8 @@ const _TP_SEARCH_COMMAND_DEFS = [
   { action: 'bank_sms', title: 'ثبت از پیامک بانک', subtitle: 'دریافت یا هزینه', icon: '📩', keys: 'sms واریز برداشت' },
 ];
 const _TP_SEARCH_GROUP_LABELS = {
-  page: 'صفحه‌ها',
+  page: 'صفحه‌ها و تنظیمات',
+  catalog: 'کالا و خدمات',
   student: 'مشتری‌ها',
   cheque: 'چک‌ها (ردیابی صیاد و سریال)',
   invoice: 'فاکتورها',
@@ -47146,7 +47249,41 @@ async function _tpSearchBuildIndex(todosOnly = false) {
       }
     }
   }
-  return { pageRows, students, todosPending, todosDone, commands, todosEnabled, cheques, invoices, payments };
+  const catalog = [];
+  if (!todosOnly && (typeof _teamCan !== 'function' || _teamCan('suppliers') || _teamCan('payments'))) {
+    const moneyVisible = typeof _teamCanSeeFinanceAmounts !== 'function' || _teamCanSeeFinanceAmounts();
+    for (const pt of (_db && _db.package_types) || []) {
+      if (!pt || pt.deleted_at || pt.archived) continue;
+      const label = String(pt.label || pt.name || '').trim();
+      if (!label) continue;
+      const sku = String(pt.sku || pt.code || '').trim();
+      const barcode = String(pt.barcode || '').trim();
+      const unit = String(pt.unit || '').trim();
+      const cat = String(pt.category || '').trim();
+      const brand = String(pt.brand || '').trim();
+      const price = Number(pt.default_price ?? pt.price ?? 0) || 0;
+      const stock = pt.track_inventory ? Number(pt.stock_qty ?? 0) : null;
+      const subParts = [
+        sku ? `کد ${sku}` : '',
+        unit || '',
+        moneyVisible && price > 0 ? `${fmt(price)} ${_curShort()}` : '',
+        stock != null ? `موجودی: ${fa(stock)}` : '',
+        cat || '',
+      ].filter(Boolean);
+      const fields = _tpSearchHayFields([label, sku, barcode, cat, brand, unit, 'کالا خدمت کاتالوگ'].filter(Boolean).join(' '));
+      catalog.push({
+        kind: 'catalog',
+        icon: pt.item_type === 'service' ? '🛠' : '📦',
+        title: label,
+        subtitle: subParts.join(' · '),
+        hay: fields.hay,
+        hayCompact: fields.hayCompact,
+        id: pt.id,
+        query: sku || label,
+      });
+    }
+  }
+  return { pageRows, catalog, students, todosPending, todosDone, commands, todosEnabled, cheques, invoices, payments };
 }
 function _tpSearchRowMatches(row, q, qCompact) {
   if (!q) return true;
@@ -47181,8 +47318,10 @@ function _tpSearchCollect(query) {
   const chequeGroup = { kind: 'cheque', items: hasDocQuery ? _tpSearchMatch(idx.cheques, q, 8) : [] };
   const invoiceGroup = { kind: 'invoice', items: hasDocQuery ? _tpSearchMatch(idx.invoices, q, 6) : [] };
   const paymentGroup = { kind: 'payment', items: hasDocQuery ? _tpSearchMatch(idx.payments, q, 6) : [] };
+  const catalogGroup = { kind: 'catalog', items: (!idx.todosOnly && q) ? _tpSearchMatch(idx.catalog, q, 8) : [] };
   const baseGroups = [
     { kind: 'page', items: _tpSearchMatch(idx.pageRows, q, 6) },
+    catalogGroup,
     { kind: 'student', items: _tpSearchMatch(idx.students, q, 6) },
     { kind: 'todo', items: idx.todosEnabled ? (() => {
       const pending = _tpSearchMatch(idx.todosPending, q, todoLimit);
@@ -47192,8 +47331,8 @@ function _tpSearchCollect(query) {
     { kind: 'command', items: _tpSearchMatch(idx.commands, q, 6) },
   ];
   const groups = looksNumeric
-    ? [chequeGroup, invoiceGroup, paymentGroup, ...baseGroups]
-    : [...baseGroups.slice(0, 2), chequeGroup, invoiceGroup, paymentGroup, ...baseGroups.slice(2)];
+    ? [catalogGroup, chequeGroup, invoiceGroup, paymentGroup, baseGroups[0], ...baseGroups.slice(2)]
+    : [...baseGroups.slice(0, 3), chequeGroup, invoiceGroup, paymentGroup, ...baseGroups.slice(3)];
   const flat = [];
   groups.forEach(g => { g.items.forEach(it => flat.push(it)); });
   return { groups, flat };
@@ -47303,6 +47442,18 @@ async function _tpSearchActivateItem(item) {
   _tpSearchClose();
   if (item.kind === 'page') {
     _homeNavigate(item.page, item.tab || undefined);
+    return;
+  }
+  if (item.kind === 'catalog') {
+    try { await _tpEnsureChunk('app-suppliers.js'); } catch (_) {}
+    currentPage = 'suppliers';
+    try { localStorage.setItem('tp_last_page', 'suppliers'); } catch (_) {}
+    if (location.hash !== '#suppliers') location.hash = 'suppliers';
+    if (typeof setActiveMenu === 'function') setActiveMenu('suppliers');
+    updatePageTitle();
+    if (typeof _suppliersTab !== 'undefined') _suppliersTab = 'catalog';
+    await renderPage();
+    if (typeof renderSuppliers === 'function') await renderSuppliers(item.query || item.title || '');
     return;
   }
   if (item.kind === 'student') {
@@ -47504,7 +47655,7 @@ async function _tpSearchOpen(todosOnly = false) {
   input.setAttribute('autocorrect', 'off');
   input.setAttribute('spellcheck', 'false');
   input.setAttribute('aria-label', 'جستجو');
-  input.placeholder = 'جستجو در صفحه‌ها، مشتری‌ها، کارها…';
+  input.placeholder = 'جستجو در صفحه‌ها، مشتری‌ها، کالاها، فاکتورها و تنظیمات…';
   input.addEventListener('input', () => {
     _tpSearchUi.active = 0;
     _tpSearchScheduleRender();
@@ -47597,9 +47748,9 @@ function _tpSearchEnsureMobileBtn() {
   btn.type = 'button';
   btn.id = 'tp-search-open-btn';
   btn.className = 'tp-search-open-btn';
-  btn.setAttribute('aria-label', 'جست‌وجوی سریع');
-  btn.title = 'جست‌وجو';
-  btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="9" cy="9" r="6" stroke="currentColor" stroke-width="2"/><path d="M15 15l3 3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span class="tp-search-open-label">جست‌وجو…</span>';
+  btn.setAttribute('aria-label', 'جست‌وجوی سریع (Ctrl+K)');
+  btn.title = 'جست‌وجوی سریع (Ctrl+K)';
+  btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="9" cy="9" r="6" stroke="currentColor" stroke-width="2"/><path d="M15 15l3 3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span class="tp-search-open-label">جست‌وجو…</span><kbd class="tp-search-open-kbd" dir="ltr">Ctrl+K</kbd>';
   btn.addEventListener('click', () => { void _tpSearchOpen(); });
   if (actions && actions.parentNode === topbar) topbar.insertBefore(btn, actions);
   else topbar.appendChild(btn);

@@ -4725,10 +4725,18 @@ function saleStateHtml(sale, { left, pending, late, undecided }) {
   if (pending >= left) return `<span class="invoice-state invoice-state-cheque">${t('چک در جریان', 'Pending cheque')}</span>`;
   const key = undecided && _teamPerm('payments') ? _openSaleKey(sale) : '';
   const quickMethod = typeof _preferredReceiptMethod === 'function' ? _preferredReceiptMethod() : 'کارت‌به‌کارت';
-  return `${undecided ? `<span class="sale-undecided" title="${t('نه دریافتی دارد، نه چک، نه سررسید', 'No receipt, cheque or due date')}">${t('بلاتکلیف', 'Undecided')}</span> ` : ''}<button type="button" class="sale-receive${late ? ' is-late' : ''}" onclick="openSaleReceipt(${Number(sale.id)})">
-    <span>${t('مانده', 'Left')} ${_moneyLabel(left - pending, sale.currency)}</span><b>${t('دریافت', 'Receive')}</b></button>${key
-      ? ` <button type="button" class="sale-quick-settle" onclick="settleOpenSale('${key}','${quickMethod}')">${t('⚡ تسویه سریع', '⚡ Quick settle')}</button>` : ''}${pending > 0
-      ? ` <small class="receipt-pending">+ ${t('چک در جریان', 'pending cheque')} ${_moneyLabel(pending, sale.currency)}</small>` : ''}`;
+  const netLeft = Math.max(0, left - pending);
+  const badge = late
+    ? `<span class="invoice-state receipt-bounced">${t('عقب‌افتاده', 'Overdue')}</span>`
+    : (undecided ? `<span class="sale-undecided" title="${t('نه دریافتی دارد، نه چک، نه سررسید', 'No receipt, cheque or due date')}">${t('بلاتکلیف', 'Undecided')}</span>` : '');
+  return `<div class="sale-state-stack">
+    <div class="sale-state-top">${badge}<span class="sale-left-amount${late ? ' is-late' : ''}">${t('مانده', 'Left')} ${_moneyLabel(netLeft, sale.currency)}</span></div>
+    <div class="sale-state-actions">
+      <button type="button" class="sale-receive${late ? ' is-late' : ''}" onclick="openSaleReceipt(${Number(sale.id)})"><b>${t('دریافت', 'Receive')}</b></button>${key
+        ? `<button type="button" class="sale-quick-settle" onclick="settleOpenSale('${key}','${quickMethod}')" title="${t('ثبت تسویه کامل با روش پیش‌فرض', 'Quick settle full amount')}">${t('⚡ تسویه سریع', '⚡ Quick settle')}</button>` : ''}
+    </div>${pending > 0
+      ? `<small class="receipt-pending">+ ${t('چک در جریان', 'pending cheque')} ${_moneyLabel(pending, sale.currency)}</small>` : ''}
+  </div>`;
 }
 
 // What is left on a sale: { left, pending cheques, late, undecided }. Undecided: nothing received, no cheque and no due date. Null when it owes nothing by nature: no
