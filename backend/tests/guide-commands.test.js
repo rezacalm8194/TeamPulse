@@ -282,7 +282,7 @@ test('dates: money that arrived is in the past, tasks and due dates are ahead', 
 test('saving a receipt, task or session opened from the guide leaves the guide on screen', () => {
   assert.match(read('app-finance.js'), /else if \(currentPage === 'tutorial' \|\|[^\n]*renderPage\(\);\n  else await renderPayments\(\)/);
   assert.match(fn(app, 'saveSessionGeneral'), /currentPage === 'tutorial'\) \{ await renderPage\(\); return; \}/);
-  assert.match(fn(todos, '_commitNewTodos'), /currentPage === 'tutorial' \? renderPage\(\) : renderTodoList\(\)/);
+  assert.match(fn(todos, '_commitNewTodos'), /currentPage !== 'todolist' \? renderPage\(\) : renderTodoList\(\)/);
 });
 
 test('voice chat ends at the card, and the page speaks of commands only when AI is on', () => {

@@ -9056,9 +9056,31 @@ async function renderInstructions(instrSearch) {
     else items = items.filter(n => n.type !== 'kcategory');
   }
 
-  /* ── Search: full-text across ALL items ── */
+  /* ── Search: full-text across ALL items (KN-02 attachments + KN-04 numeric normalization) ── */
   if (instrSearch) {
-    const q = instrSearch.toLowerCase();
+    const _normSearch = s => String(s || '')
+      .replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+      .replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+      .replace(/ي/g, 'ی').replace(/ك/g, 'ک')
+      .toLowerCase();
+    const _stripSeps = s => s.replace(/(\d)[,٬،](?=\d{3}(?!\d))/g, '$1').replace(/(\d)[,٬،](?=\d{3}(?!\d))/g, '$1');
+    const q = _normSearch(instrSearch).trim();
+    const qNum = _stripSeps(q);
+    const qPureNum = /^\d+(?:\.\d+)?$/.test(qNum);
+    const _matchesField = raw => {
+      const text = _normSearch(raw);
+      if (!text) return false;
+      if (text.includes(q)) return true;
+      if (qNum !== q || /\d/.test(qNum)) {
+        const tNum = _stripSeps(text);
+        if (qPureNum) {
+          const esc = qNum.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          return new RegExp(`(?<!\\d)${esc}(?!\\d)`).test(tNum);
+        }
+        return tNum.includes(qNum);
+      }
+      return false;
+    };
     function _getAllDesc(pid) {
       const res = [];
       flat.filter(function(n){ return _instrSameParent(n.parent_id, pid); }).forEach(function(c){
@@ -9069,10 +9091,11 @@ async function renderInstructions(instrSearch) {
     }
     const scope = _instrParentId ? _getAllDesc(_instrParentId) : flat;
     items = scope.filter(function(n){
-      return n.title.toLowerCase().includes(q) ||
-        (n.content||'').toLowerCase().includes(q) ||
-        (n.extra_note||'').toLowerCase().includes(q) ||
-        (Array.isArray(n.tags) && n.tags.some(t => String(t).toLowerCase().includes(q)));
+      return _matchesField(n.title) ||
+        _matchesField(n.content) ||
+        _matchesField(n.extra_note) ||
+        (Array.isArray(n.tags) && n.tags.some(t => _matchesField(t))) ||
+        (Array.isArray(n.attachments) && n.attachments.some(a => _matchesField(a?.name || a?.filename || '')));
     });
   }
 
@@ -10629,18 +10652,34 @@ function _instrEdTouched(ed) {
   ed.draftTimer = setTimeout(() => _instrEdFlushDraft(ed), _INSTR_DRAFT_DELAY);
   _instrEdPlanAutoSave(ed);
 }
+function _instrValidateJalaliDate(raw) {
+  const s = String(raw || '').trim()
+    .replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
+  if (!s) return true;
+  const m = s.match(/^(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})$/);
+  if (!m) return false;
+  const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+  if (y < 1300 || y > 1500 || mo < 1 || mo > 12 || d < 1) return false;
+  const maxDay = typeof _jalaliDaysInMonth === 'function'
+    ? _jalaliDaysInMonth(y, mo)
+    : (mo <= 6 ? 31 : mo <= 11 ? 30 : ([1, 5, 9, 13, 17, 22, 26, 30].includes(((y % 33) + 33) % 33) ? 30 : 29));
+  return d <= maxDay;
+}
 function _instrEdPlanAutoSave(ed) {
   clearTimeout(ed.saveTimer);
-  if (ed.id == null || !_instrEdDirty(ed)) return;
+  if (ed.id == null || ed.suspendAutoSave || !_instrEdDirty(ed)) return;
   ed.saveTimer = setTimeout(() => { void _instrEdAutoSave(ed); }, _INSTR_AUTOSAVE_DELAY);
 }
 // فقط بخش‌های عوض‌شده ذخیره می‌شود و کادر متن دست نمی‌خورد؛ پس فوکوس و مکان‌نما سر جایش می‌ماند.
 // ذخیره از همان مسیر معمول (instructions.update ← updated_at و صف ارسال و _save) می‌گذرد.
 async function _instrEdAutoSave(ed) {
-  const ready = () => ed === _instrEd && !ed.parked && !ed.asking && ed.id != null && ed.ws === _instrWsKey()
+  const ready = () => ed === _instrEd && !ed.parked && !ed.asking && !ed.suspendAutoSave && ed.id != null && ed.ws === _instrWsKey()
     && !window._instrSaveInProgress && _instrEdDirty(ed);
   if (!ready()) return;
-  if (!_instrEdValues(ed).title.trim()) { _instrEdStatus(ed, 'عنوان خالی است؛ هنوز ذخیره نشده', 'warn'); return; }
+  const vals0 = _instrEdValues(ed);
+  if (!vals0.title.trim()) { _instrEdStatus(ed, 'عنوان خالی است؛ هنوز ذخیره نشده', 'warn'); return; }
+  if (!_instrValidateJalaliDate(vals0.date)) { _instrEdStatus(ed, 'تاریخ معتبر نیست؛ هنوز ذخیره نشده', 'warn'); return; }
   const conflict = () => {
     const kind = _instrEdConflict(ed);
     if (kind) _instrEdStatus(ed, kind === 'gone' ? 'این یادداشت جای دیگری حذف شده؛ برای نگه داشتن، «ذخیره» را بزن' : 'در دستگاه دیگری هم عوض شده؛ برای انتخاب، «ذخیره» را بزن', 'warn');
@@ -10883,7 +10922,11 @@ function _instrEdReturn() {
     const body = ed.overlay.querySelector('.modal-body');
     if (body) body.scrollTop = ed.scroll || 0;
     if (window.innerWidth > 768) ed.last?.focus({ preventScroll: true });
-    _instrEdPlanAutoSave(ed);
+    if (ed.suspendAutoSave && _instrEdDirty(ed)) {
+      _instrEdStatus(ed, 'تغییرات ذخیره نشده — برای ثبت، «ذخیره» را بزن', 'warn');
+    } else {
+      _instrEdPlanAutoSave(ed);
+    }
   }, 250);
 }
 
@@ -11215,6 +11258,9 @@ function _instrTodoText(field, values) {
 async function _instrEdToTodo(ed) {
   const text = _instrTodoText(ed.last, _instrEdValues(ed));
   if (!text) { showToast('اول عنوان یا متنی بنویس', 'error'); return; }
+  // KN-03: هنگام ارسال به کارها، تغییرات ذخیره‌نشده یادداشت نباید خودکار روی سند اصلی ذخیره شوند.
+  clearTimeout(ed.saveTimer);
+  if (_instrEdDirty(ed)) ed.suspendAutoSave = true;
   await openAddTodo(); // openModal همین پنجره را کنار می‌گذارد و بعد از بستن فرم کار برمی‌گرداند
   const quick = document.getElementById('todo-quick');
   if (!quick) return;
@@ -11529,6 +11575,10 @@ async function saveAddInstruction(parentId, type) {
   const extra_note = document.getElementById('instr-extra')?.value || '';
   const importance = document.getElementById('instr-importance')?.value || 'normal';
   const date_jalali = document.getElementById('instr-date')?.value || '';
+  if (!_instrValidateJalaliDate(date_jalali)) {
+    showToast('تاریخ واردشده معتبر نیست؛ تاریخ شمسی صحیح وارد کن (مثلاً ۱۴۰۵/۱۰/۰۹)', 'error');
+    return;
+  }
   const status = document.getElementById('instr-status')?.value || 'active';
   const tags = _parseTags(document.getElementById('instr-tags')?.value || '');
   const res = await window.api.instructions.add({
@@ -11710,6 +11760,11 @@ function openEditInstruction(id) {
 async function _instrEdSaveNow(ed) {
   const conflict = _instrEdConflict(ed);
   const values = _instrEdValues(ed);
+  if (!_instrValidateJalaliDate(values.date)) {
+    showToast('تاریخ واردشده معتبر نیست؛ تاریخ شمسی صحیح وارد کن (مثلاً ۱۴۰۵/۱۰/۰۹)', 'error');
+    return '';
+  }
+  ed.suspendAutoSave = false;
   let choice = 'replace';
   if (conflict) {
     ed.asking = true;
@@ -11766,6 +11821,11 @@ async function saveEditInstruction(id, type) {
     renderInstructions();
     return;
   }
+  const editDate = document.getElementById('ei-date')?.value || '';
+  if (!_instrValidateJalaliDate(editDate)) {
+    showToast('تاریخ واردشده معتبر نیست؛ تاریخ شمسی صحیح وارد کن (مثلاً ۱۴۰۵/۱۰/۰۹)', 'error');
+    return;
+  }
   const res = await window.api.instructions.update({
     id, title,
     icon: document.getElementById('ei-icon')?.value,
@@ -11773,7 +11833,7 @@ async function saveEditInstruction(id, type) {
     content: document.getElementById('ei-content')?.value || '',
     extra_note: document.getElementById('ei-extra')?.value || '',
     importance: document.getElementById('ei-importance')?.value || 'normal',
-    date_jalali: document.getElementById('ei-date')?.value || '',
+    date_jalali: editDate,
     status: document.getElementById('ei-status')?.value || 'active',
     tags: _parseTags(document.getElementById('ei-tags')?.value || ''),
   });

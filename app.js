@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpb8812fc644';
+const TP_ASSET_V = 'tpa061b0d854';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp16a9e08fcd','app-allocations.js':'tp11daad0592','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp5cc0319be3','app-finance.js':'tpf4dd340782','app-guide.js':'tp7724f72124','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tpef7a4a9e92','app-suppliers.js':'tpcd8f64f8e1','app-todos.js':'tp36bb277d6c','app.css':'tp5f1e514a11','i18n-en.js':'tp8e1e6db2e2','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp16a9e08fcd','app-allocations.js':'tp11daad0592','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tpc49dbc5e7d','app-finance.js':'tpf4dd340782','app-guide.js':'tp7724f72124','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tpef7a4a9e92','app-suppliers.js':'tpcd8f64f8e1','app-todos.js':'tp7561536bdc','app.css':'tp5f1e514a11','i18n-en.js':'tp8e1e6db2e2','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -14922,12 +14922,23 @@ function renderRich(str, opts) {
     const rows = tb.trim().split('\n').filter(function(r){ return r.trim().startsWith('|'); });
     if (rows.length < 2) return tb;
     let html = '<div style="overflow-x:auto;margin:8px 0"><table style="width:100%;border-collapse:collapse;font-size:13px">';
+    const aligns = [];
+    const sepRe = /^\|(?:\s*:?-{1,}:?\s*\|)+$/;
+    if (rows[1] && sepRe.test(rows[1].trim())) {
+      rows[1].trim().replace(/^\|/, '').replace(/\|$/, '').split('|').forEach(function(seg) {
+        const s = seg.trim();
+        aligns.push(s.startsWith(':') && s.endsWith(':') ? 'center' : s.endsWith(':') ? 'left' : 'right');
+      });
+    }
     rows.forEach(function(row,i){
-      if (/^\|[-| ]+\|$/.test(row.trim())) return;
+      if (sepRe.test(row.trim())) return;
       const cells = row.replace(/^\|/,'').replace(/\|$/,'').split('|');
       const tag = i===0?'th':'td';
-      const cs = 'padding:6px 10px;border:1px solid var(--border2);text-align:right;'+(i===0?'background:var(--bg3);font-weight:600':'background:var(--bg2)');
-      html += '<tr>'+cells.map(function(c){ return '<'+tag+' style="'+cs+'">'+c.trim()+'</'+tag+'>'; }).join('')+'</tr>';
+      html += '<tr>'+cells.map(function(c, ci){
+        const align = aligns[ci] || 'right';
+        const cs = 'padding:6px 10px;border:1px solid var(--border2);text-align:'+align+';'+(i===0?'background:var(--bg3);font-weight:600':'background:var(--bg2)');
+        return '<'+tag+' style="'+cs+'">'+c.trim()+'</'+tag+'>';
+      }).join('')+'</tr>';
     });
     html += '</table></div>';
     return html;
