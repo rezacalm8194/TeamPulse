@@ -7440,11 +7440,17 @@ function _extractQuickTodoTime(line) {
   return { time, rest: work };
 }
 
-function _cleanQuickTodoTitle(s) {
+function _cleanQuickTodoTitle(s, opts) {
+  opts = opts || {};
+  const dropWords = ['آینده', 'دیگر', 'دیگه'];
+  if (opts.hadDate !== false) dropWords.push('تاریخ');
+  if (opts.hadTime !== false) dropWords.push('ساعت', 'صبح', 'ظهر', 'عصر', 'شب');
+  if (opts.hadDuration !== false) dropWords.push('مدت');
+  const wordRe = new RegExp(`(?:^|[\\s،,;؛])(?:${dropWords.join('|')})(?=[\\s،,;؛]|$)`, 'g');
   return String(s || '')
     .replace(/بعد[\s]*از[\s]*ظهر/g, ' ')
     .replace(/\d+\s*(?:روز|ماه|سال)\s*(?:دیگه|دیگر|بعد)/g, ' ')
-    .replace(/(?:^|[\s،,;؛])(?:ساعت|تاریخ|مدت|آینده|دیگر|دیگه|صبح|ظهر|عصر|شب)(?=[\s،,;؛]|$)/g, ' ')
+    .replace(wordRe, ' ')
     .replace(/^[و،,؛;:.+\-*/|\\()\[\]{}"'\s]+/g, '')
     .replace(/[،,؛;:.+\-*/|\\()\[\]{}"'\s]+$/g, '')
     .replace(/\s{2,}/g, ' ')
@@ -7715,8 +7721,9 @@ function _parseQuickTodoChunk(chunk, defaults) {
   const dated = _extractQuickTodoDate(chunk, defaults);
   const timed = _extractQuickTodoTime(dated.rest);
   const dur = _extractQuickTodoDuration(timed.rest);
-  const phoneLess = _cleanQuickTodoTitle(String(dur.rest || '').replace(_QUICK_TODO_PHONE_RE, ' '));
-  const title = phoneLess || _cleanQuickTodoTitle(dur.rest);
+  const cleanOpts = { hadDate: !!dated.dateJalali, hadTime: !!timed.time, hadDuration: !!dur.durationMin };
+  const phoneLess = _cleanQuickTodoTitle(String(dur.rest || '').replace(_QUICK_TODO_PHONE_RE, ' '), cleanOpts);
+  const title = phoneLess || _cleanQuickTodoTitle(dur.rest, cleanOpts);
   if (!title) return null;
   const dateJalali = dated.dateJalali || defaults?.dateJalali || _formatJalali(..._quickTodoTodayParts(defaults));
   const time = timed.time || '';
@@ -8406,10 +8413,14 @@ function _todoDurationRowHtml(value) {
   return `<div class="todo-duration-row">
           <label class="form-label" for="todo-duration">مدت (دقیقه)</label>
           <div class="todo-duration-line">
-            <input class="form-input" id="todo-duration" type="text" inputmode="decimal" data-num min="5" step="5" value="${cur}" onchange="_updateTodoEndPreview()" oninput="_updateTodoEndPreview()">
+            <input class="form-input" id="todo-duration" type="text" inputmode="decimal" data-num min="5" step="5" value="${cur}" onchange="_onTodoDurationChange()" oninput="_onTodoDurationChange()">
             ${_TODO_DURATION_CHIPS.map(n => `<button type="button" class="todo-duration-chip" data-min="${n}" aria-pressed="${n === cur}" onclick="_setTodoDuration(${n})">${fa(n)}</button>`).join('')}
           </div>
         </div>`;
+}
+function _onTodoDurationChange() {
+  _updateTodoEndPreview();
+  if (typeof _updateQuickTodoPreview === 'function') _updateQuickTodoPreview();
 }
 function _setTodoDuration(min) {
   const input = document.getElementById('todo-duration');
@@ -8417,6 +8428,7 @@ function _setTodoDuration(min) {
   input.value = String(min);
   input.dispatchEvent(new Event('input', { bubbles: true }));
   input.dispatchEvent(new Event('change', { bubbles: true }));
+  if (typeof _updateQuickTodoPreview === 'function') _updateQuickTodoPreview();
 }
 function _todoDurationChipsSync() {
   const cur = _todoDurationMinutes(document.getElementById('todo-duration')?.value);
@@ -9812,8 +9824,8 @@ async function _commitNewTodos(created, relatedRankChanged) {
     ? (created.length === 1 ? `کار برای ${ownerName} ثبت شد (در «کارهای من» مدیر دیده می‌شود) ✓` : `${fa(created.length)} کار برای ${ownerName} ثبت شد (در «کارهای من» مدیر دیده می‌شود) ✓`)
     : (created.length === 1 ? 'کار روی دستگاه ذخیره شد ✓' : `${fa(created.length)} کار روی دستگاه ذخیره شد ✓`);
   showToast(savedToast, 'success');
-  // کاری که از راهنمای هوشمند ثبت شد، صفحه راهنما و گفتگو را با فهرست کارها عوض نکند.
-  const repaint = () => (typeof currentPage === 'string' && currentPage === 'tutorial' ? renderPage() : renderTodoList());
+  // کاری که از راهنمای هوشمند، مرکز دانش یا صفحه دیگری ثبت شد، صفحه فعلی و عنوان نوار بالا را خراب نکند.
+  const repaint = () => (typeof currentPage === 'string' && currentPage !== 'todolist' ? renderPage() : renderTodoList());
   repaint();
   await new Promise(resolve => requestAnimationFrame(() => resolve()));
   _save(true, { scheduleServerSync: false });
