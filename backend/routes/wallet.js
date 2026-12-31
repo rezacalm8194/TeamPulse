@@ -173,10 +173,13 @@ router.get('/', auth, (req, res) => {
     const adminCfg = getAdminSettings();
     const usdtAddr = String(adminCfg.usdt_trc20_address ?? DEFAULT_USDT_TRC20_ADDRESS).trim();
     const usdRate = Math.max(1000, Number(adminCfg.usd_rate_toman || DEFAULT_USD_RATE_TOMAN));
+    const cardNumber = String(adminCfg.card_number || '').replace(/\D/g, '');
     res.json({
       balance: wallet.balance || 0,
       daily_cost: wallet.daily_cost || 1000,
       transactions,
+      card_number: cardNumber,
+      limits: { min_toman: MIN_CHARGE_AMOUNT, max_toman: MAX_CHARGE_AMOUNT },
       bale_pay: { enabled: !!creds.bot_token, test_mode: creds.test_mode },
       usdt_pay: { enabled: !!usdtAddr, address: usdtAddr, network: 'TRC20', usd_rate: usdRate },
     });
@@ -194,7 +197,7 @@ router.post('/charge-request', auth, (req, res) => {
       return res.status(400).json({ error: 'minimum amount is 10000' });
     }
     if (amount > MAX_CHARGE_AMOUNT) {
-      return res.status(400).json({ error: 'maximum amount is 10000000' });
+      return res.status(400).json({ error: `maximum amount is ${MAX_CHARGE_AMOUNT}` });
     }
 
     const now = Math.floor(Date.now() / 1000);
@@ -218,14 +221,18 @@ router.post('/bale-topup', auth, async (req, res) => {
   try {
     ensureWalletTables();
     ensureWallet(req.user.id);
-    const amountToman = Math.round(Number(req.body?.amount ?? req.body?.amount_toman));
+    const rawAmount = Number(req.body?.amount ?? req.body?.amount_toman);
+    if (!Number.isFinite(rawAmount) || !Number.isInteger(rawAmount) || rawAmount <= 0) {
+      return res.status(400).json({ error: 'invalid_amount' });
+    }
+    const amountToman = rawAmount;
     const amountRial = baleCore.tomanToRial(amountToman);
     if (!amountRial) return res.status(400).json({ error: 'invalid_amount' });
     if (amountToman < MIN_CHARGE_AMOUNT) {
       return res.status(400).json({ error: 'minimum amount is 10000' });
     }
     if (amountToman > MAX_CHARGE_AMOUNT) {
-      return res.status(400).json({ error: 'maximum amount is 10000000' });
+      return res.status(400).json({ error: `maximum amount is ${MAX_CHARGE_AMOUNT}` });
     }
 
     const creds = getPlatformBaleCreds();
