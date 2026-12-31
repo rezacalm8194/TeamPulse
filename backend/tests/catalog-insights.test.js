@@ -51,9 +51,9 @@ const run = (ctx, opts) => plain(ctx._computeCatalogInsights({ types: TYPES, pac
 test('profit: last purchase price first, then buy_price; voided, deleted, future and foreign sales stay out', () => {
   const r = run(context());
   assert.deepEqual(r.profitable.map(x => [x.label, x.qty, x.count, x.revenue, x.profit, Math.round(x.marginPct)]), [
-    ['قهوه', 5, 2, 750, 250, 33],
-    ['چای', 7, 3, 500, 100, 20],
-    ['شکر', 4, 1, 36, -4, -11],
+    ['قهوه', 5, 2, 750, 250, 50],
+    ['چای', 7, 3, 500, 100, 25],
+    ['شکر', 4, 1, 36, -4, -10],
   ]);
   assert.equal(r.totals.profit, 346);
   assert.equal(r.totals.revenue, 750 + 500 + 1000 + 36);
@@ -98,7 +98,7 @@ test('staff without money access get counts only: no amount, cost, profit or sto
   assert.doesNotMatch(JSON.stringify(r), /revenue|profit":|margin|value|cost/i);
   const html = ctx._catalogInsightsHtml(ctx._computeCatalogInsights({ types: TYPES, packages: SALES, purchases: BUYS, today: 1000, days: 30, dayOf: v => v, canMoney: false }), { canMoney: false });
   assert.match(html, /پرفروش‌ترین کالاها/);
-  assert.doesNotMatch(html, /پرسودترین|حاشیه|تومان|ارزش تقریبی/);
+  assert.doesNotMatch(html, /پرسودترین|حاشیه|سود روی خرید|تومان|ارزش تقریبی/);
   assert.match(html, /هرگز فروش نرفته/);
 });
 
@@ -109,7 +109,7 @@ test('the view shows three sections, ranges, escaped names and a warning while d
   for (const text of ['پرسودترین کالاها', 'کالاهای راکد (خواب سرمایه)', 'پرفروش‌های رو به اتمام', '۳۰ روز اخیر', '۹۰ روز اخیر', '۶ ماه اخیر', 'عددها ممکن است ناقص باشند']) assert.ok(html.includes(text), text);
   assert.doesNotMatch(html, /<i>x/);
   assert.match(html, /&lt;i&gt;x/);
-  assert.match(html, /حاشیه ۵۰٪/);
+  assert.match(html, /سود روی خرید ۱۰۰٪/);
 });
 
 test('opening: staff without any sales permission are told so, others see it by their own access', async () => {

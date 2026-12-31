@@ -140,7 +140,6 @@ test('pending Sayadi cheque on multi-line invoice creates ONE allocated cheque w
   vm.createContext(sb);
   vm.runInContext(allocSource, sb);
   vm.runInContext(extractFn(appSource, '_settledInvoiceShare') + '\n' + extractFn(appSource, '_invoiceCoverage'), sb);
-  vm.runInContext(extractFn(financeSource, 'reminderBalances'), sb);
 
   const cov = JSON.parse(JSON.stringify(sb._invoiceCoverage(invoice, data.payments)));
   assert.deepEqual(cov, { settled: 0, pending: 2000000, returned: 0, uncovered: 0, excess: 0 });

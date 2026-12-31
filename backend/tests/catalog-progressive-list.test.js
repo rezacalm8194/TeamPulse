@@ -65,8 +65,8 @@ test('a closed row is a one-line summary: no edit fields, escaped text, no alarm
   // پرسنلی که مبالغ مالی را نمی‌بیند جمع فروش را هم نمی‌بیند
   assert.doesNotMatch(row({ ...entry, canFinance: false }, false, '', '', 'تومان'), /میلیارد/);
   assert.match(row({ ...entry, stat: undefined }, false, '', '', 'تومان'), /هنوز فروشی ندارد[\s\S]*بدون قیمت/);
-  const goods = row({ ...entry, price: 500, pt: { ...entry.pt, track_stock: true }, saleMarginPct: 40.4, stat: { count: 9, daily: 4 / 3, lastDays: 1 }, marginState: { rowClass: ' is-loss' } }, false, '', '', 'تومان');
-  assert.match(goods, /زیر قیمت خرید[\s\S]*STOCK[\s\S]*ماهی 40 فروش[\s\S]*سود 40٪[\s\S]*500 <small>تومان/);
+  const goods = row({ ...entry, price: 500, pt: { ...entry.pt, track_stock: true }, marginPct: 40.4, stat: { count: 9, daily: 4 / 3, lastDays: 1 }, marginState: { rowClass: ' is-loss' } }, false, '', '', 'تومان');
+  assert.match(goods, /زیر قیمت خرید[\s\S]*STOCK[\s\S]*ماهی 40 فروش[\s\S]*سود روی خرید 40٪[\s\S]*500 <small>تومان/);
   assert.deepEqual([money(999000), money(100680000), money(2e9)], ['999000', '100.7 میلیون', '2 میلیارد']);
   assert.deepEqual([0, 1, 29, 60, 400, null].map(ago), ['امروز', 'دیروز', '29 روز پیش', '2 ماه پیش', 'بیش از یک سال پیش', '']);
 });

@@ -10,7 +10,7 @@ const read = file => fs.readFileSync(path.join(ROOT, file), 'utf8');
 const { TP_GUIDE, TP_GUIDE_GROUPS } = require('../../app-guide.js');
 const app = read('app.js');
 const html = read('app.html');
-const SOURCE = ['app.html', 'app.js', 'app-todos.js', 'app-extra.js', 'app-finance.js', 'app-sessions.js', 'app-suppliers.js', 'app-partylinks.js', 'app-banksms.js', 'app-ai.js']
+const SOURCE = ['app.html', 'app.js', 'app-todos.js', 'app-extra.js', 'app-finance.js', 'app-sessions.js', 'app-suppliers.js', 'app-partylinks.js', 'app-partners.js', 'app-banksms.js', 'app-ai.js']
   .map(read).join('\n')
   // دکمه‌های خود صفحه راهنما؛ نه متن مطالب، وگرنه هر نامی قبول می‌شد.
   + read('app-guide.js').split('// ── جستجو و دسترسی ──')[1];

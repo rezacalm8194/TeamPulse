@@ -185,7 +185,7 @@ test('At-risk catalog report finds below-cost and low-margin items and rounds su
     _supplierMarginRule: s => (s && s.default_margin_pct ? { pct: s.default_margin_pct, round: s.default_margin_round || 5000 } : { pct: 0, round: 1000 }),
   };
   vm.createContext(ctx);
-  vm.runInContext(fnSrc, ctx);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../../app-allocations.js'), 'utf8') + fnSrc, ctx);
 
   const types = [
     { id: 1, label: 'الکترود', item_kind: 'product', buy_price: 140000, replacement_cost: 210000, price: 205000, supplier_id: 10 },
@@ -210,4 +210,28 @@ test('At-risk catalog report finds below-cost and low-margin items and rounds su
   assert.match(appSuppliers, /function openAtRiskPricesModal\(/);
   assert.match(appSuppliers, /function _applyAtRiskPrices\(/);
   assert.match(appSuppliers, /function _undoAtRiskPrices\(/);
+});
+
+test('one profit formula: cost 2,000,000 with 35% is suggested at 2,700,000 and shown as 35% everywhere', () => {
+  const vm = require('node:vm');
+  const core = require('../../app-allocations');
+  const finance = fs.readFileSync(path.join(__dirname, '../../app-finance.js'), 'utf8').replace(/\r\n/g, '\n');
+  const src = name => { const from = [appJs, appSuppliers, finance].map(s => s.replace(/\r\n/g, '\n')).find(s => s.includes(`\nfunction ${name}(`)); const at = from.indexOf(`\nfunction ${name}(`); return from.slice(at, from.indexOf('\n}', at) + 2); };
+  const catalog = core.calculateProductMargin({ unitCost: 2000000, sellingPrice: 2700000, minMarginPct: 35 });
+  assert.deepEqual([catalog.suggestedPrice, Math.round(catalog.marginPct * 10) / 10, catalog.status], [2700000, 35, 'ok']);
+  const floor = core.evaluateReplacementFloor({ unitPrice: 2700000, replacementCost: 2000000, buyPrice: 1800000, minMarginPct: 35 });
+  assert.deepEqual([floor.floorPrice, floor.marginPct, floor.belowMargin], [2700000, 35, false]);
+  const invoice = core.calculateInvoiceProfit({ lines: [{ gross: 2700000, quantity: 1, unitCost: 2000000 }], minMarginPct: 35 });
+  assert.deepEqual([Math.round(invoice.lines[0].marginPct * 10) / 10, Math.round(invoice.totalMarginPct * 10) / 10, invoice.status], [35, 35, 'ok']);
+  const ctx = vm.createContext({ _supplierMarginRule: () => ({ pct: 0, round: 1000 }), _mainCurrency: () => 'تومان', _invoiceText: v => v, _pkgTypePrice: v => Number(v) || 0, _fmtMarginPct: n => String(Math.round(n * 10) / 10), fmt: String });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../../app-allocations.js'), 'utf8') + ['_findAtRiskCatalogItems', '_catalogBaseCost', '_serviceCatalogMarginState'].map(src).join(''), ctx);
+  const pt = { id: 1, label: 'سرم', item_kind: 'product', buy_price: 1800000, replacement_cost: 2000000, price: 2600000 };
+  const [risk] = ctx._findAtRiskCatalogItems([pt], { minMarginPct: 35 }, []);
+  assert.deepEqual([risk.suggestedPrice, risk.marginPct, risk.targetPct], [2700000, 30, 35]);
+  const { html } = ctx._serviceCatalogMarginState(1, 2700000, { price: 1800000 }, 35, 0, pt);
+  assert.match(html, /<strong>2700000<\/strong>/);
+  assert.match(html, /سود روی خرید 35٪/);
+  assert.doesNotMatch(html, /25\.9/);
+  // هیچ جای برنامه سود کالا را دوباره روی فروش حساب نمی‌کند.
+  for (const code of [appJs, appSuppliers, finance]) assert.doesNotMatch(code, /-\s*buyInfo\.price\)\s*\/\s*price|profit\s*\/\s*revenue|حاشیه سود این ردیف/);
 });

@@ -1936,7 +1936,8 @@ function _syncStaffPaymentExpense(payment) {
   if (!payment) return null;
   _db.expenses = _db.expenses || [];
   const staff = (_db.staff||[]).find(s=>String(s.id)===String(payment.staff_id));
-  const title = `حقوق و دستمزد — ${[staff?.name,staff?.lname].filter(Boolean).join(' ')||'پرسنل'}`;
+  const partner = payment.purpose === 'partner';
+  const title = `${partner ? 'تسویه با همکار' : 'حقوق و دستمزد'} — ${[staff?.name,staff?.lname].filter(Boolean).join(' ')||'پرسنل'}`;
   // One expense per staff payment. payment.expense_id is not always kept, so
   // also match on staff_payment_id (otherwise every edit added a new expense).
   const linked = _db.expenses.filter(e => (payment.expense_id != null && String(e.id) === String(payment.expense_id))
@@ -1948,7 +1949,7 @@ function _syncStaffPaymentExpense(payment) {
     _db.expenses = _db.expenses.filter(e => e !== extra);
     if (typeof _enqueueDurableBusinessDelta === 'function') _enqueueDurableBusinessDelta('expenses', extra, 'delete');
   });
-  const data = {amount:Number(payment.amount||0),date_jalali:payment.date_jalali||'',category:'حقوق و دستمزد',payment_method:'پرداخت پرسنل',account_id:payment.account_id||null,description:payment.note||title,source:'staff_payment',staff_payment_id:payment.id,updated_at:new Date().toISOString()};
+  const data = {amount:Number(payment.amount||0),date_jalali:payment.date_jalali||'',category:'حقوق و دستمزد',payment_method:'پرداخت پرسنل',account_id:payment.account_id||null,description:partner?[title,payment.note,payment.tracking&&`پیگیری ${payment.tracking}`].filter(Boolean).join(' · '):payment.note||title,source:'staff_payment',staff_payment_id:payment.id,updated_at:new Date().toISOString()};
   if (expense) Object.assign(expense,data);
   else { expense={id:_nextId('expenses'),...data,created_at:new Date().toISOString()};_db.expenses.push(expense); }
   payment.expense_id=expense.id;
@@ -3711,9 +3712,10 @@ function _rpDebtText(g) {
   const promise = g.follow.promise;
   const day = promise ? _rpDay(promise.due_date_jalali) : null;
   const money = n => `${fmt(n)} ${_curLabel()}`;
-  const body = promise && day !== null
-    ? day < 0 ? `طبق قرارمان، پرداخت ${money(promise.amount)} برای ${fa(DateService.disp(promise.due_date_jalali))} بود و هنوز ثبت نشده است.`
-      : `یادآوری دوستانه: قرار پرداخت ${money(promise.amount)}، ${day === 0 ? 'امروز' : fa(DateService.disp(promise.due_date_jalali))} است.`
+  const promised = promise ? Math.min(typeof _liveReminderBalances === 'function' ? _liveReminderBalances().get(String(promise.id))?.remaining ?? promise.amount : promise.amount, g.amount) : 0;
+  const body = promise && day !== null && promised > 0
+    ? day < 0 ? `طبق قرارمان، پرداخت ${money(promised)} برای ${fa(DateService.disp(promise.due_date_jalali))} بود و هنوز ثبت نشده است.`
+      : `یادآوری دوستانه: قرار پرداخت ${money(promised)}، ${day === 0 ? 'امروز' : fa(DateService.disp(promise.due_date_jalali))} است.`
     : `یادآوری دوستانه: مانده حساب شما ${money(g.amount)} است${g.oldest > 30 && Number.isFinite(g.oldest) ? ` و قدیمی‌ترین بخش آن مربوط به ${fa(g.oldest)} روز پیش است` : ''}.`;
   const sign = String(META.appTitle || '').trim();
   return `سلام ${g.label} عزیز، وقتتان بخیر.\n${body}\nاگر پرداخت کرده‌اید، لطفاً رسیدش را بفرستید؛ وگرنه بفرمایید چه روزی برایتان ممکن است.` +
@@ -4426,7 +4428,7 @@ function loanCard(loan) {
 
 function loanInput(key, label, value, numeric = false, locked = false) {
   return `<label class="form-group">${label}<input class="form-input" id="loan-${key}"
-    ${numeric ? 'inputmode="decimal"' : ''} ${locked ? 'readonly' : ''} value="${escapeAttr(String(value ?? ''))}"></label>`;
+    ${numeric ? 'inputmode="decimal"' : ''} ${locked ? 'readonly' : ''} value="${escapeHtml(String(value ?? ''))}"></label>`;
 }
 
 function loanValue(key) {
@@ -5426,7 +5428,7 @@ let _staffReturnToTodoAfterSave = false;
 let _staffTrendSelectedId = null;
 
 function staffIsPersonnel(s) {
-  return (s?.person_type || 'personnel') === 'personnel';
+  return ['personnel', 'partner'].includes(s?.person_type || 'personnel');
 }
 
 function staffIsActive(s) {
@@ -5472,7 +5474,7 @@ function staffMonthPayHtml(s, isPaid) {
 }
 
 function staffPersonTypeLabel(s) {
-  return staffIsPersonnel(s) ? 'پرسنل' : 'عضو';
+  return staffIsPartner(s) ? 'همکار پروژه‌ای' : staffIsPersonnel(s) ? 'پرسنل' : 'عضو';
 }
 
 let _staffListFilter = 'active';
@@ -5505,6 +5507,7 @@ function _staffHubAvailableTabs() {
 }
 
 function setStaffHubTab(tab) {
+  window._staffProfileId = null;
   window._staffHubTab = tab;
   renderStaff();
 }
@@ -5545,6 +5548,12 @@ async function renderStaff() {
     return;
   }
 
+  if (hubTab === 'members' && window._staffProfileId != null) {
+    await _tpEnsureChunk('app-partners.js');
+    await renderPartnerProfile();
+    return;
+  }
+
   if (hubTab === 'access') {
     updateTopbarActions('');
     const body = typeof _teamSettingsHtml === 'function' ? _teamSettingsHtml() : '';
@@ -5561,9 +5570,19 @@ async function renderStaff() {
   const activeStaffList = staffList.filter(staffIsActive);
   const endedStaffList = staffList.filter(s => !staffIsActive(s));
   if (endedStaffList.length === 0) _staffListFilter = 'active';
-  const visibleStaff = _staffListFilter === 'ended' ? endedStaffList : activeStaffList;
-  const activePersonnelCount = activeStaffList.filter(staffIsPersonnel).length;
-  const activeMemberCount = activeStaffList.length - activePersonnelCount;
+  const shownStaff = _staffListFilter === 'ended' ? endedStaffList : activeStaffList;
+  // نوار «همه / پرسنل / همکاران»، کارت همکارها و رتبه‌بندی در app-partners.js است.
+  await _tpEnsureChunk('app-partners.js');
+  if (staffList.some(staffIsPartner)) await _partnerPrepare();
+  if (currentPage !== 'staff' || window._staffProfileId != null) return;
+  const peopleBar = shownStaff.length ? _staffPeopleBarHtml(shownStaff) : '';
+  const people = shownStaff.length ? _partnerView.people : 'all';
+  const matched = shownStaff.filter(_staffPeopleMatches);
+  const partners = matched.filter(staffIsPartner);
+  const visibleStaff = matched.filter(s => !staffIsPartner(s) && (people === 'all' || (people === 'member') !== staffIsPersonnel(s)));
+  const activePartnerCount = activeStaffList.filter(staffIsPartner).length;
+  const activePersonnelCount = activeStaffList.filter(staffIsPersonnel).length - activePartnerCount;
+  const activeMemberCount = activeStaffList.length - activePersonnelCount - activePartnerCount;
   const dash = await window.api.staff.getDashboard();
   const reminders = await window.api.staffReminders.getAll();
   const remByStaff = {};
@@ -5586,7 +5605,7 @@ async function renderStaff() {
     <div class="stat-card s-accent">
       <div class="stat-label">پرسنل و اعضای فعال</div>
       <div class="stat-value">${fa(dash.totalStaff)}</div>
-      <div class="stat-sub">${fa(activePersonnelCount)} پرسنل، ${fa(activeMemberCount)} عضو${endedStaffList.length ? ` · ${fa(endedStaffList.length)} پایان همکاری` : ''}</div>
+      <div class="stat-sub">${fa(activePersonnelCount)} پرسنل، ${activePartnerCount ? `${fa(activePartnerCount)} همکار، ` : ''}${fa(activeMemberCount)} عضو${endedStaffList.length ? ` · ${fa(endedStaffList.length)} پایان همکاری` : ''}</div>
     </div>
     <div class="stat-card">
       <div class="stat-label">جمع حقوق ثابت ماهانه</div>
@@ -5606,11 +5625,20 @@ async function renderStaff() {
   </div>
 
   <div id="staff-requests">${_staffRequestsBoxHtml()}</div>
-  <div class="table-card staff-accounts-table tbl-responsive">
+  ${peopleBar}
+  ${people === 'partner' || (people === 'all' && partners.length) ? `<div class="staff-accounts-table">${_partnerListHtml(partners)}</div>` : ''}`;
+  if (people === 'partner') {
+    // رتبه‌بندی همکاران تنها؛ جدول حقوق و یادآوری‌هایش مربوط به پرسنل است.
+    setContent(html);
+    if (!_isTeamGuest()) refreshStaffShifts();
+    void _refreshStaffRequests();
+    return;
+  }
+  html += `<div class="table-card staff-accounts-table tbl-responsive">
     <div class="table-header">
       <div class="title-wrap">
         <span class="title">لیست پرسنل و اعضا</span>
-        <span class="subtitle">${fa(activeStaffList.length)} نفر فعال${endedStaffList.length ? ` · ${fa(endedStaffList.length)} پایان همکاری` : ''}</span>
+        <span class="subtitle">${fa(activeStaffList.length - activePartnerCount)} نفر فعال${endedStaffList.length ? ` · ${fa(endedStaffList.length)} پایان همکاری` : ''}</span>
       </div>
       ${!_isTeamGuest()?'<button class="btn btn-ghost btn-sm" onclick="openWorksite()">تعیین محل کار</button>':''}
       <button class="btn btn-ghost btn-sm" style="margin-inline-start:auto" onclick="openManageRoles()">🏷 مدیریت نقش‌ها</button>
@@ -5637,7 +5665,7 @@ async function renderStaff() {
         <td data-label="نام">
           <div class="name-cell">
             <button type="button" class="staff-avatar-edit" onclick="openStaffModal(${Number(s.id)})" aria-label="ویرایش ${escapeHtml([s.name, s.lname].filter(Boolean).join(' '))}" title="ویرایش پرسنل"><span id="shift-avatar-${s.id}">${avatar(s.name, i)}</span><span class="staff-avatar-pencil" aria-hidden="true">✎</span></button>
-            <div><div style="font-weight:500">${escapeHtml(s.name)} ${escapeHtml(s.lname)}${ended ? ' <span class="tag staff-ended-tag">پایان همکاری</span>' : ''}</div>
+            <div><div style="font-weight:500">${staffIsPersonnel(s) && _partnerCanSee() ? `<button type="button" class="staff-name-link" onclick="openStaffProfile('${_tpOnclickStr(String(s.id))}')">${escapeHtml(s.name)} ${escapeHtml(s.lname)}</button>` : `${escapeHtml(s.name)} ${escapeHtml(s.lname)}`}${ended ? ' <span class="tag staff-ended-tag">پایان همکاری</span>' : ''}</div>
               ${staffIsPersonnel(s) ? `<div style="font-size:12px;color:var(--text2)">${escapeHtml([(s.roles||[]).map(r=>r.role_label).filter(Boolean).join('، ') || 'بدون نقش', staffWorkMode(s) !== 'onsite' ? STAFF_WORK_MODES[staffWorkMode(s)].label : ''].filter(Boolean).join(' · '))}</div>
                 ${!_isTeamGuest() ? `<div id="shift-info-${s.id}" style="font-size:11px;white-space:normal"></div>` : ''}
                 ${!_isTeamGuest() && !ended && !_teamMemberForStaff(s)
@@ -5664,6 +5692,7 @@ async function renderStaff() {
               ${s.card_number ? `<div class="row-menu-item" onclick="copyToClipboard('${(s.card_number||'').replace(/\D/g,'')}', 'شماره کارت کپی شد ✓')">📋 کپی شماره کارت</div>` : ''}
               ${staffIsPersonnel(s) && !_isTeamGuest() ? `<div class="row-menu-item" onclick="openStaffShifts(${Number(s.id)})">فعالیت‌ها</div>` : ''}
               <div class="row-menu-item" onclick="openStaffModal(${s.id})">✏️ حساب و کتاب</div>
+              ${!_isTeamGuest() ? `<div class="row-menu-item" onclick="openStaffConvert('${_tpOnclickStr(String(s.id))}')">⇄ تبدیل به همکار پروژه‌ای</div>` : ''}
               <div class="row-menu-item" onclick="openSetStaffPassword(${s.id})">🔐 تغییر رمز</div>
               <div class="row-menu-item" onclick="setStaffActive(${s.id}, ${ended ? 'true' : 'false'})">${ended ? '▶ ازسرگیری همکاری' : '⏹ پایان همکاری'}</div>
               <div class="row-menu-divider"></div>
@@ -5735,7 +5764,7 @@ async function renderStaff() {
   // ── Salary payment history & trend hub (collapsible, 2 tabs) ─────────────
   const paidHistory = await window.api.staffMonthly.getAllPaid();
   const allTrends = await window.api.staffMonthly.getTrends();
-  const personnelIds = new Set(staffList.filter(staffIsPersonnel).map(s => +s.id));
+  const personnelIds = new Set(staffList.filter(s => staffIsPersonnel(s) && !staffIsPartner(s)).map(s => +s.id));
   const trends = allTrends.filter(t => personnelIds.has(+t.staff_id));
   html += _buildStaffPayrollHubHtml(paidHistory, trends);
 
@@ -6919,9 +6948,13 @@ function openAddStaffChoice(defaultType = '') {
         <div style="font-size:15px;font-weight:900;margin-bottom:6px">پرسنل</div>
         <div class="tp-desc" style="font-size:12px;color:var(--text3);line-height:1.8">کارمند یا نیروی اجرایی که نقش، چک‌لیست و گزارش عملکرد دارد.</div>
       </button>
+      <button type="button" onclick="closeModal();openPartnerForm()" style="text-align:start;border:1px solid rgba(62,207,142,.35);background:rgba(62,207,142,.10);border-radius:12px;padding:14px;color:var(--text);font-family:var(--font);cursor:pointer">
+        <div style="font-size:15px;font-weight:900;margin-bottom:6px">همکار پروژه‌ای</div>
+        <div class="tp-desc" style="font-size:12px;color:var(--text3);line-height:1.8">مجری کارهای جدا جدا، مثل شینیون‌کار، تدوین‌گر یا تکنسین. برای هر کار سهم می‌گیرد و امتیاز و دفتر تسویه دارد.</div>
+      </button>
       <button type="button" onclick="closeModal();openStaffModal(null,'member')" style="text-align:right;border:1px solid rgba(96,165,250,.35);background:rgba(96,165,250,.10);border-radius:12px;padding:14px;color:var(--text);font-family:var(--font);cursor:pointer">
         <div style="font-size:15px;font-weight:900;margin-bottom:6px">عضو</div>
-        <div class="tp-desc" style="font-size:12px;color:var(--text3);line-height:1.8">فرد یا طرف حساب پرداختی مثل صاحب دفتر، موجر یا همکار غیرپرسنلی.</div>
+        <div class="tp-desc" style="font-size:12px;color:var(--text3);line-height:1.8">فرد یا طرف حساب پرداختی مثل صاحب دفتر یا موجر.</div>
       </button>
     </div>
   `, [
@@ -6936,6 +6969,8 @@ function openAddPersonnelFromTodo() {
 
 function openStaffModal(id = null, personType = 'personnel') {
   const editing = id !== null;
+  const partner = editing ? _partnerById(id) : null;
+  if (partner) return openPartnerForm(partner.id);
   return refreshRolesAndOpenStaffModal(editing, id, personType);
 }
 
@@ -7642,9 +7677,10 @@ async function saveStaffEdit(id) {
 async function deleteStaff(id, name) {
   const payCount = (_db.staff_payments || []).filter(p => String(p.staff_id) === String(id)).length;
   const adjCount = (_db.staff_adjustments || []).filter(p => String(p.staff_id) === String(id)).length;
-  if (payCount || adjCount) {
+  const jobCount = (_db.partner_jobs || []).filter(row => String(row.staff_id) === String(id) && !row.void && (row.share != null || row.ratings || row.review_note)).length;
+  if (payCount || adjCount || jobCount) {
     const choice = await _tpDialog({
-      message: `این پرسنل ${fa(payCount)} پرداخت و ${fa(adjCount)} تعدیل دارد. حذف او سوابق مالی و گزارش‌های گذشته را تغییر می‌دهد؛ برای حفظ سوابق، او را در سیستم نگه دار.`,
+      message: `این پرسنل ${fa(payCount)} پرداخت و ${fa(adjCount)} تعدیل${jobCount ? ` و ${fa(jobCount)} کار با سهم یا امتیاز` : ''} دارد. حذف او سوابق مالی و گزارش‌های گذشته را تغییر می‌دهد؛ برای حفظ سوابق، او را در سیستم نگه دار.`,
       buttons: [
         ...(staffIsActive((_db.staff || []).find(x => String(x.id) === String(id))) ? [{ label: 'پایان همکاری', value: 'end', primary: true }] : []),
         { label: 'انصراف', value: 'cancel' },
@@ -8213,6 +8249,7 @@ async function openSalaryTransfer(staffId) {
   const list = await window.api.staff.getAll();
   const s = list.find(x => x.id === staffId);
   if (!s) return;
+  if (staffIsPartner(s)) return openPartnerPayment(s.id);
   if (!await _staffCountsConfirmed(s)) return;
 
   if (!s.card_number) {

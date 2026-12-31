@@ -1,6 +1,6 @@
 const { scheduledKey } = require('./todoMerge');
 const { TODO_DEFAULT_STAFF_PERMISSIONS } = require('./teamPermissions');
-const { stripFinancePolicyForStaff } = require('../../app-allocations');
+const { stripFinancePolicyForStaff, guardTeamPartnerJobs } = require('../../app-allocations');
 const { isReviewer, keepReviewRules, reviewSnapshot, reviewerDecision, reviewerView } = require('./todoReview');
 const { completionEvidence, sanitizeCustomerSignature, signatureChange, signatureMode } = require('./todoEvidence');
 
@@ -242,6 +242,8 @@ const TEAM_COLLECTION_WRITE_PERMISSIONS = Object.freeze({
   lost_demand: ['payments', 'families', 'students', 'suppliers'],
   // سند مرجوعی فروش تکی: همان دسترسی ثبت مرجوعی.
   sale_returns: ['payments'],
+  // سهم و امتیاز همکاران پروژه‌ای: فقط با دسترسی «پرسنل و همکاران»، و هیچ‌کس ردیف خودش را (guardTeamPartnerJobs).
+  partner_jobs: ['staff'],
 });
 // Which team permissions may READ each business collection (and the matching
 // document parts). Anything not listed here is owner-only for teammates.
@@ -273,6 +275,7 @@ const TEAM_COLLECTION_READ_PERMISSIONS = Object.freeze({
   sales_history: CUSTOMER_FINANCE_READ,
   lost_demand: ['payments', 'families', 'students', 'suppliers', 'dashboard'],
   sale_returns: ['payments'],
+  partner_jobs: ['staff'],
   instructions: ['instructions'],
   goal_achievements: ['goals'],
   habit_logs: ['habits'],
@@ -403,7 +406,7 @@ function teamWritableCollections(permissions) {
 function teamDeletableCollections(permissions) {
   const list = Array.isArray(permissions) ? permissions : [];
   const canDeleteCustomers = list.includes('students') || list.includes('archive');
-  return teamWritableCollections(list).filter(key => key !== 'students' || canDeleteCustomers);
+  return teamWritableCollections(list).filter(key => key !== 'partner_jobs' && (key !== 'students' || canDeleteCustomers));
 }
 
 function canWriteTeamArchiveSettings(permissions) {
@@ -874,6 +877,10 @@ function mergeAllowedTeamDocument(previousData, nextData, grant) {
   if (writable.length) {
     writable.forEach(key => {
       if (key !== 'students' && !Array.isArray(nextData[key]) && !deletedIdsFromTombstones(tombstones, key).length) return;
+      if (key === 'partner_jobs') {
+        merged[key] = guardTeamPartnerJobs(previousData[key], nextData[key], ownStaffIdsForGrant(previousData, grant));
+        return;
+      }
       merged[key] = mergeTeamIdCollection(
         previousData[key],
         nextData[key],

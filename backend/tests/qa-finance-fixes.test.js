@@ -186,7 +186,7 @@ test('FIN-13, FIN-14, FIN-16, FIN-17 & FIN-18: real <1% label, voice category ch
   // FIN-14
   assert.match(aiJs, /catEl\.value = exp\.category;\s*catEl\.dispatchEvent\(new Event\('change', \{ bubbles: true \}\)\);/);
   // FIN-16
-  assert.match(financeJs, /بها صفر فرض شده/);
+  assert.match(financeJs, /قلم بدون قیمت خرید حساب نشده/);
   // FIN-17
   assert.match(extraJs, /\$\{amtSign\}\$\{fmt\(Math\.abs\(x\.amount\)\)\}/);
   assert.match(extraJs, /\['واگذاری'\]/);

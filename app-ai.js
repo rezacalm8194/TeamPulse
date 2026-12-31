@@ -4075,7 +4075,7 @@ function _buildCatalogAdvisorPayload() {
   const enriched = types.map(pt => {
     const price = _pkgTypePrice(pt.price);
     const buy = lastBuys.get(String(pt.id))?.price || 0;
-    const marginPct = buy > 0 && price > 0 ? Math.round(((price - buy) / buy) * 100) : null;
+    const marginPct = price > 0 && buy > 0 ? Math.round(profitOnCostPct(price, buy)) : null;
     const stat = salesMap.get(String(pt.id)) || { count: 0, total: 0 };
     const priority = (marginPct != null && marginPct < (minMargin ?? 15) ? 1000 : 0) + stat.count * 10 + (buy > 0 ? 5 : 0) + (price > 0 ? 1 : 0);
     return { pt, price, buy, marginPct, stat, priority };
@@ -4097,7 +4097,7 @@ function _buildCatalogAdvisorPayload() {
       kind ? `(${kind})` : '',
       `قیمت فروش: ${row.price}`,
       row.buy > 0 ? `آخرین خرید: ${row.buy}` : '',
-      row.marginPct != null ? `سود: ${row.marginPct}%` : '',
+      row.marginPct != null ? `سود روی خرید: ${row.marginPct}%` : '',
       `تعداد فروش: ${row.stat.count}`,
     ].filter(Boolean);
     lines.push('- ' + parts.join(' | '));

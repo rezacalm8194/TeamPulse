@@ -15,6 +15,7 @@ const TOMBSTONE_COLLECTIONS = [
   'staff_adjustments',
   'staff_monthly',
   'staff_role_entries',
+  'partner_jobs',
   // Finance rows: a stale device must not bring back a deleted expense or
   // shared account and silently change the totals.
   'loans',
@@ -39,7 +40,7 @@ const KNOWLEDGE_DELETE_COLLECTIONS = [
 ];
 
 // مجموعه‌های کوچکی که حذفشان باید نام برده شود: حذف نام‌برده همیشه پذیرفته می‌شود و خالی شدن بی‌نام رد.
-const EXPLICIT_DELETE_COLLECTIONS = [...KNOWLEDGE_DELETE_COLLECTIONS, 'assets'];
+const EXPLICIT_DELETE_COLLECTIONS = [...KNOWLEDGE_DELETE_COLLECTIONS, 'assets', 'partner_jobs'];
 
 // These collections are served in pages of 200. A client that only loaded the
 // first page still sends a shorter array; missing ids are not user deletions.
@@ -64,6 +65,7 @@ const PAGINATED_COLLECTIONS = [
   'staff_adjustments',
   'staff_monthly',
   'staff_role_entries',
+  'partner_jobs',
 ];
 
 const MAX_TOMBSTONES_PER_COLLECTION = 4000;
@@ -165,6 +167,12 @@ function mergeAndApplyDeletedItems(previousData, nextData, {
     }
     nextData.loans = [...loans.values()];
   }
+  // سهم و امتیاز همکار: ارسال کامل یک دستگاه هم فیلدهای تازه‌ترِ دستگاه دیگر را پاک نمی‌کند.
+  if (!isRestore && Array.isArray(previousData?.partner_jobs) && Array.isArray(nextData.partner_jobs)) {
+    const { mergePartnerJob } = require('../../app-allocations');
+    const stored = new Map(previousData.partner_jobs.map(row => [String(row?.id), row]));
+    nextData.partner_jobs = nextData.partner_jobs.map(row => (row && stored.has(String(row.id)) ? mergePartnerJob(stored.get(String(row.id)), row) : row));
+  }
   // پیش از ادغام پاک می‌شود، چون در ادغام زمان قدیمی‌تر می‌ماند و حذف تازه کاربر گم می‌شد.
   if (previousData?._restoredItems) {
     const revived = { ...previousData._restoredItems };
@@ -210,7 +218,7 @@ function mergeAndApplyDeletedItems(previousData, nextData, {
 const DESTRUCTIVE_COUNT_KEYS = [
   'students', 'packages', 'payments', 'sessions', 'expenses', 'families',
   'todos', 'staff', 'instructions', 'team_members', 'goals', 'habits',
-  'reminders', 'wallet_tx', 'purchases', 'habit_logs', 'goal_achievements', 'assets',
+  'reminders', 'wallet_tx', 'purchases', 'habit_logs', 'goal_achievements', 'assets', 'partner_jobs',
 ];
 // مجموعه‌های کوچک شخصی: ۱۱ عادت و ۲۴۶ تیک (۱۴۰۵/۰۹/۱۱) با یک سند خالی پاک شد چون
 // آستانه‌ی «۱۰ ردیف» برای عادت‌ها بالا بود و تیک‌ها اصلاً محافظت نداشتند.

@@ -23,6 +23,7 @@ const TARGETS = [
   'app-banksms.js',
   'app-ai.js',
   'app-guide.js',
+  'app-partners.js',
   'tp-inline-bind.js',
   'sw.js',
   'xlsx.full.min.js',

@@ -55,6 +55,7 @@ test('_computeDailyRegisterReport accurately computes sales, payment mix, refund
   };
 
   const ctx = vm.createContext({
+    profitOnCostPct: require('../../app-allocations').profitOnCostPct,
     _db: db,
     _mainCurrency: () => 'تومان',
     _moneyCurrency: c => c || 'تومان',
@@ -95,7 +96,7 @@ test('_computeDailyRegisterReport accurately computes sales, payment mix, refund
   assert.equal(r.hasProfitData, true);
   assert.equal(r.cogsTotal, 780000);
   assert.equal(r.grossProfit, 520000);
-  assert.equal(r.profitMarginPct, 40);
+  assert.equal(r.profitMarginPct, 67); // سود روی خرید: ۴۰ از ۶۰
   assert.equal(r.unpricedItemsCount, 0);
 
   const text = ctx._dailyRegisterPlainText(r);

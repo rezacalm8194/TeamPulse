@@ -68,8 +68,9 @@ test('replacement price, discounts, cancelled invoices, currencies and break-eve
     packages: [{ invoice_id: 1, start_date: ref, total_amount: 100 }]
   };
   const margin = card(db, 'margin');
-  assert.equal(margin.value, 20);
+  assert.equal(margin.value, 25); // سود روی خرید: ۲۰ روی ۸۰
   assert.equal(margin.status, 'danger');
+  assert.equal(margin.details.previous.markup, 400);
   assert.equal(margin.details.previous.margin, 80);
   const goal = card(db, 'breakeven');
   assert.equal(goal.details.goal, 1000);
@@ -84,7 +85,7 @@ test('service only and missing product costs', () => {
   db.package_types[0].buy_price = 20;
   db.packages = [{ type_id: 2, total_amount: 10, start_date: ref }];
   assert.equal(card(db, 'margin').details.current.missing, 1);
-  assert.equal(card(db, 'margin').value, 80);
+  assert.equal(card(db, 'margin').value, 400);
 });
 
 test('aging buckets and linked reversed cheque counted once', () => {
@@ -113,14 +114,14 @@ test('runway uses three completed months and de-duplicates salary', () => {
 
 test('target gap and monthly pace boundaries', () => {
   const db = { package_types: [{ id: 1, buy_price: 50 }], invoices: [sale(ref, 100)],
-    staff: [{ salary: 100 }], meta: { finance_policy: { min_margin_pct: 52 } } };
+    staff: [{ salary: 100 }], meta: { finance_policy: { min_margin_pct: 102 } } };
   assert.equal(card(db, 'margin').status, 'warn');
   assert.equal(card(db, 'breakeven').status, 'ok');
-  db.meta.finance_policy.min_margin_pct = 54;
+  db.meta.finance_policy.min_margin_pct = 104;
   assert.equal(card(db, 'margin').status, 'danger');
   db.staff[0].salary = 110;
   assert.equal(card(db, 'breakeven').status, 'warn');
-  db.meta.finance_policy.min_margin_pct = 50;
+  db.meta.finance_policy.min_margin_pct = 100;
   assert.equal(card(db, 'margin').status, 'ok');
 });
 

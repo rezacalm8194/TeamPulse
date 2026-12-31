@@ -42,7 +42,7 @@ test('D-01: Dashboard reminder balance helper computes remaining unpaid amount i
     _jalaliKey: d => Number(String(d || '').replace(/\D/g, '')) || 0,
   };
   vm.createContext(ctx);
-  vm.runInContext(fnSrc, ctx);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../../app-allocations.js'), 'utf8') + extractFunction(appJs, '_liveReminderBalances') + fnSrc, ctx);
   const reminders = [{ id: 1, invoice_id: 77, package_id: 10, student_id: 5, amount: 100000000, due_date_jalali: '1405/10/10', done: false }];
   const map = ctx._homeReminderBalanceMap(reminders);
   const bal = map.get('1');

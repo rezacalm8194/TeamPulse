@@ -160,5 +160,6 @@ test('the manager box appears only for pending requests and never offers a decis
   assert.match(html, /بررسی \(2\)/);
   assert.match(html, /decideStaffRequest\(1,'approved'\)/);
   assert.doesNotMatch(html, /decideStaffRequest\(2|<img>|<b>الف/);
-  assert.match(extra, /<div id="staff-requests">\$\{_staffRequestsBoxHtml\(\)\}<\/div>\n  <div class="table-card staff-accounts-table/, 'above the staff list');
+  // نوار «همه / پرسنل / همکاران» بین این کادر و فهرست آمده است؛ کادر درخواست‌ها هنوز بالاتر از هر دو فهرست است.
+  assert.match(extra, /<div id="staff-requests">\$\{_staffRequestsBoxHtml\(\)\}<\/div>\n  \$\{peopleBar\}\n[\s\S]{0,900}<div class="table-card staff-accounts-table/, 'above the staff list');
 });

@@ -4,6 +4,7 @@ const { ensureAccountTrashSchema } = require('./accountTrash');
 
 const { isPaymentReminder, reminderPausedByArchive } = require('./reminderKind');
 const { todoCustomerName } = require('./todoPushRecipients');
+const { reminderBalances } = require('../../app-allocations');
 
 const IRAN_OFFSET_MS = (3 * 60 + 30) * 60 * 1000;
 const PUSH_CATCH_UP_MS = 6 * 60 * 60 * 1000;
@@ -636,8 +637,16 @@ function computePushDueIndex(accountId, userData, now, deliveredKeys, options = 
       || personNameFrom(userData?.suppliers, r.student_id);
   };
 
+  // اعلان هم مانده واقعی را می‌گوید و بدهی تسویه‌شده را نمی‌خواهد؛ بدون فروش و دریافت، همان مبلغ یادآوری.
+  const balances = Array.isArray(userData?.packages) && Array.isArray(userData?.payments)
+    ? reminderBalances((userData.reminders || []).filter(Boolean), userData.packages.filter(Boolean), userData.payments.filter(Boolean), {
+      students: userData.students || [], mainCurrency: String(userData.meta?.mainCurrency || '').trim() || 'تومان',
+      today: gregorianToJalali(iranToday.gy, iranToday.gm, iranToday.gd).join('/'),
+    }) : new Map();
   for (const r of (userData?.reminders || [])) {
     if (r.done) continue;
+    const live = r.source === 'cheque_due' ? null : balances.get(String(r.id));
+    if (live && live.amount > 0 && live.remaining <= 0) continue;
     if (r.source !== 'cheque_due' && (!isPaymentReminder(r) || reminderPausedByArchive(r, userData))) continue;
     const key = `financial:${accountId}:${r.id}:${r.due_date_jalali}`;
     if (!delivered.has(key)) {
@@ -646,7 +655,7 @@ function computePushDueIndex(accountId, userData, now, deliveredKeys, options = 
       pushItem(items, key, 'financial-reminder', dueMs, {
         title: r.title,
         due_date_jalali: r.due_date_jalali,
-        amount: r.amount,
+        amount: live ? live.remaining : r.amount,
         note: r.note || '',
         reminderId: r.id,
         personName: findChequePartyName(r),
