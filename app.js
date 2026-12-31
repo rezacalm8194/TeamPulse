@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp858a1e365e';
+const TP_ASSET_V = 'tp17dbb19f07';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
 const TP_FILE_V = {'app-ai.js':'tpcd1d8bab4f','app-allocations.js':'tpc2d5bc99e1','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tpc430f4d96d','app-finance.js':'tpacbd733eb9','app-guide.js':'tp5a5e3e9a08','app-ltr.css':'tp3bdfd48c7e','app-partners.js':'tp5a5431a25b','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp0d0cae0788','app-suppliers.js':'tp3f446ebaa6','app-todos.js':'tp49d49b21d7','app.css':'tp49a02aa77d','i18n-en.js':'tp7ad3a315e7','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
@@ -20330,7 +20330,9 @@ function _saleInvoicePrefill(services) {
     ...(wh ? { warehouse_id: wh } : {}),
     internal_note: val('np-note'), description: val('np-public-note'),
     lines: services.map(row => ({ type_id: row.type_id, name: row.label, quantity: row.quantity, unit_price: row.list_price ?? row.unit_price,
-      ...(row.round_off ? { discount: row.round_off } : {}) })),
+      ...(row.round_off ? { discount: row.round_off } : {}),
+      ...(row.serials?.length ? { serials: row.serials } : {}),
+      ...(row.warranty_months > 0 ? { warranty_months: row.warranty_months } : {}) })),
   };
 }
 
@@ -50863,6 +50865,11 @@ function _renderInvoiceStockHints(draft, fieldsets) {
     errEl.textContent = '';
     delete errEl.dataset.expiryError;
   }
+  const serErr = typeof _serialSaleBlockError === 'function' ? _serialSaleBlockError(draft?.lines || [], draft?.warehouse_id) : '';
+  if (errEl && !serErr && (errEl.dataset.serialError === '1' || /سریال/.test(errEl.textContent || ''))) {
+    errEl.textContent = '';
+    delete errEl.dataset.serialError;
+  }
 }
 
 function _renderInvoiceProfitSummary(draft, valid) {
@@ -51830,7 +51837,10 @@ async function saveInvoiceForm(action) {
       return _invoiceFormError(expiryBlockErr);
     }
     const serialBlockErr = typeof _serialSaleBlockError === 'function' ? _serialSaleBlockError(draft.lines, draft.warehouse_id) : '';
-    if (serialBlockErr) return _invoiceFormError(serialBlockErr);
+    if (serialBlockErr) {
+      if (field('error')) field('error').dataset.serialError = '1';
+      return _invoiceFormError(serialBlockErr);
+    }
   }
   const unchecked = action === 'draft' ? null : items.find(item => item.classList.contains('invoice-photo-check'));
   if (unchecked) {
