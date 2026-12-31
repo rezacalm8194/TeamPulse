@@ -13192,15 +13192,35 @@ function _tpTodoDayViewHtml(day, renderFn) {
   // روتین‌ها در ردیف جمع‌شونده (در «همه»)، بقیه به ترتیب ساعت، انجام‌شده‌ها جمع‌شده.
   void doneN; void realN; void todayK;
   let h = '';
-  if (!items.length) {
+  const dayFollowups = [];
+  if (k && typeof _db === 'object' && Array.isArray(_db?.sessions)) {
+    const stuMap = new Map((_db.students || []).map(st => [String(st.id), `${st.name || ''} ${st.lname || ''}`.trim()]));
+    for (const sess of _db.sessions) {
+      if (!sess || !Array.isArray(sess.followups)) continue;
+      for (const f of sess.followups) {
+        if (!f || f.done || !f.due_date_jalali || _jalaliKey(f.due_date_jalali) !== k) continue;
+        dayFollowups.push({ studentId: sess.student_id, studentName: stuMap.get(String(sess.student_id)) || 'مشتری', text: String(f.text || '').trim(), due: f.due_date_jalali });
+      }
+    }
+  }
+  if (!items.length && !dayFollowups.length) {
     h += `<div class="tp-day-empty">${_tpTodoCat === 'all' ? (sh.total ? 'کار دیگری برای این روز ثبت نشده.' : 'برای این روز کاری ثبت نشده.') : 'در این دسته برای این روز کاری نیست.'}</div>`;
-  } else {
+  } else if (items.length) {
     const isRt = t => _tpTodoCat === 'all' && _tpTodoCatOf(t) === 'routine';
     const routines = items.filter(isRt);
     const main = items.filter(t => !isRt(t));
     if (routines.length) h += _tpTodoRoutineGroupHtml(routines, renderFn);
     h += _tpTodoTimedSplitHtml(main.filter(t => !t.done), 'day-' + k, renderFn);
     h += _tpTodoDoneFoldHtml(main.filter(t => t.done), 'day-' + k + '-done', renderFn);
+  }
+  if (dayFollowups.length) {
+    h += `<div class="tp-day-followups" style="margin-top:10px;padding:10px 12px;border:1px solid var(--border);border-radius:12px;background:var(--bg2)">
+      <div style="font-size:12px;font-weight:700;color:var(--text2);margin-bottom:6px">📌 اقدام‌های پیگیری مشتریان (${fa(dayFollowups.length)})</div>
+      ${dayFollowups.map(f => `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 0;font-size:12.5px">
+        <span><b>${escapeHtml(f.studentName)}</b> · ${escapeHtml(f.text)}</span>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="_convertSessionActionToTodo(${Number(f.studentId)}, ${escapeAttr(f.due)}, ${escapeAttr(f.text)})">✅ تبدیل به کار</button>
+      </div>`).join('')}
+    </div>`;
   }
   if (items.some(t => t._isRepeatPreview)) {
     h += '<div class="tp-day-note">کارهای کم‌رنگ نوبت‌های آینده‌ی کارهای تکراری‌اند و در روز خودشان تیک می‌خورند.</div>';

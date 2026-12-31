@@ -3812,13 +3812,16 @@ async function openGeneralPaymentModal(chequeOnly = false, prefill = null) {
 
 function updateGeneralPaymentHandoffFields() {
   const section = document.getElementById('gp-handoff');
-  if (!section) return;
-  const enabled = document.getElementById('gp-handoff-enabled');
-  const fields = document.getElementById('gp-handoff-fields');
-  section.hidden = !canWriteChequeSuppliers() || document.getElementById('gp-cheque-mode')?.value !== 'cheque' ||
-    document.getElementById('gp-cheque-status')?.value !== '0';
-  fields.hidden = section.hidden || !enabled.checked;
-  document.getElementById('gp-handoff-supplier').required = !fields.hidden;
+  if (section) {
+    const enabled = document.getElementById('gp-handoff-enabled');
+    const fields = document.getElementById('gp-handoff-fields');
+    section.hidden = !canWriteChequeSuppliers() || document.getElementById('gp-cheque-mode')?.value !== 'cheque' ||
+      document.getElementById('gp-cheque-status')?.value !== '0';
+    if (fields) fields.hidden = section.hidden || !enabled?.checked;
+    const supEl = document.getElementById('gp-handoff-supplier');
+    if (supEl) supEl.required = !fields?.hidden;
+  }
+  if (typeof _updateReceiptAmountPreview === 'function') _updateReceiptAmountPreview('gp');
 }
 
 
@@ -5811,8 +5814,10 @@ function _purchaseHistoryMobileCardHtml(p) {
 
 function _purchaseHistoryRowMenuHtml(p) {
   const saleMenuId = `sale-menu-${p.id}`;
+  const partyLabel = [p?.name, p?.lname].filter(Boolean).join(' ').trim();
+  const ariaLabel = partyLabel ? `عملیات فروش ${escapeHtml(partyLabel)}` : 'عملیات فروش';
   return `<div class="row-menu">
-    <button class="row-menu-btn" type="button" aria-label="عملیات فروش ${escapeHtml(`${p.name} ${p.lname}`.trim())}" aria-haspopup="menu" onclick="toggleRowMenu(event,'${saleMenuId}')">⋮</button>
+    <button class="row-menu-btn" type="button" aria-label="${ariaLabel}" aria-haspopup="menu" onclick="toggleRowMenu(event,'${saleMenuId}')">⋮</button>
     <div class="row-menu-panel" id="${saleMenuId}" role="menu">
       ${p.repeat_months > 0 ? `<div class="row-menu-item" role="menuitem" onclick="savePurchaseFromSale(${p.id})">🛒 ثبت فروش این دوره</div>` : ''}
       <div class="row-menu-item" role="menuitem" onclick="openSaleOrderDetail(${p.id})">🔎 مشاهده سفارش / اقلام هم‌زمان</div>
@@ -5862,8 +5867,10 @@ function _setPaymentsHistoryRange(range) {
 
 function _paymentHistoryRowMenuHtml(p) {
   const paymentMenuId = `payment-menu-${p.id}`;
+  const partyLabel = [p?.name, p?.lname].filter(Boolean).join(' ').trim();
+  const ariaLabel = partyLabel ? `عملیات دریافت ${escapeHtml(partyLabel)}` : 'عملیات دریافت';
   return `<div class="row-menu">
-    <button class="row-menu-btn" type="button" aria-label="عملیات دریافت ${escapeHtml(`${p.name} ${p.lname}`.trim())}" aria-haspopup="menu" onclick="toggleRowMenu(event,'${paymentMenuId}')">⋮</button>
+    <button class="row-menu-btn" type="button" aria-label="${ariaLabel}" aria-haspopup="menu" onclick="toggleRowMenu(event,'${paymentMenuId}')">⋮</button>
     <div class="row-menu-panel" id="${paymentMenuId}" role="menu">
       ${p.cheque && (p.cheque.status === 0 || p.cheque.handed_off) ? `<div class="row-menu-item" role="menuitem" onclick="openChequeHandoff(${Number(p.id)})">${p.cheque.handed_off ? 'پیگیری واگذاری' : 'واگذاری به تأمین‌کننده'}</div>` : ''}
       ${_teamCanWriteOwnerStudents() && !(p.cheque && Number(p.cheque.status) > 1) ? `<div class="row-menu-item" role="menuitem" onclick="openPaymentReceiptMessage(${Number(p.id)})">💬 ارسال رسید به مشتری</div>` : ''}
