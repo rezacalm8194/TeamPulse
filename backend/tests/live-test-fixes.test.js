@@ -201,3 +201,44 @@ test('form fields never carry JSON quotes, and the mobile finance bar shows that
   assert.deepEqual([at(0), at(-90), at(-180)], [[false, true], [true, true], [true, false]]);
   bar.scrollWidth = 340; assert.deepEqual(at(0), [false, false]);
 });
+
+// ── بازتست: اعتبار آزاد مشتری و خلاصه پرداختی پرسنل ──
+function creditClient(payments, more = {}) {
+  const db = { students: [{ id: 1, wallet: 0 }], packages: [{ id: 10, student_id: 1, invoice_id: 'v', total_amount: 100000000, payment_due_date: '1405/10/05' }], payments, reminders: [], ...more };
+  const ctx = vm.createContext({ _db: db, _mainCurrency: () => 'تومان', _moneyCurrency: c => c || 'تومان', _jalaliKey: d => Number(String(d || '').replace(/\D/g, '')), _todayJalali: () => [], _formatJalali: () => TODAY,
+    _rowsForStudent: (part, id) => db[part].filter(row => String(row.student_id) === String(id)), _moneyLabel: (n, c) => `${n} ${c}`, _invoiceText: v => v, _invoiceDocumentLabel: () => 'فاکتور ۱', _invoiceDisplayDate: String });
+  vm.runInContext(allocations + ['_settledInvoiceShare', '_invoiceCoverage', '_invoiceCredit', '_invoiceQuickShareMessage'].map(n => fn(app, n)).join(''), ctx);
+  ctx.invoice = { id: 'v', status: 'final', student_id: 1, currency: 'تومان', total_amount: 100000000, package_ids: [10] };
+  ctx.credit = () => { const c = ctx._invoiceCredit(ctx.invoice, ctx._invoiceCoverage(ctx.invoice)); return c && { ...c }; };
+  return ctx;
+}
+
+test('invoice balance, the credit that covers it and what is really owed are three separate numbers', () => {
+  // همان مورد آزمون: ۹۹٫۶ میلیون وصل به فاکتور، ۹۰۰ هزار دریافت کلی.
+  const c = creditClient([pay(99600000, { package_id: 10 }), pay(900000, { package_id: null })]);
+  assert.deepEqual(c.credit(), { claim: 0, credit: 400000, free: 500000 });
+  const coverage = c._invoiceCoverage(c.invoice);
+  const text = c._invoiceQuickShareMessage(c.invoice, { ...coverage, credit: c.credit() });
+  assert.match(text, /مانده فاکتور: 400000/); assert.match(text, /کسر از اعتبار شما: 400000/); assert.match(text, /مانده قابل پرداخت: 0 /);
+  assert.deepEqual(creditClient([pay(99600000, { package_id: 10 }), pay(100000, { package_id: null })]).credit(), { claim: 300000, credit: 100000, free: 0 });
+  assert.equal(creditClient([pay(99600000, { package_id: 10 })]).credit(), null, 'بدون اعتبار، همان مانده فاکتور');
+  assert.equal(creditClient([pay(100000000, { package_id: 10 })]).credit(), null);
+  assert.equal(creditClient([pay(0, { package_id: 10, cheque: { status: 0, amount: 100000000 } })]).credit(), null, 'چک در جریان اعتبار نیست');
+  assert.match(fn(app, 'openInvoiceDetail'), /مانده این فاکتور[\s\S]*پوشیده با اعتبار مشتری[\s\S]*قابل مطالبه از مشتری/);
+});
+
+test('«پرداختی این ماه» is only money paid; bonus, penalty and a different payroll expense are named beside it', () => {
+  const start = app.indexOf('    getDashboard: ()=>{\r\n      const thisMonth') >= 0 ? app.indexOf('    getDashboard: ()=>{\r\n      const thisMonth') : app.indexOf('    getDashboard: ()=>{\n      const thisMonth');
+  const body = app.slice(start, app.indexOf('    add: (p)=>{', start)).trim().replace(/,$/, '');
+  const db = { staff: [], staff_reminders: [], staff_payments: [{ amount: 16050000, date_jalali: TODAY }, { amount: 5, date_jalali: 'old' }],
+    staff_adjustments: [{ type: 'bonus', amount: 1000000, date_jalali: TODAY }, { type: 'penalty', amount: 75000, date_jalali: TODAY }],
+    expenses: [{ source: 'staff_payment', amount: 16050000, date_jalali: TODAY }] };
+  const ctx = vm.createContext({ _db: db, DateService: { currentMonth: () => 1, inMonth: d => d === TODAY }, _P: v => v, _tpPartLoaded: () => true, _moneyCurrency: c => c || 'تومان', _mainCurrency: () => 'تومان', fmt: String });
+  vm.runInContext(`var api={${body}};` + fn(read('app-extra.js'), '_staffPaidNotesHtml'), ctx);
+  const dash = ctx.api.getDashboard();
+  assert.deepEqual([dash.paidThisMonth, dash.bonusThisMonth, dash.penaltyThisMonth, dash.payrollExpense], [16050000, 1000000, 75000, 16050000]);
+  const html = ctx._staffPaidNotesHtml(dash);
+  assert.match(html, /پاداش و پروژه 1000000 · جریمه 75000/); assert.doesNotMatch(html, /هزینه حقوق این ماه/);
+  db.expenses.push({ category: 'حقوق و دستمزد', amount: 300, date_jalali: TODAY });
+  assert.match(ctx._staffPaidNotesHtml(ctx.api.getDashboard()), /هزینه حقوق این ماه: 16050300 \(300 هزینه حقوقِ دستی\)/);
+});

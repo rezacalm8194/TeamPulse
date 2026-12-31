@@ -151,10 +151,11 @@ function _openSalesAccount(customer, packages, payments, currency, mainCurrency,
   for (const row of rows) credit.set(row.key, (credit.get(row.key) || 0) - take(row, credit.get(row.key) || 0));
   credit.forEach(rest => { pool += rest; });
   for (const row of rows) pool -= take(row, pool);
+  const free = Math.max(0, pool); // اعتباری که بعد از همه بدهی‌ها هنوز نزد ما مانده
   const sales = new Map();
   let open = 0;
   for (const row of rows) { sales.set(row.key, (sales.get(row.key) || 0) + row.left); open += row.left; }
-  return { sales, open, receipts, known: rows.length > 0 };
+  return { sales, open, receipts, free, known: rows.length > 0 };
 }
 
 function paymentInvoiceShare(payment, invoice) {

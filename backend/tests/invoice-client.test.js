@@ -54,7 +54,7 @@ test('sales history filters the date and customer before counting one invoice in
 
 test('quote headings include Quote and receipt breakdown ignores returned cheques and other invoices', () => {
   const context = setup(app, ['_invoiceText', '_invoiceStatus', '_invoiceNumber', '_invoiceDocumentLabel',
-    '_settledInvoiceShare', '_invoiceCoverage', 'openInvoiceReceipt'], {
+    '_settledInvoiceShare', '_invoiceCoverage', '_invoiceCredit', 'openInvoiceReceipt'], {
     _getAppLanguage: () => 'en', _mainCurrency: () => 'USD', fmt: String, _teamPerm: () => true,
     openAddPayment: (...args) => { context.selected = args; },
     _db: { invoices: [{ id: 'a', status: 'final', student_id: 9, package_ids: [1, 2], currency: 'USD' }] },
