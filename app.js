@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp31a6fc2856';
+const TP_ASSET_V = 'tp57d03ba07e';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp16a9e08fcd','app-allocations.js':'tp11daad0592','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tpc49dbc5e7d','app-finance.js':'tpf4dd340782','app-guide.js':'tp7724f72124','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tpef7a4a9e92','app-suppliers.js':'tpcd8f64f8e1','app-todos.js':'tp7561536bdc','app.css':'tp5f1e514a11','i18n-en.js':'tp8e1e6db2e2','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp16a9e08fcd','app-allocations.js':'tp11daad0592','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tpc49dbc5e7d','app-finance.js':'tpf4dd340782','app-guide.js':'tp842e2b3ac1','app-ltr.css':'tp32ec67eff1','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tpef7a4a9e92','app-suppliers.js':'tpcd8f64f8e1','app-todos.js':'tp7561536bdc','app.css':'tp96e68311bc','i18n-en.js':'tp3a1f0e688d','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -13182,14 +13182,15 @@ function _parseAppHash() {
   const raw = (location.hash || '').replace(/^#/, '').trim();
   const parts = raw ? raw.split('/').filter(Boolean) : [];
   const page = parts[0] || '';
+  const sub = parts[1] || '';
   const ids = parts.slice(1).map(part => +part).filter(id => Number.isFinite(id) && id > 0);
-  return { page, ids, raw };
+  return { page, sub, ids, raw };
 }
 function _getInitialPage() {
-  // Deep links (shareable / nested like #instructions/5) always win — even on a fresh launch.
+  // Deep links (shareable / nested like #instructions/5 or #settings/finance) always win — even on a fresh launch.
   const parsed = _parseAppHash();
   const fromHash = parsed.page;
-  if (fromHash && _SAFE_RESTORE_PAGES.includes(fromHash) && parsed.ids && parsed.ids.length) return fromHash;
+  if (fromHash && _SAFE_RESTORE_PAGES.includes(fromHash) && ((parsed.ids && parsed.ids.length) || (fromHash === 'settings' && parsed.sub))) return fromHash;
   // Home-screen shortcuts (manifest.json, /app?shortcut=1#page) always open
   // their page, even when it equals the last visited one.
   let fromShortcut = false;
@@ -15274,6 +15275,7 @@ function bindNavItems() {
   document.querySelectorAll('.nav-item[data-page]').forEach(el => {
     el.onclick = (e) => {
       e.preventDefault();
+      if (currentPage === 'settings' && el.dataset.page !== 'settings' && !_settingsConfirmLeave()) return;
       document.querySelectorAll('.nav-item').forEach(x => x.classList.remove('active'));
       el.classList.add('active');
       currentPage = el.dataset.page;
@@ -15290,12 +15292,26 @@ bindNavItems();
 window.addEventListener('hashchange', () => {
   const parsed = _parseAppHash();
   const page = parsed.page;
-  if (page && _SAFE_RESTORE_PAGES.includes(page) && (page !== currentPage || page === 'instructions' || page === 'sessions')) {
+  if (page && _SAFE_RESTORE_PAGES.includes(page) && (page !== currentPage || page === 'instructions' || page === 'sessions' || page === 'settings')) {
+    if (page === 'settings' && parsed.sub) _settingsActiveTab = _normalizeSettingsTab(parsed.sub);
     if (page === 'students' || page === 'sessions') { _studentsTab = 'sessions'; _keySessionsExpanded = false; }
     currentPage = page;
     if (currentPage === 'todolist') _todoActiveTab = 'mine';
     updatePageTitle();
     renderPage();
+  }
+});
+
+// UX-15: بستن پنجره‌های مودال با کلید Esc (در صورت باز نبودن پنجره بالاتر)
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented) return;
+  if (document.querySelector('.tp-dialog-overlay, #focus-mode-overlay')) return;
+  if (typeof activeDatePicker !== 'undefined' && activeDatePicker) return;
+  if (typeof _instrEd !== 'undefined' && _instrEd && !_instrEd.parked && _instrEd.overlay?.isConnected) return;
+  const overlay = document.getElementById('modal-overlay');
+  if (overlay && overlay.isConnected && typeof closeModal === 'function') {
+    e.preventDefault();
+    closeModal();
   }
 });
 
@@ -15946,6 +15962,7 @@ function _tpRecordPageVisit() {
   _tpUpdateBackBtn();
 }
 function _tpGoBackPage() {
+  if (currentPage === 'settings' && !_settingsConfirmLeave()) return;
   const stack = window._tpPageHistory || [];
   if (!stack.length) { _tpUpdateBackBtn(); return; }
   const prev = stack.pop();
@@ -22719,6 +22736,7 @@ async function saveLocaleSettings() {
   }
   _db.meta = { ..._db.meta, ...regional };
   _save();
+  _settingsClearDirty();
   applyMetaToUI();
   showToast('تنظیمات منطقه ذخیره شد ✓', 'success');
   renderSettings();
@@ -22869,34 +22887,138 @@ function _fmtBackupTime(ts) {
 
 function switchToSettingsServices() {
   currentPage = 'settings';
-  _settingsActiveTab = 'business';
+  _settingsActiveTab = 'workspace';
   renderPage();
 }
 
-const SETTINGS_TAB_IDS = ['account', 'business', 'connections', 'personal', 'team', 'data'];
+const SETTINGS_TAB_IDS = ['account', 'appearance', 'notifications', 'workspace', 'finance', 'planning', 'team', 'automation', 'data'];
 const SETTINGS_TAB_LEGACY_MAP = {
   account: 'account',
-  business: 'business',
+  business: 'workspace',
+  connections: 'automation',
+  personal: 'appearance',
   team: 'team',
   data: 'data',
-  general: 'business',
-  services: 'business',
+  general: 'workspace',
+  services: 'workspace',
   advanced: 'data',
   security: 'account',
   backup: 'data',
 };
 const SETTINGS_LEGACY_SECTION_MAP = {
-  general: { tab: 'business', section: 'set-app-title' },
-  services: { tab: 'business', section: 'settings-services' },
+  general: { tab: 'workspace', section: 'set-app-title' },
+  services: { tab: 'workspace', section: 'settings-services' },
   advanced: { tab: 'data', section: 'settings-danger-zone' },
   backup: { tab: 'data' },
   security: { tab: 'account' },
-  push: { tab: 'personal', section: 'push-settings' },
-  gcal: { tab: 'connections', section: 'gcal-settings' },
-  gdrive: { tab: 'connections', section: 'gdrive-settings' },
-  bale: { tab: 'connections', section: 'bale-pay-settings' },
-  voice: { tab: 'personal', section: 'settings-voice' },
+  push: { tab: 'notifications', section: 'push-settings' },
+  gcal: { tab: 'automation', section: 'gcal-settings' },
+  gdrive: { tab: 'automation', section: 'gdrive-settings' },
+  bale: { tab: 'automation', section: 'bale-pay-settings' },
+  voice: { tab: 'appearance', section: 'settings-voice' },
+  finance_policy: { tab: 'finance', section: 'settings-finance-policy' },
 };
+
+const _TP_SETTINGS_SEARCH_INDEX = [
+  { tab: 'account', section: '', title: 'حساب، ایمیل، شماره تماس و تغییر رمز عبور', path: 'تنظیمات من › حساب و امنیت', keys: 'حساب امنیت رمز عبور شماره تماس موبایل گوگل حریم خصوصی قابل کشف' },
+  { tab: 'appearance', section: '', title: 'پوسته روشن و تیره، نوار پایین گوشی، ورودی صوتی', path: 'تنظیمات من › ظاهر، زبان و ورودی', keys: 'ظاهر تم پوسته روشن تیره دارک نوار پایین گوشی موبایل صوت صدا میکروفون voice' },
+  { tab: 'notifications', section: 'push-settings', title: 'اعلان‌ها و نوتیفیکیشن دستگاه', path: 'تنظیمات من › اعلان‌های من', keys: 'اعلان اعلان‌ها نوتیفیکیشن پوش یادآور notification push' },
+  { tab: 'workspace', section: 'settings-labels', title: 'نام برنامه و برچسب مشتری / شاگرد / جلسه', path: 'تنظیمات میزکار › هویت و امکانات', keys: 'برچسب نام برنامه مشتری شاگرد مراجع جلسه رویداد هویت' },
+  { tab: 'workspace', section: 'settings-modules', title: 'بخش‌های اختیاری و ماژول‌ها', path: 'تنظیمات میزکار › هویت و امکانات', keys: 'بخش اختیاری ماژول فاکتور کارها مالی تامین کننده' },
+  { tab: 'workspace', section: 'settings-services', title: 'کالا و خدمات قابل ارائه', path: 'تنظیمات میزکار › هویت و امکانات', keys: 'خدمات کالا کاتالوگ پکیج تکراری' },
+  { tab: 'finance', section: 'settings-invoice-card', title: 'اطلاعات و ظاهر فاکتور، لوگو، مالیات و شماره‌گذاری', path: 'تنظیمات میزکار › فروش و مالی', keys: 'فاکتور پیش فاکتور لوگو مهر مالیات ارزش افزوده شماره فاکتور قالب چاپ' },
+  { tab: 'finance', section: 'settings-currency-tiers', title: 'ارز اصلی حساب و تیپ‌های قیمتی', path: 'تنظیمات میزکار › فروش و مالی', keys: 'ارز تومان ریال دلار درهم تیپ قیمتی همکاری عمده قیمت' },
+  { tab: 'finance', section: 'settings-finance-policy', title: 'سیاست مالی، سقف اعتبار نسیه، بهای تمام‌شده و حداقل سود', path: 'تنظیمات میزکار › فروش و مالی', keys: 'سیاست مالی نسیه سقف اعتبار قفل بهای تمام شده میانگین موزون آخرین خرید سود هزینه پول هزینه ثابت' },
+  { tab: 'planning', section: 'settings-locale', title: 'منطقه زمانی، تقویم شمسی/میلادی، زبان و اعداد', path: 'تنظیمات میزکار › برنامه‌ریزی و تقویم', keys: 'منطقه زمانی تقویم شمسی جلالی میلادی زبان فارسی انگلیسی اعداد شهر timezone' },
+  { tab: 'planning', section: 'settings-occasions', title: 'دسته‌های مناسبت‌ها و تولدها', path: 'تنظیمات میزکار › برنامه‌ریزی و تقویم', keys: 'مناسبت تعطیلات تولد سالگرد تقویم' },
+  { tab: 'planning', section: 'settings-todo-forms', title: 'فرم‌های کار و الگوها', path: 'تنظیمات میزکار › برنامه‌ریزی و تقویم', keys: 'فرم کار الگو فیلد الزامی' },
+  { tab: 'team', section: '', title: 'هم‌تیمی‌ها، دعوت همکار و سطح دسترسی', path: 'تنظیمات میزکار › اعضا و سطح دسترسی', keys: 'هم تیمی پرسنل همکار دعوت نقش مجوز دسترسی' },
+  { tab: 'automation', section: 'gcal-settings', title: 'اتصال Google Calendar، Google Drive و بله‌پی', path: 'زیرساخت و داده › اتصال‌ها و خودکارسازی', keys: 'گوگل کلندر درایو google calendar drive بله درگاه پرداخت وب هوک اتصال' },
+  { tab: 'automation', section: 'settings-automation', title: 'اتوماسیون ساده و پیام خودکار به مشتری (پیامک و بله)', path: 'زیرساخت و داده › اتصال‌ها و خودکارسازی', keys: 'اتوماسیون خودکار پیامک پیام خودکار سرنخ یادآوری پیگیری' },
+  { tab: 'data', section: '', title: 'پشتیبان‌گیری دستی، نسخه‌های سرور، مهاجرت و منطقه خطر', path: 'زیرساخت و داده › داده، پشتیبان و بازیابی', keys: 'پشتیبان بکاپ بازیابی نسخه سرور مهاجرت هلو سپیدار محک اکسل حذف پاک کردن کل داده' },
+];
+
+let _settingsDirty = false;
+function _settingsMarkDirty() {
+  if (_settingsDirty) return;
+  _settingsDirty = true;
+  const bar = document.getElementById('tp-settings-dirty-bar');
+  if (bar) bar.hidden = false;
+}
+function _settingsClearDirty() {
+  _settingsDirty = false;
+  const bar = document.getElementById('tp-settings-dirty-bar');
+  if (bar) bar.hidden = true;
+}
+function _settingsDiscardChanges() {
+  _settingsClearDirty();
+  renderSettings();
+}
+function _settingsConfirmLeave() {
+  if (!_settingsDirty) return true;
+  if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
+    const ok = window.confirm('تغییرات ذخیره‌نشده در تنظیمات دارید. بدون ذخیره خارج شوید؟');
+    if (!ok) return false;
+  }
+  _settingsClearDirty();
+  return true;
+}
+
+function _tpSettingsSearch(rawQuery) {
+  const box = document.getElementById('tp-settings-search-results');
+  if (!box) return;
+  const norm = s => String(s || '')
+    .replace(/[يى]/g, 'ی').replace(/ك/g, 'ک')
+    .replace(/[\u200c\u200d]+/g, ' ')
+    .replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .toLowerCase().trim();
+  const q = norm(rawQuery);
+  if (!q) { box.hidden = true; box.innerHTML = ''; return; }
+  const terms = q.split(/\s+/).filter(Boolean);
+  const hits = _TP_SETTINGS_SEARCH_INDEX.filter(item => {
+    const hay = norm(`${item.title} ${item.path} ${item.keys}`);
+    return terms.every(w => hay.includes(w));
+  });
+  box.hidden = false;
+  if (!hits.length) {
+    box.innerHTML = '<div style="padding:10px 12px;font-size:12.5px;color:var(--text2)">تنظیمی با این عبارت پیدا نشد.</div>';
+    return;
+  }
+  box.innerHTML = hits.slice(0, 8).map(item =>
+    `<button type="button" class="tp-settings-search-item" onclick="_tpSettingsJump('${item.tab}','${item.section}')">
+      <strong>${escapeHtml(item.title)}</strong>
+      <small>${escapeHtml(item.path)}</small>
+    </button>`
+  ).join('');
+}
+
+function _tpSettingsJump(tab, sectionId) {
+  const input = document.getElementById('tp-settings-search');
+  const box = document.getElementById('tp-settings-search-results');
+  if (input) input.value = '';
+  if (box) { box.hidden = true; box.innerHTML = ''; }
+  switchSettingsTab(tab, sectionId);
+}
+
+function _tpSettingsMobileBack() {
+  if (!_settingsConfirmLeave()) return;
+  const shell = document.getElementById('tp-settings-shell');
+  if (shell) {
+    shell.classList.add('is-mobile-menu');
+    shell.classList.remove('is-mobile-detail');
+  }
+}
+
+function _updateFpCreditExample() {
+  const box = document.getElementById('tp-fp-credit-example');
+  const sel = document.getElementById('set-fp-credit-mode');
+  if (!box || !sel) return;
+  const isBlock = sel.value === 'block';
+  const cur = escapeHtml(_curLabel());
+  box.innerHTML = isBlock
+    ? `<strong>مثال پیش از ذخیره:</strong> سقف ۲٬۰۰۰٬۰۰۰، بدهی ۱٬۸۰۰٬۰۰۰ و فروش نسیه ۴۵۰٬۰۰۰ ${cur} ← مانده ۲٬۲۵۰٬۰۰۰ (مازاد ۲۵۰٬۰۰۰ ${cur}). با این حالت، ثبت نسیه برای <strong>پرسنل قفل</strong> می‌شود و فقط <strong>مالک با ثبت دلیل</strong> می‌تواند تأیید کند.`
+    : `<strong>مثال پیش از ذخیره:</strong> سقف ۲٬۰۰۰٬۰۰۰، بدهی ۱٬۸۰۰٬۰۰۰ و فروش نسیه ۴۵۰٬۰۰۰ ${cur} ← مانده ۲٬۲۵۰٬۰۰۰ (مازاد ۲۵۰٬۰۰۰ ${cur}). با این حالت، فقط <strong>هشدار قرمز</strong> نمایش داده می‌شود و جلوی ثبت گرفته نمی‌شود.`;
+}
 
 function _normalizeSettingsTab(tab) {
   const key = String(tab || '').trim().toLowerCase();
@@ -22915,6 +23037,8 @@ function _resolveSettingsTabTarget(tab, sectionId) {
 
 function _restoreSettingsTabFromStorage() {
   try {
+    const parsed = typeof _parseAppHash === 'function' ? _parseAppHash() : null;
+    if (parsed?.page === 'settings' && parsed.sub) return _normalizeSettingsTab(parsed.sub);
     const saved = localStorage.getItem('tp_settings_tab');
     if (saved) return _normalizeSettingsTab(saved);
   } catch (e) {}
@@ -22922,7 +23046,7 @@ function _restoreSettingsTabFromStorage() {
 }
 
 function _scrollSettingsActiveTab() {
-  const active = document.querySelector('.settings-tab.active');
+  const active = document.querySelector('.settings-tab.active, .tp-settings-nav-item.active');
   if (active) active.scrollIntoView({ inline: 'nearest', block: 'nearest' });
 }
 
@@ -22930,16 +23054,28 @@ let _settingsActiveTab = 'account';
 
 function switchSettingsTab(tab, sectionId) {
   const target = _resolveSettingsTabTarget(tab, sectionId);
+  if (target.tab !== _settingsActiveTab && !_settingsConfirmLeave()) return;
   _settingsActiveTab = target.tab;
   try { localStorage.setItem('tp_settings_tab', _settingsActiveTab); } catch (e) {}
-  document.querySelectorAll('.settings-tab').forEach(el => {
+  try {
+    if (typeof currentPage === 'string' && currentPage === 'settings') {
+      history.replaceState(null, '', '#settings/' + _settingsActiveTab);
+    }
+  } catch (e) {}
+  document.querySelectorAll('.settings-tab, .tp-settings-nav-item').forEach(el => {
     const on = el.dataset.tab === _settingsActiveTab;
     el.classList.toggle('active', on);
+    if (on) el.setAttribute('aria-current', 'page'); else el.removeAttribute('aria-current');
     if (on) el.scrollIntoView({ inline: 'nearest', block: 'nearest' });
   });
   document.querySelectorAll('.settings-pane').forEach(el => {
     el.classList.toggle('active', el.id === 'pane-' + _settingsActiveTab);
   });
+  const shell = document.getElementById('tp-settings-shell');
+  if (shell) {
+    shell.classList.remove('is-mobile-menu');
+    shell.classList.add('is-mobile-detail');
+  }
   if (target.section) {
     const run = () => {
       const sec = document.getElementById(target.section);
@@ -23672,12 +23808,17 @@ function _teamSettingsHtml() {
         <label class="form-label">ایمیل هم‌تیمی</label>
         <input class="form-input" id="team-email" type="email" placeholder="name@example.com" style="direction:ltr;text-align:left">
       </div>
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px;margin-top:12px">
+      <div style="margin-top:12px">
         ${_teamRoleSelectHtml('new', 'staff_basic')}
-        ${_teamPermCards('new', TEAM_ROLE_PRESETS.staff_basic.permissions)}
       </div>
-      ${_teamInstructionFolderPicker('new', [], false)}
-      ${_teamTodoCategoryPicker('new', TEAM_TODO_DEFAULT_CATEGORIES)}
+      <details class="tp-settings-adv-perms">
+        <summary><span>⚙️ سفارشی‌سازی مجوزهای جزئی (اختیاری)</span><span style="font-size:11.5px;color:var(--text2)">باز کردن ▾</span></summary>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px;margin-top:10px">
+          ${_teamPermCards('new', TEAM_ROLE_PRESETS.staff_basic.permissions)}
+        </div>
+        ${_teamInstructionFolderPicker('new', [], false)}
+        ${_teamTodoCategoryPicker('new', TEAM_TODO_DEFAULT_CATEGORIES)}
+      </details>
       <div class="modal-actions" style="justify-content:flex-start;margin-top:14px">
         <button class="btn btn-primary" onclick="_createTeamInvite()">ساخت و کپی لینک دعوت</button>
         <button class="btn btn-ghost" onclick="_teamSelectAll('new', false)">پاک کردن انتخاب‌ها</button>
@@ -23782,28 +23923,44 @@ async function renderSettings() {
     return;
   }
 
+  const parsedHash = typeof _parseAppHash === 'function' ? _parseAppHash() : null;
+  if (parsedHash?.page === 'settings' && parsedHash.sub) _settingsActiveTab = _normalizeSettingsTab(parsedHash.sub);
   _settingsActiveTab = _normalizeSettingsTab(_settingsActiveTab);
   if (!SETTINGS_TAB_IDS.includes(_settingsActiveTab)) _settingsActiveTab = _restoreSettingsTabFromStorage();
+  try { history.replaceState(null, '', '#settings/' + _settingsActiveTab); } catch (e) {}
+  _settingsClearDirty();
 
   const setupItems = _settingsSetupState();
+  const doneCount = setupItems.filter(i => i.done).length;
+  const setupPct = setupItems.length ? Math.round((doneCount / setupItems.length) * 100) : 100;
   const allDone = setupItems.every(i => i.done);
   const checklistDismissed = localStorage.getItem('tp_settings_checklist_dismissed') === '1';
 
   const checklistHidden = (allDone || checklistDismissed) && !window._tpForceShowSetupChecklist;
+  const remainingSetup = setupItems.filter(i => !i.done);
   const checklistHtml = checklistHidden ? '' : `
-  <div class="detail-section" id="setup-checklist-box" style="border:1px solid rgba(124,106,247,.35);background:rgba(124,106,247,.05)">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
-      <h3 style="margin-bottom:0">🚀 راه‌اندازی اولیه</h3>
-      <button class="btn btn-ghost btn-sm" onclick="dismissSetupChecklist()">بستن</button>
+  <details class="tp-setup-strip" id="setup-checklist-box">
+    <summary class="tp-setup-strip-head">
+      <div class="tp-setup-strip-meta">
+        <strong>🚀 راه‌اندازی اولیه · ${fa(doneCount)} از ${fa(setupItems.length)}</strong>
+        <div class="tp-setup-track" aria-hidden="true"><span style="width:${setupPct}%"></span></div>
+        <small>${fa(setupPct)}٪${remainingSetup.length ? ` · ${fa(remainingSetup.length)} مورد باقی مانده` : ''}</small>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px">
+        <span style="font-size:12.5px;font-weight:700;color:var(--accent2)">ادامه راه‌اندازی ▾</span>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="dismissSetupChecklist()">بستن</button>
+      </div>
+    </summary>
+    <div class="tp-setup-strip-body">
+      <div class="setup-checklist">
+        ${setupItems.map(i => `
+          <button type="button" class="setup-item ${i.done?'done':''}" style="border:none;text-align:start;width:100%;font-family:var(--font);color:var(--text)" onclick="switchSettingsTab('${i.go}'${i.section ? `, '${i.section}'` : ''})">
+            <span class="setup-dot">${i.done?'✓':''}</span>
+            <span>${escapeHtml(i.label)}</span>
+          </button>`).join('')}
+      </div>
     </div>
-    <div class="setup-checklist">
-      ${setupItems.map(i => `
-        <div class="setup-item ${i.done?'done':''}" onclick="switchSettingsTab('${i.go}'${i.section ? `, '${i.section}'` : ''})">
-          <span class="setup-dot">${i.done?'✓':''}</span>
-          <span>${escapeHtml(i.label)}</span>
-        </div>`).join('')}
-    </div>
-  </div>`;
+  </details>`;
 
   const dbSize = _fmtBytes(new Blob([JSON.stringify(_db)]).size);
   const lastBackup = _fmtBackupTime(_lastBackupTs() || null);
@@ -23859,472 +24016,549 @@ async function renderSettings() {
     </div>
   `;
 
+  const wsLabel = escapeHtml(META.appTitle || _sbUser?.name || 'اصلی');
+  const navBtn = (id, icon, label) => `<button type="button" class="tp-settings-nav-item${_settingsActiveTab===id?' active':''}" data-tab="${id}"${_settingsActiveTab===id?' aria-current="page"':''} onclick="switchSettingsTab('${id}')"><span class="tp-nav-ic" aria-hidden="true">${icon}</span><span>${label}</span><span class="tp-nav-chev" aria-hidden="true">‹</span></button>`;
+  const paneHead = (crumb, title, desc, scope) => `
+    <div class="tp-settings-pane-head">
+      <div>
+        <div class="tp-settings-crumb">${crumb}</div>
+        <h2>${title}</h2>
+        <p>${desc}</p>
+      </div>
+      <span class="tp-settings-scope">${scope}</span>
+    </div>`;
+
   const html = `
   ${checklistHtml}
 
-  <div class="settings-tabs" id="settings-tabs">
-    <button type="button" class="settings-tab ${_settingsActiveTab==='account'?'active':''}" data-tab="account" onclick="switchSettingsTab('account')">👤 حساب</button>
-    <button type="button" class="settings-tab ${_settingsActiveTab==='business'?'active':''}" data-tab="business" onclick="switchSettingsTab('business')">🏢 کسب‌وکار</button>
-    <button type="button" class="settings-tab ${_settingsActiveTab==='connections'?'active':''}" data-tab="connections" onclick="switchSettingsTab('connections')">🔌 اتصال‌ها</button>
-    <button type="button" class="settings-tab ${_settingsActiveTab==='personal'?'active':''}" data-tab="personal" onclick="switchSettingsTab('personal')">🎨 شخصی‌سازی</button>
-    <button type="button" class="settings-tab ${_settingsActiveTab==='team'?'active':''}" data-tab="team" onclick="switchSettingsTab('team')">👥 هم‌تیمی‌ها</button>
-    <button type="button" class="settings-tab ${_settingsActiveTab==='data'?'active':''}" data-tab="data" onclick="switchSettingsTab('data')">💾 داده و پشتیبان</button>
+  <div class="tp-settings-topbar">
+    <div class="tp-settings-search-wrap">
+      <input type="search" id="tp-settings-search" class="tp-settings-search-input" autocomplete="off"
+        placeholder="🔍 جست‌وجوی تنظیمات (مثلاً سقف اعتبار، ارز، فاکتور، پشتیبان، اعلان…)"
+        aria-label="جست‌وجوی تنظیمات" oninput="_tpSettingsSearch(this.value)">
+      <div id="tp-settings-search-results" class="tp-settings-search-results" hidden></div>
+    </div>
+    <button type="button" class="btn btn-ghost btn-sm" onclick="openWorkspacesModal()" title="تعویض یا مدیریت میزکار">میزکار: ${wsLabel} ▾</button>
   </div>
 
-  <div class="settings-pane ${_settingsActiveTab==='account'?'active':''}" id="pane-account">
-    <div class="detail-section" style="border-color:rgba(124,106,247,.35)">
-      <h3>🔐 امنیت حساب و رمز عبور</h3>
-      <p style="font-size:11px;color:var(--text3);line-height:1.8;margin-bottom:14px">
-        حساب واردشده: <strong style="direction:ltr;display:inline-block;color:var(--text2)">${escapeHtml(_sbUser?.email || '')}</strong>
-      </p>
-      <div class="form-grid">
-        <div class="form-group">
-          <label class="form-label" for="security-current-password">رمز عبور فعلی</label>
-          <input class="form-input" id="security-current-password" type="password" autocomplete="current-password">
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="security-new-password">رمز عبور جدید</label>
-          <input class="form-input" id="security-new-password" type="password" autocomplete="new-password" minlength="8" placeholder="حداقل ۸ کاراکتر">
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="security-confirm-password">تکرار رمز عبور جدید</label>
-          <input class="form-input" id="security-confirm-password" type="password" autocomplete="new-password" minlength="8">
-        </div>
-      </div>
-      <div class="modal-actions" style="justify-content:flex-start;margin-top:12px">
-        <button class="btn btn-primary" id="security-change-password-btn" onclick="_changeOwnPassword()">تغییر رمز عبور</button>
-      </div>
-      <div style="height:1px;background:var(--border);margin:20px 0"></div>
-      ${_recoveryPhoneSectionHtml()}
-          ${_discoverableHtml()}
-      <div class="tp-desc" style="margin-top:12px;padding:10px 12px;border-radius:9px;background:rgba(251,191,36,.08);border:1px solid rgba(251,191,36,.22);font-size:11px;color:var(--text2);line-height:1.8">
-        اگر رمز را فراموش کردی، در صفحه ورود همین شماره را بزن؛ کد پیامکی برایت می‌آید و رمز جدید می‌گذاری.
-      </div>
-      ${checklistHidden ? `<p style="font-size:11px;margin-top:12px"><button type="button" class="btn btn-ghost btn-sm" onclick="_reopenSetupChecklist()">مشاهده دوباره راه‌اندازی اولیه</button></p>` : ''}
-    </div>
-  </div>
+  <div class="tp-settings-shell is-mobile-detail" id="tp-settings-shell">
+    <nav class="tp-settings-nav" id="settings-tabs" aria-label="ناوبری تنظیمات">
+      <div class="tp-settings-nav-group">تنظیمات من</div>
+      ${navBtn('account', '👤', 'حساب و امنیت')}
+      ${navBtn('appearance', '🎨', 'ظاهر، زبان و ورودی')}
+      ${navBtn('notifications', '🔔', 'اعلان‌های من')}
+      <div class="tp-settings-nav-group">تنظیمات میزکار</div>
+      ${navBtn('workspace', '🏢', 'هویت و امکانات')}
+      ${navBtn('finance', '💼', 'فروش و مالی')}
+      ${navBtn('planning', '📅', 'برنامه‌ریزی و تقویم')}
+      ${navBtn('team', '👥', 'اعضا و سطح دسترسی')}
+      <div class="tp-settings-nav-group">زیرساخت و داده</div>
+      ${navBtn('automation', '🔌', 'اتصال‌ها و خودکارسازی')}
+      ${navBtn('data', '💾', 'داده، پشتیبان و بازیابی')}
+    </nav>
 
-  <div class="settings-pane ${_settingsActiveTab==='business'?'active':''}" id="pane-business">
-    <div class="detail-section" id="settings-labels">
-      <h3>برچسب‌های برنامه</h3>
-      <p style="font-size:11px;color:var(--text3);margin-bottom:10px">
-        <span class="help-ic" title="این برنامه قابل استفاده برای هر نوع کسب‌وکاره — می‌تونی اسم‌ها رو متناسب با شغل خودت تغییر بدی، مثلاً به‌جای «شاگرد» بنویس «مشتری»">!</span>
-        اسم‌های برنامه را متناسب با شغل خودت تغییر بده.
-      </p>
-      <div class="form-grid">
-        <div class="form-group">
-          <label class="form-label">نام برنامه</label>
-          <input class="form-input" id="set-app-title" value="${escapeHtml(META.appTitle || '')}">
-        </div>
-        <div class="form-group"></div>
-        <div class="form-group">
-          <label class="form-label">نام موجودیت (مفرد) — مثلاً «شاگرد» یا «مشتری»</label>
-          <input class="form-input" id="set-entity-singular" value="${escapeHtml(META.entitySingular || '')}">
-        </div>
-        <div class="form-group">
-          <label class="form-label">نام موجودیت (جمع) — مثلاً «شاگردان» یا «مشتریان»</label>
-          <input class="form-input" id="set-entity-plural" value="${escapeHtml(META.entityPlural || '')}">
-        </div>
-        <div class="form-group">
-          <label class="form-label">نام رویداد (مفرد) — مثلاً «جلسه» یا «مراجعه»</label>
-          <input class="form-input" id="set-session-singular" value="${escapeHtml(META.sessionSingular || '')}">
-        </div>
-        <div class="form-group">
-          <label class="form-label">نام رویداد (جمع) — مثلاً «جلسات» یا «مراجعه‌ها»</label>
-          <input class="form-input" id="set-session-plural" value="${escapeHtml(META.sessionPlural || '')}">
-        </div>
-      </div>
-      <div class="modal-actions" style="justify-content:flex-start;margin-top:14px">
-        <button class="btn btn-primary" onclick="saveMeta()">ذخیره برچسب‌ها</button>
-      </div>
-    </div>
+    <div class="tp-settings-content" id="tp-settings-content">
+      <button type="button" class="tp-settings-mobile-back" onclick="_tpSettingsMobileBack()">› بازگشت به فهرست تنظیمات</button>
 
-    ${_moduleEnabled('invoices') && !_teamAccessSession() ? `<div class="detail-section settings-invoice-card">
-      <div class="settings-invoice-card-main">
-        <div class="settings-card-title">🧾 ${_invoiceText('اطلاعات و ظاهر فاکتور', 'Invoice information & layout')}</div>
-        <p class="tp-desc settings-invoice-card-desc">${_invoiceText('نام و لوگوی کسب‌وکار، مشخصات قانونی، اطلاعات بانکی (شماره حساب، کارت، شبا)، مالیات بر ارزش افزوده، متن پایین فاکتور، قالب چاپ و شماره‌گذاری.', 'Business identity & logo, legal IDs, bank details, VAT, footer terms, print layout and numbering.')}</p>
-      </div>
-      <button type="button" class="btn btn-primary btn-sm" onclick="openInvoiceBranding()">${_invoiceText('تنظیم اطلاعات فاکتور', 'Configure invoice')}</button>
-    </div>` : ''}
-    <div class="detail-section" id="settings-modules">
-      <h3>بخش‌های اختیاری</h3>
-      <p class="tp-desc" style="font-size:11px;color:var(--text3);line-height:1.8;margin-bottom:12px">بخش‌هایی که الان به کارتان نیاز ندارید را خاموش کنید.</p>
-      <div class="form-grid" style="gap:10px 14px">
-        ${WORKSPACE_MODULES.map(m => {
-          const on = _moduleEnabled(m.key);
-          return `<label class="form-group" style="flex-direction:row;align-items:flex-start;gap:10px;cursor:pointer;border:1px solid var(--border2);border-radius:10px;padding:12px;background:var(--bg3)">
-            <input type="checkbox" id="mod-${m.key}" ${on ? 'checked' : ''} style="margin-top:3px">
-            <span><strong>${escapeHtml(m.label)}</strong><br><small style="color:var(--text3);line-height:1.7">${escapeHtml(m.desc)}</small></span>
-          </label>`;
-        }).join('')}
-      </div>
-      <div class="modal-actions" style="justify-content:flex-start;margin-top:14px">
-        <button type="button" class="btn btn-primary" onclick="saveWorkspaceModules()">ذخیره بخش‌ها</button>
-      </div>
-    </div>
-
-    <details class="detail-section settings-collapsible" id="settings-services"${window._tpSettingsServicesOpen ? ' open' : ''} ontoggle="_onSettingsServicesToggle(this)">
-      <summary class="settings-collapsible-head">
-        <div class="settings-collapsible-title">
-          <h3 style="margin:0">خدمات قابل ارائه</h3>
-          <span class="settings-count-pill">${PKG_TYPES.length ? faDigits(PKG_TYPES.length) + ' مورد' : 'خالی'}</span>
-        </div>
-        <span class="settings-collapsible-hint">
-          <span class="settings-open-lbl">مشاهده و ویرایش</span>
-          <span class="settings-close-lbl">بستن</span>
-          <span class="settings-chevron" aria-hidden="true">⌄</span>
-        </span>
-      </summary>
-      <div class="settings-collapsible-body">
-        <div class="settings-services-bar">
-          <p class="tp-desc" style="font-size:11px;color:var(--text3);margin:0">
-            این لیست در فرم افزودن ${_entityWord()} و در داشبورد استفاده می‌شود. موارد هم‌نام و عنوان‌های معادل مانند «تجدید پکیج» با حفظ تمام سوابق ادغام می‌شوند.
+      <div class="settings-pane ${_settingsActiveTab==='account'?'active':''}" id="pane-account">
+        ${paneHead('تنظیمات من', 'حساب و امنیت', 'اطلاعات هویتی، شماره بازیابی، حریم خصوصی و رمز ورود شما.', 'دامنه: حساب من')}
+        <div class="detail-section" style="border-color:rgba(124,106,247,.35)">
+          <h3>👤 هویت و اطلاعات تماس</h3>
+          <p style="font-size:12.5px;color:var(--text2);line-height:1.8;margin-bottom:14px">
+            حساب واردشده: <strong style="direction:ltr;display:inline-block;color:var(--text)">${escapeHtml(_sbUser?.email || '')}</strong>
           </p>
-          <div style="display:flex;gap:6px;flex-wrap:wrap">
-            <button type="button" class="btn btn-ghost btn-sm" onclick="_tpSuppliersTab('catalog')">مدیریت کامل در کالا و خدمات ↗</button>
-            <button type="button" class="btn btn-ghost btn-sm" onclick="mergeDuplicatePkgTypes()">بررسی و ادغام تکراری‌ها</button>
+          ${_recoveryPhoneSectionHtml()}
+          ${_discoverableHtml()}
+          <div class="tp-desc" style="margin-top:12px;padding:10px 12px;border-radius:9px;background:rgba(251,191,36,.08);border:1px solid rgba(251,191,36,.22);font-size:12px;color:var(--text2);line-height:1.8">
+            اگر رمز را فراموش کردی، در صفحه ورود همین شماره را بزن؛ کد پیامکی برایت می‌آید و رمز جدید می‌گذاری.
+          </div>
+          ${checklistHidden ? `<p style="font-size:12px;margin-top:12px"><button type="button" class="btn btn-ghost btn-sm" onclick="_reopenSetupChecklist()">مشاهده دوباره راه‌اندازی اولیه</button></p>` : ''}
+        </div>
+        <details class="detail-section" id="settings-password-box">
+          <summary style="cursor:pointer;font-size:15px;font-weight:700;color:var(--text);list-style:none;display:flex;align-items:center;justify-content:space-between">
+            <span>🔐 امنیت حساب و رمز عبور</span>
+            <span style="font-size:12px;color:var(--accent2)">تغییر رمز ▾</span>
+          </summary>
+          <div class="form-grid" style="margin-top:14px">
+            <div class="form-group">
+              <label class="form-label" for="security-current-password">رمز عبور فعلی</label>
+              <input class="form-input" id="security-current-password" type="password" autocomplete="current-password">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="security-new-password">رمز عبور جدید</label>
+              <input class="form-input" id="security-new-password" type="password" autocomplete="new-password" minlength="8" placeholder="حداقل ۸ کاراکتر">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="security-confirm-password">تکرار رمز عبور جدید</label>
+              <input class="form-input" id="security-confirm-password" type="password" autocomplete="new-password" minlength="8">
+            </div>
+          </div>
+          <div class="modal-actions" style="justify-content:flex-start;margin-top:12px">
+            <button class="btn btn-primary" id="security-change-password-btn" onclick="_changeOwnPassword()">تغییر رمز عبور</button>
+          </div>
+        </details>
+      </div>
+
+      <div class="settings-pane ${_settingsActiveTab==='appearance'?'active':''}" id="pane-appearance">
+        ${paneHead('تنظیمات من', 'ظاهر، زبان و ورودی', 'پوسته روشن یا تیره، چیدمان نوار پایین گوشی و زبان ورودی صوتی.', 'دامنه: همین دستگاه')}
+        <div class="detail-section">
+          <h3>🎨 ظاهر</h3>
+          <div class="theme-toggle" style="padding:2px 0;flex-wrap:wrap;gap:10px">
+            <span id="theme-label">خودکار (سیستم)</span>
+            <div class="tp-theme-seg" role="radiogroup" aria-label="حالت پوسته">
+              <button type="button" class="tp-theme-seg-btn" data-theme-mode="light" onclick="setThemeMode('light')" role="radio" aria-checked="false">☀️ روشن</button>
+              <button type="button" class="tp-theme-seg-btn" data-theme-mode="dark" onclick="setThemeMode('dark')" role="radio" aria-checked="false">🌙 تیره</button>
+            </div>
+          </div>
+          <p id="theme-mode-hint" class="tp-theme-hint"></p>
+        </div>
+
+        <div class="detail-section" id="bn-nav-settings">
+          <h3>نوار پایین گوشی</h3>
+          <p class="tp-desc" style="font-size:12.5px;color:var(--text2);line-height:1.7;margin-top:6px">
+            چهار صفحه از میان دسترسی‌های خود را برای نوار پایین انتخاب کنید و با دکمه‌های بالا و پایین ترتیب بدهید. این چیدمان فقط روی همین دستگاه ذخیره می‌شود.
+          </p>
+          <div id="bn-nav-settings-list" style="display:flex;flex-direction:column;gap:8px;margin-top:12px"></div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px">
+            <button type="button" class="btn btn-ghost" data-tp-onclick="_bnNavSettingsReset()">بازگشت به پیش‌فرض</button>
           </div>
         </div>
-        ${pkgSectionHtml}
-      </div>
-    </details>
 
-    <div class="detail-section">
-      <h3>اتوماسیون ساده</h3>
-      <p class="tp-desc" style="font-size:11px;color:var(--text3);line-height:1.8;margin-bottom:12px">چهار قانون آماده که بدون موتور پیچیده، کار روزانه را جلو می‌برند. پر کردن موعد اقدام جلسه به‌صورت پیش‌فرض خاموش است و هیچ اقدام خودکاری ساخته نمی‌شود.</p>
-      ${(() => {
-        const a={...DEFAULT_AUTOMATION,...(META.automation||{})};
-        const chk=(id,on)=>`<input type="checkbox" id="${id}" ${on?'checked':''}>`;
-        return `<div class="form-grid" style="gap:12px 16px">
-        <label class="form-group" style="flex-direction:row;align-items:center;gap:8px;cursor:pointer">${chk('auto-stale-lead',a.stale_lead!==false)}<span>سرنخ راکد → یادآوری پیگیری</span></label>
-        <label class="form-group" style="flex-direction:row;align-items:center;gap:8px;cursor:pointer">${chk('auto-session-fu',a.session_followup===true)}<span>اقدام جلسه بدون موعد → پر کردن موعد</span></label>
-        <label class="form-group" style="flex-direction:row;align-items:center;gap:8px;cursor:pointer">${chk('auto-package-due',a.package_due!==false)}<span>سررسید پکیج نزدیک → کار در فهرست کارها</span></label>
-        <label class="form-group" style="flex-direction:row;align-items:center;gap:8px;cursor:pointer">${chk('auto-onboarding',a.convert_onboarding!==false)}<span>تبدیل به مشتری → چک‌لیست شروع همکاری</span></label>
-        <div class="form-group"><label class="form-label" for="auto-session-days">موعد اقدام جلسه (روز بعد از جلسه)</label><input class="form-input" id="auto-session-days" type="text" inputmode="decimal" data-num min="1" step="1" value="${Number(a.session_followup_days)||3}"></div>
-        <div class="form-group"><label class="form-label" for="auto-package-days">پنجره سررسید پکیج (روز مانده)</label><input class="form-input" id="auto-package-days" type="text" inputmode="decimal" data-num min="1" step="1" value="${Number(a.package_due_days)||3}"></div>
-      </div>`;
-      })()}
-      <div class="modal-actions" style="justify-content:flex-start;margin-top:14px">
-        <button class="btn btn-primary" onclick="saveAutomationSettings()">ذخیره اتوماسیون</button>
-      </div>
-    </div>
-
-    ${!_teamAccessSession() ? `<div class="detail-section" id="settings-auto-messages">
-      <h3>🤖 پیام خودکار به مشتری (پیامک و بله)</h3>
-      <p class="tp-desc" style="font-size:11px;color:var(--text3);line-height:1.8;margin-bottom:12px">چند دقیقه بعد از ثبت خرید یا دریافت، پیام تشکر یا رسید به شکل خودکار از طریق بله یا پیامک (با کسر از کیف پول) ارسال شود. اگر سند قبل از ارسال حذف شود، پیام خودکار لغو می‌شود.</p>
-      <div id="am-settings-body"><div style="font-size:12px;color:var(--text3)">در حال بارگذاری تنظیمات پیام خودکار...</div></div>
-    </div>` : ''}
-
-    <div class="detail-section" id="settings-locale">
-      <h3>🌍 منطقه زمانی و تقویم <span class="help-ic" title="نوع تقویم روی کل برنامه اثر می‌گذارد: اهداف، جلسات، فهرست کارها، عادت‌ها، گزارش‌ها و فاکتورها">!</span></h3>
-      <div class="form-grid">
-        <div class="form-group">
-          <label class="form-label">منطقه زمانی</label>
-          <select class="form-input" id="set-timezone">
-            ${(() => {
-              const common = [
-                'Asia/Tehran','Asia/Dubai','Asia/Riyadh','Asia/Baghdad',
-                'Asia/Istanbul','Europe/London','Europe/Paris','Europe/Berlin',
-                'America/New_York','America/Los_Angeles','Asia/Tokyo','Asia/Shanghai',
-                'Australia/Sydney','Pacific/Auckland'
-              ];
-              const current = META.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
-              let opts = '';
-              if (!common.includes(current)) {
-                opts += '<option value="' + escapeHtml(current) + '" selected>' + escapeHtml(current) + ' (فعلی — تشخیص خودکار)</option>';
-              }
-              common.forEach(tz => {
-                opts += '<option value="' + escapeHtml(tz) + '"' + (tz === current ? ' selected' : '') + '>' + escapeHtml(tz) + '</option>';
-              });
-              return opts;
-            })()}
-          </select>
-        </div>
-        <div class="form-group">
-          <label class="form-label">نوع تقویم</label>
-          <select class="form-input" id="set-calendar-type">
-            <option value="jalali" ${(META.calendarType||'jalali')==='jalali'?'selected':''}>🌙 شمسی (جلالی)</option>
-            <option value="gregorian" ${META.calendarType==='gregorian'?'selected':''}>📅 میلادی</option>
-          </select>
-        </div>
-        <div class="form-group">
-          <label class="form-label">زبان برنامه</label>
-          <select class="form-input" id="set-app-language">
-            <option value="fa" ${(META.appLanguage||'fa')==='fa'?'selected':''}>فارسی</option>
-            <option value="en" ${META.appLanguage==='en'?'selected':''}>English</option>
-          </select>
-        </div>
-        <div class="form-group">
-          <label class="form-label">زبان نمایش اعداد</label>
-          <select class="form-input" id="set-number-lang">
-            <option value="fa" ${(META.numberLang||'fa')==='fa'?'selected':''}>فارسی (۱۲۳)</option>
-            <option value="en" ${META.numberLang==='en'?'selected':''}>انگلیسی (123)</option>
-          </select>
-        </div>
-        <div class="form-group">
-          <label class="form-label">ارز اصلی حساب</label>
-          <select class="form-input" id="set-main-currency">${currencyOptions(_mainCurrency())}</select>
-          <div class="tp-desc" style="font-size:11px;color:var(--text3);margin-top:5px;line-height:1.7">جمع‌ها، مانده‌ها و گزارش‌های مالی با این ارز حساب می‌شوند. مبلغ‌های ثبت‌شده تبدیل نمی‌شوند.</div>
-        </div>
-        <div class="form-group">
-          <label class="form-label">منطقه جغرافیایی (شهر)</label>
-          <input class="form-input" id="set-location" value="${escapeHtml(META.location||'')}" placeholder="مثلاً: تهران، مازندران">
-        </div>
-      </div>
-      <div style="margin-top:8px;padding:8px 12px;background:var(--bg3);border-radius:8px;font-size:11px;color:var(--text3)">
-        🔍 تشخیص خودکار: منطقه زمانی <strong>${Intl.DateTimeFormat().resolvedOptions().timeZone}</strong> · زبان مرورگر <strong>${navigator.language}</strong>
-      </div>
-      <div style="margin-top:8px;padding:8px 12px;background:rgba(124,106,247,.10);border:1px solid rgba(124,106,247,.20);border-radius:8px;font-size:11px;color:var(--text2)">
-        ⏱️ ساعت فعلی برنامه بر اساس <strong>${escapeHtml(META.timezone || _appTimeZone())}</strong>: <strong style="color:var(--accent2);direction:ltr;display:inline-block">${_appTimeLabel()}</strong>
-      </div>
-      <div class="modal-actions" style="justify-content:flex-start;margin-top:12px">
-        <button class="btn btn-primary" onclick="saveLocaleSettings()">ذخیره تنظیمات منطقه</button>
-      </div>
-    </div>
-
-    ${!_isTeamGuest() ? (() => {
-      const fp = _financePolicy() || {};
-      const t = _invoiceText;
-      return `<div class="detail-section" id="settings-finance-policy">
-      <h3>💼 ${t('سیاست مالی', 'Financial policy')}</h3>
-      <button class="btn btn-ghost btn-sm" onclick="openPriceTiers()">تیپ‌های قیمتی</button>
-      <p class="tp-desc" style="font-size:11px;color:var(--text3);margin-bottom:12px;line-height:1.8">${t('سه عدد اول برای سنجش فروش مدت‌دار و تحلیل مالی حساب به کار می‌روند. خالی گذاشتن هر فیلد یعنی «تنظیم نشده» (نه صفر).', 'The first three numbers are used for deferred-sale pricing and financial analysis. Leaving a field blank means unset, not zero.')}</p>
-      <div class="form-grid">
-        <div class="form-group">
-          <label class="form-label" for="set-fp-money-cost">${t('هزینه ماهانه پول (٪)', 'Monthly cost of money (%)')}</label>
-          <input class="form-input" id="set-fp-money-cost" type="text" inputmode="decimal" value="${escapeHtml(_fmtFinancePolicyField(fp.money_cost_monthly_pct, false))}" placeholder="${t('۰ تا ۲۰ (مثلاً ۴)', '0 to 20 (e.g. 4)')}">
-          <div class="tp-desc" style="font-size:11px;color:var(--text3);margin-top:5px;line-height:1.7">${t('اگر این پول یک ماه دستت نباشد، چند درصد ضرر می‌کنی؟ (سود وام یا تورم)', 'If you wait one month for this money, what percent do you lose? (loan interest or inflation)')}</div>
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="set-fp-min-margin">${t('حداقل سود قابل قبول (٪)', 'Minimum acceptable margin (%)')}</label>
-          <input class="form-input" id="set-fp-min-margin" type="text" inputmode="decimal" value="${escapeHtml(_fmtFinancePolicyField(fp.min_margin_pct, false))}" placeholder="${t('۰ تا ۹۰', '0 to 90')}">
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="set-fp-fixed-cost">${t('هزینه ثابت ماهانه', 'Fixed monthly cost')} (${escapeHtml(_curLabel())})</label>
-          <input class="form-input" id="set-fp-fixed-cost" type="text" inputmode="numeric" value="${escapeHtml(_fmtFinancePolicyField(fp.fixed_monthly_cost, true))}" placeholder="${t('عدد صحیح (مثلاً ۵۰٬۰۰۰٬۰۰۰)', 'Whole number (e.g. 50,000,000)')}">
-          <div class="tp-desc" style="font-size:11px;color:var(--text3);margin-top:5px;line-height:1.7">${t('فقط برای صاحب حساب نمایش داده می‌شود و پرسنل این عدد را نمی‌بینند.', 'Visible only to the account owner; staff cannot see this number.')}</div>
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="set-fp-cost-method">${t('روش محاسبه بهای تمام‌شده کالا', 'Product cost method')}</label>
-          <select class="form-select" id="set-fp-cost-method">
-            <option value="last"${fp.cost_method === 'average' ? '' : ' selected'}>${t('آخرین قیمت خرید (پیش‌فرض)', 'Last purchase price (default)')}</option>
-            <option value="average"${fp.cost_method === 'average' ? ' selected' : ''}>${t('میانگین موزون خریدها', 'Weighted average of purchases')}</option>
-          </select>
-          <div class="tp-desc" style="font-size:11px;color:var(--text3);margin-top:5px;line-height:1.7">${t('اگر یک کالا را با چند قیمت می‌خری، «میانگین موزون» قیمت خریدهایی را که هنوز در انبار مانده به نسبت تعداد حساب می‌کند. فقط سود گزارش‌ها و ارزش انبار عوض می‌شود؛ هشدار سود هنگام فروش و قیمت پیشنهادی همچنان با آخرین خرید است.', 'If you buy the same product at different prices, the weighted average prices the stock you still hold in proportion to quantity. Only report profits and stock value change; margin warnings while selling and suggested prices still use the last purchase.')}</div>
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="set-fp-credit-mode">${t('وقتی نسیه از سقف اعتبار مشتری رد شد', 'When a sale goes above the customer credit limit')}</label>
-          <select class="form-select" id="set-fp-credit-mode">
-            <option value="warn"${fp.credit_limit_mode !== 'block' ? ' selected' : ''}>${t('فقط هشدار قرمز نشان بده', 'Only show a red warning')}</option>
-            <option value="block"${fp.credit_limit_mode === 'block' ? ' selected' : ''}>${t('برای پرسنل قفل کن؛ مدیر با نوشتن دلیل ثبت کند', 'Block staff; the owner may approve with a reason')}</option>
-          </select>
-          <div class="tp-desc" style="font-size:11px;color:var(--text3);margin-block-start:5px;line-height:1.7">${t('سقف هر مشتری در پرونده خودش تعیین می‌شود. مشتری بدون سقف هیچ محدودیتی ندارد.', 'Set each limit in the customer file. Customers without one are not restricted.')}</div>
-        </div>
-      </div>
-      <p id="set-fp-error" class="tp-fp-error" role="alert"></p>
-      <div class="modal-actions" style="justify-content:flex-start;margin-top:12px">
-        <button type="button" class="btn btn-primary" onclick="saveFinancePolicySettings()">${t('ذخیره سیاست مالی', 'Save financial policy')}</button>
-      </div>
-    </div>`;
-    })() : ''}
-
-    <div class="detail-section">
-      <h3>📅 دسته‌های مناسبت‌های تقویم</h3>
-      <p class="tp-desc" style="font-size:11px;color:var(--text3);margin-bottom:12px">مشخص کنید کدام بانک‌های اطلاعاتی در بخش «مناسبت‌ها» و «تولدها» قابل نمایش باشند. انتخاب‌های سریع داخل خود تقویم مستقل از این تنظیمات هستند.</p>
-      <div class="form-grid">
-        ${(() => {
-          const settings = _todoOccasionCategorySettings();
-          const items = [
-            ['official','🇮🇷','تعطیلات رسمی ایران'], ['national','🏛️','مناسبت‌های ملی'],
-            ['religious','🌙','مناسبت‌های مذهبی قمری'], ['global','🌍','مناسبت‌های جهانی'],
-            ['personal','📝','مناسبت‌های شخصی'], ['birthdays','🎂','تولد مخاطبین و اشخاص'],
-            ['anniversaries','💍','سالگردها']
-          ];
-          return items.map(([key,icon,label]) => `<label style="display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--bg3);border:1px solid var(--border);border-radius:10px;padding:10px 12px;cursor:pointer">
-            <span style="font-size:12px;color:var(--text2)">${icon} ${label}</span>
-            <input type="checkbox" ${settings[key]!==false?'checked':''} onchange="_setTodoOccasionCategory('${key}',this.checked)">
-          </label>`).join('');
-        })()}
-      </div>
-      <div class="tp-desc" style="margin-top:10px;padding:9px 11px;background:rgba(52,211,153,.08);border:1px solid rgba(52,211,153,.20);border-radius:9px;font-size:11px;color:var(--text2);line-height:1.8">
-        تاریخ مناسبت‌های قمری برای هر سال از تقویم هجری محاسبه می‌شود و تاریخ شمسی ثابتی ندارد.
-      </div>
-    </div>
-    <div class="detail-section" id="settings-todo-forms">
-      <h3>📝 فرم‌های کار</h3>
-      <p class="tp-desc" style="font-size:11px;color:var(--text3);margin-bottom:10px;line-height:1.9">
-        برای کارهایی که هر بار اطلاعات مشخصی لازم دارند (مثلاً نام مشتری، آدرس، شماره تماس) فرم بساز تا موقع ساخت کار به‌جای توضیحات پر شود.
-        اگر فیلدهای الزامی تا یک روز قبل پر نشده باشند، کار با هشدار «اطلاعات ناقص» نشان داده می‌شود و شب قبل نوتیفیکیشن می‌آید.
-      </p>
-      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-        <button class="btn btn-primary" onclick="_openTodoFormsManager(false)">مدیریت فرم‌ها</button>
-        <span style="font-size:12px;color:var(--text2)">${(() => { const n = _todoForms().length; return n ? fa(n) + ' فرم تعریف شده' : 'هنوز فرمی تعریف نشده'; })()}</span>
-      </div>
-    </div>
-  </div>
-
-  <div class="settings-pane ${_settingsActiveTab==='connections'?'active':''}" id="pane-connections">
-    <div class="detail-section" id="gcal-settings">
-      <h3>🗓️ اتصال به Google Calendar</h3>
-      <p class="tp-desc" style="font-size:11px;color:var(--text3);margin-bottom:10px">
-        وقتی وصل باشی، کارهایی که با تیک «ذخیره در Google Calendar» می‌سازی در گوگل هم ثبت می‌شوند؛ از آن طرف، رویدادهای تقویم انتخاب‌شده هم
-        به‌صورت خودکار وارد فهرست کارهای تیم‌پالس می‌شوند و با شناسه همان رویداد به‌روزرسانی می‌شوند تا تکراری ساخته نشود.
-      </p>
-      <div class="modal-actions" style="justify-content:flex-start;margin-top:8px">
-        <button class="btn ${_gcal.enabled?'btn-danger':'btn-primary'}" id="gcal-sync-btn" onclick="gcalConnectUI()">
-          ${_gcal.enabled?'🔌 قطع Google Calendar':'🗓️ اتصال با گوگل'}
-        </button>
-        ${_gcal.enabled ? `<button class="btn btn-ghost" onclick="gcalImportUI()">⬇️ وارد کردن از گوگل</button>` : ''}
-      </div>
-      ${_gcal.enabled ? _gcalImportSourceHtml() : ''}
-      ${_gcal.enabled ? _gcalCalendarSelectHtml() : ''}
-      ${_teamAccessSession() ? `
-        <div class="form-group full" style="margin-top:10px;max-width:520px">
-          <label>ایمیل تقویم صاحب حساب</label>
-          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-            <input class="form-input" id="gcal-owner-calendar-email" type="email" inputmode="email" dir="ltr"
-              value="${escapeHtml(_db._gcal_owner_calendar_email || _teamAccessSession()?.ownerEmail || '')}"
-              placeholder="owner@gmail.com" style="flex:1;min-width:220px;text-align:left">
-            <button class="btn btn-ghost" onclick="gcalSaveOwnerCalendarEmailUI()">ذخیره مقصد</button>
+        <div class="detail-section" id="settings-voice">
+          <h3>🎙️ ورودی صوتی (تبدیل گفتار به متن)</h3>
+          <p class="tp-desc" style="font-size:12.5px;color:var(--text2);margin-bottom:10px">
+            زبان تشخیص گفتار را انتخاب کن. حالت «تشخیص خودکار» بر اساس تنظیم «زبان برنامه» در بخش برنامه‌ریزی و تقویم کار می‌کند.
+          </p>
+          <div class="form-grid">
+            <div class="form-group">
+              <label class="form-label" for="set-voice-lang">زبان تشخیص گفتار</label>
+              <select class="form-input" id="set-voice-lang" onchange="saveVoiceLangSetting(this.value)">
+                <option value="auto" ${_getVoiceLangPref()==='auto'?'selected':''}>🌐 تشخیص خودکار</option>
+                <option value="fa" ${_getVoiceLangPref()==='fa'?'selected':''}>🇮🇷 فارسی</option>
+                <option value="en" ${_getVoiceLangPref()==='en'?'selected':''}>🇺🇸 English</option>
+                <option value="ar" ${_getVoiceLangPref()==='ar'?'selected':''}>🇸🇦 العربية</option>
+                <option value="tr" ${_getVoiceLangPref()==='tr'?'selected':''}>🇹🇷 Türkçe</option>
+              </select>
+            </div>
           </div>
+          <div style="margin-top:8px;padding:8px 12px;background:var(--bg3);border-radius:8px;font-size:12px;color:var(--text2)">
+            ${(window.SpeechRecognition || window.webkitSpeechRecognition || window.MediaRecorder)
+              ? '✅ ورودی صوتی روی این دستگاه پشتیبانی می‌شود. اگر تشخیص داخلی مرورگر پایدار نباشد، ضبط صدا برای تبدیل روی سرور استفاده می‌شود.'
+              : '⚠️ مرورگر فعلی شما نه تشخیص گفتار داخلی دارد و نه ضبط صدا را پشتیبانی می‌کند.'}
+          </div>
+        </div>
+      </div>
+
+      <div class="settings-pane ${_settingsActiveTab==='notifications'?'active':''}" id="pane-notifications">
+        ${paneHead('تنظیمات من', 'اعلان‌های من', 'دریافت اعلان یادآورها و کارها روی این دستگاه.', 'دامنه: همین دستگاه')}
+        ${_pushSettingsSectionHtml()}
+      </div>
+
+      <div class="settings-pane ${_settingsActiveTab==='workspace'?'active':''}" id="pane-workspace">
+        ${paneHead('تنظیمات میزکار', 'هویت و امکانات', 'نام‌گذاری اصطلاحات برنامه، بخش‌های فعال و میانبر مدیریت کالا و خدمات.', `دامنه: همه اعضای میزکار ${wsLabel}`)}
+        <div class="detail-section" id="settings-labels">
+          <h3>برچسب‌های برنامه</h3>
+          <p style="font-size:12.5px;color:var(--text2);margin-bottom:12px">
+            اسم‌های برنامه را متناسب با شغل خودت تغییر بده (مثلاً به‌جای «شاگرد» بنویس «مشتری» یا «مراجع»).
+          </p>
+          <div class="form-grid">
+            <div class="form-group">
+              <label class="form-label" for="set-app-title">نام برنامه</label>
+              <input class="form-input" id="set-app-title" value="${escapeHtml(META.appTitle || '')}">
+            </div>
+            <div class="form-group"></div>
+            <div class="form-group">
+              <label class="form-label" for="set-entity-singular">نام موجودیت (مفرد) — مثلاً «شاگرد» یا «مشتری»</label>
+              <input class="form-input" id="set-entity-singular" value="${escapeHtml(META.entitySingular || '')}">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="set-entity-plural">نام موجودیت (جمع) — مثلاً «شاگردان» یا «مشتریان»</label>
+              <input class="form-input" id="set-entity-plural" value="${escapeHtml(META.entityPlural || '')}">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="set-session-singular">نام رویداد (مفرد) — مثلاً «جلسه» یا «مراجعه»</label>
+              <input class="form-input" id="set-session-singular" value="${escapeHtml(META.sessionSingular || '')}">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="set-session-plural">نام رویداد (جمع) — مثلاً «جلسات» یا «مراجعه‌ها»</label>
+              <input class="form-input" id="set-session-plural" value="${escapeHtml(META.sessionPlural || '')}">
+            </div>
+          </div>
+          <div class="modal-actions" style="justify-content:flex-start;margin-top:14px">
+            <button class="btn btn-primary" onclick="saveMeta()">ذخیره برچسب‌ها</button>
+          </div>
+        </div>
+
+        <div class="detail-section" id="settings-modules">
+          <h3>بخش‌های اختیاری</h3>
+          <p class="tp-desc" style="font-size:12.5px;color:var(--text2);line-height:1.8;margin-bottom:12px">بخش‌هایی که الان به کارتان نیاز ندارید را خاموش کنید؛ داده‌های قبلی پاک نمی‌شوند.</p>
+          <div class="form-grid" style="gap:10px 14px">
+            ${WORKSPACE_MODULES.map(m => {
+              const on = _moduleEnabled(m.key);
+              return `<label class="form-group" style="flex-direction:row;align-items:flex-start;gap:10px;cursor:pointer;border:1px solid var(--border2);border-radius:10px;padding:12px;background:var(--bg3)">
+                <input type="checkbox" id="mod-${m.key}" ${on ? 'checked' : ''} style="margin-top:3px">
+                <span><strong>${escapeHtml(m.label)}</strong><br><small style="color:var(--text2);line-height:1.7">${escapeHtml(m.desc)}</small></span>
+              </label>`;
+            }).join('')}
+          </div>
+          <div class="modal-actions" style="justify-content:flex-start;margin-top:14px">
+            <button type="button" class="btn btn-primary" onclick="saveWorkspaceModules()">ذخیره بخش‌ها</button>
+          </div>
+        </div>
+
+        <details class="detail-section settings-collapsible" id="settings-services"${window._tpSettingsServicesOpen ? ' open' : ''} ontoggle="_onSettingsServicesToggle(this)">
+          <summary class="settings-collapsible-head">
+            <div class="settings-collapsible-title">
+              <h3 style="margin:0">خدمات قابل ارائه</h3>
+              <span class="settings-count-pill">${PKG_TYPES.length ? faDigits(PKG_TYPES.length) + ' مورد' : 'خالی'}</span>
+            </div>
+            <span class="settings-collapsible-hint">
+              <span class="settings-open-lbl">مشاهده و ویرایش</span>
+              <span class="settings-close-lbl">بستن</span>
+              <span class="settings-chevron" aria-hidden="true">⌄</span>
+            </span>
+          </summary>
+          <div class="settings-collapsible-body">
+            <div class="settings-services-bar">
+              <p class="tp-desc" style="font-size:12px;color:var(--text2);margin:0">
+                مدیریت کامل قیمت، موجودی و بارکد در صفحه «کالا و خدمات» انجام می‌شود.
+              </p>
+              <div style="display:flex;gap:6px;flex-wrap:wrap">
+                <button type="button" class="btn btn-primary btn-sm" onclick="_tpSuppliersTab('catalog')">مدیریت کامل در کالا و خدمات ↗</button>
+                <button type="button" class="btn btn-ghost btn-sm" onclick="mergeDuplicatePkgTypes()">بررسی و ادغام تکراری‌ها</button>
+              </div>
+            </div>
+            ${pkgSectionHtml}
+          </div>
+        </details>
+      </div>
+
+      <div class="settings-pane ${_settingsActiveTab==='finance'?'active':''}" id="pane-finance">
+        ${paneHead('تنظیمات میزکار', 'فروش و مالی', 'اطلاعات و قالب فاکتور، ارز اصلی، تیپ‌های قیمتی و سیاست‌های اعتبار و سود.', `دامنه: همه اعضای میزکار ${wsLabel}`)}
+        ${_moduleEnabled('invoices') && !_teamAccessSession() ? `<div class="detail-section settings-invoice-card" id="settings-invoice-card">
+          <div class="settings-invoice-card-main">
+            <div class="settings-card-title">🧾 ${_invoiceText('اطلاعات و ظاهر فاکتور', 'Invoice information & layout')}</div>
+            <p class="tp-desc settings-invoice-card-desc">${_invoiceText('نام و لوگوی کسب‌وکار، مشخصات قانونی، اطلاعات بانکی (شماره حساب، کارت، شبا)، مالیات بر ارزش افزوده، متن پایین فاکتور، قالب چاپ و شماره‌گذاری.', 'Business identity & logo, legal IDs, bank details, VAT, footer terms, print layout and numbering.')}</p>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" onclick="openInvoiceBranding()">${_invoiceText('تنظیم اطلاعات فاکتور', 'Configure invoice')}</button>
         </div>` : ''}
-      <div id="gcal-account" style="font-size:12px;color:var(--green);padding:4px 0;direction:ltr;text-align:right;${_gcal.enabled?'':'display:none'}">${_gcal.enabled ? escapeHtml(_gcal.email ? ('✅ متصل به: ' + _gcal.email) : '✅ متصل (در حال دریافت آدرس جیمیل…)') : ''}</div>
-      <div id="gcal-status" style="font-size:11px;color:var(--text3);min-height:18px;padding:4px 0"></div>
-      ${_teamAccessSession() ? `<p class="tp-desc" style="font-size:10px;color:var(--text3);margin-top:4px">
-        برای ثبت در تقویم صاحب حساب، او باید تقویمش را در Google Calendar برای اکانت گوگل تو با دسترسی Make changes to events اشتراک‌گذاری کند؛ سپس همین‌جا آن را به عنوان مقصد انتخاب کن.
-      </p>` : ''}
-    </div>
 
-    <div class="detail-section" id="gdrive-settings">
-      <h3>☁️ اتصال به Google Drive</h3>
-      <p class="tp-desc" style="font-size:11px;color:var(--text3);margin-bottom:10px">
-        یک‌بار از همین‌جا وصل شو. بعد از آن اتصال می‌ماند و با بستن اپ نیاز به ورود دوباره نیست. لیست ${_entityWord(true)} و جلسات به پوشه «TeamPulse — خروجی خودکار» فرستاده می‌شود.
-      </p>
-      <div class="modal-actions" style="justify-content:flex-start;margin-top:8px">
-        <button class="btn ${_gdrive.enabled?'btn-danger':'btn-primary'}" id="gdrive-sync-btn" onclick="gdriveConnectUI()">
-          ${_gdrive.enabled?'🔌 قطع Drive':'☁️ اتصال Drive'}
-        </button>
-        ${_gdrive.enabled ? `<button class="btn btn-ghost" onclick="gdriveManualPushUI()">⬆️ ارسال الان</button>` : ''}
+        <div class="detail-section" id="settings-currency-tiers">
+          <h3>💱 ارز اصلی و تیپ‌های قیمتی</h3>
+          <div class="form-grid">
+            <div class="form-group">
+              <label class="form-label" for="set-main-currency">ارز اصلی حساب</label>
+              <select class="form-input" id="set-main-currency">${currencyOptions(_mainCurrency())}</select>
+              <div class="tp-desc" style="font-size:12px;color:var(--text2);margin-top:5px;line-height:1.7">جمع‌ها، مانده‌ها و گزارش‌های مالی با این ارز حساب می‌شوند. مبلغ‌های ثبت‌شده قبلی تبدیل نمی‌شوند.</div>
+            </div>
+            <div class="form-group" style="justify-content:flex-end">
+              <label class="form-label">تیپ‌های قیمتی (عمده، همکاری، ویژه)</label>
+              <div><button type="button" class="btn btn-ghost" onclick="openPriceTiers()">🏷 مدیریت تیپ‌های قیمتی</button></div>
+            </div>
+          </div>
+          <div class="modal-actions" style="justify-content:flex-start;margin-top:12px">
+            <button type="button" class="btn btn-primary" onclick="saveLocaleSettings()">ذخیره ارز اصلی</button>
+          </div>
+        </div>
+
+        ${!_isTeamGuest() ? (() => {
+          const fp = _financePolicy() || {};
+          const t = _invoiceText;
+          return `<div class="detail-section" id="settings-finance-policy">
+          <h3>💼 ${t('سیاست مالی', 'Financial policy')}</h3>
+          <p class="tp-desc" style="font-size:12.5px;color:var(--text2);margin-bottom:12px;line-height:1.8">${t('سه عدد اول برای سنجش فروش مدت‌دار و تحلیل مالی حساب به کار می‌روند. خالی گذاشتن هر فیلد یعنی «تنظیم نشده» (نه صفر).', 'The first three numbers are used for deferred-sale pricing and financial analysis. Leaving a field blank means unset, not zero.')}</p>
+          <div class="form-grid">
+            <div class="form-group">
+              <label class="form-label" for="set-fp-money-cost">${t('هزینه ماهانه پول (٪)', 'Monthly cost of money (%)')}</label>
+              <input class="form-input" id="set-fp-money-cost" type="text" inputmode="decimal" value="${escapeHtml(_fmtFinancePolicyField(fp.money_cost_monthly_pct, false))}" placeholder="${t('۰ تا ۲۰ (مثلاً ۴)', '0 to 20 (e.g. 4)')}">
+              <div class="tp-desc" style="font-size:12px;color:var(--text2);margin-top:5px;line-height:1.7">${t('اگر این پول یک ماه دستت نباشد، چند درصد ضرر می‌کنی؟ (سود وام یا تورم)', 'If you wait one month for this money, what percent do you lose? (loan interest or inflation)')}</div>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="set-fp-min-margin">${t('حداقل سود قابل قبول (٪)', 'Minimum acceptable margin (%)')}</label>
+              <input class="form-input" id="set-fp-min-margin" type="text" inputmode="decimal" value="${escapeHtml(_fmtFinancePolicyField(fp.min_margin_pct, false))}" placeholder="${t('۰ تا ۹۰', '0 to 90')}">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="set-fp-fixed-cost">${t('هزینه ثابت ماهانه', 'Fixed monthly cost')} (${escapeHtml(_curLabel())})</label>
+              <input class="form-input" id="set-fp-fixed-cost" type="text" inputmode="numeric" value="${escapeHtml(_fmtFinancePolicyField(fp.fixed_monthly_cost, true))}" placeholder="${t('عدد صحیح (مثلاً ۵۰٬۰۰۰٬۰۰۰)', 'Whole number (e.g. 50,000,000)')}">
+              <div class="tp-desc" style="font-size:12px;color:var(--text2);margin-top:5px;line-height:1.7">${t('فقط برای صاحب حساب نمایش داده می‌شود و پرسنل این عدد را نمی‌بینند.', 'Visible only to the account owner; staff cannot see this number.')}</div>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="set-fp-cost-method">${t('روش محاسبه بهای تمام‌شده کالا', 'Product cost method')}</label>
+              <select class="form-select" id="set-fp-cost-method">
+                <option value="last"${fp.cost_method === 'average' ? '' : ' selected'}>${t('آخرین قیمت خرید (پیش‌فرض)', 'Last purchase price (default)')}</option>
+                <option value="average"${fp.cost_method === 'average' ? ' selected' : ''}>${t('میانگین موزون خریدها', 'Weighted average of purchases')}</option>
+              </select>
+              <div class="tp-desc" style="font-size:12px;color:var(--text2);margin-top:5px;line-height:1.7">${t('اگر یک کالا را با چند قیمت می‌خری، «میانگین موزون» قیمت خریدهایی را که هنوز در انبار مانده به نسبت تعداد حساب می‌کند.', 'If you buy the same product at different prices, weighted average prices remaining stock in proportion to quantity.')}</div>
+            </div>
+            <div class="form-group full">
+              <label class="form-label" for="set-fp-credit-mode">${t('وقتی نسیه از سقف اعتبار مشتری رد شد', 'When a sale goes above the customer credit limit')}</label>
+              <select class="form-select" id="set-fp-credit-mode" onchange="_updateFpCreditExample()">
+                <option value="warn"${fp.credit_limit_mode !== 'block' ? ' selected' : ''}>${t('فقط هشدار قرمز نشان بده', 'Only show a red warning')}</option>
+                <option value="block"${fp.credit_limit_mode === 'block' ? ' selected' : ''}>${t('برای پرسنل قفل کن؛ مدیر با نوشتن دلیل ثبت کند', 'Block staff; the owner may approve with a reason')}</option>
+              </select>
+              <div id="tp-fp-credit-example" class="tp-fp-example"></div>
+            </div>
+          </div>
+          <p id="set-fp-error" class="tp-fp-error" role="alert"></p>
+          <div class="modal-actions" style="justify-content:flex-start;margin-top:12px">
+            <button type="button" class="btn btn-primary" onclick="saveFinancePolicySettings()">${t('ذخیره سیاست مالی', 'Save financial policy')}</button>
+          </div>
+        </div>`;
+        })() : ''}
       </div>
-      <div id="gdrive-account" style="font-size:12px;color:var(--green);padding:4px 0;direction:ltr;text-align:right;${_gdrive.enabled?'':'display:none'}">${_gdrive.enabled ? escapeHtml(_gdrive.email ? ('✅ متصل به: ' + _gdrive.email) : '✅ متصل (در حال دریافت آدرس جیمیل…)') : ''}</div>
-      <div id="gdrive-status" style="font-size:11px;color:var(--text3);min-height:18px;padding:4px 0"></div>
-      ${_db._gdrive_folder_id ? `<p style="font-size:11px;margin-top:6px"><a href="https://drive.google.com/drive/folders/${encodeURIComponent(_db._gdrive_folder_id)}" target="_blank" rel="noopener">باز کردن پوشه در Google Drive</a></p>` : ''}
-      <p class="tp-desc" style="font-size:10px;color:var(--text3);margin-top:4px">
-        ورود گوگل فقط از همین دکمه انجام می‌شود؛ باز کردن برنامه پنجره گوگل را نشان نمی‌دهد.
-      </p>
-    </div>
-    ${_balePaySectionHtml()}
-  </div>
 
-  <div class="settings-pane ${_settingsActiveTab==='team'?'active':''}" id="pane-team">
-    ${_teamSettingsHtml()}
-  </div>
+      <div class="settings-pane ${_settingsActiveTab==='planning'?'active':''}" id="pane-planning">
+        ${paneHead('تنظیمات میزکار', 'برنامه‌ریزی و تقویم', 'منطقه زمانی، نوع تقویم، زبان نمایش، مناسبت‌ها و فرم‌های آماده کار.', `دامنه: همه اعضای میزکار ${wsLabel}`)}
+        <div class="detail-section" id="settings-locale">
+          <h3>🌍 منطقه زمانی و تقویم</h3>
+          <p class="tp-desc" style="font-size:12px;color:var(--text2);margin-bottom:12px">نوع تقویم و منطقه زمانی روی اهداف، جلسات، فهرست کارها، عادت‌ها، گزارش‌ها و فاکتورها اثر می‌گذارد.</p>
+          <div class="form-grid">
+            <div class="form-group">
+              <label class="form-label" for="set-timezone">منطقه زمانی</label>
+              <select class="form-input" id="set-timezone">
+                ${(() => {
+                  const common = [
+                    'Asia/Tehran','Asia/Dubai','Asia/Riyadh','Asia/Baghdad',
+                    'Asia/Istanbul','Europe/London','Europe/Paris','Europe/Berlin',
+                    'America/New_York','America/Los_Angeles','Asia/Tokyo','Asia/Shanghai',
+                    'Australia/Sydney','Pacific/Auckland'
+                  ];
+                  const current = META.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+                  let opts = '';
+                  if (!common.includes(current)) {
+                    opts += '<option value="' + escapeHtml(current) + '" selected>' + escapeHtml(current) + ' (فعلی — تشخیص خودکار)</option>';
+                  }
+                  common.forEach(tz => {
+                    opts += '<option value="' + escapeHtml(tz) + '"' + (tz === current ? ' selected' : '') + '>' + escapeHtml(tz) + '</option>';
+                  });
+                  return opts;
+                })()}
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="set-calendar-type">نوع تقویم</label>
+              <select class="form-input" id="set-calendar-type">
+                <option value="jalali" ${(META.calendarType||'jalali')==='jalali'?'selected':''}>🌙 شمسی (جلالی)</option>
+                <option value="gregorian" ${META.calendarType==='gregorian'?'selected':''}>📅 میلادی</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="set-app-language">زبان برنامه</label>
+              <select class="form-input" id="set-app-language">
+                <option value="fa" ${(META.appLanguage||'fa')==='fa'?'selected':''}>فارسی</option>
+                <option value="en" ${META.appLanguage==='en'?'selected':''}>English</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="set-number-lang">زبان نمایش اعداد</label>
+              <select class="form-input" id="set-number-lang">
+                <option value="fa" ${(META.numberLang||'fa')==='fa'?'selected':''}>فارسی (۱۲۳)</option>
+                <option value="en" ${META.numberLang==='en'?'selected':''}>انگلیسی (123)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="set-location">منطقه جغرافیایی (شهر)</label>
+              <input class="form-input" id="set-location" value="${escapeHtml(META.location||'')}" placeholder="مثلاً: تهران، مازندران">
+            </div>
+          </div>
+          <div style="margin-top:8px;padding:8px 12px;background:var(--bg3);border-radius:8px;font-size:12px;color:var(--text2)">
+            🔍 تشخیص خودکار مرورگر: <strong>${Intl.DateTimeFormat().resolvedOptions().timeZone}</strong> · زبان <strong>${navigator.language}</strong>
+          </div>
+          <div style="margin-top:8px;padding:8px 12px;background:rgba(124,106,247,.10);border:1px solid rgba(124,106,247,.20);border-radius:8px;font-size:12px;color:var(--text2)">
+            ⏱️ ساعت فعلی برنامه بر اساس <strong>${escapeHtml(META.timezone || _appTimeZone())}</strong>: <strong style="color:var(--accent2);direction:ltr;display:inline-block">${_appTimeLabel()}</strong>
+          </div>
+          <div class="modal-actions" style="justify-content:flex-start;margin-top:12px">
+            <button class="btn btn-primary" onclick="saveLocaleSettings()">ذخیره تنظیمات منطقه</button>
+          </div>
+        </div>
 
-  <div class="settings-pane ${_settingsActiveTab==='data'?'active':''}" id="pane-data">
-    ${!_teamAccessSession() ? `<div class="detail-section">
-      <h3>درون‌ریزی / انتقال داده</h3>
-      <p class="tp-desc" style="font-size:12px;color:var(--text2);margin-bottom:10px">کالاها، قیمت‌ها و موجودی اول دوره، مشتریان و تأمین‌کنندگان با مانده حساب، چک‌های وصول‌نشده، و موجودی بانک و صندوق را از هلو، محک، سپیدار یا اکسل منتقل کن. هر ورود پیش‌نمایش دارد و تا ۳ روز روی همین دستگاه قابل برگرداندن است.</p>
-      <div class="modal-actions" style="justify-content:flex-start"><button class="btn btn-primary" onclick="openMigrationWizardModal()">🚀 انتقال از نرم‌افزار قبلی</button></div>
-    </div>` : ''}
-    <div class="detail-section">
-      <h3>درباره و پشتیبان‌گیری</h3>
-      <div class="tp-desc" style="margin:0 0 12px;padding:10px 12px;background:rgba(62,207,142,.08);border:1px solid rgba(62,207,142,.24);border-radius:10px;font-size:12px;color:var(--text2);line-height:1.8">
-        <strong style="color:var(--green)">قانون مهم TeamPulse:</strong>
-        حفظ داده کاربران اولویت اصلی برنامه است؛ هیچ همگام‌سازی خودکاری نباید داده‌ای را که کاربر آگاهانه ذخیره یا از بکاپ بازگردانی کرده، بی‌اجازه عقب ببرد.
-      </div>
-      <p class="tp-desc" style="font-size:12px;color:var(--text2);margin-bottom:10px">
-        تمام اطلاعات به‌صورت خودکار و آنی پس از هر تغییر ذخیره می‌شود. همچنین هر روز یک نسخه پشتیبان خودکار گرفته می‌شود.
-      </p>
-      <div class="detail-row"><span class="detail-key">آخرین بکاپ دستی</span><span class="detail-val">${lastBackup}</span></div>
-      <div class="detail-row"><span class="detail-key">آخرین بازیابی</span><span class="detail-val">${lastRestore}</span></div>
-      <div class="detail-row"><span class="detail-key">حجم فایل داده</span><span class="detail-val">${dbSize}</span></div>
-      <div id="storage-quota" class="detail-row"><span class="detail-key">فضای فایل‌ها</span><span class="detail-val">در حال دریافت...</span></div>
-      <div class="modal-actions" style="justify-content:flex-start;margin-top:12px">
-        <button class="btn btn-ghost" onclick="manualBackup()">💾 گرفتن پشتیبان دستی (ذخیره فایل)</button>
-        <button class="btn btn-ghost" onclick="importBackup()">📂 وارد کردن فایل پشتیبان</button>
-        ${!_teamAccessSession() ? '<button class="btn btn-ghost" onclick="openSelectiveBackupImport()">📦 انتقال انتخابی از فایل پشتیبان</button>' : ''}
-      </div>
-      <p class="tp-desc" style="font-size:11px;color:var(--text3);margin-top:8px">
-        با "وارد کردن فایل پشتیبان" فایل JSON انتخاب‌شده منبع اصلی داده می‌شود؛ داده‌های فعلی با آن جایگزین و همان نسخه روی سرور ثبت می‌شود.
-        با "انتقال انتخابی" فقط بخش‌هایی را که تیک می‌زنی از فایل یک حساب دیگر می‌آوری و داده فعلی می‌ماند.
-      </p>
-    </div>
+        <div class="detail-section" id="settings-occasions">
+          <h3>📅 دسته‌های مناسبت‌های تقویم</h3>
+          <p class="tp-desc" style="font-size:12px;color:var(--text2);margin-bottom:12px">مشخص کنید کدام بانک‌های اطلاعاتی در بخش «مناسبت‌ها» و «تولدها» قابل نمایش باشند.</p>
+          <div class="form-grid">
+            ${(() => {
+              const settings = _todoOccasionCategorySettings();
+              const items = [
+                ['official','🇮🇷','تعطیلات رسمی ایران'], ['national','🏛️','مناسبت‌های ملی'],
+                ['religious','🌙','مناسبت‌های مذهبی قمری'], ['global','🌍','مناسبت‌های جهانی'],
+                ['personal','📝','مناسبت‌های شخصی'], ['birthdays','🎂','تولد مخاطبین و اشخاص'],
+                ['anniversaries','💍','سالگردها']
+              ];
+              return items.map(([key,icon,label]) => `<label style="display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--bg3);border:1px solid var(--border);border-radius:10px;padding:10px 12px;cursor:pointer">
+                <span style="font-size:12.5px;color:var(--text)">${icon} ${label}</span>
+                <input type="checkbox" ${settings[key]!==false?'checked':''} onchange="_setTodoOccasionCategory('${key}',this.checked)">
+              </label>`).join('');
+            })()}
+          </div>
+          <div class="tp-desc" style="margin-top:10px;padding:9px 11px;background:rgba(52,211,153,.08);border:1px solid rgba(52,211,153,.20);border-radius:9px;font-size:12px;color:var(--text2);line-height:1.8">
+            تاریخ مناسبت‌های قمری برای هر سال از تقویم هجری محاسبه می‌شود و تاریخ شمسی ثابتی ندارد.
+          </div>
+        </div>
 
-    <div class="detail-section">
-      <h3>↩️ بازگشت به نسخه‌های قبلی</h3>
-      <p class="tp-desc" style="font-size:11px;color:var(--text3);margin-bottom:10px">
-        نسخه‌های ساعتی یک روز اخیر، روزانه هفته اخیر، و نسخه‌های هفتگی و ماهانه سرور به‌همراه نسخه‌های همین دستگاه نمایش داده می‌شود. تاریخ و خلاصه هر نسخه را ببین، سپس آگاهانه نسخه موردنظر را انتخاب کن؛ هیچ نسخه‌ای خودکار بازیابی نمی‌شود.
-      </p>
-      <div id="versions-list">در حال بارگذاری...</div>
-    </div>
-
-    <div class="detail-section" id="settings-danger-zone" style="border:1px solid rgba(248,113,113,.3);background:rgba(248,113,113,.04)">
-      <h3 style="color:var(--red)">⚠️ منطقه خطرناک</h3>
-      <p style="font-size:12px;color:var(--text2);margin-top:8px;line-height:1.7">
-        پاک کردن کل داده‌ها تمام اطلاعات حساب شما را حذف می‌کند — ${_entityWord(true)}، پرداخت‌ها، جلسات، کارها و همه چیز. این عمل <strong>برگشت‌ناپذیر</strong> است.
-      </p>
-      <div style="margin-top:12px">
-        <button class="btn btn-danger" onclick="_confirmClearAllData()" style="font-size:13px">
-          🗑️ پاک کردن کل داده‌های حساب
-        </button>
-      </div>
-    </div>
-  </div>
-
-  <div class="settings-pane ${_settingsActiveTab==='personal'?'active':''}" id="pane-personal">
-    <div class="detail-section">
-      <h3>🎨 ظاهر</h3>
-      <div class="theme-toggle" style="padding:2px 0;flex-wrap:wrap;gap:10px">
-        <span id="theme-label">خودکار (سیستم)</span>
-        <div class="tp-theme-seg" role="radiogroup" aria-label="حالت پوسته">
-          <button type="button" class="tp-theme-seg-btn" data-theme-mode="light" onclick="setThemeMode('light')" role="radio" aria-checked="false">☀️ روشن</button>
-          <button type="button" class="tp-theme-seg-btn" data-theme-mode="dark" onclick="setThemeMode('dark')" role="radio" aria-checked="false">🌙 تیره</button>
+        <div class="detail-section" id="settings-todo-forms">
+          <h3>📝 فرم‌های کار</h3>
+          <p class="tp-desc" style="font-size:12px;color:var(--text2);margin-bottom:10px;line-height:1.9">
+            برای کارهایی که هر بار اطلاعات مشخصی لازم دارند (مثلاً نام مشتری، آدرس، شماره تماس) فرم بساز تا موقع ساخت کار به‌جای توضیحات پر شود.
+          </p>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+            <button class="btn btn-primary" onclick="_openTodoFormsManager(false)">مدیریت فرم‌ها</button>
+            <span style="font-size:12.5px;color:var(--text2)">${(() => { const n = _todoForms().length; return n ? fa(n) + ' فرم تعریف شده' : 'هنوز فرمی تعریف نشده'; })()}</span>
+          </div>
         </div>
       </div>
-      <p id="theme-mode-hint" class="tp-theme-hint"></p>
-    </div>
 
-    <div class="detail-section" id="bn-nav-settings">
-      <h3>نوار پایین گوشی</h3>
-      <p class="tp-desc" style="font-size:12px;color:var(--text2);line-height:1.7;margin-top:6px">
-        چهار صفحه از میان دسترسی‌های خود را برای نوار پایین انتخاب کنید و با دکمه‌های بالا و پایین ترتیب بدهید.
-      </p>
-      <p style="font-size:11px;color:var(--text3);margin-top:4px">این چیدمان فقط روی همین دستگاه ذخیره می‌شود.</p>
-      <div id="bn-nav-settings-list" style="display:flex;flex-direction:column;gap:8px;margin-top:12px"></div>
-      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px">
-        <button type="button" class="btn btn-ghost" data-tp-onclick="_bnNavSettingsReset()">بازگشت به پیش‌فرض</button>
+      <div class="settings-pane ${_settingsActiveTab==='team'?'active':''}" id="pane-team">
+        ${paneHead('تنظیمات میزکار', 'اعضا و سطح دسترسی', 'دعوت هم‌تیمی‌ها، انتخاب نقش و کنترل دقیق مجوز بخش‌ها.', 'دامنه: فقط مالک میزکار')}
+        ${_teamSettingsHtml()}
       </div>
-    </div>
 
-    ${_pushSettingsSectionHtml()}
-
-    <div class="detail-section" id="settings-voice">
-      <h3>🎙️ ورودی صوتی (Voice to Text) <span class="help-ic" title="با کلیک روی آیکون میکروفون کنار هر کادر متنی، می‌توانی به‌جای تایپ، صحبت کنی و متن به‌طور خودکار نوشته شود.">!</span></h3>
-      <p class="tp-desc" style="font-size:11px;color:var(--text3);margin-bottom:10px">
-        زبان تشخیص گفتار را انتخاب کن. حالت «تشخیص خودکار» بر اساس تنظیم «زبان برنامه» در تب کسب‌وکار کار می‌کند (نه زبان مرورگر).
-      </p>
-      <div class="form-grid">
-        <div class="form-group">
-          <label class="form-label">زبان تشخیص گفتار</label>
-          <select class="form-input" id="set-voice-lang" onchange="saveVoiceLangSetting(this.value)">
-            <option value="auto" ${_getVoiceLangPref()==='auto'?'selected':''}>🌐 تشخیص خودکار</option>
-            <option value="fa" ${_getVoiceLangPref()==='fa'?'selected':''}>🇮🇷 فارسی</option>
-            <option value="en" ${_getVoiceLangPref()==='en'?'selected':''}>🇺🇸 English</option>
-            <option value="ar" ${_getVoiceLangPref()==='ar'?'selected':''}>🇸🇦 العربية</option>
-            <option value="tr" ${_getVoiceLangPref()==='tr'?'selected':''}>🇹🇷 Türkçe</option>
-          </select>
+      <div class="settings-pane ${_settingsActiveTab==='automation'?'active':''}" id="pane-automation">
+        ${paneHead('زیرساخت و داده', 'اتصال‌ها و خودکارسازی', 'اتصال Google Calendar، Google Drive، بله‌پی، قواعد داخلی و پیام خودکار مشتری.', `دامنه: میزکار ${wsLabel}`)}
+        <div class="detail-section" id="gcal-settings">
+          <h3>🗓️ اتصال به Google Calendar</h3>
+          <p class="tp-desc" style="font-size:12px;color:var(--text2);margin-bottom:10px">
+            کارهایی که با تیک «ذخیره در Google Calendar» می‌سازی در گوگل ثبت می‌شوند و رویدادهای تقویم انتخاب‌شده به‌صورت خودکار وارد فهرست کارهای تیم‌پالس می‌شوند.
+          </p>
+          <div class="modal-actions" style="justify-content:flex-start;margin-top:8px">
+            <button class="btn ${_gcal.enabled?'btn-danger':'btn-primary'}" id="gcal-sync-btn" onclick="gcalConnectUI()">
+              ${_gcal.enabled?'🔌 قطع Google Calendar':'🗓️ اتصال با گوگل'}
+            </button>
+            ${_gcal.enabled ? `<button class="btn btn-ghost" onclick="gcalImportUI()">⬇️ وارد کردن از گوگل</button>` : ''}
+          </div>
+          ${_gcal.enabled ? _gcalImportSourceHtml() : ''}
+          ${_gcal.enabled ? _gcalCalendarSelectHtml() : ''}
+          ${_teamAccessSession() ? `
+            <div class="form-group full" style="margin-top:10px;max-width:520px">
+              <label for="gcal-owner-calendar-email">ایمیل تقویم صاحب حساب</label>
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                <input class="form-input" id="gcal-owner-calendar-email" type="email" inputmode="email" dir="ltr"
+                  value="${escapeHtml(_db._gcal_owner_calendar_email || _teamAccessSession()?.ownerEmail || '')}"
+                  placeholder="owner@gmail.com" style="flex:1;min-width:220px;text-align:left">
+                <button class="btn btn-ghost" onclick="gcalSaveOwnerCalendarEmailUI()">ذخیره مقصد</button>
+              </div>
+            </div>` : ''}
+          <div id="gcal-account" style="font-size:12px;color:var(--green);padding:4px 0;direction:ltr;text-align:right;${_gcal.enabled?'':'display:none'}">${_gcal.enabled ? escapeHtml(_gcal.email ? ('✅ متصل به: ' + _gcal.email) : '✅ متصل (در حال دریافت آدرس جیمیل…)') : ''}</div>
+          <div id="gcal-status" style="font-size:12px;color:var(--text2);min-height:18px;padding:4px 0"></div>
         </div>
+
+        <div class="detail-section" id="gdrive-settings">
+          <h3>☁️ اتصال به Google Drive</h3>
+          <p class="tp-desc" style="font-size:12px;color:var(--text2);margin-bottom:10px">
+            لیست ${_entityWord(true)} و جلسات به پوشه «TeamPulse — خروجی خودکار» در گوگل درایو فرستاده می‌شود.
+          </p>
+          <div class="modal-actions" style="justify-content:flex-start;margin-top:8px">
+            <button class="btn ${_gdrive.enabled?'btn-danger':'btn-primary'}" id="gdrive-sync-btn" onclick="gdriveConnectUI()">
+              ${_gdrive.enabled?'🔌 قطع Google Drive':'☁️ اتصال Google Drive'}
+            </button>
+            ${_gdrive.enabled ? `<button class="btn btn-ghost" onclick="gdriveManualPushUI()">⬆️ ارسال الان</button>` : ''}
+          </div>
+          <div id="gdrive-account" style="font-size:12px;color:var(--green);padding:4px 0;direction:ltr;text-align:right;${_gdrive.enabled?'':'display:none'}">${_gdrive.enabled ? escapeHtml(_gdrive.email ? ('✅ متصل به: ' + _gdrive.email) : '✅ متصل (در حال دریافت آدرس جیمیل…)') : ''}</div>
+          <div id="gdrive-status" style="font-size:12px;color:var(--text2);min-height:18px;padding:4px 0"></div>
+          ${_db._gdrive_folder_id ? `<p style="font-size:12px;margin-top:6px"><a href="https://drive.google.com/drive/folders/${encodeURIComponent(_db._gdrive_folder_id)}" target="_blank" rel="noopener">${_gdrive.enabled ? 'باز کردن پوشه در Google Drive' : 'پوشه قبلی در Google Drive (اتصال فعلاً قطع است)'}</a></p>` : ''}
+        </div>
+
+        ${_balePaySectionHtml()}
+
+        <div class="detail-section" id="settings-automation">
+          <h3>اتوماسیون ساده</h3>
+          <p class="tp-desc" style="font-size:12px;color:var(--text2);line-height:1.8;margin-bottom:12px">چهار قانون آماده که کار روزانه را جلو می‌برند. پر کردن موعد اقدام جلسه به‌صورت پیش‌فرض خاموش است.</p>
+          ${(() => {
+            const a={...DEFAULT_AUTOMATION,...(META.automation||{})};
+            const chk=(id,on)=>`<input type="checkbox" id="${id}" ${on?'checked':''}>`;
+            return `<div class="form-grid" style="gap:12px 16px">
+            <label class="form-group" style="flex-direction:row;align-items:center;gap:8px;cursor:pointer">${chk('auto-stale-lead',a.stale_lead!==false)}<span>سرنخ راکد → یادآوری پیگیری</span></label>
+            <label class="form-group" style="flex-direction:row;align-items:center;gap:8px;cursor:pointer">${chk('auto-session-fu',a.session_followup===true)}<span>اقدام جلسه بدون موعد → پر کردن موعد</span></label>
+            <label class="form-group" style="flex-direction:row;align-items:center;gap:8px;cursor:pointer">${chk('auto-package-due',a.package_due!==false)}<span>سررسید پکیج نزدیک → کار در فهرست کارها</span></label>
+            <label class="form-group" style="flex-direction:row;align-items:center;gap:8px;cursor:pointer">${chk('auto-onboarding',a.convert_onboarding!==false)}<span>تبدیل به مشتری → چک‌لیست شروع همکاری</span></label>
+            <div class="form-group"><label class="form-label" for="auto-session-days">موعد اقدام جلسه (روز بعد از جلسه)</label><input class="form-input" id="auto-session-days" type="text" inputmode="decimal" data-num min="1" step="1" value="${Number(a.session_followup_days)||3}"></div>
+            <div class="form-group"><label class="form-label" for="auto-package-days">پنجره سررسید پکیج (روز مانده)</label><input class="form-input" id="auto-package-days" type="text" inputmode="decimal" data-num min="1" step="1" value="${Number(a.package_due_days)||3}"></div>
+          </div>`;
+          })()}
+          <div class="modal-actions" style="justify-content:flex-start;margin-top:14px">
+            <button class="btn btn-primary" onclick="saveAutomationSettings()">ذخیره اتوماسیون</button>
+          </div>
+        </div>
+
+        ${!_teamAccessSession() ? `<div class="detail-section" id="settings-auto-messages">
+          <h3>🤖 پیام خودکار به مشتری (پیامک و بله)</h3>
+          <p class="tp-desc" style="font-size:12px;color:var(--text2);line-height:1.8;margin-bottom:12px">چند دقیقه بعد از ثبت خرید یا دریافت، پیام تشکر یا رسید به شکل خودکار از طریق بله یا پیامک (با کسر از کیف پول) ارسال شود. اگر کلید اصلی خاموش باشد، هیچ پیامی ارسال نمی‌شود.</p>
+          <div id="am-settings-body"><div style="font-size:12.5px;color:var(--text2)">در حال بارگذاری تنظیمات پیام خودکار...</div></div>
+        </div>` : ''}
       </div>
-      <div style="margin-top:8px;padding:8px 12px;background:var(--bg3);border-radius:8px;font-size:11px;color:var(--text3)">
-        ${(window.SpeechRecognition || window.webkitSpeechRecognition || window.MediaRecorder)
-          ? '✅ ورودی صوتی روی این دستگاه پشتیبانی می‌شود. اگر تشخیص داخلی مرورگر پایدار نباشد، ضبط صدا برای تبدیل روی سرور استفاده می‌شود.'
-          : '⚠️ مرورگر فعلی شما نه تشخیص گفتار داخلی دارد و نه ضبط صدا را پشتیبانی می‌کند.'}
+
+      <div class="settings-pane ${_settingsActiveTab==='data'?'active':''}" id="pane-data">
+        ${paneHead('زیرساخت و داده', 'داده، پشتیبان و بازیابی', 'انتقال از نرم‌افزار قبلی، پشتیبان‌گیری دستی، نسخه‌های خودکار سرور و منطقه خطر.', `دامنه: میزکار ${wsLabel}`)}
+        ${!_teamAccessSession() ? `<div class="detail-section">
+          <h3>درون‌ریزی / انتقال داده</h3>
+          <p class="tp-desc" style="font-size:12.5px;color:var(--text2);margin-bottom:10px">کالاها، قیمت‌ها و موجودی اول دوره، مشتریان و تأمین‌کنندگان با مانده حساب، چک‌های وصول‌نشده، و موجودی بانک و صندوق را از هلو، محک، سپیدار یا اکسل منتقل کن. هر ورود پیش‌نمایش دارد و تا ۳ روز روی همین دستگاه قابل برگرداندن است.</p>
+          <div class="modal-actions" style="justify-content:flex-start"><button class="btn btn-primary" onclick="openMigrationWizardModal()">🚀 انتقال از نرم‌افزار قبلی</button></div>
+        </div>` : ''}
+        <div class="detail-section">
+          <h3>درباره و پشتیبان‌گیری</h3>
+          <div class="tp-desc" style="margin:0 0 12px;padding:10px 12px;background:rgba(62,207,142,.08);border:1px solid rgba(62,207,142,.24);border-radius:10px;font-size:12.5px;color:var(--text2);line-height:1.8">
+            <strong style="color:var(--green)">پشتیبان خودکار سرور فعال است:</strong>
+            تمام اطلاعات پس از هر تغییر ذخیره می‌شود و هر روز به‌صورت خودکار روی سرور نسخه پشتیبان گرفته می‌شود (فهرست نسخه‌ها در بخش پایین).
+          </div>
+          <div class="detail-row"><span class="detail-key">آخرین پشتیبان دستی (فایل دانلودی)</span><span class="detail-val">${lastBackup}</span></div>
+          <div class="detail-row"><span class="detail-key">آخرین بازیابی</span><span class="detail-val">${lastRestore}</span></div>
+          <div class="detail-row"><span class="detail-key">حجم فایل داده</span><span class="detail-val">${dbSize}</span></div>
+          <div id="storage-quota" class="detail-row"><span class="detail-key">فضای فایل‌ها</span><span class="detail-val">در حال دریافت...</span></div>
+          <div class="modal-actions" style="justify-content:flex-start;margin-top:12px">
+            <button class="btn btn-ghost" onclick="manualBackup()">💾 گرفتن پشتیبان دستی (ذخیره فایل)</button>
+            <button class="btn btn-ghost" onclick="importBackup()">📂 وارد کردن فایل پشتیبان</button>
+            ${!_teamAccessSession() ? '<button class="btn btn-ghost" onclick="openSelectiveBackupImport()">📦 انتقال انتخابی از فایل پشتیبان</button>' : ''}
+          </div>
+          <p class="tp-desc" style="font-size:12px;color:var(--text2);margin-top:8px">
+            با «وارد کردن فایل پشتیبان» کل داده‌های فعلی با فایل انتخاب‌شده جایگزین می‌شود. با «انتقال انتخابی» فقط بخش‌های تیک‌خورده وارد می‌شوند و داده‌های فعلی می‌مانند.
+          </p>
+        </div>
+
+        <div class="detail-section">
+          <h3>↩️ بازگشت به نسخه‌های قبلی</h3>
+          <p class="tp-desc" style="font-size:12px;color:var(--text2);margin-bottom:10px">
+            نسخه‌های ساعتی، روزانه، هفتگی و ماهانه سرور به‌همراه نسخه‌های همین دستگاه. انتخاب هر نسخه ابتدا پیش‌نمایش تعداد رکوردها را نشان می‌دهد و هیچ بازیابی بدون تأیید انجام نمی‌شود.
+          </p>
+          <div id="versions-list">در حال بارگذاری...</div>
+        </div>
+
+        <details class="detail-section" id="settings-danger-zone" style="border:1px solid rgba(248,113,113,.35);background:rgba(248,113,113,.04)">
+          <summary style="cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between">
+            <h3 style="color:var(--red);margin:0">⚠️ منطقه خطرناک</h3>
+            <span style="font-size:12px;color:var(--red)">باز کردن ▾</span>
+          </summary>
+          <p style="font-size:12.5px;color:var(--text2);margin-top:10px;line-height:1.7">
+            پاک کردن کل داده‌های میزکار <strong>${wsLabel}</strong> تمام اطلاعات حساب شما را حذف می‌کند — ${_entityWord(true)}، پرداخت‌ها، جلسات، کارها و همه چیز. این عمل <strong>برگشت‌ناپذیر</strong> است.
+          </p>
+          <div style="margin-top:12px">
+            <button class="btn btn-danger" onclick="_confirmClearAllData()" style="font-size:13px">
+              🗑️ پاک کردن کل داده‌های حساب
+            </button>
+          </div>
+        </details>
+      </div>
+
+      <div class="tp-settings-dirty-bar" id="tp-settings-dirty-bar" role="status" hidden>
+        <span>● تغییرات ذخیره‌نشده دارید — برای ثبت، دکمه «ذخیره» همین بخش را بزنید.</span>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="_settingsDiscardChanges()">لغو تغییرات</button>
       </div>
     </div>
-
   </div>
   `;
   setContent(html);
+  const settingsContent = document.getElementById('tp-settings-content');
+  if (settingsContent) {
+    settingsContent.addEventListener('input', (e) => {
+      const t = e.target;
+      if (!t || t.type === 'password' || t.id === 'tp-settings-search') return;
+      _settingsMarkDirty();
+    });
+    settingsContent.addEventListener('change', (e) => {
+      const t = e.target;
+      if (!t || t.type === 'password' || t.id === 'tp-settings-search' || t.id === 'set-voice-lang') return;
+      _settingsMarkDirty();
+    });
+  }
+  _updateFpCreditExample();
   loadVersionsList();
   loadStorageQuota();
   initPkgTypesDragDrop();
@@ -24495,6 +24729,7 @@ async function saveMeta() {
     sessionPlural: document.getElementById('set-session-plural')?.value.trim() || 'جلسات',
   };
   META = await window.api.meta.update(payload);
+  _settingsClearDirty();
   applyMetaToUI();
   showToast('تغییرات ذخیره شد ✓', 'success');
 }
@@ -24511,6 +24746,7 @@ async function saveWorkspaceModules() {
     try { await window.api.meta.update({ modules }); } catch (e) { /* */ }
   }
   _applyTeamAccessToNav();
+  _settingsClearDirty();
   showToast('بخش‌های اختیاری ذخیره شد ✓', 'success');
 }
 
@@ -24531,6 +24767,7 @@ async function saveAutomationSettings() {
   };
   META = await window.api.meta.update({ automation });
   _automationScanAt = 0;
+  _settingsClearDirty();
   showToast('اتوماسیون ذخیره شد ✓', 'success');
 }
 
