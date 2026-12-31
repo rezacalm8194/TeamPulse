@@ -3779,26 +3779,6 @@ async function saveSupplierPayment(expenseId) {
     }
   }
   if (typeof _save === 'function') _save(true, { urgent: true });
-  const nowIso = new Date().toISOString();
-  if (items.length && Array.isArray(_db.package_types)) {
-    let ptChanged = false;
-    for (const it of items) {
-      const unitCost = Number(it?.unit_price || 0);
-      if (!(unitCost > 0) || !it?.type_id) continue;
-      const pt = _db.package_types.find(x => String(x.id) === String(it.type_id));
-      if (!pt || pt.item_kind === 'service') continue;
-      pt.replacement_cost = unitCost;
-      pt.replacement_cost_updated_at = nowIso;
-      pt.updated_at = nowIso;
-      ptChanged = true;
-    }
-    const sup = (_db.students || []).find(s => String(s.id) === String(supplierId));
-    if (sup && ptChanged) {
-      sup.price_list_updated_at = nowIso;
-      sup.price_list_updated_jalali = dateJalali;
-    }
-    if (ptChanged && typeof _save === 'function') _save();
-  }
   try { if (typeof _syncToServer === 'function') await _syncToServer(); } catch (e) { /* */ }
   closeModal();
   showToast('پرداخت ذخیره شد ✓', 'success');
@@ -4149,26 +4129,6 @@ async function saveSupplierForm(id) {
       is_client: s.is_client === true || fields.is_client,
     });
     showToast('تامین‌کننده ذخیره شد ✓', 'success');
-  }
-  const nowIso = new Date().toISOString();
-  if (items.length && Array.isArray(_db.package_types)) {
-    let ptChanged = false;
-    for (const it of items) {
-      const unitCost = Number(it?.unit_price || 0);
-      if (!(unitCost > 0) || !it?.type_id) continue;
-      const pt = _db.package_types.find(x => String(x.id) === String(it.type_id));
-      if (!pt || pt.item_kind === 'service') continue;
-      pt.replacement_cost = unitCost;
-      pt.replacement_cost_updated_at = nowIso;
-      pt.updated_at = nowIso;
-      ptChanged = true;
-    }
-    const sup = (_db.students || []).find(s => String(s.id) === String(supplierId));
-    if (sup && ptChanged) {
-      sup.price_list_updated_at = nowIso;
-      sup.price_list_updated_jalali = dateJalali;
-    }
-    if (ptChanged && typeof _save === 'function') _save();
   }
   try { if (typeof _syncToServer === 'function') await _syncToServer(); } catch (e) { /* */ }
   closeModal();

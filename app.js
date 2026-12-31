@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp03b37ba78d';
+const TP_ASSET_V = 'tpcf0eafa979';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp16a9e08fcd','app-allocations.js':'tp6705f24a79','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp127c0a5ee9','app-finance.js':'tp4c69ab6d13','app-guide.js':'tpa8b94d4f2d','app-ltr.css':'tp32ec67eff1','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tpef7a4a9e92','app-suppliers.js':'tpc2ca5e028c','app-todos.js':'tp290128f15d','app.css':'tp2760eb750c','i18n-en.js':'tp3a1f0e688d','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp16a9e08fcd','app-allocations.js':'tpf076672d71','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp127c0a5ee9','app-finance.js':'tp4c69ab6d13','app-guide.js':'tpa8b94d4f2d','app-ltr.css':'tp32ec67eff1','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tpef7a4a9e92','app-suppliers.js':'tp433345d766','app-todos.js':'tp290128f15d','app.css':'tp2760eb750c','i18n-en.js':'tp3a1f0e688d','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -22938,16 +22938,27 @@ function _evaluateSaleLineFloor(type, { unitPrice = 0, quantity = 1, lineDiscoun
   return { ...res, ...info, policy, label: String(type.label || 'کالا') };
 }
 
+function _parseFloorQty(rawQty, unit = '') {
+  if (typeof invoiceQuantityThousandths === 'function') {
+    const th = invoiceQuantityThousandths(rawQty, unit);
+    if (th !== null && th > 0) return Number(th) / 1000;
+  }
+  const s = enDigits(String(rawQty ?? '')).replace(/[٫/]/g, '.').replace(/[,،٬\s]/g, '');
+  const n = Number(s);
+  return Number.isFinite(n) && n > 0 ? n : 1;
+}
+
 function _findBelowCostLines(lines, invoiceDiscount = 0, currency = '') {
   const policy = _belowCostPolicy();
   if (policy.mode === 'off') return [];
   const types = new Map((_db?.package_types || []).map(pt => [String(pt.id), pt]));
   const rows = Array.isArray(lines) ? lines : [];
   const nets = rows.map(row => {
-    const qty = Number(row.quantity ?? row.qty ?? 1) || 1;
+    const qty = _parseFloorQty(row.quantity ?? row.qty ?? 1, row.unit);
     const up = Number(row.unit_price ?? (row.total_amount && qty > 0 ? row.total_amount / qty : 0)) || 0;
     const ld = Number(row.discount || 0) || 0;
-    return Math.max(0, up * qty - ld);
+    const gross = typeof invoiceLineGross === 'function' && row.quantity != null ? invoiceLineGross(row.quantity, up, row.unit) : up * qty;
+    return Math.max(0, (Number.isFinite(gross) ? gross : up * qty) - ld);
   });
   const totalNet = nets.reduce((s, n) => s + n, 0);
   const invDisc = Math.max(0, Number(invoiceDiscount) || 0);
@@ -22955,7 +22966,7 @@ function _findBelowCostLines(lines, invoiceDiscount = 0, currency = '') {
   rows.forEach((row, i) => {
     const type = types.get(String(row.type_id || ''));
     if (!type) return;
-    const qty = Number(row.quantity ?? row.qty ?? 1) || 1;
+    const qty = _parseFloorQty(row.quantity ?? row.qty ?? 1, row.unit);
     const up = Number(row.unit_price ?? (row.total_amount && qty > 0 ? row.total_amount / qty : 0)) || 0;
     const ld = Number(row.discount || 0) || 0;
     const share = totalNet > 0 && invDisc > 0 ? (nets[i] / totalNet) * invDisc : 0;
@@ -50054,7 +50065,7 @@ function refreshInvoiceTotals() {
 function _invoiceLineFloorHintHtml(type, row, draft) {
   if (!type || type.item_kind === 'service') return '';
   const policy = _belowCostPolicy();
-  const qty = Number(row.quantity || 1) || 1;
+  const qty = _parseFloorQty(row.quantity, row.unit);
   const totalNet = (draft?.lines || []).reduce((s, r) => s + Math.max(0, invoiceLineGross(r.quantity, r.unit_price, r.unit) - (Number(r.discount) || 0)), 0);
   const lineNet = Math.max(0, invoiceLineGross(row.quantity, row.unit_price, row.unit) - (Number(row.discount) || 0));
   const invDiscShare = totalNet > 0 && Number(draft?.discount) > 0 ? (lineNet / totalNet) * Number(draft.discount) : 0;
