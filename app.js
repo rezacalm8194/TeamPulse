@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpa5394fdb0d';
+const TP_ASSET_V = 'tp3d3f89909c';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpcd1d8bab4f','app-allocations.js':'tp8d2b4cafdf','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp12315017fd','app-finance.js':'tp0ca78ddc68','app-guide.js':'tpdd70659b8b','app-ltr.css':'tp3bdfd48c7e','app-partners.js':'tp5a5431a25b','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp0d0cae0788','app-suppliers.js':'tpdbeae66cc9','app-todos.js':'tp49d49b21d7','app.css':'tp78b07ad6c9','i18n-en.js':'tp7ad3a315e7','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpcd1d8bab4f','app-allocations.js':'tp6b1adb2475','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tpc430f4d96d','app-finance.js':'tp004a137c0a','app-guide.js':'tp44ad259bab','app-ltr.css':'tp3bdfd48c7e','app-partners.js':'tp5a5431a25b','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp0d0cae0788','app-suppliers.js':'tp1b47464695','app-todos.js':'tp49d49b21d7','app.css':'tp0547d5fae3','i18n-en.js':'tp7ad3a315e7','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -2134,8 +2134,11 @@ function _recordStockMove(typeId, delta, opts = {}) {
   const reason = STOCK_MOVE_REASONS.includes(opts.reason) ? opts.reason : 'adjust';
   if (!Array.isArray(d.stock_moves)) d.stock_moves = [];
   const hasRef = !!opts.ref_type && opts.ref_id != null && opts.ref_id !== '';
+  const expiry_date = opts.expiry_date && typeof normalizeExpiryDate === 'function' ? normalizeExpiryDate(opts.expiry_date) : '';
+  const batch_no = opts.batch_no && typeof normalizeBatchNo === 'function' ? normalizeBatchNo(opts.batch_no) : '';
   if (hasRef && !opts.allowRepeat && d.stock_moves.some(m => m && m.ref_type === String(opts.ref_type)
-      && String(m.ref_id) === String(opts.ref_id) && String(m.type_id) === String(pt.id) && m.reason === reason)) {
+      && String(m.ref_id) === String(opts.ref_id) && String(m.type_id) === String(pt.id) && m.reason === reason
+      && (m.expiry_date || '') === expiry_date && (m.batch_no || '') === batch_no)) {
     return null;
   }
   if (opts.warehouse_id && typeof warehouseOpening === 'function') {
@@ -2150,6 +2153,8 @@ function _recordStockMove(typeId, delta, opts = {}) {
     delta: change,
     qty_after: qtyAfter,
     ...(opts.warehouse_id ? { warehouse_id: opts.warehouse_id } : {}),
+    ...(expiry_date ? { expiry_date } : {}),
+    ...(batch_no ? { batch_no } : {}),
     reason,
     ref_type: hasRef ? String(opts.ref_type) : '',
     ref_id: hasRef ? opts.ref_id : null,
@@ -2162,40 +2167,55 @@ function _recordStockMove(typeId, delta, opts = {}) {
 }
 
 // موجودی یک سند (خرید، فروش، فاکتور) را به مقدار خواسته‌شده می‌رساند.
-// lines: [{type_id, qty}] با علامت (+ خرید، − فروش). آرایه خالی یعنی حذف/ابطال.
+// lines: [{type_id, qty, expiry_date?, batch_no?}] با علامت (+ خرید، − فروش). آرایه خالی یعنی حذف/ابطال.
 // دوباره صدا زدن با همان lines هیچ ردیف تازه‌ای نمی‌سازد.
 function _syncStockForRef(refType, refId, lines, opts = {}) {
   const d = opts.db || (typeof _db !== 'undefined' ? _db : null);
   if (!d || refId == null || refId === '' || !Array.isArray(d.package_types)) return [];
   if (!d.package_types.some(t => t && t.track_stock === true)) return [];
+  const normExp = v => (v && typeof normalizeExpiryDate === 'function' ? normalizeExpiryDate(v) : '');
+  const normBatch = v => (v && typeof normalizeBatchNo === 'function' ? normalizeBatchNo(v) : '');
+  const slotKey = (id, exp, batch) => `${id}\x00${exp}\x00${batch}`;
   const wanted = new Map();
+  const meta = new Map();
   for (const line of lines || []) {
     const id = String(line?.type_id ?? '');
     if (!id) continue;
-    wanted.set(id, _stockQty((wanted.get(id) || 0) + (Number(line.qty) || 0)));
+    const exp = normExp(line.expiry_date);
+    const batch = normBatch(line.batch_no);
+    const key = slotKey(id, exp, batch);
+    wanted.set(key, _stockQty((wanted.get(key) || 0) + (Number(line.qty) || 0)));
+    if (!meta.has(key)) meta.set(key, { id, exp, batch });
   }
   const existing = new Map();
   for (const m of d.stock_moves || []) {
     if (!m || m.ref_type !== String(refType) || String(m.ref_id) !== String(refId)) continue;
-    const key = String(m.type_id);
+    const id = String(m.type_id);
+    const exp = normExp(m.expiry_date);
+    const batch = normBatch(m.batch_no);
+    const key = slotKey(id, exp, batch);
     existing.set(key, _stockQty((existing.get(key) || 0) + (Number(m.delta) || 0)));
+    if (!meta.has(key)) meta.set(key, { id, exp, batch });
   }
   const refTime = opts.refCreatedAt ? Date.parse(opts.refCreatedAt) : NaN;
   const previous = (d.stock_moves || []).find(m => m.ref_type === refType && String(m.ref_id) === String(refId));
   const moves = [];
-  for (const id of new Set([...wanted.keys(), ...existing.keys()])) {
+  for (const key of new Set([...wanted.keys(), ...existing.keys()])) {
+    const { id, exp, batch } = meta.get(key);
     const pt = d.package_types.find(t => String(t.id) === id);
     if (!pt || pt.track_stock !== true) continue;
-    const had = existing.has(id);
+    const had = existing.has(key);
     const since = pt.track_stock_since ? Date.parse(pt.track_stock_since) : NaN;
     // سندی که پیش از روشن شدن پیگیری ثبت شده، موجودی را عوض نمی‌کند.
     if (!had && Number.isFinite(refTime) && Number.isFinite(since) && refTime < since) continue;
-    const target = wanted.get(id) || 0;
-    const diff = _stockQty(target - (existing.get(id) || 0));
+    const target = wanted.get(key) || 0;
+    const diff = _stockQty(target - (existing.get(key) || 0));
     if (!diff) continue;
     const reason = had && !target ? 'void_return' : (opts.reason || 'adjust');
     const move = _recordStockMove(id, diff, {
       warehouse_id: previous ? previous.warehouse_id : opts.warehouse_id,
+      ...(exp ? { expiry_date: exp } : {}),
+      ...(batch ? { batch_no: batch } : {}),
       db: d, reason, ref_type: refType, ref_id: refId, date_jalali: opts.date_jalali,
       note: opts.note || (had && target ? 'ویرایش سند' : ''), allowRepeat: had,
     });
@@ -2224,7 +2244,12 @@ function _reconcileStockFromMoves(d) {
 
 function _stockLinesFromPurchase(row) {
   if (!row || row.status === 'cancelled') return [];
-  return (row.items || []).filter(it => it && it.type_id).map(it => ({ type_id: it.type_id, qty: Number(it.qty) || 0 }));
+  return (row.items || []).filter(it => it && it.type_id).map(it => ({
+    type_id: it.type_id,
+    qty: Number(it.qty) || 0,
+    ...(it.expiry_date ? { expiry_date: it.expiry_date } : {}),
+    ...(it.batch_no ? { batch_no: it.batch_no } : {}),
+  }));
 }
 
 function _stockLinesFromPackage(row) {
@@ -2312,6 +2337,26 @@ function _stockShortageHtml(pt, requestedQty) {
   return hint + (logged?.qty === missing
     ? `<span class="stock-shortage is-done">✓ ${fa(missing)} عدد «نداشتیم» ثبت شد</span>`
     : `<button type="button" class="stock-shortage" onclick="logShortage(${Number(pt.id)}, ${missing})">🙋 نداشتیم؛ ${fa(missing)} عدد ثبت شود</button>`);
+}
+
+function _expiryFefoHintHtml(pt, warehouseId) {
+  if (!pt || pt.track_stock !== true || pt.track_expiry !== true || typeof computeExpiryLots !== 'function' || typeof nextFefoLot !== 'function') return '';
+  const todayDay = typeof _jalaliDayNum === 'function' ? _jalaliDayNum(_stockToday()) : null;
+  const raw = computeExpiryLots(_db?.stock_moves || [], pt.id, { warehouseId: warehouseId || '', dayOf: typeof _jalaliDayNum === 'function' ? _jalaliDayNum : null });
+  if (!raw.length) return '';
+  const { next, expired } = nextFefoLot(raw, { todayDay, dayOf: typeof _jalaliDayNum === 'function' ? _jalaliDayNum : null });
+  const parts = [];
+  if (expired.length) {
+    parts.push(`<span class="expiry-chip is-expired">⚠️ ${fa(expired.length)} سری منقضی در انبار</span>`);
+  }
+  if (next) {
+    const expDisp = typeof _invoiceDisplayDate === 'function' ? _invoiceDisplayDate(next.expiry_date) : next.expiry_date;
+    const batchTxt = next.batch_no ? ` · سری ${escapeHtml(next.batch_no)}` : '';
+    const unit = escapeHtml(_stockUnitLabel(pt));
+    const cls = next.status === 'expired' ? 'is-expired' : next.status === 'urgent' ? 'is-urgent' : next.status === 'soon' ? 'is-soon' : 'is-ok';
+    parts.push(`<span class="expiry-chip ${cls}">📅 پیشنهاد خروج: انقضا ${escapeHtml(expDisp)}${batchTxt} (${fa(next.qty)} ${unit})</span>`);
+  }
+  return parts.length ? `<div class="expiry-fefo-hint">${parts.join(' ')}</div>` : '';
 }
 
 async function logShortage(typeId, qty) {
@@ -6994,6 +7039,7 @@ window.api = {
         const next={id,key:'pt'+id,label,color:p.color||'#7c6af7',price:_pkgTypePrice(p.price),...(_pkgTypePrice(p.partner_price)>0?{partner_price:_pkgTypePrice(p.partner_price)}:{}),..._pkgTypeUnitPatch(p),...(typeof _pkgTypeItemKindPatch==='function'?_pkgTypeItemKindPatch(p):{}),...(typeof _pkgTypeSkuPatch==='function'?_pkgTypeSkuPatch(p):{}),...(catPatch.category?{category:catPatch.category}:{}),...(imgPatch.image?{image:imgPatch.image}:{})};
         if (p.tier_prices) next.tier_prices = { ...p.tier_prices };
         if (p.tax_exempt === true) next.tax_exempt = true;
+        if (p.track_expiry === true) { next.track_expiry = true; if (next.track_stock !== true) _applyPkgTypeStockPatch(next, { track_stock: true }); }
         _applyPkgTypeBarcode(next,p);
         _db.package_types.push(next);
         return next;
@@ -7123,7 +7169,7 @@ window.api = {
       if(added||updated){_forceNextServerSync();_save(true,{urgent:true});}
       return _P({ok:true,added,updated,skipped,ids});
     },
-    update: (p)=>{ const pt=_db.package_types.find(x=>String(x.id)===String(p.id));let merge={merged:0,reassigned:0};if(pt){if(p.tier_prices)pt.tier_prices={...p.tier_prices};if(typeof p.tax_exempt==='boolean')pt.tax_exempt=p.tax_exempt;if(p.label!=null)pt.label=String(p.label||'').trim();if(p.color!=null)pt.color=p.color;if(Object.prototype.hasOwnProperty.call(p,'price')){const prevP=_pkgTypePrice(pt.price);const nextP=_pkgTypePrice(p.price);if(prevP!==nextP&&typeof _recordPkgPriceHistory==='function')_recordPkgPriceHistory(pt,prevP,nextP,p.price_source||'ویرایش تکی');pt.price=nextP;}if(Object.prototype.hasOwnProperty.call(p,'partner_price')){const nextPP=_pkgTypePrice(p.partner_price);if(nextPP>0)pt.partner_price=nextPP;else delete pt.partner_price;}Object.assign(pt,_pkgTypeUnitPatch(p),typeof _pkgTypeItemKindPatch==='function'?_pkgTypeItemKindPatch(p):{},typeof _pkgTypeSkuPatch==='function'?_pkgTypeSkuPatch(p):{});_applyPkgTypeStockPatch(pt,p);_applyPkgTypeBarcode(pt,p);_applyPkgTypePack(pt,p);const catPatch=typeof _pkgTypeCategoryPatch==='function'?_pkgTypeCategoryPatch(p):{};if(Object.prototype.hasOwnProperty.call(catPatch,'category')){if(catPatch.category)pt.category=catPatch.category;else delete pt.category;}const imgPatch=typeof _pkgTypeImagePatch==='function'?_pkgTypeImagePatch(p):{};if(Object.prototype.hasOwnProperty.call(imgPatch,'image')){if(imgPatch.image)pt.image=imgPatch.image;else delete pt.image;}pt.updated_at=new Date().toISOString();merge=_mergeDuplicatePackageTypes(_db);delete _db._serviceCatalogMergeNeedsSave;if(merge.merged)_forceNextServerSync();_save(true,{urgent:true});} return _P({ok:true,...merge}); },
+    update: (p)=>{ const pt=_db.package_types.find(x=>String(x.id)===String(p.id));let merge={merged:0,reassigned:0};if(pt){if(p.tier_prices)pt.tier_prices={...p.tier_prices};if(typeof p.tax_exempt==='boolean')pt.tax_exempt=p.tax_exempt;if(typeof p.track_expiry==='boolean'){pt.track_expiry=p.track_expiry;if(p.track_expiry&&pt.track_stock!==true)_applyPkgTypeStockPatch(pt,{track_stock:true});}if(p.label!=null)pt.label=String(p.label||'').trim();if(p.color!=null)pt.color=p.color;if(Object.prototype.hasOwnProperty.call(p,'price')){const prevP=_pkgTypePrice(pt.price);const nextP=_pkgTypePrice(p.price);if(prevP!==nextP&&typeof _recordPkgPriceHistory==='function')_recordPkgPriceHistory(pt,prevP,nextP,p.price_source||'ویرایش تکی');pt.price=nextP;}if(Object.prototype.hasOwnProperty.call(p,'partner_price')){const nextPP=_pkgTypePrice(p.partner_price);if(nextPP>0)pt.partner_price=nextPP;else delete pt.partner_price;}Object.assign(pt,_pkgTypeUnitPatch(p),typeof _pkgTypeItemKindPatch==='function'?_pkgTypeItemKindPatch(p):{},typeof _pkgTypeSkuPatch==='function'?_pkgTypeSkuPatch(p):{});_applyPkgTypeStockPatch(pt,p);_applyPkgTypeBarcode(pt,p);_applyPkgTypePack(pt,p);const catPatch=typeof _pkgTypeCategoryPatch==='function'?_pkgTypeCategoryPatch(p):{};if(Object.prototype.hasOwnProperty.call(catPatch,'category')){if(catPatch.category)pt.category=catPatch.category;else delete pt.category;}const imgPatch=typeof _pkgTypeImagePatch==='function'?_pkgTypeImagePatch(p):{};if(Object.prototype.hasOwnProperty.call(imgPatch,'image')){if(imgPatch.image)pt.image=imgPatch.image;else delete pt.image;}pt.updated_at=new Date().toISOString();merge=_mergeDuplicatePackageTypes(_db);delete _db._serviceCatalogMergeNeedsSave;if(merge.merged)_forceNextServerSync();_save(true,{urgent:true});} return _P({ok:true,...merge}); },
     // کدگذاری گروهی: فقط مورد بدون کد کد می‌گیرد و کد تکراری ثبت نمی‌شود؛ یک ذخیره برای همه.
     assignMissingSkus: (p)=>{
       const byId=new Map(_db.package_types.map(t=>[String(t.id),t]));
@@ -19635,7 +19681,8 @@ function _refreshNewPurchaseStockHints() {
     const pt = (_db?.package_types || []).find(t => String(t.id) === String(row.dataset.typeId));
     const checked = !!row.querySelector('.np-svc-cb')?.checked;
     const selected = document.getElementById('np-warehouse')?.value;
-    const html = _stockShortageHtml(selected ? warehouseStockType(pt, selected) : pt, checked ? row.querySelector('.np-svc-qty')?.value : null);
+    const html = _stockShortageHtml(selected ? warehouseStockType(pt, selected) : pt, checked ? row.querySelector('.np-svc-qty')?.value : null)
+      + (checked ? _expiryFefoHintHtml(pt, selected) : '');
     if (slot.innerHTML !== html) slot.innerHTML = html;
   });
 }
@@ -50653,6 +50700,7 @@ function _renderInvoiceStockHints(draft, fieldsets) {
     if (!slot) return;
     const type = types.get(String(row.type_id || ''));
     const html = _stockShortageHtml(draft.warehouse_id ? warehouseStockType(type, draft.warehouse_id) : type, row.quantity)
+      + _expiryFefoHintHtml(type, draft.warehouse_id)
       + _packLineHtml(type, row.quantity)
       + (typeof _invoiceLineFloorHintHtml === 'function' ? _invoiceLineFloorHintHtml(type, row, draft) : '');
     if (slot.innerHTML !== html) slot.innerHTML = html;

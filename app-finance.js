@@ -1295,6 +1295,19 @@ async function saveServiceTaxExemption(id, tax_exempt) {
   PKG_TYPES = await window.api.packageTypes.getAll();
 }
 
+function catalogExpiryTrackingHtml(pt) {
+  if (!pt || pt.item_kind === 'service') return '';
+  return `<label class="service-tax-exempt"><input type="checkbox" ${pt.track_expiry === true ? 'checked' : ''}
+    onchange="saveServiceExpiryTracking(${pt.id}, this.checked)">📅 پیگیری تاریخ انقضا و شماره سری</label>`;
+}
+
+async function saveServiceExpiryTracking(id, track_expiry) {
+  await window.api.packageTypes.update({ id, track_expiry: !!track_expiry });
+  PKG_TYPES = await window.api.packageTypes.getAll();
+  if (typeof showToast === 'function') showToast(track_expiry ? 'پیگیری تاریخ انقضا روشن شد ✓' : 'پیگیری تاریخ انقضا خاموش شد', 'info');
+  if (currentPage === 'suppliers' && typeof renderSuppliers === 'function') await renderSuppliers(currentSuppliersSearch());
+}
+
 async function openServiceProductsCatalog() {
   if (typeof _loadInvoiceProfiles === 'function' && _moduleEnabled('invoices')) await _loadInvoiceProfiles();
   const canFinance = typeof _canViewFinanceMargin === 'function' ? _canViewFinanceMargin() : !_teamAccessSession();
@@ -1353,6 +1366,7 @@ async function openServiceProductsCatalog() {
       </div>
       ${typeof catalogTierPricesHtml === 'function' ? catalogTierPricesHtml(pt) : ''}
       ${typeof catalogTaxExemptionHtml === 'function' ? catalogTaxExemptionHtml(pt) : ''}
+      ${typeof catalogExpiryTrackingHtml === 'function' ? catalogExpiryTrackingHtml(pt) : ''}
       ${marginState.html}
       ${slowChip}
     </div>`;

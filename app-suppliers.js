@@ -2172,6 +2172,7 @@ async function _renderSuppliersCatalogTab(search) {
       <div class="sup-cat-meta-bar">
         ${typeof catalogTierPricesHtml === 'function' ? catalogTierPricesHtml(pt) : ''}
         ${typeof catalogTaxExemptionHtml === 'function' ? catalogTaxExemptionHtml(pt) : ''}
+        ${typeof catalogExpiryTrackingHtml === 'function' ? catalogExpiryTrackingHtml(pt) : ''}
         <div class="sup-cat-partner-wrap">
           <input class="form-input amount-input sup-cat-inline sup-cat-partner-price" type="text" data-num min="0" inputmode="numeric" placeholder="قیمت همکاری (اختیاری)" title="قیمت همکاری / عمده (اختیاری)" value="${_pkgTypePrice(pt.partner_price) || ''}" oninput="_tpSyncFieldWords(this)" onchange="saveServiceProductPartnerPrice(${pt.id}, this.value)">
           <span class="tp-money-words sup-cat-field-words"${_pkgTypePrice(pt.partner_price) && typeof _tpFormatMoneyWords === 'function' ? '' : ' hidden'}>${_pkgTypePrice(pt.partner_price) && typeof _tpFormatMoneyWords === 'function' ? escapeHtml(_tpFormatMoneyWords(pt.partner_price)) : ''}</span>
@@ -2465,6 +2466,14 @@ function _supplierPurchaseItemRowHtml(item, idx) {
       <label class="form-label">قیمت واحد</label>
       <input class="form-input sp-item-price amount-input" type="text" inputmode="decimal" data-num min="0" value="${Number(it.unit_price) || ''}" oninput="_recalcSupplierPurchaseTotal()">
     </div>
+    <div class="form-group sp-item-expiry-wrap"${(type?.track_expiry === true || it.expiry_date || it.batch_no) ? '' : ' hidden'}>
+      <label class="form-label">تاریخ انقضا</label>
+      <input class="form-input sp-item-expiry" dir="ltr" inputmode="numeric" maxlength="10" placeholder="مثلاً 1406/06/30" value="${escapeHtml(it.expiry_date || '')}">
+    </div>
+    <div class="form-group sp-item-batch-wrap"${(type?.track_expiry === true || it.expiry_date || it.batch_no) ? '' : ' hidden'}>
+      <label class="form-label">شماره سری / لات (اختیاری)</label>
+      <input class="form-input sp-item-batch" maxlength="40" placeholder="مثلاً B-104" value="${escapeHtml(it.batch_no || '')}">
+    </div>
     <div class="form-group" style="display:flex;align-items:flex-end">
       <button type="button" class="btn btn-danger btn-sm" onclick="_removeSupplierPurchaseItemRow(${idx})">حذف ردیف</button>
     </div>
@@ -2480,10 +2489,16 @@ function _readSupplierPurchaseItems() {
     const same = type && row.dataset.name && row.dataset.type === String(type.id);
     const text = String(input?.value || '').trim();
     const unit = type ? _pkgTypeUnitLabel(type) : text === row.dataset.name ? row.dataset.unit : '';
+    const expRaw = row.querySelector('.sp-item-expiry')?.value || '';
+    const batchRaw = row.querySelector('.sp-item-batch')?.value || '';
+    const expiry_date = typeof normalizeExpiryDate === 'function' ? normalizeExpiryDate(expRaw) : String(expRaw).trim();
+    const batch_no = typeof normalizeBatchNo === 'function' ? normalizeBatchNo(batchRaw) : String(batchRaw).trim();
     return {
     ...(type ? { type_id: type.id } : {}),
     name: same ? row.dataset.name : type ? type.label : text,
     ...(unit ? { unit } : {}),
+    ...(expiry_date ? { expiry_date } : {}),
+    ...(batch_no ? { batch_no } : {}),
     qty: Number(row.querySelector('.sp-item-qty')?.value) || 0,
     unit_price: Number(row.querySelector('.sp-item-price')?.value) || 0,
     };
@@ -2502,6 +2517,11 @@ function _refreshSupplierPurchaseItems() {
     const type = input.dataset.selected ? _resolvePackageType(input.dataset.selected) : null;
     const unit = type ? _pkgTypeUnitLabel(type) : '';
     row.querySelector('.sp-item-unit').textContent = unit ? `(${unit})` : '';
+    const showExp = type?.track_expiry === true || !!String(row.querySelector('.sp-item-expiry')?.value || '').trim() || !!String(row.querySelector('.sp-item-batch')?.value || '').trim();
+    const expWrap = row.querySelector('.sp-item-expiry-wrap');
+    const batchWrap = row.querySelector('.sp-item-batch-wrap');
+    if (expWrap) expWrap.hidden = !showExp;
+    if (batchWrap) batchWrap.hidden = !showExp;
     const add = row.querySelector('.sp-item-new');
     if (add) add.style.display = type || !input.value.trim() ? 'none' : '';
     const price = row.querySelector('.sp-item-price');
@@ -4425,12 +4445,12 @@ async function undoWarehouseTransfer(id) {
 }
 
 function openStockTab(filter) {
-  _suppliersStockFilter = ['all', 'low', 'out', 'alert'].includes(filter) ? filter : 'all';
+  _suppliersStockFilter = ['all', 'low', 'out', 'alert', 'expiry'].includes(filter) ? filter : 'all';
   _tpSuppliersTab('stock');
 }
 
 function _setSuppliersStockFilter(filter) {
-  _suppliersStockFilter = ['all', 'low', 'out', 'alert'].includes(filter) ? filter : 'all';
+  _suppliersStockFilter = ['all', 'low', 'out', 'alert', 'expiry'].includes(filter) ? filter : 'all';
   return renderSuppliers(currentSuppliersSearch());
 }
 
@@ -4451,6 +4471,12 @@ function openStockAdjustModal(typeId, mode) {
       </select></div>
     <div class="form-group"><label class="form-label" for="stock-adj-qty" id="stock-adj-qty-label">تعداد (${unit})</label>
       <input class="form-input" id="stock-adj-qty" type="text" data-num step="any" min="0" inputmode="decimal" placeholder="مثلاً ۱۲ یا ۱٫۵"></div>
+    ${pt.track_expiry === true ? `<div class="expiry-adjust-fields" id="stock-adj-expiry-wrap">
+      <div class="form-group"><label class="form-label" for="stock-adj-expiry">تاریخ انقضا (اختیاری)</label>
+        <input class="form-input" id="stock-adj-expiry" dir="ltr" inputmode="numeric" maxlength="10" placeholder="مثلاً 1406/06/30"></div>
+      <div class="form-group"><label class="form-label" for="stock-adj-batch">شماره سری / لات (اختیاری)</label>
+        <input class="form-input" id="stock-adj-batch" maxlength="40" placeholder="مثلاً B-104"></div>
+    </div>` : ''}
     <div class="form-group"><label class="form-label" for="stock-adj-min">هشدار رو به اتمام (نقطه سفارش، اختیاری)</label>
       <input class="form-input" id="stock-adj-min" type="text" data-num step="any" min="0" inputmode="decimal" value="${pt.min_stock ? escapeHtml(String(pt.min_stock)) : ''}" placeholder="مثلاً ۵">
       <div id="stock-adj-min-hint"></div></div>
@@ -4509,8 +4535,15 @@ async function saveStockAdjust(typeId) {
     const delta = mode === 'in' ? qty : mode === 'out' ? -qty : _stockQty(qty - current);
     if (!delta && !minChanged) { showToast('موجودی همین عدد است؛ تغییری لازم نبود', 'info'); closeModal(); return; }
     if (delta) {
+      const expRaw = document.getElementById('stock-adj-expiry')?.value || '';
+      const batchRaw = document.getElementById('stock-adj-batch')?.value || '';
+      const expiry_date = typeof normalizeExpiryDate === 'function' ? normalizeExpiryDate(expRaw) : '';
+      const batch_no = typeof normalizeBatchNo === 'function' ? normalizeBatchNo(batchRaw) : '';
+      if (expRaw.trim() && !expiry_date) { showToast('تاریخ انقضا را به شکل ۱۴۰۶/۰۶/۳۰ وارد کنید', 'error'); return; }
       move = _recordStockMove(pt.id, delta, {
         warehouse_id, reason: mode === 'opening' ? 'opening' : 'adjust',
+        ...(expiry_date ? { expiry_date } : {}),
+        ...(batch_no ? { batch_no } : {}),
         note: note || (mode === 'count' ? 'انبارگردانی' : mode === 'out' ? 'کاهش / ضایعات' : ''),
       });
     }
@@ -4533,7 +4566,7 @@ function openStockKardexModal(typeId) {
       : m.ref_type === 'package' ? `فروش #${fa(m.ref_id)}` : '';
   const rows = moves.map(m => `<tr class="${m.delta < 0 ? 'is-out' : 'is-in'}">
       <td>${escapeHtml(typeof _invoiceDisplayDate === 'function' ? _invoiceDisplayDate(m.date_jalali) : (m.date_jalali || ''))}</td>
-      <td>${typeof activeWarehouses === 'function' && activeWarehouses().length > 1 ? `<small>${escapeHtml(warehouseName(m.warehouse_id))}</small>` : ''}${escapeHtml(STOCK_MOVE_REASON_LABELS[m.reason] || m.reason || '')}${refLabel(m) ? `<small>${escapeHtml(refLabel(m))}</small>` : ''}${m.note ? `<small>${escapeHtml(m.note)}</small>` : ''}</td>
+      <td>${typeof activeWarehouses === 'function' && activeWarehouses().length > 1 ? `<small>${escapeHtml(warehouseName(m.warehouse_id))}</small>` : ''}${escapeHtml(STOCK_MOVE_REASON_LABELS[m.reason] || m.reason || '')}${refLabel(m) ? `<small>${escapeHtml(refLabel(m))}</small>` : ''}${m.expiry_date ? `<small>📅 انقضا ${escapeHtml(typeof _invoiceDisplayDate === 'function' ? _invoiceDisplayDate(m.expiry_date) : m.expiry_date)}${m.batch_no ? ` · سری ${escapeHtml(m.batch_no)}` : ''}</small>` : ''}${m.note ? `<small>${escapeHtml(m.note)}</small>` : ''}</td>
       <td class="stock-kardex-delta" dir="ltr">${m.delta > 0 ? '+' : ''}${fa(m.delta)}</td>
       <td class="stock-kardex-after" dir="ltr">${fa(m.qty_after)}</td>
     </tr>`).join('');
@@ -4567,10 +4600,19 @@ async function _renderSuppliersStockTab(search) {
   // تا وقتی فروش‌ها کامل نرسیده یا پرسنل فروش را نمی‌بیند، به‌جای حدس چیزی درباره سرعت فروش گفته نمی‌شود.
   const salesReady = _canSellCatalogItem() && (_sbUser ? _businessPartCompleteAndFresh : _tpPartLoaded)('packages');
   const todayNum = _jalaliDayNum(_formatJalali(..._todayJalali()));
+  const expirySummary = typeof expiryAlertsSummary === 'function'
+    ? expiryAlertsSummary(tracked, _db.stock_moves || [], { warehouseId: warehouse, todayDay: todayNum, dayOf: _jalaliDayNum })
+    : { trackedCount: 0, expiredItems: [], urgentItems: [], soonItems: [], alertItems: [], totalExpiredLots: 0, totalSoonLots: 0, byTypeId: new Map() };
   const pace = salesReady ? _salesPaceMap(_db.packages, _db.purchases, todayNum, _jalaliDayNum) : new Map();
   pace.forEach(entry => { entry.stale = todayNum - entry.firstDay >= 90; });
   const outlook = new Map(tracked.map(pt => [String(pt.id), salesReady ? _stockOutlook(_stockQty(pt.stock_qty), pace.get(String(pt.id))) : { days: null, text: '' }]));
-  const urgency = pt => (_stockStatus(pt) === 'out' ? 0 : _stockStatus(pt) === 'low' || outlook.get(String(pt.id)).soon ? 1 : 2);
+  const urgency = pt => {
+    if (filter === 'expiry') {
+      const w = expirySummary.byTypeId.get(String(pt.id))?.worst;
+      return w === 'expired' ? 0 : w === 'urgent' ? 1 : w === 'soon' ? 2 : 3;
+    }
+    return (_stockStatus(pt) === 'out' ? 0 : _stockStatus(pt) === 'low' || outlook.get(String(pt.id)).soon ? 1 : 2);
+  };
   const daysLeft = pt => outlook.get(String(pt.id)).days ?? Infinity;
   const rows = tracked.filter(pt => {
     const hay = `${pt.label || ''} ${pt.sku || ''} ${pt.barcode || ''} ${pt.category || ''}`.toLowerCase();
@@ -4579,9 +4621,11 @@ async function _renderSuppliersStockTab(search) {
     if (filter === 'low') return st === 'low';
     if (filter === 'out') return st === 'out';
     if (filter === 'alert') return st === 'low' || st === 'out';
+    if (filter === 'expiry') return pt.track_expiry === true && (expirySummary.byTypeId.get(String(pt.id))?.worst !== 'ok');
     return true;
   }).sort((a, b) => (urgency(a) - urgency(b)) || (daysLeft(a) === daysLeft(b) ? 0 : daysLeft(a) - daysLeft(b)) || String(a.label || '').localeCompare(String(b.label || ''), 'fa'));
 
+  const expiryAlertCount = expirySummary.alertItems.length;
   const kpi = `<div class="sup-cat-kpis stock-kpis">
     <button type="button" class="sup-cat-kpi${filter === 'all' ? ' is-active' : ''}" onclick="_setSuppliersStockFilter('all')">
       <span>کالاهای تحت پیگیری</span><strong>${fa(summary.tracked)}</strong><small>همه کالاهای انبار</small>
@@ -4596,6 +4640,9 @@ async function _renderSuppliersStockTab(search) {
     <button type="button" class="sup-cat-kpi${summary.out ? ' is-danger' : ''}${filter === 'out' ? ' is-active' : ''}" onclick="_setSuppliersStockFilter('out')">
       <span>ناموجود</span><strong>${fa(summary.out)}</strong><small>${summary.out ? 'کلیک برای دیدن' : 'موردی نیست ✓'}</small>
     </button>
+    ${expirySummary.trackedCount ? `<button type="button" class="sup-cat-kpi${expirySummary.expiredItems.length || expirySummary.urgentItems.length ? ' is-danger' : expirySummary.soonItems.length ? ' is-warn' : ''}${filter === 'expiry' ? ' is-active' : ''}" onclick="_setSuppliersStockFilter('expiry')">
+      <span>📅 انقضا</span><strong>${fa(expiryAlertCount)}</strong><small>${expiryAlertCount ? `${expirySummary.expiredItems.length ? `${fa(expirySummary.expiredItems.length)} منقضی` : ''}${expirySummary.expiredItems.length && (expirySummary.urgentItems.length + expirySummary.soonItems.length) ? ' · ' : ''}${expirySummary.urgentItems.length + expirySummary.soonItems.length ? `${fa(expirySummary.urgentItems.length + expirySummary.soonItems.length)} نزدیک انقضا` : ''}` : 'همه سالم‌اند ✓'}</small>
+    </button>` : ''}
   </div>`;
 
   const minStockCount = salesReady && !_teamAccessSession() ? _minStockCandidates(tracked, pace).length : 0;
@@ -4626,7 +4673,16 @@ async function _renderSuppliersStockTab(search) {
       canEdit && _canBudgetPurchase() ? [`💡 تجربه فروش${pt.sale_notes?.length ? ` (${fa(pt.sale_notes.length)})` : ''}`, `openSaleNotes(${pt.id})`] : null,
       canEdit ? ['⏸ خاموش کردن پیگیری موجودی', `toggleStockTracking(${pt.id}, false)`] : null,
     ].filter(Boolean);
+    const expInfo = expirySummary.byTypeId.get(id);
+    const expLotsHtml = expInfo?.lots?.length ? `<div class="expiry-lots-list">${expInfo.lots.map(lot => {
+      const disp = typeof _invoiceDisplayDate === 'function' ? _invoiceDisplayDate(lot.expiry_date) : lot.expiry_date;
+      const badge = lot.status === 'expired' ? `منقضی (${fa(Math.abs(lot.daysLeft))} روز پیش)`
+        : lot.daysLeft === 0 ? 'انقضا امروز'
+        : lot.daysLeft != null ? `${fa(lot.daysLeft)} روز مانده` : '';
+      return `<span class="expiry-chip is-${lot.status}">📅 ${escapeHtml(disp)}${lot.batch_no ? ` · سری ${escapeHtml(lot.batch_no)}` : ''} · <b>${fa(lot.qty)} ${unit}</b>${badge ? ` · ${badge}` : ''}</span>`;
+    }).join('')}</div>` : '';
     return `<div class="sup-cat-facts">${facts}</div>
+      ${expLotsHtml}
       ${notes.length ? `<div class="sup-cat-notes">${notes.map(note => `<span>${note}</span>`).join('')}</div>` : ''}
       <div class="sup-cat-view-actions">
         ${showBuy ? `<button type="button" class="btn btn-ghost btn-sm" onclick="_quickBuyForCatalogItem(${pt.id}, ${Number(prodSupMap.get(id)?.defaultSupplierId || 0)})">+ ثبت خرید</button>` : ''}
@@ -4641,8 +4697,12 @@ async function _renderSuppliersStockTab(search) {
     const look = outlook.get(id);
     const qty = _stockQty(pt.stock_qty);
     const img = _pkgTypeImage(pt.image);
+    const expRow = expirySummary.byTypeId.get(id);
+    const expBadge = expRow?.expired?.length ? `<span class="sup-danger">📅 ${fa(expRow.expired.length)} سری منقضی</span>`
+      : (expRow?.urgent?.length || expRow?.soon?.length) ? `<span class="${expRow.urgent.length ? 'sup-danger' : 'sup-warn'}">📅 نزدیک انقضا (${fa(expRow.lots[0].daysLeft)} روز)</span>` : '';
     const parts = [
       status === 'low' ? '<span class="sup-warn">به نقطه سفارش رسیده</span>' : '',
+      expBadge,
       look.text ? `<span${look.soon ? ' class="sup-danger"' : ''}>${look.text}</span>` : '', look.sold || '',
     ].filter(Boolean);
     return _supListRowHtml('stock', id, `is-${status}`, `data-stock-row="${pt.id}"`, `
@@ -4667,6 +4727,7 @@ async function _renderSuppliersStockTab(search) {
         <div class="chip-bar sup-cat-chips">
           <button type="button" class="chip${filter === 'all' ? ' active' : ''}" onclick="_setSuppliersStockFilter('all')">همه (${fa(summary.tracked)})</button>
           <button type="button" class="chip${filter === 'alert' ? ' active' : ''}" onclick="_setSuppliersStockFilter('alert')">⚠️ رو به اتمام / ناموجود (${fa(summary.low + summary.out)})</button>
+          ${expirySummary.trackedCount ? `<button type="button" class="chip${filter === 'expiry' ? ' active' : ''}" onclick="_setSuppliersStockFilter('expiry')">📅 انقضا (${fa(expiryAlertCount)})</button>` : ''}
         </div>
         <div class="stock-tools">
           ${summary.low + summary.out > 0 && showBuy ? '<button type="button" class="btn btn-primary btn-sm" onclick="openLowStockReorderModal()">🛒 سفارش خرید کم‌موجودی‌ها</button>' : ''}

@@ -2463,6 +2463,135 @@ function guardTeamPartnerJobs(previousRows, incomingRows, ownIds) {
   return [...rows.values()];
 }
 
+function normalizeExpiryDate(value) {
+  const raw = String(value ?? '').trim()
+    .replace(/[۰-۹]/g, ch => String(ch.charCodeAt(0) - 1776))
+    .replace(/[٠-٩]/g, ch => String(ch.charCodeAt(0) - 1632))
+    .replace(/[-.\s]+/g, '/');
+  const m = /^(\d{4})\/(\d{1,2})\/(\d{1,2})$/.exec(raw);
+  if (!m) return '';
+  const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+  if (y < 1300 || y > 2200 || mo < 1 || mo > 12 || d < 1 || d > 31) return '';
+  return `${y}/${String(mo).padStart(2, '0')}/${String(d).padStart(2, '0')}`;
+}
+
+function normalizeBatchNo(value) {
+  return String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, 40);
+}
+
+function computeExpiryLots(moves, typeId, { warehouseId = '', dayOf = null } = {}) {
+  if (typeId == null || typeId === '') return [];
+  const targetId = String(typeId);
+  const filtered = [];
+  (moves || []).forEach((m, index) => {
+    if (!m || String(m.type_id) !== targetId) return;
+    if (warehouseId && (m.warehouse_id || 'main') !== warehouseId) return;
+    const units = Math.round((Number(m.delta) || 0) * 1000);
+    if (!units) return;
+    filtered.push({ m, units, index, ts: String(m.created_at || '') });
+  });
+  filtered.sort((a, b) => (a.ts === b.ts ? a.index - b.index : a.ts < b.ts ? -1 : 1));
+  const lots = new Map();
+  const keyOf = (exp, batch) => `${exp}|${batch}`;
+  const dayVal = exp => {
+    if (typeof dayOf === 'function') {
+      const n = dayOf(exp);
+      if (Number.isFinite(n)) return n;
+    }
+    return null;
+  };
+  const sortLots = () => [...lots.values()]
+    .filter(l => l.units > 0)
+    .sort((a, b) => {
+      if (a.day != null && b.day != null && a.day !== b.day) return a.day - b.day;
+      if (a.expiry_date !== b.expiry_date) return a.expiry_date < b.expiry_date ? -1 : 1;
+      return a.batch_no < b.batch_no ? -1 : a.batch_no > b.batch_no ? 1 : 0;
+    });
+  for (const { m, units } of filtered) {
+    const exp = normalizeExpiryDate(m.expiry_date);
+    const batch = normalizeBatchNo(m.batch_no);
+    if (units > 0) {
+      if (!exp) continue;
+      const k = keyOf(exp, batch);
+      const cur = lots.get(k) || { expiry_date: exp, batch_no: batch, units: 0, day: dayVal(exp) };
+      cur.units += units;
+      lots.set(k, cur);
+    } else {
+      let rem = -units;
+      if (exp) {
+        const exact = lots.get(keyOf(exp, batch));
+        if (exact && exact.units > 0) {
+          const take = Math.min(exact.units, rem);
+          exact.units -= take;
+          rem -= take;
+        }
+      }
+      if (rem > 0) {
+        for (const lot of sortLots()) {
+          if (rem <= 0) break;
+          const take = Math.min(lot.units, rem);
+          lot.units -= take;
+          rem -= take;
+        }
+      }
+    }
+  }
+  return sortLots().map(l => ({
+    expiry_date: l.expiry_date,
+    batch_no: l.batch_no,
+    qty: Math.round(l.units) / 1000,
+    day: l.day,
+  }));
+}
+
+function classifyExpiryLots(lots, { todayDay = null, dayOf = null, warnDays = 60, urgentDays = 30 } = {}) {
+  return (lots || []).map(lot => {
+    const day = lot.day != null ? lot.day : (typeof dayOf === 'function' ? dayOf(lot.expiry_date) : null);
+    const daysLeft = (Number.isFinite(day) && Number.isFinite(todayDay)) ? (day - todayDay) : null;
+    const status = daysLeft === null ? 'ok'
+      : daysLeft < 0 ? 'expired'
+      : daysLeft <= urgentDays ? 'urgent'
+      : daysLeft <= warnDays ? 'soon'
+      : 'ok';
+    return { ...lot, day, daysLeft, status };
+  });
+}
+
+function nextFefoLot(lots, opts = {}) {
+  const classified = classifyExpiryLots(lots, opts);
+  const expired = classified.filter(l => l.status === 'expired');
+  const usable = classified.find(l => l.status !== 'expired') || null;
+  return { next: usable || expired[0] || null, expired, lots: classified };
+}
+
+function expiryAlertsSummary(types, moves, opts = {}) {
+  const tracked = (types || []).filter(pt => pt && pt.track_stock === true && pt.track_expiry === true);
+  const expiredItems = [];
+  const urgentItems = [];
+  const soonItems = [];
+  const alertItems = [];
+  const byTypeId = new Map();
+  let totalExpiredLots = 0;
+  let totalSoonLots = 0;
+  for (const pt of tracked) {
+    const raw = computeExpiryLots(moves, pt.id, opts);
+    const lots = classifyExpiryLots(raw, opts);
+    const expired = lots.filter(l => l.status === 'expired');
+    const urgent = lots.filter(l => l.status === 'urgent');
+    const soon = lots.filter(l => l.status === 'soon');
+    const worst = expired.length ? 'expired' : urgent.length ? 'urgent' : soon.length ? 'soon' : 'ok';
+    const info = { pt, lots, expired, urgent, soon, worst };
+    byTypeId.set(String(pt.id), info);
+    totalExpiredLots += expired.length;
+    totalSoonLots += urgent.length + soon.length;
+    if (expired.length) expiredItems.push(info);
+    else if (urgent.length) urgentItems.push(info);
+    else if (soon.length) soonItems.push(info);
+    if (worst !== 'ok') alertItems.push(info);
+  }
+  return { trackedCount: tracked.length, expiredItems, urgentItems, soonItems, alertItems, totalExpiredLots, totalSoonLots, byTypeId };
+}
+
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     PARTNER_CRITERIA, PARTNER_PRIVATE_FIELDS, mergePartnerJob, partnerTodoDone, partnerJobFromTodo, partnerJobFromPackage, partnerSyncRow,
@@ -2482,6 +2611,7 @@ if (typeof module !== 'undefined' && module.exports) {
     invoiceReturnTax,
     normalizeInvoiceTaxRate,
     warehouseList, warehouseBalance, warehouseHasStock, warehouseTransferPlan, warehouseOpening,
+    normalizeExpiryDate, normalizeBatchNo, computeExpiryLots, classifyExpiryLots, nextFefoLot, expiryAlertsSummary,
     invoiceTaxAmount, invoiceLineAmounts,
     customerTaxIds,
     invoiceReturnedCredit,
