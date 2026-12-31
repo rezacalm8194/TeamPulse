@@ -451,7 +451,58 @@ function parseFinancePolicyInput(fields = {}) {
   if (fields.cost_method === 'average') out.cost_method = 'average';
 
   if (fields.credit_limit_mode === 'block') out.credit_limit_mode = 'block';
+
+  if (['off', 'warn', 'block_staff', 'strict'].includes(fields.below_cost_mode) && fields.below_cost_mode !== 'warn') {
+    out.below_cost_mode = fields.below_cost_mode;
+  }
+
+  const pv = parseIntAmount(fields.price_validity_days);
+  if (!pv.empty) {
+    if (pv.invalid || pv.value < 1 || pv.value > 365) {
+      return { ok: false, error: 'invalid_price_validity', field: 'price_validity_days' };
+    }
+    if (pv.value !== 14) out.price_validity_days = pv.value;
+  }
   return { ok: true, value: Object.keys(out).length ? out : undefined };
+}
+
+function evaluateReplacementFloor({
+  unitPrice = 0,
+  quantity = 1,
+  lineDiscount = 0,
+  invoiceDiscountShare = 0,
+  replacementCost = 0,
+  buyPrice = 0,
+  minMarginPct = 0,
+} = {}) {
+  const qty = Number(quantity) > 0 ? Number(quantity) : 0;
+  const rep = Math.max(0, Number(replacementCost) || 0);
+  const buy = Math.max(0, Number(buyPrice) || 0);
+  const baseCost = Math.max(rep, buy);
+  if (!(baseCost > 0) || !(qty > 0)) {
+    return { active: false, baseCost: 0, floorPrice: 0, effectiveUnitPrice: Number(unitPrice) || 0, belowCost: false, belowMargin: false, lossTotal: 0, marginPct: null };
+  }
+  const gross = Math.max(0, Number(unitPrice) || 0) * qty;
+  const net = Math.max(0, gross - Math.max(0, Number(lineDiscount) || 0) - Math.max(0, Number(invoiceDiscountShare) || 0));
+  const effectiveUnitPrice = net / qty;
+  const minPct = Math.max(0, Math.min(90, Number(minMarginPct) || 0));
+  const floorPrice = minPct > 0 ? Math.round(baseCost * (1 + minPct / 100)) : baseCost;
+  const belowCost = effectiveUnitPrice + 0.0001 < baseCost;
+  const belowMargin = !belowCost && minPct > 0 && effectiveUnitPrice + 0.0001 < floorPrice;
+  const lossTotal = belowCost ? Math.max(1, Math.round((baseCost - effectiveUnitPrice) * qty)) : 0;
+  const marginPct = Math.round(((effectiveUnitPrice - baseCost) / baseCost) * 1000) / 10;
+  return {
+    active: true,
+    baseCost,
+    replacementCost: rep,
+    buyPrice: buy,
+    floorPrice,
+    effectiveUnitPrice: Math.round(effectiveUnitPrice),
+    belowCost,
+    belowMargin,
+    lossTotal,
+    marginPct,
+  };
 }
 
 function creditRoundStep(currency) {
@@ -1993,6 +2044,7 @@ if (typeof module !== 'undefined' && module.exports) {
     sanitizeFinancePolicy,
     stripFinancePolicyForStaff,
     parseFinancePolicyInput,
+    evaluateReplacementFloor,
     creditRoundStep,
     roundUpToStep,
     shouldShowCreditCalc,

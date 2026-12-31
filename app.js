@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp833f0c3fa3';
+const TP_ASSET_V = 'tp2b61c6acea';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp16a9e08fcd','app-allocations.js':'tp11daad0592','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp127c0a5ee9','app-finance.js':'tpf36fc5fba9','app-guide.js':'tp842e2b3ac1','app-ltr.css':'tp32ec67eff1','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tpef7a4a9e92','app-suppliers.js':'tpa12b9e3f97','app-todos.js':'tp290128f15d','app.css':'tp3b690aa477','i18n-en.js':'tp3a1f0e688d','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp16a9e08fcd','app-allocations.js':'tp6705f24a79','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp127c0a5ee9','app-finance.js':'tpf36fc5fba9','app-guide.js':'tp4b6bbc1c9f','app-ltr.css':'tp32ec67eff1','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tpef7a4a9e92','app-suppliers.js':'tpb5c6153172','app-todos.js':'tp290128f15d','app.css':'tp103d83a226','i18n-en.js':'tp3a1f0e688d','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -15826,6 +15826,7 @@ async function renderHome() {
       </div>
     </header>
     <div class="home-grid">
+      ${typeof _stalePriceBannerHtml === 'function' ? _stalePriceBannerHtml(true) : ''}
       <section class="home-card home-shared-card" id="home-shared-card"${_tpSharedHomeCardInner() ? '' : ' style="display:none"'}>${_tpSharedHomeCardInner()}</section>
       <section class="home-card"><div class="home-card-head"><h3 style="cursor:pointer" onclick="_homeGotoSessions()" title="رفتن به امور مشتریان / جلسات">جلسات امروز</h3><button class="btn btn-primary btn-sm" onclick="_homeQuickSession()">+ ثبت جلسه جدید</button></div>${sessionRows || (custTodoRows ? '' : empty('امروز جلسه‌ای نداری.'))}${custTodoRows ? `<div class="home-subhead">برنامه‌ی امروز در فهرست کارها</div>${custTodoRows}` : ''}${custAutoCount && (typeof _teamCanSeeFinanceAmounts !== 'function' || _teamCanSeeFinanceAmounts()) ? `<button type="button" class="home-more-link home-fin-link" onclick="_homeNavigate('payments','reminders')" title="یادآورهای خودکار سررسید پرداخت و تجدید پکیج (امروز و گذشته)">💰 ${_homeFa(custAutoCount)} سررسید و تمدید پرداخت ←</button>` : ''}</section>
       <section class="home-card"><div class="home-card-head"><h3>عادت‌های امروز${dueHabits.length ? ` (${_homeFa(doneHabitsCount)} از ${_homeFa(dueHabits.length)})` : ''}</h3><button class="home-link" onclick="_homeNavigate('habits')">همه عادت‌ها</button></div>${habitProgressHtml}${habitRows || empty(habitEmpty || 'عادت سررسیدشده‌ای برای امروز نیست.')}</section>
@@ -20027,6 +20028,24 @@ async function saveNewPurchase(studentId, reminderId = 0, openChequeAfter = fals
     showToast(`موجودی «${first.label}» کافی نیست (موجودی: ${fa(first.avail)}، درخواست: ${fa(first.reqQty)} ${first.unit})`, 'error');
     return;
   }
+  const belowCostHits = typeof _findBelowCostLines === 'function' ? _findBelowCostLines(services, 0, _mainCurrency()) : [];
+  if (belowCostHits.length) {
+    const pol = _belowCostPolicy();
+    const hit = belowCostHits[0];
+    const isStaff = typeof _isTeamGuest === 'function' && _isTeamGuest();
+    const canSeeCost = typeof _canViewFinanceMargin === 'function' && _canViewFinanceMargin();
+    if (isStaff && (pol.mode === 'block_staff' || pol.mode === 'strict')) {
+      showToast(`⛔ قیمت «${hit.label}» پایین‌تر از کف قیمت مجاز فروشگاه است و برای پرسنل قفل شده است.`, 'error');
+      return;
+    }
+    if (!isStaff && pol.mode === 'strict') {
+      const detail = hit.belowCost
+        ? `قیمت جایگزینی «${hit.label}» برابر ${fmt(hit.baseCost)} ${_curLabel()} است (زیان جایگزینی: ${fmt(hit.lossTotal)} ${_curLabel()}).`
+        : `حاشیه سود «${hit.label}» (${fa(hit.marginPct)}٪) کمتر از حداقل مجاز (${fa(pol.minMarginPct)}٪) است.`;
+      const ok = await tpConfirm(`🛡 سپر فروش زیر قیمت\n\n${canSeeCost ? detail : 'این فروش زیر کف قیمت مجاز است.'}\n\nآیا مطمئنی می‌خواهی با این قیمت ثبت شود؟`);
+      if (!ok) return;
+    }
+  }
   const date = readCalendarDateField('np-date');
   const deferUntilDue = readPurchaseDeferUntilDue('np-payment-due');
   if (deferUntilDue) onPurchaseDeferUntilDueChange('np-date','np-payment-due','np-repeat');
@@ -22863,7 +22882,186 @@ function _financePolicyErrorText(code) {
     invalid_money_cost: t('هزینه ماهانه پول باید بین ۰ تا ۲۰ و حداکثر با یک رقم اعشار باشد.', 'Monthly cost of money must be between 0 and 20 with at most one decimal place.'),
     invalid_min_margin: t('حداقل سود قابل قبول باید بین ۰ تا ۹۰ درصد باشد.', 'Minimum acceptable margin must be between 0 and 90 percent.'),
     invalid_fixed_cost: t('هزینه ثابت ماهانه باید عدد صحیح صفر یا بیشتر باشد.', 'Fixed monthly cost must be a whole number of 0 or more.'),
+    invalid_price_validity: t('بازه اعتبار قیمت تأمین‌کنندگان باید عدد صحیح بین ۱ تا ۳۶۵ روز باشد.', 'Supplier price validity must be a whole number between 1 and 365 days.'),
   })[code] || t('مقدار واردشده نامعتبر است.', 'Entered value is invalid.');
+}
+
+function _belowCostPolicy() {
+  const fp = typeof _financePolicy === 'function' ? (_financePolicy() || {}) : {};
+  const mode = ['off', 'warn', 'block_staff', 'strict'].includes(fp.below_cost_mode) ? fp.below_cost_mode : 'warn';
+  const minMarginPct = Math.max(0, Math.min(90, Number(fp.min_margin_pct) || 0));
+  const validityDays = Number(fp.price_validity_days) >= 1 && Number(fp.price_validity_days) <= 365 ? Number(fp.price_validity_days) : 14;
+  return { mode, minMarginPct, validityDays };
+}
+
+function _catalogReplacementInfo(pt) {
+  if (!pt || pt.item_kind === 'service') return null;
+  const policy = _belowCostPolicy();
+  const sup = pt.supplier_id != null
+    ? (_db?.students || []).find(s => String(s.id) === String(pt.supplier_id))
+    : null;
+  const buyPrice = Math.max(0, Number(pt.buy_price ?? pt.purchase_price ?? pt.cost_price ?? 0) || 0);
+  const replacementCost = Math.max(0, Number(pt.replacement_cost ?? 0) || 0);
+  const baseCost = Math.max(buyPrice, replacementCost);
+  const updatedIso = String(pt.replacement_cost_updated_at || sup?.price_list_updated_at || '').trim();
+  const validityDays = Number(sup?.price_validity_days) >= 1 && Number(sup?.price_validity_days) <= 365
+    ? Number(sup.price_validity_days)
+    : policy.validityDays;
+  let staleDays = null;
+  if (updatedIso) {
+    const ms = Date.parse(updatedIso);
+    if (Number.isFinite(ms)) staleDays = Math.max(0, Math.floor((Date.now() - ms) / 86400000));
+  }
+  const isStale = baseCost > 0 && staleDays != null && staleDays >= validityDays;
+  return { buyPrice, replacementCost, baseCost, updatedIso, staleDays, validityDays, isStale, supplier: sup };
+}
+
+function _evaluateSaleLineFloor(type, { unitPrice = 0, quantity = 1, lineDiscount = 0, invoiceDiscountShare = 0, currency = '' } = {}) {
+  if (!type || type.item_kind === 'service') return null;
+  const cur = currency || _mainCurrency();
+  if (!_isTomanCurrency(cur) && cur !== _mainCurrency()) return null;
+  const info = _catalogReplacementInfo(type);
+  if (!info || !(info.baseCost > 0)) return null;
+  const policy = _belowCostPolicy();
+  const res = typeof evaluateReplacementFloor === 'function'
+    ? evaluateReplacementFloor({
+      unitPrice,
+      quantity,
+      lineDiscount,
+      invoiceDiscountShare,
+      replacementCost: info.replacementCost,
+      buyPrice: info.buyPrice,
+      minMarginPct: policy.minMarginPct,
+    })
+    : null;
+  if (!res || !res.active) return null;
+  return { ...res, ...info, policy, label: String(type.label || 'کالا') };
+}
+
+function _findBelowCostLines(lines, invoiceDiscount = 0, currency = '') {
+  const policy = _belowCostPolicy();
+  if (policy.mode === 'off') return [];
+  const types = new Map((_db?.package_types || []).map(pt => [String(pt.id), pt]));
+  const rows = Array.isArray(lines) ? lines : [];
+  const nets = rows.map(row => {
+    const qty = Number(row.quantity ?? row.qty ?? 1) || 1;
+    const up = Number(row.unit_price ?? (row.total_amount && qty > 0 ? row.total_amount / qty : 0)) || 0;
+    const ld = Number(row.discount || 0) || 0;
+    return Math.max(0, up * qty - ld);
+  });
+  const totalNet = nets.reduce((s, n) => s + n, 0);
+  const invDisc = Math.max(0, Number(invoiceDiscount) || 0);
+  const out = [];
+  rows.forEach((row, i) => {
+    const type = types.get(String(row.type_id || ''));
+    if (!type) return;
+    const qty = Number(row.quantity ?? row.qty ?? 1) || 1;
+    const up = Number(row.unit_price ?? (row.total_amount && qty > 0 ? row.total_amount / qty : 0)) || 0;
+    const ld = Number(row.discount || 0) || 0;
+    const share = totalNet > 0 && invDisc > 0 ? (nets[i] / totalNet) * invDisc : 0;
+    const ev = _evaluateSaleLineFloor(type, { unitPrice: up, quantity: qty, lineDiscount: ld, invoiceDiscountShare: share, currency: row.currency || currency });
+    if (ev && (ev.belowCost || ev.belowMargin)) out.push(ev);
+  });
+  return out;
+}
+
+function _stalePriceSuppliers() {
+  if (typeof _moduleEnabled === 'function' && !_moduleEnabled('suppliers')) return [];
+  if (typeof _teamCan === 'function' && !_teamCan('suppliers')) return [];
+  const policy = _belowCostPolicy();
+  const types = (_db?.package_types || []).filter(pt => pt && !pt.archived && pt.item_kind !== 'service');
+  const countBySup = new Map();
+  for (const pt of types) {
+    if (pt.supplier_id != null) countBySup.set(String(pt.supplier_id), (countBySup.get(String(pt.supplier_id)) || 0) + 1);
+  }
+  const suppliers = (_db?.students || []).filter(s => s && !s.archived && s.is_supplier);
+  const stale = [];
+  for (const s of suppliers) {
+    const productCount = countBySup.get(String(s.id)) || 0;
+    const iso = String(s.price_list_updated_at || '').trim();
+    if (!iso && !productCount) continue;
+    const limitDays = Number(s.price_validity_days) >= 1 && Number(s.price_validity_days) <= 365 ? Number(s.price_validity_days) : policy.validityDays;
+    let days = null;
+    if (iso) {
+      const ms = Date.parse(iso);
+      if (Number.isFinite(ms)) days = Math.max(0, Math.floor((Date.now() - ms) / 86400000));
+    }
+    if (days == null || days >= limitDays) {
+      stale.push({
+        id: s.id,
+        name: [s.name, s.lname].filter(Boolean).join(' ').trim() || s.organization_name || 'تأمین‌کننده',
+        phone: String(s.phone || '').trim(),
+        days,
+        limitDays,
+        productCount,
+      });
+    }
+  }
+  stale.sort((a, b) => (b.days ?? 9999) - (a.days ?? 9999));
+  return stale;
+}
+
+function _openSupplierPriceInquiry(supplierId) {
+  const s = (_db?.students || []).find(x => String(x.id) === String(supplierId));
+  if (!s) return;
+  const name = [s.name, s.lname].filter(Boolean).join(' ').trim() || s.organization_name || 'همکار گرامی';
+  const shop = String(META?.appTitle || 'فروشگاه ما').trim();
+  const msg = `سلام ${name} عزیز\nوقت بخیر. لطفاً آخرین لیست قیمت به‌روز کالاها را برای ${shop} ارسال بفرمایید تا قیمت‌ها را در سیستم به‌روز کنیم.\nسپاسگزارم`;
+  const phone = String(s.phone || '').replace(/[^\d]/g, '');
+  const waNum = phone.startsWith('0') ? '98' + phone.slice(1) : (phone.startsWith('98') ? phone : '');
+  const waLink = waNum ? `https://wa.me/${waNum}?text=${encodeURIComponent(msg)}` : '';
+  window._tpLastSupplierInquiryText = msg;
+  window._tpLastSupplierInquiryWa = waLink;
+  const actions = [
+    { label: '📋 کپی متن پیام', cls: 'btn-primary', action: `_copySupplierInquiryText()` },
+    ...(waLink ? [{ label: '💬 ارسال در واتساپ', cls: 'btn-ghost', action: `_openSupplierInquiryWa()` }] : []),
+    { label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' },
+  ];
+  openModal(`📩 استعلام لیست قیمت — ${escapeHtml(name)}`, `
+    <p style="font-size:12px;color:var(--text2);margin-bottom:8px">متن آماده درخواست لیست قیمت جدید:</p>
+    <textarea class="form-textarea" id="tp-sup-inquiry-text" rows="4">${escapeHtml(msg)}</textarea>
+  `, actions);
+}
+
+function _openSupplierInquiryWa() {
+  const url = window._tpLastSupplierInquiryWa || '';
+  if (url) window.open(url, '_blank', 'noopener');
+  closeModal();
+}
+
+function _copySupplierInquiryText() {
+  const txt = document.getElementById('tp-sup-inquiry-text')?.value || window._tpLastSupplierInquiryText || '';
+  if (navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(txt).then(() => showToast('متن استعلام قیمت کپی شد ✓', 'success')).catch(() => showToast('کپی انجام نشد', 'error'));
+  }
+  closeModal();
+}
+
+function _stalePriceBannerHtml(compact = false) {
+  const stale = _stalePriceSuppliers();
+  if (!stale.length) return '';
+  const first = stale[0];
+  const ageTxt = first.days != null ? `${fa(first.days)} روز پیش` : 'ثبت نشده';
+  const restCount = stale.length - 1;
+  const sub = restCount > 0
+    ? `${escapeHtml(first.name)} (${ageTxt}) و ${fa(restCount)} تأمین‌کننده دیگر`
+    : `${escapeHtml(first.name)} — آخرین آپدیت: ${ageTxt} (بازه اعتبار: ${fa(first.limitDays)} روز)`;
+  const canImport = typeof _teamAccessSession !== 'function' || !_teamAccessSession();
+  return `<div class="tp-stale-price-banner${compact ? ' is-compact' : ''}" role="status">
+    <div class="tp-stale-price-info">
+      <strong>⏰ ${fa(stale.length)} تأمین‌کننده نیاز به آپدیت لیست قیمت دارد</strong>
+      <span>${sub}</span>
+    </div>
+    <div class="tp-stale-price-actions">
+      <button type="button" class="btn btn-ghost btn-sm" onclick="_openSupplierPriceInquiry(${Number(first.id)})">📩 استعلام قیمت</button>
+      ${canImport ? `<button type="button" class="btn btn-primary btn-sm" onclick="_tpOpenPriceImportFor(${Number(first.id)})">📄 آپدیت لیست</button>` : ''}
+    </div>
+  </div>`;
+}
+
+async function _tpOpenPriceImportFor(supplierId) {
+  try { await _tpEnsureChunk('app-suppliers.js'); } catch (_) {}
+  if (typeof openSupplierPrices === 'function') openSupplierPrices(Number(supplierId));
 }
 
 function saveFinancePolicySettings() {
@@ -22876,6 +23074,8 @@ function saveFinancePolicySettings() {
     fixed_monthly_cost: document.getElementById('set-fp-fixed-cost')?.value ?? '',
     cost_method: document.getElementById('set-fp-cost-method')?.value ?? '',
     credit_limit_mode: document.getElementById('set-fp-credit-mode')?.value ?? '',
+    below_cost_mode: document.getElementById('set-fp-below-cost-mode')?.value ?? '',
+    price_validity_days: document.getElementById('set-fp-price-validity')?.value ?? '',
   };
   const parsed = parseFinancePolicyInput(fields);
   if (!parsed.ok) {
@@ -22884,6 +23084,7 @@ function saveFinancePolicySettings() {
       money_cost_monthly_pct: 'set-fp-money-cost',
       min_margin_pct: 'set-fp-min-margin',
       fixed_monthly_cost: 'set-fp-fixed-cost',
+      price_validity_days: 'set-fp-price-validity',
     };
     document.getElementById(idMap[parsed.field])?.focus();
     return;
@@ -24380,6 +24581,21 @@ async function renderSettings() {
                 <option value="block"${fp.credit_limit_mode === 'block' ? ' selected' : ''}>${t('برای پرسنل قفل کن؛ مدیر با نوشتن دلیل ثبت کند', 'Block staff; the owner may approve with a reason')}</option>
               </select>
               <div id="tp-fp-credit-example" class="tp-fp-example"></div>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="set-fp-below-cost-mode">🛡 ${t('سپر فروش زیر قیمت جایگزینی', 'Below replacement-cost shield')}</label>
+              <select class="form-select" id="set-fp-below-cost-mode">
+                <option value="warn"${(fp.below_cost_mode || 'warn') === 'warn' ? ' selected' : ''}>${t('هشدار فوری نشان بده (پیش‌فرض)', 'Show instant warning (default)')}</option>
+                <option value="block_staff"${fp.below_cost_mode === 'block_staff' ? ' selected' : ''}>${t('برای پرسنل قفل کن؛ مدیر با هشدار ثبت کند', 'Block staff; warn owner')}</option>
+                <option value="strict"${fp.below_cost_mode === 'strict' ? ' selected' : ''}>${t('برای پرسنل قفل کن؛ مدیر با تأیید صریح ثبت کند', 'Block staff; require owner confirmation')}</option>
+                <option value="off"${fp.below_cost_mode === 'off' ? ' selected' : ''}>${t('خاموش', 'Off')}</option>
+              </select>
+              <div class="tp-desc" style="font-size:12px;color:var(--text2);margin-top:5px;line-height:1.7">${t('جلوی فروش زیر آخرین قیمت تأمین‌کننده (قیمت جایگزینی) یا زیر حداقل سود قابل قبول را می‌گیرد تا با تخفیف دچار زیان نشوی.', 'Prevents selling below latest supplier replacement cost or minimum margin.')}</div>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="set-fp-price-validity">⏰ ${t('بازه اعتبار لیست قیمت تأمین‌کنندگان (روز)', 'Supplier price list validity (days)')}</label>
+              <input class="form-input" id="set-fp-price-validity" type="text" inputmode="numeric" value="${escapeHtml(fp.price_validity_days ? fa(fp.price_validity_days) : '')}" placeholder="${t('پیش‌فرض: ۱۴ روز (۱ تا ۳۶۵)', 'Default: 14 days (1 to 365)')}">
+              <div class="tp-desc" style="font-size:12px;color:var(--text2);margin-top:5px;line-height:1.7">${t('اگر از آخرین آپدیت قیمت تأمین‌کننده بیشتر از این مدت بگذرد، هشدار به‌روزرسانی قیمت نمایش داده می‌شود.', 'Alerts you to refresh supplier prices once they exceed this age.')}</div>
             </div>
           </div>
           <p id="set-fp-error" class="tp-fp-error" role="alert"></p>
@@ -49835,14 +50051,50 @@ function refreshInvoiceTotals() {
   return valid ? { subtotal, line_discount: lineDiscount, ...(draft.tax_rate ? { tax_amount: taxAmount } : {}), total_amount: totalAmount } : null;
 }
 
-// نشانگر موجودی زیر هر ردیف فاکتور؛ فقط برای اقلام تحت پیگیری. جلوی ثبت را نمی‌گیرد.
+function _invoiceLineFloorHintHtml(type, row, draft) {
+  if (!type || type.item_kind === 'service') return '';
+  const policy = _belowCostPolicy();
+  const qty = Number(row.quantity || 1) || 1;
+  const totalNet = (draft?.lines || []).reduce((s, r) => s + Math.max(0, invoiceLineGross(r.quantity, r.unit_price, r.unit) - (Number(r.discount) || 0)), 0);
+  const lineNet = Math.max(0, invoiceLineGross(row.quantity, row.unit_price, row.unit) - (Number(row.discount) || 0));
+  const invDiscShare = totalNet > 0 && Number(draft?.discount) > 0 ? (lineNet / totalNet) * Number(draft.discount) : 0;
+  const ev = _evaluateSaleLineFloor(type, {
+    unitPrice: row.unit_price,
+    quantity: qty,
+    lineDiscount: row.discount,
+    invoiceDiscountShare: invDiscShare,
+    currency: draft?.currency || _mainCurrency(),
+  });
+  if (!ev) return '';
+  const canSeeCost = typeof _canViewFinanceMargin === 'function' && _canViewFinanceMargin();
+  const isStaff = typeof _isTeamGuest === 'function' && _isTeamGuest();
+  let html = '';
+  if (policy.mode !== 'off' && ev.belowCost) {
+    const locked = isStaff && (policy.mode === 'block_staff' || policy.mode === 'strict');
+    html += canSeeCost
+      ? `<div class="tp-floor-alert is-danger">🛡 زیر قیمت جایگزینی! قیمت روز تأمین‌کننده ${fmt(ev.baseCost)} ${escapeHtml(draft?.currency || _curLabel())} است (زیان جایگزینی: ${fmt(ev.lossTotal)} ${escapeHtml(draft?.currency || _curLabel())})</div>`
+      : `<div class="tp-floor-alert is-danger">🛡 قیمت این ردیف پایین‌تر از کف قیمت مجاز فروشگاه است${locked ? ' (ثبت برای پرسنل قفل شده)' : ''}</div>`;
+  } else if (policy.mode !== 'off' && ev.belowMargin) {
+    html += canSeeCost
+      ? `<div class="tp-floor-alert is-warn">⚠️ حاشیه سود این ردیف (${fa(ev.marginPct)}٪) کمتر از حداقل مجاز (${fa(policy.minMarginPct)}٪) است</div>`
+      : `<div class="tp-floor-alert is-warn">⚠️ تخفیف این ردیف بیشتر از حد مجاز فروشگاه است</div>`;
+  }
+  if (ev.isStale) {
+    html += `<div class="tp-floor-stale">⏰ قیمت تأمین‌کننده ${fa(ev.staleDays)} روز پیش ثبت شده — پیش از تخفیف استعلام بگیر</div>`;
+  }
+  return html;
+}
+
+// نشانگر موجودی و سپر قیمت زیر هر ردیف فاکتور
 function _renderInvoiceStockHints(draft, fieldsets) {
   const types = new Map((_db?.package_types || []).map(pt => [String(pt.id), pt]));
   (draft?.lines || []).forEach((row, i) => {
     const slot = fieldsets?.[i]?.querySelector?.('.invoice-line-stock');
     if (!slot) return;
     const type = types.get(String(row.type_id || ''));
-    const html = _stockShortageHtml(draft.warehouse_id ? warehouseStockType(type, draft.warehouse_id) : type, row.quantity) + _packLineHtml(type, row.quantity);
+    const html = _stockShortageHtml(draft.warehouse_id ? warehouseStockType(type, draft.warehouse_id) : type, row.quantity)
+      + _packLineHtml(type, row.quantity)
+      + (typeof _invoiceLineFloorHintHtml === 'function' ? _invoiceLineFloorHintHtml(type, row, draft) : '');
     if (slot.innerHTML !== html) slot.innerHTML = html;
     slot.hidden = !html;
   });
@@ -50743,6 +50995,25 @@ async function saveInvoiceForm(action) {
     if (invShort.length) {
       const first = invShort[0];
       return _invoiceFormError(`موجودی «${first.label}» در این انبار کافی نیست (موجودی: ${fa(first.avail)}، درخواست: ${fa(first.reqQty)} ${first.unit}).`, field('lines'));
+    }
+  }
+  if (action === 'final' && typeof _findBelowCostLines === 'function') {
+    const floorHits = _findBelowCostLines(draft.lines, draft.discount, draft.currency);
+    if (floorHits.length) {
+      const pol = _belowCostPolicy();
+      const hit = floorHits[0];
+      const isStaff = typeof _isTeamGuest === 'function' && _isTeamGuest();
+      const canSeeCost = typeof _canViewFinanceMargin === 'function' && _canViewFinanceMargin();
+      if (isStaff && (pol.mode === 'block_staff' || pol.mode === 'strict')) {
+        return _invoiceFormError(`🛡 قیمت «${hit.label}» پایین‌تر از کف قیمت مجاز فروشگاه است و ثبت آن برای پرسنل قفل شده است.`, field('lines'));
+      }
+      if (!isStaff && pol.mode === 'strict') {
+        const detail = hit.belowCost
+          ? `قیمت جایگزینی «${hit.label}» برابر ${fmt(hit.baseCost)} ${draft.currency} است (زیان جایگزینی: ${fmt(hit.lossTotal)} ${draft.currency}).`
+          : `حاشیه سود «${hit.label}» (${fa(hit.marginPct)}٪) کمتر از حداقل مجاز (${fa(pol.minMarginPct)}٪) است.`;
+        const ok = await tpConfirm(`🛡 سپر فروش زیر قیمت\n\n${canSeeCost ? detail : 'یکی از ردیف‌های فاکتور زیر کف قیمت مجاز است.'}\n\nآیا مطمئنی می‌خواهی فاکتور قطعی شود؟`);
+        if (!ok) return;
+      }
     }
   }
   if (action === 'quote' && draft.initial_payment > 0) {
