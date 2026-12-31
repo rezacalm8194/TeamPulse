@@ -3028,17 +3028,47 @@ function _plPeriodLabel(period, refMonth) {
 
 function _computeProfitLossReport(period = 'this_month', {
   refMonth = DateService.currentMonth(),
-  payments = (_db && _db.payments) || [],
-  packages = (_db && _db.packages) || [],
-  expenses = (_db && _db.expenses) || [],
+  payments = (typeof _db !== 'undefined' && _db && _db.payments) || [],
+  packages = (typeof _db !== 'undefined' && _db && _db.packages) || [],
+  expenses = (typeof _db !== 'undefined' && _db && _db.expenses) || [],
+  packageTypes = (typeof _db !== 'undefined' && _db && _db.package_types) || [],
+  purchases = (typeof _db !== 'undefined' && _db && _db.purchases) || [],
+  stockMoves = (typeof _db !== 'undefined' && _db && _db.stock_moves) || [],
+  costBook = null,
   mainCurrency = (typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان'),
 } = {}) {
   const isMainCur = (cur) => !cur || cur === mainCurrency;
+  let book = costBook;
+  if (!book && typeof createCostBook === 'function' && (packageTypes.length || purchases.length)) {
+    const byName = new Map(packageTypes.map(row => [typeof _serviceMergeKey === 'function' ? _serviceMergeKey(row.label) : String(row.label || '').trim(), row]));
+    const resolvePt = (typeId) => {
+      if (typeof _resolvePackageType === 'function') return _resolvePackageType(typeId);
+      return packageTypes.find(pt => String(pt?.id) === String(typeId) || pt?.key === typeId) || null;
+    };
+    const dayFn = typeof _jalaliDayNum === 'function' ? _jalaliDayNum : (d => {
+      const m = String(d || '').match(/(\d{4})\/(\d{1,2})\/(\d{1,2})/);
+      return m ? Number(m[1]) * 10000 + Number(m[2]) * 100 + Number(m[3]) : null;
+    });
+    book = createCostBook({
+      method: typeof _costMethod === 'function' ? _costMethod() : 'last',
+      types: packageTypes,
+      purchases,
+      packages,
+      moves: stockMoves,
+      dayOf: dayFn,
+      resolveId: row => (row.type_id ? resolvePt(row.type_id) : byName.get(typeof _serviceMergeKey === 'function' ? _serviceMergeKey(row.name) : String(row.name || '').trim()))?.id,
+      inMain: row => isMainCur(row.currency),
+    });
+  }
 
-  // ۱. درآمد فروش ثبت‌شده (تعهدی: پکیج‌ها و فاکتورها در بازه)
+  // ۱. درآمد فروش ثبت‌شده (تعهدی: پکیج‌ها و فاکتورها در بازه) + بهای تمام‌شده کالای فروش‌رفته (COGS)
   let bookedSales = 0;
   let salesTax = 0; // مالیات بر ارزش افزوده فاکتورها؛ بدهی به دولت است، نه فروش یا سود
   let salesCount = 0;
+  let cogs = 0;
+  let pricedSales = 0;
+  let unpricedSales = 0;
+  let unpricedSalesCount = 0;
   for (let i = 0; i < packages.length; i++) {
     const pkg = packages[i];
     if (!pkg || !isMainCur(pkg.currency)) continue;
@@ -3049,7 +3079,24 @@ function _computeProfitLossReport(period = 'this_month', {
     salesTax += tax;
     if (pkg.sale_return) bookedSales += gross; // مرجوعی منفی است
     else if (gross > 0) { bookedSales += gross; salesCount++; }
+
+    if (!pkg.opening_balance && (gross > 0 || pkg.sale_return)) {
+      const prior = Math.max(0, Number(pkg.initial_cost || 0));
+      const saleAmt = pkg.sale_return ? gross : Math.max(0, gross - prior);
+      const qty = typeof _packageQuantity === 'function'
+        ? _packageQuantity(pkg)
+        : (pkg.sale_return ? -Math.abs(Number(pkg.quantity) || 1) : (Number(pkg.quantity) || 1));
+      const unit = book ? book.saleCost(pkg) : null;
+      if (unit && Number(unit.price) > 0 && qty !== 0) {
+        cogs += Math.round(Number(unit.price) * qty);
+        pricedSales += saleAmt;
+      } else if (saleAmt > 0 && !pkg.sale_return) {
+        unpricedSales += saleAmt;
+        unpricedSalesCount++;
+      }
+    }
   }
+  if (cogs < 0) cogs = 0;
 
   // ۲. درآمد نقدی دریافت‌شده (فقط دریافت‌های وصول‌شده؛ چک‌های در جریان/برگشتی حذف می‌شوند)
   // دریافت منفی یعنی پولی که به مشتری پس داده شده؛ تعداد و مبلغش جدا می‌ماند و از دریافت نقدی کم می‌شود.
@@ -3069,10 +3116,11 @@ function _computeProfitLossReport(period = 'this_month', {
   }
   const cashReceived = grossReceived - refunds;
 
-  // ۳. هزینه‌ها به تفکیک حقوق، عملیاتی (به تفکیک دسته) و تعدیل مغایرت
+  // ۳. هزینه‌ها به تفکیک حقوق، عملیاتی (به تفکیک دسته)، پرداخت تأمین‌کننده و تعدیل مغایرت
   let payrollExpenses = 0;
   let reconcileExpenses = 0;
   let operatingExpenses = 0;
+  let supplierPayments = 0;
   const opsByCat = new Map();
   let expenseCount = 0;
   for (let i = 0; i < expenses.length; i++) {
@@ -3087,12 +3135,15 @@ function _computeProfitLossReport(period = 'this_month', {
     } else if (e.source === 'reconcile') {
       reconcileExpenses += amt;
     } else {
+      if (e.source === 'supplier_payment') supplierPayments += amt;
       operatingExpenses += amt;
       const cat = String(e.category || 'سایر').trim() || 'سایر';
       opsByCat.set(cat, (opsByCat.get(cat) || 0) + amt);
     }
   }
   const totalExpenses = payrollExpenses + operatingExpenses + reconcileExpenses;
+  // در سود تعهدی فروش، پرداخت نقدی به تأمین‌کننده دوباره کم نمی‌شود چون بهای کالای فروش‌رفته (COGS) جدا کم شده است.
+  const operatingOnlyExpenses = totalExpenses - supplierPayments;
   const operatingBreakdown = [...opsByCat.entries()]
     .map(([category, amount]) => ({
       category,
@@ -3102,8 +3153,10 @@ function _computeProfitLossReport(period = 'this_month', {
     .sort((a, b) => b.amount - a.amount);
 
   const cashNetProfit = cashReceived - totalExpenses;
-  const accrualNetProfit = bookedSales - totalExpenses;
+  const grossProfit = bookedSales - cogs;
+  const accrualNetProfit = grossProfit - operatingOnlyExpenses;
   const cashMargin = cashReceived > 0 ? Math.round((cashNetProfit / cashReceived) * 100) : 0;
+  const grossMargin = bookedSales > 0 ? Math.round((grossProfit / bookedSales) * 100) : 0;
   const accrualMargin = bookedSales > 0 ? Math.round((accrualNetProfit / bookedSales) * 100) : 0;
   const billed = bookedSales + salesTax; // مشتری مالیات را هم می‌پردازد
   const collectionRate = billed > 0 ? Math.max(0, Math.round((cashReceived / billed) * 100)) : 0;
@@ -3114,6 +3167,12 @@ function _computeProfitLossReport(period = 'this_month', {
     bookedSales,
     salesTax,
     salesCount,
+    cogs,
+    pricedSales,
+    unpricedSales,
+    unpricedSalesCount,
+    grossProfit,
+    grossMargin,
     grossReceived,
     refunds,
     refundsCount,
@@ -3122,6 +3181,8 @@ function _computeProfitLossReport(period = 'this_month', {
     collectionRate,
     payrollExpenses,
     operatingExpenses,
+    supplierPayments,
+    operatingOnlyExpenses,
     reconcileExpenses,
     totalExpenses,
     expenseCount,
@@ -3170,16 +3231,19 @@ function openProfitLossReport(period = null) {
         <div class="pl-kpi ${rep.cashNetProfit >= 0 ? 'is-accent' : 'is-red'}">
           <span>سود / زیان خالص نقدی</span>
           <strong>${rep.cashNetProfit >= 0 ? '+' : '−'}${fmt(Math.abs(rep.cashNetProfit))} <small>${cur}</small></strong>
-          <small>حاشیه سود نقدی: ${fa(rep.cashMargin)}٪${rep.bookedSales > 0 ? ` · سود فروش: ${rep.accrualNetProfit >= 0 ? '+' : '−'}${fmt(Math.abs(rep.accrualNetProfit))}` : ''}</small>
+          <small>حاشیه سود نقدی: ${fa(rep.cashMargin)}٪${rep.bookedSales > 0 ? ` · سود خالص فروش: ${rep.accrualNetProfit >= 0 ? '+' : '−'}${fmt(Math.abs(rep.accrualNetProfit))}` : ''}</small>
         </div>
       </div>
 
       <div class="pl-section">
-        <div class="pl-section-title">۱) درآمدها — ${escapeHtml(rep.periodLabel)}</div>
+        <div class="pl-section-title">۱) درآمد و سود ناخالص فروش — ${escapeHtml(rep.periodLabel)}</div>
         ${rep.refunds > 0 ? `<div class="pl-row"><span>دریافت از مشتری</span><b>${fmt(rep.grossReceived)} ${cur}</b></div>
         <div class="pl-row"><span>عودت وجه به مشتری (${fa(rep.refundsCount)} مورد)</span><b class="is-red">−${fmt(rep.refunds)} ${cur}</b></div>` : ''}
         <div class="pl-row"><span>درآمد نقدی دریافت‌شده (وصولی واقعی)</span><b class="${rep.cashReceived < 0 ? 'is-red' : 'is-green'}">${_plMoney(rep.cashReceived)} ${cur}</b></div>
         <div class="pl-row"><span>فروش ثبت‌شده (فاکتور و پکیج)</span><b>${fmt(rep.bookedSales)} ${cur}</b></div>
+        ${rep.cogs > 0 ? `<div class="pl-row"><span>بهای تمام‌شده کالای فروش‌رفته (COGS)</span><b class="is-red">−${fmt(rep.cogs)} ${cur}</b></div>
+        <div class="pl-row is-total"><span>سود ناخالص فروش (فروش − بهای تمام‌شده)</span><b class="${rep.grossProfit >= 0 ? 'is-green' : 'is-red'}">${rep.grossProfit >= 0 ? '+' : '−'}${fmt(Math.abs(rep.grossProfit))} ${cur} (${fa(rep.grossMargin)}٪)</b></div>` : ''}
+        ${rep.unpricedSales > 0 ? `<div class="pl-row" style="font-size:12px;color:var(--orange)"><span>⚠️ ${fa(rep.unpricedSalesCount)} فروش (${fmt(rep.unpricedSales)} ${cur}) قیمت خرید ثبت‌شده ندارد؛ بهای خریدشان ۰ حساب شده است.</span><b></b></div>` : ''}
         ${rep.salesTax ? `<div class="pl-row"><span>مالیات بر ارزش افزوده فاکتورها (جدا از فروش)</span><b>${_plMoney(rep.salesTax)} ${cur}</b></div>` : ''}
       </div>
 
@@ -3188,12 +3252,16 @@ function openProfitLossReport(period = null) {
         <div class="pl-row"><span>حقوق و دستمزد پرسنل ${rep.payrollExpenses > 0 ? `<small class="pl-share">${fa(payrollShare)}٪</small>` : ''}</span><b class="is-red">${fmt(rep.payrollExpenses)} ${cur}</b></div>
         ${opsRows}
         ${recRow}
-        <div class="pl-row is-total"><span>جمع کل هزینه‌ها</span><b class="is-red">${fmt(rep.totalExpenses)} ${cur}</b></div>
+        <div class="pl-row is-total"><span>جمع کل هزینه‌های نقدی</span><b class="is-red">${fmt(rep.totalExpenses)} ${cur}</b></div>
       </div>
 
       <div class="pl-section is-net">
+        ${rep.bookedSales > 0 ? `<div class="pl-row">
+          <span>سود / زیان خالص فروش (تعهدی، پس از بهای تمام‌شده و هزینه عملیاتی)</span>
+          <b class="${rep.accrualNetProfit >= 0 ? 'is-green' : 'is-red'}">${rep.accrualNetProfit >= 0 ? '+' : '−'}${fmt(Math.abs(rep.accrualNetProfit))} ${cur} (${fa(rep.accrualMargin)}٪)</b>
+        </div>` : ''}
         <div class="pl-row is-total">
-          <span>سود / زیان خالص نقدی دوره</span>
+          <span>سود / زیان خالص نقدی دوره (جریان نقدی)</span>
           <b class="${rep.cashNetProfit >= 0 ? 'is-green' : 'is-red'}">${rep.cashNetProfit >= 0 ? '+' : '−'}${fmt(Math.abs(rep.cashNetProfit))} ${cur} (${fa(rep.cashMargin)}٪)</b>
         </div>
       </div>
@@ -3236,11 +3304,14 @@ function printProfitLossReport() {
         <tr><td>عودت وجه به مشتری</td><td>${fa(rep.refundsCount)} مورد</td><td style="text-align:left" class="neg">−${fmt(rep.refunds)} ${cur}</td></tr>` : ''}
         <tr><td>درآمد نقدی دریافت‌شده (وصولی واقعی)</td><td>${rep.refunds > 0 ? 'پس از عودت وجه' : `${fa(rep.receiptsCount)} دریافت`}</td><td style="text-align:left" class="${rep.cashReceived < 0 ? 'neg' : 'pos'}">${_plMoney(rep.cashReceived)} ${cur}</td></tr>
         <tr><td>فروش ثبت‌شده (فاکتور و پکیج)</td><td>${fa(rep.salesCount)} فروش · وصولی ${fa(rep.collectionRate)}٪</td><td style="text-align:left">${fmt(rep.bookedSales)} ${cur}</td></tr>
+        ${rep.cogs > 0 ? `<tr><td>بهای تمام‌شده کالای فروش‌رفته (COGS)</td><td>بر اساس قیمت خرید ثبت‌شده</td><td style="text-align:left" class="neg">−${fmt(rep.cogs)} ${cur}</td></tr>
+        <tr class="total"><td>سود ناخالص فروش</td><td>حاشیه ناخالص: ${fa(rep.grossMargin)}٪</td><td style="text-align:left" class="${rep.grossProfit >= 0 ? 'pos' : 'neg'}">${rep.grossProfit >= 0 ? '+' : '−'}${fmt(Math.abs(rep.grossProfit))} ${cur}</td></tr>` : ''}
         ${rep.salesTax ? `<tr><td>مالیات بر ارزش افزوده فاکتورها</td><td>جدا از فروش</td><td style="text-align:left">${_plMoney(rep.salesTax)} ${cur}</td></tr>` : ''}
         <tr><td>حقوق و دستمزد پرسنل</td><td>${rep.totalExpenses > 0 ? fa(Math.round((rep.payrollExpenses / rep.totalExpenses) * 100)) + '٪' : '—'}</td><td style="text-align:left" class="neg">${fmt(rep.payrollExpenses)} ${cur}</td></tr>
         ${opsRows}
         ${rep.reconcileExpenses > 0 ? `<tr><td>تعدیل مغایرت حساب‌ها</td><td>—</td><td style="text-align:left" class="neg">${fmt(rep.reconcileExpenses)} ${cur}</td></tr>` : ''}
-        <tr class="total"><td>جمع کل هزینه‌ها</td><td>${fa(rep.expenseCount)} مورد</td><td style="text-align:left" class="neg">${fmt(rep.totalExpenses)} ${cur}</td></tr>
+        <tr class="total"><td>جمع کل هزینه‌های نقدی</td><td>${fa(rep.expenseCount)} مورد</td><td style="text-align:left" class="neg">${fmt(rep.totalExpenses)} ${cur}</td></tr>
+        ${rep.bookedSales > 0 ? `<tr class="total"><td>سود / زیان خالص فروش (تعهدی)</td><td>حاشیه سود: ${fa(rep.accrualMargin)}٪</td><td style="text-align:left" class="${rep.accrualNetProfit >= 0 ? 'pos' : 'neg'}">${rep.accrualNetProfit >= 0 ? '+' : '−'}${fmt(Math.abs(rep.accrualNetProfit))} ${cur}</td></tr>` : ''}
         <tr class="total"><td>سود / زیان خالص نقدی دوره</td><td>حاشیه سود: ${fa(rep.cashMargin)}٪</td><td style="text-align:left" class="${rep.cashNetProfit >= 0 ? 'pos' : 'neg'}">${rep.cashNetProfit >= 0 ? '+' : '−'}${fmt(Math.abs(rep.cashNetProfit))} ${cur}</td></tr>
       </tbody>
     </table>
@@ -3257,6 +3328,8 @@ function exportProfitLossCsv() {
       ['درآمد', 'عودت وجه به مشتری', `${rep.refundsCount} مورد`, -rep.refunds]] : []),
     ['درآمد', 'درآمد نقدی دریافت‌شده', rep.refunds > 0 ? 'پس از عودت وجه' : `${rep.receiptsCount} دریافت`, rep.cashReceived],
     ['درآمد', 'فروش ثبت‌شده', `${rep.salesCount} فروش`, rep.bookedSales],
+    ...(rep.cogs > 0 ? [['بهای تمام‌شده', 'بهای تمام‌شده کالای فروش‌رفته (COGS)', '', -rep.cogs],
+      ['سود ناخالص', 'سود ناخالص فروش', `${rep.grossMargin}%`, rep.grossProfit]] : []),
     ...(rep.salesTax ? [['مالیات', 'مالیات بر ارزش افزوده فاکتورها', 'جدا از فروش', rep.salesTax]] : []),
     ['هزینه', 'حقوق و دستمزد پرسنل', rep.totalExpenses > 0 ? `${Math.round((rep.payrollExpenses / rep.totalExpenses) * 100)}%` : '0%', rep.payrollExpenses],
     ...rep.operatingBreakdown.map(r => ['هزینه عملیاتی', r.category, `${r.share}%`, r.amount]),
@@ -7852,7 +7925,10 @@ async function openStaffDetail(id) {
       <div class="detail-row"><span class="detail-key">تلفن</span><span class="detail-val">${escapeHtml(s.phone||'—')}</span></div>
       <div class="detail-row"><span class="detail-key">شماره کارت</span><span class="detail-val" style="direction:ltr">${s.card_number||'—'}</span></div>
       <div class="detail-row"><span class="detail-key">حقوق ثابت ماهانه</span><span class="detail-val">${fmt(s.salary)} ${_curLabel()}</span></div>
-      <div class="detail-row"><span class="detail-key">حقوق کل تخمینی این ماه</span><span class="detail-val" style="font-weight:700">${fmt(s.expectedMonthly)} ${_curLabel()}</span></div>
+      <div class="detail-row"><span class="detail-key">حقوق پایه و کارکرد این ماه</span><span class="detail-val" style="font-weight:700">${fmt(s.expectedMonthly)} ${_curLabel()}</span></div>
+      ${s.adjThisMonth ? `<div class="detail-row"><span class="detail-key">خالص پاداش / جریمه این ماه</span><span class="detail-val" style="color:${s.adjThisMonth>0?'var(--green)':'var(--red)'};font-weight:600">${s.adjThisMonth>0?'+':'−'}${fmt(Math.abs(s.adjThisMonth))} ${_curLabel()}</span></div>
+      <div class="detail-row"><span class="detail-key">قابل پرداخت خالص این ماه (با پاداش و جریمه)</span><span class="detail-val" style="font-weight:700">${fmt(s.netExpectedThisMonth ?? Math.max(0, (s.expectedMonthly||0) + s.adjThisMonth))} ${_curLabel()}</span></div>` : ''}
+      <div class="detail-row"><span class="detail-key">مانده قابل پرداخت این ماه</span><span class="detail-val" style="font-weight:700;color:var(--accent2)">${fmt(s.adjThisMonth ? (s.netRemainingThisMonth ?? s.remainingThisMonth) : s.remainingThisMonth)} ${_curLabel()}${s.adjThisMonth ? ` <small style="color:var(--text3);font-weight:400">(مانده پایه بدون تعدیل: ${fmt(s.remainingThisMonth)})</small>` : ''}</span></div>
       <div class="detail-row"><span class="detail-key">جمع پرداختی تا امروز</span><span class="detail-val">${fmt(s.totalPaid)} ${_curLabel()}</span></div>
       <div class="detail-row"><span class="detail-key">یادداشت</span><span class="detail-val">${escapeHtml(s.note||'')||'—'}</span></div>
     </div>

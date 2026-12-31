@@ -7441,7 +7441,13 @@ function _parseSupplierPriceText(rawText, targetCurrency = '') {
 function _pricePlan(row, pt, options) {
   const amount = _priceAmount(row.price, options.currency, options.account);
   const purchase = options.kind === 'buy';
-  const oldBuy = Number(pt?.buy_price) || 0;
+  const catalogBuy = Number(pt?.buy_price) || 0;
+  const lastBuy = (!catalogBuy && pt?.id != null && typeof _lastPurchasePrices === 'function')
+    ? Number(_lastPurchasePrices().get(String(pt.id))?.price || 0)
+    : 0;
+  const repBuy = (!catalogBuy && !lastBuy) ? Number(pt?.replacement_cost || 0) : 0;
+  const oldBuy = catalogBuy || lastBuy || repBuy;
+  const oldBuySource = catalogBuy ? 'کاتالوگ' : lastBuy ? 'آخرین خرید' : repBuy ? 'جایگزینی' : '';
   const oldSale = Number(pt?.price) || 0;
   const buy = purchase ? amount : oldBuy;
   let sale = purchase ? oldSale : amount;
@@ -7476,7 +7482,7 @@ function _pricePlan(row, pt, options) {
     : !row.name || row.sku.length > 40 || row.kind === 'service' ? 'نام، کد یا نوع کالا را بررسی کن'
     : !Number.isSafeInteger(sale) || sale > 1e13 || (options.auto && sale <= 0)
       ? 'قیمت فروش قابل محاسبه نیست. سود دلخواه را انتخاب کن' : '';
-  return { buy, sale, change, warnings, error };
+  return { buy, sale, oldBuy, oldBuySource, change, warnings, error };
 }
 
 function _pricePrepare(items, types, options) {
@@ -7885,9 +7891,10 @@ function _pricePreview(session, list) {
       row.checked = check.checked;
       if (crop) crop.hidden = !row.checked;
       const change = plan.change == null ? '' : ` · ${fa(Number(plan.change.toFixed(1)))}٪`;
+      const buyBasis = plan.oldBuySource && plan.oldBuySource !== 'کاتالوگ' ? ` (${plan.oldBuySource})` : '';
       const suggestion = !pt && row.suggestion ? ' · پیشنهاد برای بررسی ' + escapeHtml(row.suggestion.label) : '';
       info.innerHTML = `<strong>${pt ? '🟡 کالای موجود · ' + escapeHtml(pt.label) + ' · ' + escapeHtml(pt.sku || 'بدون کد') : '🟢 کالای جدید'}${suggestion}</strong>
-        <div>خرید ${fmt(pt?.buy_price || 0)} ← ${fmt(plan.buy)} · فروش ${fmt(pt?.price || 0)} ← ${fmt(plan.sale)}${change}</div>
+        <div>خرید ${fmt(plan.oldBuy || 0)}${buyBasis} ← ${fmt(plan.buy)} · فروش ${fmt(pt?.price || 0)} ← ${fmt(plan.sale)}${change}</div>
         ${plan.error || plan.warnings.length ? `<div class="price-warning">⚠️ ${[plan.error, ...plan.warnings].filter(Boolean).join(' · ')}</div>` : ''}`;
     };
     check.onchange = update;
