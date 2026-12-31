@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp9bdc4214ad';
+const TP_ASSET_V = 'tpcbe0fd7959';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp16a9e08fcd','app-allocations.js':'tpf076672d71','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp169ab9375b','app-finance.js':'tp61fbd9e491','app-guide.js':'tp0bd861cde6','app-ltr.css':'tp32ec67eff1','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tpef7a4a9e92','app-suppliers.js':'tp5f9abbe4ee','app-todos.js':'tp290128f15d','app.css':'tp8925c852ce','i18n-en.js':'tp3a1f0e688d','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp16a9e08fcd','app-allocations.js':'tpf076672d71','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp169ab9375b','app-finance.js':'tpc8f6e1e5dd','app-guide.js':'tp0bd861cde6','app-ltr.css':'tp32ec67eff1','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tpef7a4a9e92','app-suppliers.js':'tp5f9abbe4ee','app-todos.js':'tp290128f15d','app.css':'tp8925c852ce','i18n-en.js':'tpd72f846a24','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -23037,6 +23037,96 @@ function _openSupplierPriceInquiry(supplierId) {
 function _openSupplierInquiryWa() {
   const url = window._tpLastSupplierInquiryWa || '';
   if (url) window.open(url, '_blank', 'noopener');
+  closeModal();
+}
+
+function _buildCollectionMessage({ template = 'before_due', customerName = '', amount = 0, currency = 'تومان', dueDate = '', kind = 'reminder', chequeInfo = '', shopName = '' } = {}) {
+  const who = String(customerName || '').trim() || 'مشتری گرامی';
+  const shop = String(shopName || '').trim() || 'فروشگاه ما';
+  const amtTxt = Number(amount) > 0 ? `${fmt(Math.round(Number(amount)))} ${currency}` : '';
+  const dueTxt = dueDate ? String(dueDate).trim() : '';
+  const chqTxt = chequeInfo ? ` (${chequeInfo})` : '';
+  if (template === 'overdue') {
+    return [
+      `سلام ${who} عزیز`,
+      `وقت بخیر. مانده حساب شما${amtTxt ? ` به مبلغ ${amtTxt}` : ''}${dueTxt ? ` (سررسید ${dueTxt})` : ''}${chqTxt} همچنان باز است. ممنون می‌شویم زمان تسویه را به ما اطلاع دهید.`,
+      `با تشکر، ${shop}`,
+    ].join('\n');
+  }
+  if (template === 'card') {
+    return [
+      `سلام ${who} عزیز`,
+      `وقت بخیر. مبلغ قابل پرداخت شما${amtTxt ? ` ${amtTxt}` : ''}${chqTxt} است. لطفاً پس از واریز، تصویر فیش را ارسال بفرمایید تا در حسابتان ثبت شود.`,
+      `با تشکر، ${shop}`,
+    ].join('\n');
+  }
+  if (kind === 'cheque') {
+    return [
+      `سلام ${who} عزیز`,
+      `وقت بخیر. جهت یادآوری محترمانه، سررسید چک شما${amtTxt ? ` به مبلغ ${amtTxt}` : ''}${dueTxt ? ` در تاریخ ${dueTxt}` : ''}${chqTxt} نزدیک است.`,
+      `با تشکر، ${shop}`,
+    ].join('\n');
+  }
+  return [
+    `سلام ${who} عزیز`,
+    `وقت بخیر. جهت یادآوری محترمانه، سررسید پرداخت شما${amtTxt ? ` به مبلغ ${amtTxt}` : ''}${dueTxt ? ` در تاریخ ${dueTxt}` : ''} نزدیک است.`,
+    `با تشکر، ${shop}`,
+  ].join('\n');
+}
+
+function openCollectionFollowupModal(opts = {}) {
+  const st = opts.studentId != null
+    ? (_db?.students || []).find(s => String(s.id) === String(opts.studentId))
+    : null;
+  const customerName = opts.customerName || (st ? [st.name, st.lname].filter(Boolean).join(' ').trim() : '') || 'مشتری گرامی';
+  const currency = opts.currency || _mainCurrency();
+  const amount = Number(opts.amount) || 0;
+  const dueDate = opts.dueDate ? (typeof DateService !== 'undefined' ? DateService.disp(opts.dueDate) : opts.dueDate) : '';
+  const kind = opts.kind === 'cheque' ? 'cheque' : 'reminder';
+  const chequeInfo = String(opts.chequeInfo || '').trim();
+  const shopName = String(META?.appTitle || 'فروشگاه ما').trim();
+  const defaultTpl = opts.overdue ? 'overdue' : 'before_due';
+  const phoneRaw = String(opts.phone || st?.phone || '').replace(/[^\d]/g, '');
+  const waNum = phoneRaw.startsWith('0') ? '98' + phoneRaw.slice(1) : (phoneRaw.startsWith('98') ? phoneRaw : '');
+  window._tpColFollowupCtx = { customerName, amount, currency, dueDate, kind, chequeInfo, shopName, waNum };
+  const initialMsg = _buildCollectionMessage({ template: defaultTpl, customerName, amount, currency, dueDate, kind, chequeInfo, shopName });
+  const actions = [
+    { label: '📋 کپی متن پیام', cls: 'btn-primary', action: '_copyCollectionFollowupText()' },
+    ...(waNum ? [{ label: '💬 ارسال در واتساپ', cls: 'btn-ghost', action: '_openCollectionFollowupWa()' }] : []),
+    { label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' },
+  ];
+  openModal(`💬 پیگیری محترمانه — ${escapeHtml(customerName)}`, `
+    <div class="price-source-tabs" role="tablist" aria-label="انتخاب قالب پیام" style="margin-bottom:10px">
+      <button type="button" class="price-source-tab${defaultTpl === 'before_due' ? ' is-active' : ''}" data-col-tpl="before_due" onclick="_setCollectionFollowupTemplate('before_due')">🔔 یادآوری پیش از سررسید</button>
+      <button type="button" class="price-source-tab${defaultTpl === 'overdue' ? ' is-active' : ''}" data-col-tpl="overdue" onclick="_setCollectionFollowupTemplate('overdue')">⏰ پیگیری معوق</button>
+      <button type="button" class="price-source-tab" data-col-tpl="card" onclick="_setCollectionFollowupTemplate('card')">💳 درخواست واریز</button>
+    </div>
+    <textarea class="form-textarea" id="tp-col-followup-text" rows="5" style="line-height:1.8">${escapeHtml(initialMsg)}</textarea>
+  `, actions);
+}
+
+function _setCollectionFollowupTemplate(tpl) {
+  const ctx = window._tpColFollowupCtx;
+  const el = document.getElementById('tp-col-followup-text');
+  if (!ctx || !el) return;
+  el.value = _buildCollectionMessage({ ...ctx, template: tpl });
+  document.querySelectorAll('[data-col-tpl]').forEach(b => b.classList.toggle('is-active', b.dataset.colTpl === tpl));
+}
+
+function _copyCollectionFollowupText() {
+  const txt = document.getElementById('tp-col-followup-text')?.value || '';
+  if (navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(txt).then(() => showToast('متن پیام پیگیری کپی شد ✓', 'success')).catch(() => showToast('کپی انجام نشد', 'error'));
+  }
+  closeModal();
+}
+
+function _openCollectionFollowupWa() {
+  const ctx = window._tpColFollowupCtx;
+  const txt = document.getElementById('tp-col-followup-text')?.value || '';
+  if (ctx?.waNum) {
+    window.open(`https://wa.me/${ctx.waNum}?text=${encodeURIComponent(txt)}`, '_blank', 'noopener');
+  }
   closeModal();
 }
 
