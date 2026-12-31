@@ -1066,7 +1066,11 @@ async function handleDocumentDelta(req, res) {
         previousLayout: meta.layout,
         replaceAll: !useParts,
         replaceTodoCollection: !!patch.collections?.todos,
-        replaceBusinessCollections: BUSINESS_COLLECTIONS.filter(key => !!patch.collections?.[key]),
+        replaceBusinessCollections: BUSINESS_COLLECTIONS.filter(key => {
+          const col = patch.collections?.[key];
+          if (!col) return false;
+          return Array.isArray(col) || (Array.isArray(col.delete) && col.delete.length > 0);
+        }),
         patched: true,
         teamExpenseImport,
       });
