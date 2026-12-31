@@ -2463,6 +2463,379 @@ function guardTeamPartnerJobs(previousRows, incomingRows, ownIds) {
   return [...rows.values()];
 }
 
+function normalizeExpiryDate(value) {
+  const raw = String(value ?? '').trim()
+    .replace(/[۰-۹]/g, ch => String(ch.charCodeAt(0) - 1776))
+    .replace(/[٠-٩]/g, ch => String(ch.charCodeAt(0) - 1632))
+    .replace(/[-.\s]+/g, '/');
+  const m = /^(\d{4})\/(\d{1,2})\/(\d{1,2})$/.exec(raw);
+  if (!m) return '';
+  const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+  if (y < 1300 || y > 2200 || mo < 1 || mo > 12 || d < 1 || d > 31) return '';
+  return `${y}/${String(mo).padStart(2, '0')}/${String(d).padStart(2, '0')}`;
+}
+
+function normalizeBatchNo(value) {
+  return String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, 40);
+}
+
+function computeExpiryLots(moves, typeId, { warehouseId = '', dayOf = null, todayDay = null } = {}) {
+  if (typeId == null || typeId === '') return [];
+  const targetId = String(typeId);
+  const filtered = [];
+  (moves || []).forEach((m, index) => {
+    if (!m || String(m.type_id) !== targetId) return;
+    if (warehouseId && (m.warehouse_id || 'main') !== warehouseId) return;
+    const units = Math.round((Number(m.delta) || 0) * 1000);
+    if (!units) return;
+    filtered.push({ m, units, index, ts: String(m.created_at || '') });
+  });
+  filtered.sort((a, b) => (a.ts === b.ts ? a.index - b.index : a.ts < b.ts ? -1 : 1));
+  const lots = new Map();
+  const keyOf = (exp, batch) => `${exp}|${batch}`;
+  const dayVal = exp => {
+    if (typeof dayOf === 'function') {
+      const n = dayOf(exp);
+      if (Number.isFinite(n)) return n;
+    }
+    return null;
+  };
+  const sortLots = () => [...lots.values()]
+    .filter(l => l.units > 0)
+    .sort((a, b) => {
+      if (a.day != null && b.day != null && a.day !== b.day) return a.day - b.day;
+      if (a.expiry_date !== b.expiry_date) return a.expiry_date < b.expiry_date ? -1 : 1;
+      return a.batch_no < b.batch_no ? -1 : a.batch_no > b.batch_no ? 1 : 0;
+    });
+  for (const { m, units } of filtered) {
+    const exp = normalizeExpiryDate(m.expiry_date);
+    const batch = normalizeBatchNo(m.batch_no);
+    if (units > 0) {
+      if (!exp) continue;
+      const k = keyOf(exp, batch);
+      const cur = lots.get(k) || { expiry_date: exp, batch_no: batch, units: 0, day: dayVal(exp) };
+      cur.units += units;
+      lots.set(k, cur);
+    } else {
+      let rem = -units;
+      if (exp) {
+        const exact = lots.get(keyOf(exp, batch));
+        if (exact && exact.units > 0) {
+          const take = Math.min(exact.units, rem);
+          exact.units -= take;
+          rem -= take;
+        }
+      }
+      if (rem > 0) {
+        const isSale = m.reason === 'sale' || m.ref_type === 'package' || m.ref_type === 'invoice';
+        const moveDay = isSale
+          ? (dayVal(normalizeExpiryDate(m.date_jalali)) ?? (Number.isFinite(todayDay) ? todayDay : null))
+          : null;
+        for (const lot of sortLots()) {
+          if (rem <= 0) break;
+          // خروج فروش هرگز از سری منقضی‌شده کم نمی‌شود؛ خروج کالای منقضی فقط با ضایعات/تعدیل یا ذکر صریح سری مجاز است.
+          if (isSale && Number.isFinite(moveDay) && lot.day != null && lot.day < moveDay) continue;
+          const take = Math.min(lot.units, rem);
+          lot.units -= take;
+          rem -= take;
+        }
+      }
+    }
+  }
+  return sortLots().map(l => ({
+    expiry_date: l.expiry_date,
+    batch_no: l.batch_no,
+    qty: Math.round(l.units) / 1000,
+    day: l.day,
+  }));
+}
+
+function evaluateExpirySaleStock(pt, moves, requestedQty, { warehouseId = '', todayDay = null, dayOf = null, totalQty = null } = {}) {
+  if (!pt || pt.track_stock !== true || pt.track_expiry !== true) return null;
+  const raw = computeExpiryLots(moves, pt.id, { warehouseId, dayOf, todayDay });
+  const lots = classifyExpiryLots(raw, { todayDay, dayOf });
+  const expiredUnits = lots.filter(l => l.status === 'expired').reduce((s, l) => s + Math.round(l.qty * 1000), 0);
+  const datedHealthyUnits = lots.filter(l => l.status !== 'expired').reduce((s, l) => s + Math.round(l.qty * 1000), 0);
+  const totalUnits = Math.round((totalQty != null ? Number(totalQty) : Number(pt.stock_qty || 0)) * 1000);
+  const usableUnits = Math.max(0, totalUnits - expiredUnits);
+  const reqUnits = Math.round((Number(requestedQty) || 0) * 1000);
+  const hasExpired = expiredUnits > 0;
+  const shortageUnits = reqUnits > usableUnits ? reqUnits - usableUnits : 0;
+  return {
+    hasExpired,
+    expiredQty: expiredUnits / 1000,
+    totalQty: totalUnits / 1000,
+    usableQty: usableUnits / 1000,
+    datedHealthyQty: datedHealthyUnits / 1000,
+    shortage: shortageUnits / 1000,
+    blocked: hasExpired && reqUnits > 0 && reqUnits > usableUnits,
+  };
+}
+
+function classifyExpiryLots(lots, { todayDay = null, dayOf = null, warnDays = 60, urgentDays = 30 } = {}) {
+  return (lots || []).map(lot => {
+    const day = lot.day != null ? lot.day : (typeof dayOf === 'function' ? dayOf(lot.expiry_date) : null);
+    const daysLeft = (Number.isFinite(day) && Number.isFinite(todayDay)) ? (day - todayDay) : null;
+    const status = daysLeft === null ? 'ok'
+      : daysLeft < 0 ? 'expired'
+      : daysLeft <= urgentDays ? 'urgent'
+      : daysLeft <= warnDays ? 'soon'
+      : 'ok';
+    return { ...lot, day, daysLeft, status };
+  });
+}
+
+function nextFefoLot(lots, opts = {}) {
+  const classified = classifyExpiryLots(lots, opts);
+  const expired = classified.filter(l => l.status === 'expired');
+  const usable = classified.find(l => l.status !== 'expired') || null;
+  return { next: usable || expired[0] || null, expired, lots: classified };
+}
+
+function expiryAlertsSummary(types, moves, opts = {}) {
+  const tracked = (types || []).filter(pt => pt && pt.track_stock === true && pt.track_expiry === true);
+  const expiredItems = [];
+  const urgentItems = [];
+  const soonItems = [];
+  const alertItems = [];
+  const byTypeId = new Map();
+  let totalExpiredLots = 0;
+  let totalSoonLots = 0;
+  for (const pt of tracked) {
+    const raw = computeExpiryLots(moves, pt.id, opts);
+    const lots = classifyExpiryLots(raw, opts);
+    const expired = lots.filter(l => l.status === 'expired');
+    const urgent = lots.filter(l => l.status === 'urgent');
+    const soon = lots.filter(l => l.status === 'soon');
+    const worst = expired.length ? 'expired' : urgent.length ? 'urgent' : soon.length ? 'soon' : 'ok';
+    const info = { pt, lots, expired, urgent, soon, worst };
+    byTypeId.set(String(pt.id), info);
+    totalExpiredLots += expired.length;
+    totalSoonLots += urgent.length + soon.length;
+    if (expired.length) expiredItems.push(info);
+    else if (urgent.length) urgentItems.push(info);
+    else if (soon.length) soonItems.push(info);
+    if (worst !== 'ok') alertItems.push(info);
+  }
+  return { trackedCount: tracked.length, expiredItems, urgentItems, soonItems, alertItems, totalExpiredLots, totalSoonLots, byTypeId };
+}
+
+function normalizeSerial(value) {
+  return String(value ?? '').trim()
+    .replace(/[۰-۹]/g, ch => String(ch.charCodeAt(0) - 1776))
+    .replace(/[٠-٩]/g, ch => String(ch.charCodeAt(0) - 1632))
+    .replace(/\s+/g, '')
+    .slice(0, 64);
+}
+
+function parseSerialList(input) {
+  const rawList = Array.isArray(input)
+    ? input
+    : String(input ?? '').split(/[\n,،;؛\s]+/);
+  const seen = new Set();
+  const out = [];
+  for (const raw of rawList) {
+    const s = normalizeSerial(raw);
+    if (!s) continue;
+    const key = s.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(s);
+  }
+  return out;
+}
+
+function addJalaliMonths(dateJalali, months) {
+  const norm = normalizeExpiryDate(dateJalali);
+  const add = Math.round(Number(months) || 0);
+  if (!norm || !(add > 0)) return '';
+  const [y0, m0, d0] = norm.split('/').map(Number);
+  const totalMonths = (y0 * 12 + (m0 - 1)) + add;
+  const y = Math.floor(totalMonths / 12);
+  const m = (totalMonths % 12) + 1;
+  const maxDay = m <= 6 ? 31 : m <= 11 ? 30 : 29;
+  const d = Math.min(d0, maxDay);
+  return `${y}/${String(m).padStart(2, '0')}/${String(d).padStart(2, '0')}`;
+}
+
+function computeSerialInventory(moves, typeId, { warehouseId = '' } = {}) {
+  if (typeId == null || typeId === '') return { available: [], sold: [], bySerial: new Map() };
+  const targetId = String(typeId);
+  const filtered = [];
+  (moves || []).forEach((m, index) => {
+    if (!m || String(m.type_id) !== targetId) return;
+    if (warehouseId && (m.warehouse_id || 'main') !== warehouseId) return;
+    const serials = parseSerialList(m.serials);
+    if (!serials.length) return;
+    filtered.push({ m, serials, index, ts: String(m.created_at || '') });
+  });
+  filtered.sort((a, b) => (a.ts === b.ts ? a.index - b.index : a.ts < b.ts ? -1 : 1));
+  const bySerial = new Map();
+  for (const { m, serials } of filtered) {
+    const delta = Number(m.delta) || 0;
+    const wh = m.warehouse_id || 'main';
+    for (const serial of serials) {
+      const key = serial.toLowerCase();
+      const prev = bySerial.get(key) || { serial, type_id: m.type_id, status: 'in_stock', warehouse_id: wh };
+      if (delta > 0) {
+        bySerial.set(key, {
+          ...prev,
+          serial,
+          status: 'in_stock',
+          warehouse_id: wh,
+          in_date: m.date_jalali || prev.in_date || '',
+          in_ref_type: m.ref_type || prev.in_ref_type || '',
+          in_ref_id: m.ref_id ?? prev.in_ref_id ?? null,
+        });
+      } else if (delta < 0) {
+        bySerial.set(key, {
+          ...prev,
+          serial,
+          status: m.reason === 'adjust' ? 'removed' : 'sold',
+          warehouse_id: wh,
+          out_date: m.date_jalali || '',
+          out_ref_type: m.ref_type || '',
+          out_ref_id: m.ref_id ?? null,
+        });
+      }
+    }
+  }
+  const all = [...bySerial.values()];
+  return {
+    available: all.filter(x => x.status === 'in_stock'),
+    sold: all.filter(x => x.status === 'sold'),
+    bySerial,
+  };
+}
+
+function validateSerialSaleSelection(pt, moves, requestedQty, selectedInput, { warehouseId = '' } = {}) {
+  if (!pt || pt.track_serial !== true) return null;
+  const rawList = Array.isArray(selectedInput)
+    ? selectedInput.map(normalizeSerial).filter(Boolean)
+    : String(selectedInput ?? '').split(/[\n,،;؛\s]+/).map(normalizeSerial).filter(Boolean);
+  const unique = parseSerialList(rawList);
+  if (rawList.length !== unique.length) {
+    return { ok: false, error: `شماره سریال تکراری برای «${pt.label}» وارد شده است.` };
+  }
+  const inv = computeSerialInventory(moves, pt.id, { warehouseId });
+  const availKeys = new Set(inv.available.map(x => x.serial.toLowerCase()));
+  const qty = Math.round((Number(requestedQty) || 0) * 1000) / 1000;
+  if (!unique.length) {
+    if (inv.available.length > 0 && qty > 0) {
+      return { ok: false, error: `برای «${pt.label}» شماره سریال (IMEI) را انتخاب یا وارد کنید.` };
+    }
+    return { ok: true, serials: [] };
+  }
+  if (!Number.isInteger(qty) || unique.length !== qty) {
+    return { ok: false, error: `تعداد سریال‌های «${pt.label}» (${unique.length}) باید با تعداد فروش (${qty}) برابر باشد.` };
+  }
+  if (inv.bySerial.size > 0) {
+    for (const s of unique) {
+      const k = s.toLowerCase();
+      if (!availKeys.has(k)) {
+        const rec = inv.bySerial.get(k);
+        if (rec?.status === 'sold') {
+          return { ok: false, error: `سریال «${s}» قبلاً فروخته شده است و قابل فروش مجدد نیست.` };
+        }
+        return { ok: false, error: `سریال «${s}» در موجودی قابل فروش این انبار نیست.` };
+      }
+    }
+  }
+  return { ok: true, serials: unique };
+}
+
+function searchSerialHistory(query, data = {}) {
+  const q = normalizeSerial(query).toLowerCase();
+  if (!q) return [];
+  const types = new Map((data.package_types || []).filter(Boolean).map(t => [String(t.id), t]));
+  const students = new Map((data.students || []).filter(Boolean).map(s => [String(s.id), s]));
+  const personName = id => {
+    const s = students.get(String(id ?? ''));
+    return s ? [s.name, s.lname].filter(Boolean).join(' ').trim() : '';
+  };
+  const results = new Map();
+  const upsert = (serial, patch) => {
+    const k = serial.toLowerCase();
+    results.set(k, { serial, ...(results.get(k) || {}), ...patch });
+  };
+  for (const pt of (data.package_types || [])) {
+    if (!pt) continue;
+    const inv = computeSerialInventory(data.stock_moves || [], pt.id);
+    for (const [k, rec] of inv.bySerial) {
+      if (!k.includes(q)) continue;
+      upsert(rec.serial, {
+        type_id: pt.id,
+        product_label: pt.label || '',
+        status: rec.status,
+        warehouse_id: rec.warehouse_id || 'main',
+        in_date: rec.in_date || '',
+        out_date: rec.out_date || '',
+      });
+    }
+  }
+  for (const pkg of (data.packages || [])) {
+    if (!pkg || pkg.sale_return) continue;
+    const list = parseSerialList(pkg.serials);
+    for (const s of list) {
+      if (!s.toLowerCase().includes(q)) continue;
+      const pt = types.get(String(pkg.type_id ?? ''));
+      upsert(s, {
+        type_id: pkg.type_id,
+        product_label: pt?.label || pkg.type_label || '',
+        status: results.get(s.toLowerCase())?.status || 'sold',
+        customer_id: pkg.student_id,
+        customer_name: personName(pkg.student_id),
+        sale_date: pkg.start_date || pkg.date_jalali || '',
+        invoice_number: pkg.invoice_number || null,
+        sale_id: pkg.id,
+        warranty_months: Number(pkg.warranty_months) || 0,
+        warranty_until: pkg.warranty_until || '',
+      });
+    }
+  }
+  for (const inv of (data.invoices || [])) {
+    if (!inv || inv.status !== 'final') continue;
+    for (const line of (inv.lines || [])) {
+      const list = parseSerialList(line?.serials);
+      for (const s of list) {
+        if (!s.toLowerCase().includes(q)) continue;
+        const pt = types.get(String(line.type_id ?? ''));
+        upsert(s, {
+          type_id: line.type_id,
+          product_label: pt?.label || line.label || '',
+          status: results.get(s.toLowerCase())?.status || 'sold',
+          customer_id: inv.student_id,
+          customer_name: personName(inv.student_id),
+          sale_date: inv.date_jalali || '',
+          invoice_number: inv.number || null,
+          invoice_id: inv.id,
+          warranty_months: Number(line.warranty_months) || 0,
+          warranty_until: line.warranty_until || '',
+        });
+      }
+    }
+  }
+  for (const pur of (data.purchases || [])) {
+    if (!pur || pur.status === 'cancelled') continue;
+    for (const it of (pur.items || [])) {
+      const list = parseSerialList(it?.serials);
+      for (const s of list) {
+        if (!s.toLowerCase().includes(q)) continue;
+        const pt = types.get(String(it.type_id ?? ''));
+        upsert(s, {
+          type_id: it.type_id,
+          product_label: results.get(s.toLowerCase())?.product_label || pt?.label || it.name || '',
+          status: results.get(s.toLowerCase())?.status || 'in_stock',
+          supplier_name: personName(pur.supplier_id),
+          purchase_date: pur.date_jalali || '',
+          purchase_id: pur.id,
+        });
+      }
+    }
+  }
+  return [...results.values()];
+}
+
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     PARTNER_CRITERIA, PARTNER_PRIVATE_FIELDS, mergePartnerJob, partnerTodoDone, partnerJobFromTodo, partnerJobFromPackage, partnerSyncRow,
@@ -2482,6 +2855,8 @@ if (typeof module !== 'undefined' && module.exports) {
     invoiceReturnTax,
     normalizeInvoiceTaxRate,
     warehouseList, warehouseBalance, warehouseHasStock, warehouseTransferPlan, warehouseOpening,
+    normalizeExpiryDate, normalizeBatchNo, computeExpiryLots, classifyExpiryLots, nextFefoLot, expiryAlertsSummary, evaluateExpirySaleStock,
+    normalizeSerial, parseSerialList, addJalaliMonths, computeSerialInventory, validateSerialSaleSelection, searchSerialHistory,
     invoiceTaxAmount, invoiceLineAmounts,
     customerTaxIds,
     invoiceReturnedCredit,

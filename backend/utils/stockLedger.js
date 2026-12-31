@@ -4,7 +4,7 @@
 // (_syncStockForRef در app.js)، پس اینجا فقط برای ذخیره‌های همکار صدا زده می‌شود؛ وگرنه
 // یک فروش دوبار کم می‌شود. قاعده‌ها باید با app.js یکی بمانند (staff-sale-stock.test.js).
 const { randomBytes } = require('node:crypto');
-const { warehouseOpening } = require('../../app-allocations');
+const { warehouseOpening, parseSerialList } = require('../../app-allocations');
 
 const quantity = value => {
   const n = Number(value);
@@ -22,13 +22,17 @@ function todayJalali() {
 function linesFromPackage(row) {
   if (!row || row.invoice_id || row.sale_return || row.type_id == null || row.type_id === '') return [];
   const qty = Number(row.quantity);
-  return [{ type_id: row.type_id, qty: -(qty > 0 ? qty : 1) }];
+  const serials = parseSerialList(row.serials);
+  return [{ type_id: row.type_id, qty: -(qty > 0 ? qty : 1), ...(serials.length ? { serials } : {}) }];
 }
 
 function linesFromInvoice(invoice) {
   if (invoice?.status !== 'final') return [];
   return (invoice.lines || []).filter(line => line && line.type_id != null && line.type_id !== '')
-    .map(line => ({ type_id: line.type_id, qty: -(Number(line.quantity) || 0) }));
+    .map(line => {
+      const serials = parseSerialList(line.serials);
+      return { type_id: line.type_id, qty: -(Number(line.quantity) || 0), ...(serials.length ? { serials } : {}) };
+    });
 }
 
 // موجودی یک سند را به مقدار خواسته‌شده می‌رساند؛ تکرار همان سند ردیف تازه نمی‌سازد.
@@ -38,9 +42,12 @@ function syncStockForRef(stock, refType, refId, lines, opts = {}) {
   if (refId == null || refId === '' || !types.some(type => type?.track_stock === true)) return [];
   if (!Array.isArray(stock.stock_moves)) stock.stock_moves = [];
   const wanted = new Map();
+  const serialsById = new Map();
   for (const line of lines || []) {
     const id = String(line.type_id);
     wanted.set(id, quantity((wanted.get(id) || 0) + line.qty));
+    const list = parseSerialList(line.serials);
+    if (list.length) serialsById.set(id, parseSerialList([...(serialsById.get(id) || []), ...list]));
   }
   const existing = new Map();
   const onHand = new Map();
@@ -72,8 +79,10 @@ function syncStockForRef(stock, refType, refId, lines, opts = {}) {
       const opening = warehouseOpening(stock, type);
       if (opening) stock.stock_moves.push(opening);
     }
+    const moveSerials = serialsById.get(id);
     const move = {
       ...(warehouse_id ? { warehouse_id } : {}),
+      ...(moveSerials?.length ? { serials: moveSerials } : {}),
       id: 'sm' + now.getTime().toString(36) + randomBytes(4).toString('hex'),
       type_id: type.id, delta, qty_after: qtyAfter,
       reason: opts.reason || (had && !target ? 'void_return' : 'sale'),
