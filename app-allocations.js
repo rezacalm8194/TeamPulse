@@ -184,6 +184,20 @@ function invoiceReturnState(invoice) {
     remaining: Math.max(0, line.sold - line.returned) / 1000, amount: line.amount, tax: line.tax }));
 }
 
+function invoiceFullyReturned(invoice) {
+  const state = invoice?.status === 'final' ? invoiceReturnState(invoice) : [];
+  return state.length > 0 && state.every(line => !(line.remaining > 0));
+}
+
+// تکلیف مبلغ مرجوعی. وقتی هیچ قلمی باقی نمی‌ماند، با هر انتخابی اول مانده همان فاکتور صفر می‌شود و فقط بقیه‌اش بستانکاری یا عودت است.
+function invoiceReturnSplit(state, lines, amount, uncovered, settlement) {
+  const back = new Map(lines.map(row => [row.line, row.quantity]));
+  const whole = state.every((line, i) => !(line.remaining - (back.get(i) || 0) > 1e-9));
+  const deducted = settlement === 'deduct' || whole ? Math.min(amount, Math.floor(uncovered)) : 0;
+  const rest = amount - deducted;
+  return { whole, deducted, credited: settlement === 'refund' ? 0 : rest, refunded: settlement === 'refund' ? rest : 0, left: uncovered - deducted };
+}
+
 // سهم مرجوعی از یک مبلغ قلم، به شکل تجمعی؛ تا جمع چند مرجوعی دقیقاً همان مبلغ فروش شود.
 function _invoiceReturnShare(line, state, quantity, total, done) {
   const sold = BigInt(Math.round((Number(line?.quantity) || 0) * 1000));
@@ -2462,6 +2476,8 @@ if (typeof module !== 'undefined' && module.exports) {
     paymentAllocationParts,
     paymentInvoiceShare,
     invoiceReturnState,
+    invoiceFullyReturned,
+    invoiceReturnSplit,
     invoiceReturnAmount,
     invoiceReturnTax,
     normalizeInvoiceTaxRate,

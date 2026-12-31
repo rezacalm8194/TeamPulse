@@ -368,6 +368,10 @@ function finishInvoiceAction(db, storageKey, actor, before, data) {
       else if (!isReal) events.push({ ...head, action: 'delete', before: beforeView });
       else if (wasReal.status !== 'void' && isReal.status === 'void') events.push({ ...head, action: 'void', before: { status: 'final' }, after: { status: 'void', note: text(isReal.void_reason) } });
       else if ((wasReal.due_date_jalali || '') !== (isReal.due_date_jalali || '')) events.push({ ...head, action: 'update', before: { due: wasReal.due_date_jalali || '' }, after: { due: isReal.due_date_jalali } });
+      else if (!!wasReal.quote_closed_at !== !!isReal.quote_closed_at) {
+        const word = row => ({ status: row.quote_closed_at ? 'quote_closed' : 'quote' });
+        events.push({ ...head, action: 'update', before: word(wasReal), after: word(isReal) });
+      }
       const oldReturns = rowsById(wasReal?.returns);
       for (const entry of isReal?.returns || []) {
         const known = oldReturns.get(String(entry.id));
