@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpa061b0d854';
+const TP_ASSET_V = 'tp31a6fc2856';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
 const TP_FILE_V = {'app-ai.js':'tp16a9e08fcd','app-allocations.js':'tp11daad0592','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tpc49dbc5e7d','app-finance.js':'tpf4dd340782','app-guide.js':'tp7724f72124','app-ltr.css':'tpa6f5bd7b26','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tpef7a4a9e92','app-suppliers.js':'tpcd8f64f8e1','app-todos.js':'tp7561536bdc','app.css':'tp5f1e514a11','i18n-en.js':'tp8e1e6db2e2','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
@@ -42155,22 +42155,103 @@ function _formatCardNumber(card) {
   return digits.replace(/(.{4})/g, '$1-').replace(/-$/, '');
 }
 
+const _WALLET_MIN_TOMAN = 10000;
+const _WALLET_MAX_TOMAN = 10000000;
+const _WALLET_MIN_USD = 1;
+const _WALLET_MAX_USD = 5000;
+
+function _walletNormDigits(raw) {
+  return String(raw == null ? '' : raw)
+    .replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .trim();
+}
+
+// WAL-02 & WAL-04: اعتبارسنجی دقیق مبلغ تومان بدون حذف بی‌صدای علامت منفی یا حروف
+function _parseWalletTomanAmount(rawInput) {
+  const s = _walletNormDigits(rawInput);
+  if (!s) return { ok: false, empty: true, value: 0, error: '' };
+  if (/[-−+]/.test(s)) return { ok: false, empty: false, value: 0, error: 'مبلغ منفی معتبر نیست.' };
+  if (/[eE]/.test(s)) return { ok: false, empty: false, value: 0, error: 'قالب عدد معتبر نیست؛ فقط رقم وارد کنید.' };
+  if (/[.٫]/.test(s)) return { ok: false, empty: false, value: 0, error: 'مبلغ تومان باید عدد صحیح (بدون اعشار) باشد.' };
+  const validGrouped = /^\d{1,3}(?:[,٬،\s]\d{3})+$/.test(s);
+  const validPlain = /^\d+$/.test(s);
+  if (!validPlain && !validGrouped) {
+    return { ok: false, empty: false, value: 0, error: 'قالب مبلغ معتبر نیست (مثلاً ۵۰٬۰۰۰ یا 50000).' };
+  }
+  const clean = s.replace(/[,٬،\s]/g, '');
+  if (clean.length > 12) {
+    return { ok: false, empty: false, value: 0, error: `حداکثر مبلغ شارژ ${fmt(_WALLET_MAX_TOMAN)} تومان است.` };
+  }
+  const value = Number(clean);
+  if (!Number.isSafeInteger(value) || value <= 0) {
+    return { ok: false, empty: false, value: 0, error: 'مبلغ معتبر وارد کنید.' };
+  }
+  if (value < _WALLET_MIN_TOMAN) {
+    return { ok: false, empty: false, value, error: `حداقل مبلغ شارژ ${fmt(_WALLET_MIN_TOMAN)} تومان است.` };
+  }
+  if (value > _WALLET_MAX_TOMAN) {
+    return { ok: false, empty: false, value, error: `حداکثر مبلغ شارژ ${fmt(_WALLET_MAX_TOMAN)} تومان است.` };
+  }
+  return { ok: true, empty: false, value, error: '' };
+}
+
+// WAL-01 & WAL-04: اعتبارسنجی دقیق مبلغ دلار (پشتیبانی از ممیز فارسی ٫ و نقطه لاتین، رد منفی/کامای غلط/نگارش علمی/اعداد نجومی)
+function _parseWalletUsdAmount(rawInput) {
+  const s = _walletNormDigits(rawInput).replace(/٫/g, '.');
+  if (!s) return { ok: false, empty: true, value: 0, error: '' };
+  if (/[-−+]/.test(s)) return { ok: false, empty: false, value: 0, error: 'مبلغ منفی معتبر نیست.' };
+  if (/[eE]/.test(s)) return { ok: false, empty: false, value: 0, error: 'قالب عدد معتبر نیست؛ فقط عدد اعشاری معمولی وارد کنید.' };
+  if (/[,٬،]/.test(s)) return { ok: false, empty: false, value: 0, error: 'برای اعشار از نقطه (.) یا ممیز فارسی (٫) استفاده کنید.' };
+  if (!/^\d+(?:\.\d{1,6})?$/.test(s)) {
+    return { ok: false, empty: false, value: 0, error: 'قالب مبلغ دلاری معتبر نیست (مثلاً 12.5 یا ۱۲٫۵).' };
+  }
+  const intPart = s.split('.')[0];
+  if (intPart.length > 7) {
+    return { ok: false, empty: false, value: 0, error: `حداکثر مبلغ شارژ دلاری ${fmt(_WALLET_MAX_USD)} دلار است.` };
+  }
+  const value = Number(s);
+  if (!Number.isFinite(value) || value <= 0) {
+    return { ok: false, empty: false, value: 0, error: 'مبلغ دلاری معتبر وارد کنید.' };
+  }
+  if (value > _WALLET_MAX_USD) {
+    return { ok: false, empty: false, value, error: `حداکثر مبلغ شارژ دلاری ${fmt(_WALLET_MAX_USD)} دلار است.` };
+  }
+  return { ok: true, empty: false, value, error: '' };
+}
+
+function _walletSetCardDisplay(rawCard, failed = false) {
+  const digits = String(rawCard || '').replace(/\D/g, '');
+  const valid = /^\d{16}$/.test(digits);
+  window._walletCardNumber = valid ? digits : '';
+  const cardEl = document.getElementById('wallet-card-number');
+  const copyBtn = document.getElementById('wallet-card-copy-btn');
+  const retryBtn = document.getElementById('wallet-card-retry-btn');
+  if (cardEl) {
+    cardEl.textContent = valid
+      ? _formatCardNumber(digits)
+      : (failed ? 'خطا در دریافت شماره کارت' : 'شماره کارت ثبت نشده است');
+  }
+  if (copyBtn) copyBtn.disabled = !valid;
+  if (retryBtn) retryBtn.hidden = valid;
+}
+
+function _walletCopyCardNumber() {
+  const digits = String(window._walletCardNumber || '').replace(/\D/g, '');
+  if (!/^\d{16}$/.test(digits)) {
+    showToast('شماره کارت معتبر هنوز دریافت نشده است', 'error');
+    return;
+  }
+  copyToClipboard(_formatCardNumber(digits), 'شماره کارت کپی شد ✓');
+}
+
 function openWalletPanel() {
   if (!_sbUser) { _showAuthScreen('login'); return; }
   const w = _db._user_wallet || { balance: 0, daily_cost: 1000, transactions: [] };
-  // دریافت شماره کارت — اول از تنظیمات لوکال ادمین، بعد از سرور
   const adminSettings = JSON.parse(localStorage.getItem('tp_admin_settings') || '{}');
-  const cardFromSettings = adminSettings.card_number || '';
-  // اگه ادمین هست شماره کارت رو از سرور هم دریافت کن
-  if (_auth.isAdmin()) {
-    _apiFetch('/api/admin/stats').then(r => {
-      if (r.ok) r.json().then(d => {
-        const card = d.settings?.card_number || cardFromSettings;
-        const cardEl = document.getElementById('wallet-card-number');
-        if (cardEl && card) cardEl.textContent = _formatCardNumber(card);
-      });
-    }).catch(()=>{});
-  }
+  const cardDigits = String(adminSettings.card_number || '').replace(/\D/g, '');
+  const hasInitialCard = /^\d{16}$/.test(cardDigits);
+  window._walletCardNumber = hasInitialCard ? cardDigits : '';
   const transactions = [...(w.transactions||[])].reverse().slice(0,10);
   const txHTML = transactions.map(t => `
     <div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border);font-size:12px">
@@ -42196,8 +42277,8 @@ function openWalletPanel() {
         <button class="btn btn-ghost btn-sm" onclick="_walletBaleSetAmount(3000000)">۳ میلیون</button>
       </div>
       <div style="display:flex;gap:8px">
-        <input class="form-input" id="wallet-bale-amount" type="text" inputmode="decimal" data-num min="10000" max="10000000" step="1000" placeholder="مبلغ (تومان) — حداقل ۱۰٬۰۰۰" style="flex:1" dir="ltr">
-        <button class="btn btn-primary btn-sm" style="white-space:nowrap" onclick="_walletBaleTopup()">💳 پرداخت با بله‌پی</button>
+        <input class="form-input" id="wallet-bale-amount" type="text" inputmode="numeric" placeholder="مبلغ (تومان) — ۱۰٬۰۰۰ تا ۱۰٬۰۰۰٬۰۰۰" style="flex:1" dir="ltr" oninput="_walletBaleOnInput()">
+        <button class="btn btn-primary btn-sm" id="wallet-bale-submit-btn" style="white-space:nowrap" onclick="_walletBaleTopup()">💳 پرداخت با بله‌پی</button>
       </div>
       <div id="wallet-bale-status" style="font-size:11.5px;color:var(--text2);line-height:1.8;margin-top:8px"></div>
       <div id="wallet-bale-link-wrap" style="display:none;margin-top:8px">
@@ -42216,10 +42297,14 @@ function openWalletPanel() {
         ۳. حساب شما ظرف چند دقیقه شارژ می‌شود
       </div>
       <div id="wallet-card-number" style="background:var(--bg3);border-radius:8px;padding:10px;margin-top:10px;font-family:monospace;font-size:16px;text-align:center;direction:ltr;letter-spacing:4px;font-weight:700;color:var(--accent2)">
-        ${cardFromSettings ? _formatCardNumber(cardFromSettings) : '...در حال دریافت'}
+        ${hasInitialCard ? _formatCardNumber(cardDigits) : '...در حال دریافت'}
       </div>
-      <button onclick="_tpCopyElText('wallet-card-number','کپی شد ✓')" 
-        class="btn btn-ghost btn-sm" style="width:100%;margin-top:6px;font-size:11px">📋 کپی شماره کارت</button>
+      <div style="display:flex;gap:6px;margin-top:6px">
+        <button type="button" id="wallet-card-copy-btn" onclick="_walletCopyCardNumber()" ${hasInitialCard ? '' : 'disabled'}
+          class="btn btn-ghost btn-sm" style="flex:1;font-size:11px">📋 کپی شماره کارت</button>
+        <button type="button" id="wallet-card-retry-btn" onclick="_walletBaleRefreshStatus()" hidden
+          class="btn btn-ghost btn-sm" style="font-size:11px">🔄 تلاش دوباره</button>
+      </div>
     </div>
     <details class="wallet-usdt-card" id="wallet-usdt-card">
       <summary class="wallet-usdt-head">
@@ -42231,7 +42316,7 @@ function openWalletPanel() {
           ${[5, 10, 25, 50, 100].map(v => `<button type="button" class="btn btn-ghost btn-sm" onclick="_walletUsdtSetAmount(${v})">$${v}</button>`).join('')}
         </div>
         <div class="wallet-usdt-row">
-          <input class="form-input" id="wallet-usdt-usd" type="text" inputmode="decimal" dir="ltr" placeholder="مبلغ به دلار (مثلاً 10)" oninput="_walletUsdtUpdateEquiv()">
+          <input class="form-input" id="wallet-usdt-usd" type="text" inputmode="decimal" dir="ltr" placeholder="مبلغ به دلار (حداقل ۱ دلار — مثلاً 12.5)" oninput="_walletUsdtUpdateEquiv()">
           <span class="wallet-usdt-equiv" id="wallet-usdt-equiv">معادل تومانی: —</span>
         </div>
         <div class="wallet-usdt-addr-box">
@@ -42255,19 +42340,45 @@ function openWalletPanel() {
 
 
 // ── شارژ کیف پول با بله‌پی ──────────────────────────────────────────────────
+function _walletBaleOnInput() {
+  const el = document.getElementById('wallet-bale-amount');
+  const st = document.getElementById('wallet-bale-status');
+  const btn = document.getElementById('wallet-bale-submit-btn');
+  if (!el) return;
+  const parsed = _parseWalletTomanAmount(el.value);
+  if (parsed.empty || parsed.ok) {
+    if (st && st.dataset.validationError === '1') {
+      st.textContent = '';
+      delete st.dataset.validationError;
+    }
+    if (btn) btn.disabled = false;
+  } else {
+    if (st) {
+      st.innerHTML = `<span style="color:var(--red)">${escapeHtml(parsed.error)}</span>`;
+      st.dataset.validationError = '1';
+    }
+    if (btn) btn.disabled = true;
+  }
+}
+
 function _walletBaleSetAmount(v) {
   const el = document.getElementById('wallet-bale-amount');
-  if (el) { el.value = v; el.focus(); }
+  if (el) { el.value = String(v); el.focus(); }
+  _walletBaleOnInput();
 }
 
 async function _walletBaleRefreshStatus() {
   const el = document.getElementById('wallet-bale-status');
-  if (!el) return;
   try {
     const res = await _apiFetch('/api/wallet');
-    if (!res.ok) return;
+    if (!res.ok) {
+      if (!window._walletCardNumber) _walletSetCardDisplay('', true);
+      return;
+    }
     const data = await res.json().catch(() => ({}));
-    if (data?.bale_pay?.enabled === false) {
+    if (data?.card_number) _walletSetCardDisplay(data.card_number, false);
+    else if (!window._walletCardNumber) _walletSetCardDisplay('', false);
+    if (el && data?.bale_pay?.enabled === false) {
       el.innerHTML = 'درگاه بله‌پی هنوز فعال نشده — از کارت‌به‌کارت زیر استفاده کنید.';
     }
     if (data?.usdt_pay) {
@@ -42278,7 +42389,9 @@ async function _walletBaleRefreshStatus() {
       if (addrEl && data.usdt_pay.address) addrEl.textContent = data.usdt_pay.address;
       _walletUsdtUpdateEquiv();
     }
-  } catch (e) {}
+  } catch (e) {
+    if (!window._walletCardNumber) _walletSetCardDisplay('', true);
+  }
 }
 
 function _walletUsdtSetAmount(usd) {
@@ -42289,34 +42402,51 @@ function _walletUsdtSetAmount(usd) {
 
 function _walletUsdtUpdateEquiv() {
   const out = document.getElementById('wallet-usdt-equiv');
+  const st = document.getElementById('wallet-usdt-status');
   if (!out) return;
-  const raw = enDigits(String(document.getElementById('wallet-usdt-usd')?.value || '')).replace(/[^\d.]/g, '');
-  const usd = Number(raw);
+  const parsed = _parseWalletUsdAmount(document.getElementById('wallet-usdt-usd')?.value || '');
   const rate = Number(window._walletUsdtMeta?.usd_rate || 90000);
-  if (!Number.isFinite(usd) || usd <= 0) {
-    out.textContent = `نرخ هر دلار: ${fmt(rate)} تومان`;
+  if (parsed.empty) {
+    out.textContent = `نرخ هر دلار: ${fmt(rate)} تومان · حداقل ${_WALLET_MIN_USD} دلار`;
+    out.style.color = '';
+    if (st && st.dataset.validationError === '1') { st.textContent = ''; delete st.dataset.validationError; }
     return;
   }
-  const toman = Math.round(usd * rate);
-  out.textContent = `$${usd} ≈ ${fmt(toman)} تومان`;
+  if (!parsed.ok) {
+    out.textContent = parsed.error;
+    out.style.color = 'var(--red)';
+    return;
+  }
+  out.style.color = '';
+  if (st && st.dataset.validationError === '1') { st.textContent = ''; delete st.dataset.validationError; }
+  const toman = Math.round(parsed.value * rate);
+  out.textContent = `$${parsed.value} ≈ ${fmt(toman)} تومان` + (parsed.value < _WALLET_MIN_USD ? ` (حداقل ${_WALLET_MIN_USD} دلار)` : '');
 }
 
 async function _walletUsdtSubmit() {
-  const raw = enDigits(String(document.getElementById('wallet-usdt-usd')?.value || '')).replace(/[^\d.]/g, '');
-  const usd = Number(raw);
+  const parsed = _parseWalletUsdAmount(document.getElementById('wallet-usdt-usd')?.value || '');
   const txid = String(document.getElementById('wallet-usdt-txid')?.value || '').trim();
   const st = document.getElementById('wallet-usdt-status');
   const rate = Number(window._walletUsdtMeta?.usd_rate || 90000);
-  if (!Number.isFinite(usd) || usd < 1) {
-    showToast('مبلغ دلاری معتبر وارد کنید (حداقل ۱ دلار)', 'error');
+  if (!parsed.ok || parsed.value < _WALLET_MIN_USD) {
+    const msg = parsed.error || `مبلغ دلاری معتبر وارد کنید (حداقل ${_WALLET_MIN_USD} دلار)`;
+    if (st) { st.innerHTML = `<span style="color:var(--red)">${escapeHtml(msg)}</span>`; st.dataset.validationError = '1'; }
+    showToast(msg, 'error');
     return;
   }
+  const usd = parsed.value;
   if (txid.length < 8) {
     showToast('کد پیگیری تراکنش (TxID) را وارد کنید', 'error');
     return;
   }
   const toman = Math.round(usd * rate);
-  if (st) st.textContent = 'در حال ثبت درخواست…';
+  if (toman > 50000000) {
+    const msg = 'معادل تومانی از سقف مجاز (۵۰٬۰۰۰٬۰۰۰ تومان) بیشتر است.';
+    if (st) { st.innerHTML = `<span style="color:var(--red)">${escapeHtml(msg)}</span>`; st.dataset.validationError = '1'; }
+    showToast(msg, 'error');
+    return;
+  }
+  if (st) { delete st.dataset.validationError; st.textContent = 'در حال ثبت درخواست…'; }
   try {
     const res = await _apiFetch('/api/wallet/charge-request', {
       method: 'POST',
@@ -42340,19 +42470,19 @@ async function _walletUsdtSubmit() {
 }
 
 async function _walletBaleTopup() {
-  const amount = Math.round(Number(document.getElementById('wallet-bale-amount')?.value || 0));
+  const parsed = _parseWalletTomanAmount(document.getElementById('wallet-bale-amount')?.value || '');
   const st = document.getElementById('wallet-bale-status');
-  if (!Number.isInteger(amount) || amount < 10000) {
-    if (st) st.innerHTML = '<span style="color:var(--red)">حداقل مبلغ شارژ ۱۰٬۰۰۰ تومان است.</span>';
-    showToast('حداقل مبلغ ۱۰٬۰۰۰ تومان است', 'error');
+  if (!parsed.ok) {
+    const msg = parsed.error || `حداقل مبلغ شارژ ${fmt(_WALLET_MIN_TOMAN)} تومان است.`;
+    if (st) {
+      st.innerHTML = `<span style="color:var(--red)">${escapeHtml(msg)}</span>`;
+      st.dataset.validationError = '1';
+    }
+    showToast(msg, 'error');
     return;
   }
-  if (amount > 10000000) {
-    if (st) st.innerHTML = '<span style="color:var(--red)">حداکثر مبلغ ۱۰٬۰۰۰٬۰۰۰ تومان است.</span>';
-    showToast('حداکثر مبلغ ۱۰٬۰۰۰٬۰۰۰ تومان است', 'error');
-    return;
-  }
-  if (st) st.textContent = 'در حال ساخت لینک بله‌پی…';
+  const amount = parsed.value;
+  if (st) { delete st.dataset.validationError; st.textContent = 'در حال ساخت لینک بله‌پی…'; }
   try {
     const res = await _apiFetch('/api/wallet/bale-topup', {
       method: 'POST',
