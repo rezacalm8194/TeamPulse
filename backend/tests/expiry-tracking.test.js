@@ -13,6 +13,7 @@ const {
   classifyExpiryLots,
   nextFefoLot,
   expiryAlertsSummary,
+  evaluateExpirySaleStock,
 } = require('../../app-allocations');
 
 const ROOT = path.join(__dirname, '../..');
@@ -148,4 +149,58 @@ test('guide, AI assistant and dashboard alert are wired for expiry tracking', ()
   assert.match(ai, /پیگیری تاریخ انقضا و شماره سری/);
   assert.match(extra, /function _dashboardExpiryAlert\(/);
   assert.match(extra, /_dashboardExpiryAlert\(\)/);
+});
+
+test('FEFO sale skips expired lots (C3 stays 3, A1 drops 12->0, B2 drops 8->7) while waste/adjust can remove expired stock', () => {
+  const todayDay = dayOf('1405/10/10');
+  const baseMoves = [
+    { type_id: 7, delta: 12, expiry_date: '1405/10/30', batch_no: 'A1', reason: 'purchase', date_jalali: '1405/10/01', created_at: '2026-01-01T10:00:00Z' },
+    { type_id: 7, delta: 8, expiry_date: '1406/04/10', batch_no: 'B2', reason: 'purchase', date_jalali: '1405/10/01', created_at: '2026-01-01T10:01:00Z' },
+    { type_id: 7, delta: 3, expiry_date: '1405/10/09', batch_no: 'C3', reason: 'purchase', date_jalali: '1405/10/01', created_at: '2026-01-01T10:02:00Z' },
+  ];
+
+  // فروش ۱ عدد: باید از A1 کم شود نه C3 منقضی
+  const afterOne = computeExpiryLots([
+    ...baseMoves,
+    { type_id: 7, delta: -1, reason: 'sale', ref_type: 'package', date_jalali: '1405/10/10', created_at: '2026-01-02T10:00:00Z' },
+  ], 7, { dayOf, todayDay });
+  assert.deepEqual(afterOne.map(l => [l.batch_no, l.qty]), [['C3', 3], ['A1', 11], ['B2', 8]]);
+
+  // فروش ۱۳ عدد: باید ۱۲ از A1 و ۱ از B2 کم شود، و C3 منقضی دست‌نخورده بماند
+  const afterThirteen = computeExpiryLots([
+    ...baseMoves,
+    { type_id: 7, delta: -13, reason: 'sale', ref_type: 'invoice', date_jalali: '1405/10/10', created_at: '2026-01-02T10:00:00Z' },
+  ], 7, { dayOf, todayDay });
+  assert.deepEqual(afterThirteen.map(l => [l.batch_no, l.qty]), [['C3', 3], ['B2', 7]]);
+
+  // خروج ضایعات/تعدیل (adjust): مجاز به کم کردن C3 منقضی است
+  const afterWaste = computeExpiryLots([
+    ...baseMoves,
+    { type_id: 7, delta: -3, reason: 'adjust', date_jalali: '1405/10/10', created_at: '2026-01-02T10:00:00Z' },
+  ], 7, { dayOf, todayDay });
+  assert.deepEqual(afterWaste.map(l => [l.batch_no, l.qty]), [['A1', 12], ['B2', 8]]);
+});
+
+test('evaluateExpirySaleStock blocks selling 21 when only 20 healthy + 3 expired exist, and allows 20', () => {
+  const todayDay = dayOf('1405/10/10');
+  const pt = { id: 7, label: 'چسب صنعتی', track_stock: true, track_expiry: true, stock_qty: 23 };
+  const moves = [
+    { type_id: 7, delta: 12, expiry_date: '1405/10/30', batch_no: 'A1', reason: 'purchase', date_jalali: '1405/10/01', created_at: '2026-01-01T10:00:00Z' },
+    { type_id: 7, delta: 8, expiry_date: '1406/04/10', batch_no: 'B2', reason: 'purchase', date_jalali: '1405/10/01', created_at: '2026-01-01T10:01:00Z' },
+    { type_id: 7, delta: 3, expiry_date: '1405/10/09', batch_no: 'C3', reason: 'purchase', date_jalali: '1405/10/01', created_at: '2026-01-01T10:02:00Z' },
+  ];
+  const at20 = evaluateExpirySaleStock(pt, moves, 20, { todayDay, dayOf });
+  assert.equal(at20.usableQty, 20);
+  assert.equal(at20.expiredQty, 3);
+  assert.equal(at20.blocked, false);
+
+  const at21 = evaluateExpirySaleStock(pt, moves, 21, { todayDay, dayOf });
+  assert.equal(at21.usableQty, 20);
+  assert.equal(at21.shortage, 1);
+  assert.equal(at21.blocked, true);
+
+  // _expirySaleBlockError در app.js هم فروش و هم فاکتور قطعی را مسدود می‌کند
+  const app = read('app.js');
+  assert.match(app, /_expirySaleBlockError\(services/);
+  assert.match(app, /_expirySaleBlockError\(draft\.lines/);
 });

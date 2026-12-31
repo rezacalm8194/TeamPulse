@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp3d3f89909c';
+const TP_ASSET_V = 'tp0f1934ea31';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpcd1d8bab4f','app-allocations.js':'tp6b1adb2475','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tpc430f4d96d','app-finance.js':'tp004a137c0a','app-guide.js':'tp44ad259bab','app-ltr.css':'tp3bdfd48c7e','app-partners.js':'tp5a5431a25b','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp0d0cae0788','app-suppliers.js':'tp1b47464695','app-todos.js':'tp49d49b21d7','app.css':'tp0547d5fae3','i18n-en.js':'tp7ad3a315e7','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpcd1d8bab4f','app-allocations.js':'tp53514495fa','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tpc430f4d96d','app-finance.js':'tp004a137c0a','app-guide.js':'tp44ad259bab','app-ltr.css':'tp3bdfd48c7e','app-partners.js':'tp5a5431a25b','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp0d0cae0788','app-suppliers.js':'tp1b47464695','app-todos.js':'tp49d49b21d7','app.css':'tp0547d5fae3','i18n-en.js':'tp7ad3a315e7','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -2339,24 +2339,59 @@ function _stockShortageHtml(pt, requestedQty) {
     : `<button type="button" class="stock-shortage" onclick="logShortage(${Number(pt.id)}, ${missing})">🙋 نداشتیم؛ ${fa(missing)} عدد ثبت شود</button>`);
 }
 
-function _expiryFefoHintHtml(pt, warehouseId) {
+function _expiryFefoHintHtml(pt, warehouseId, requestedQty = null) {
   if (!pt || pt.track_stock !== true || pt.track_expiry !== true || typeof computeExpiryLots !== 'function' || typeof nextFefoLot !== 'function') return '';
-  const todayDay = typeof _jalaliDayNum === 'function' ? _jalaliDayNum(_stockToday()) : null;
-  const raw = computeExpiryLots(_db?.stock_moves || [], pt.id, { warehouseId: warehouseId || '', dayOf: typeof _jalaliDayNum === 'function' ? _jalaliDayNum : null });
+  const dayFn = typeof _jalaliDayNum === 'function' ? _jalaliDayNum : null;
+  const todayDay = dayFn ? dayFn(_stockToday()) : null;
+  const moves = _db?.stock_moves || [];
+  const raw = computeExpiryLots(moves, pt.id, { warehouseId: warehouseId || '', dayOf: dayFn, todayDay });
   if (!raw.length) return '';
-  const { next, expired } = nextFefoLot(raw, { todayDay, dayOf: typeof _jalaliDayNum === 'function' ? _jalaliDayNum : null });
+  const { next, expired } = nextFefoLot(raw, { todayDay, dayOf: dayFn });
+  const unit = escapeHtml(_stockUnitLabel(pt));
   const parts = [];
+  if (typeof evaluateExpirySaleStock === 'function' && requestedQty != null && requestedQty !== '') {
+    const qty = _stockParseQty(requestedQty);
+    const totalQty = warehouseId && typeof warehouseBalance === 'function' ? warehouseBalance(_db, pt.id, warehouseId) : _stockQty(pt.stock_qty);
+    const check = evaluateExpirySaleStock(pt, moves, qty, { warehouseId: warehouseId || '', todayDay, dayOf: dayFn, totalQty });
+    if (check?.blocked) {
+      parts.push(`<span class="expiry-chip is-expired">⛔ موجودی سالم کافی نیست: فقط ${fa(check.usableQty)} ${unit} سالم است (${fa(check.expiredQty)} ${unit} منقضی قابل فروش نیست)</span>`);
+    }
+  }
   if (expired.length) {
     parts.push(`<span class="expiry-chip is-expired">⚠️ ${fa(expired.length)} سری منقضی در انبار</span>`);
   }
-  if (next) {
+  if (next && next.status !== 'expired') {
     const expDisp = typeof _invoiceDisplayDate === 'function' ? _invoiceDisplayDate(next.expiry_date) : next.expiry_date;
     const batchTxt = next.batch_no ? ` · سری ${escapeHtml(next.batch_no)}` : '';
-    const unit = escapeHtml(_stockUnitLabel(pt));
-    const cls = next.status === 'expired' ? 'is-expired' : next.status === 'urgent' ? 'is-urgent' : next.status === 'soon' ? 'is-soon' : 'is-ok';
+    const cls = next.status === 'urgent' ? 'is-urgent' : next.status === 'soon' ? 'is-soon' : 'is-ok';
     parts.push(`<span class="expiry-chip ${cls}">📅 پیشنهاد خروج: انقضا ${escapeHtml(expDisp)}${batchTxt} (${fa(next.qty)} ${unit})</span>`);
   }
   return parts.length ? `<div class="expiry-fefo-hint">${parts.join(' ')}</div>` : '';
+}
+
+function _expirySaleBlockError(lines, warehouseId) {
+  if (typeof evaluateExpirySaleStock !== 'function' || !Array.isArray(lines) || !lines.length) return '';
+  const dayFn = typeof _jalaliDayNum === 'function' ? _jalaliDayNum : null;
+  const todayDay = dayFn ? dayFn(_stockToday()) : null;
+  const totals = new Map();
+  for (const row of lines) {
+    const id = String(row?.type_id ?? '');
+    if (!id) continue;
+    const qty = _stockParseQty(row?.quantity ?? row?.qty ?? 1);
+    if (qty > 0) totals.set(id, _stockQty((totals.get(id) || 0) + qty));
+  }
+  const moves = _db?.stock_moves || [];
+  for (const [id, qty] of totals) {
+    const pt = (_db?.package_types || []).find(t => String(t.id) === id);
+    if (!pt || pt.track_stock !== true || pt.track_expiry !== true) continue;
+    const totalQty = warehouseId && typeof warehouseBalance === 'function' ? warehouseBalance(_db, pt.id, warehouseId) : _stockQty(pt.stock_qty);
+    const check = evaluateExpirySaleStock(pt, moves, qty, { warehouseId: warehouseId || '', todayDay, dayOf: dayFn, totalQty });
+    if (check?.blocked) {
+      const unit = _stockUnitLabel(pt);
+      return `موجودی سالم «${pt.label}» فقط ${fa(check.usableQty)} ${unit} است (${fa(check.expiredQty)} ${unit} منقضی قابل فروش نیست). برای خروج کالای منقضی از «تعدیل / ضایعات» استفاده کنید.`;
+    }
+  }
+  return '';
 }
 
 async function logShortage(typeId, qty) {
@@ -19681,8 +19716,9 @@ function _refreshNewPurchaseStockHints() {
     const pt = (_db?.package_types || []).find(t => String(t.id) === String(row.dataset.typeId));
     const checked = !!row.querySelector('.np-svc-cb')?.checked;
     const selected = document.getElementById('np-warehouse')?.value;
-    const html = _stockShortageHtml(selected ? warehouseStockType(pt, selected) : pt, checked ? row.querySelector('.np-svc-qty')?.value : null)
-      + (checked ? _expiryFefoHintHtml(pt, selected) : '');
+    const reqQty = checked ? row.querySelector('.np-svc-qty')?.value : null;
+    const html = _stockShortageHtml(selected ? warehouseStockType(pt, selected) : pt, reqQty)
+      + (checked ? _expiryFefoHintHtml(pt, selected, reqQty) : '');
     if (slot.innerHTML !== html) slot.innerHTML = html;
   });
 }
@@ -20392,6 +20428,8 @@ async function saveNewPurchase(studentId, reminderId = 0, openChequeAfter = fals
   let services = collectNewPurchaseServices();
   if (extra && !services.some(x => String(x.type_id) === String(extra.type_id))) services.push(extra);
   if (typeof _npRoundOffRows === 'function') services = _npRoundOffRows(services);
+  const expiryBlockErr = typeof _expirySaleBlockError === 'function' ? _expirySaleBlockError(services, typeof warehouseSelection === 'function' ? warehouseSelection('np').warehouse_id : '') : '';
+  if (expiryBlockErr) { showToast(expiryBlockErr, 'error'); return; }
   if (!services.length) {
     showToast('حداقل یک خدمت را تیک بزنید', 'error');
     return;
@@ -50700,7 +50738,7 @@ function _renderInvoiceStockHints(draft, fieldsets) {
     if (!slot) return;
     const type = types.get(String(row.type_id || ''));
     const html = _stockShortageHtml(draft.warehouse_id ? warehouseStockType(type, draft.warehouse_id) : type, row.quantity)
-      + _expiryFefoHintHtml(type, draft.warehouse_id)
+      + _expiryFefoHintHtml(type, draft.warehouse_id, row.quantity)
       + _packLineHtml(type, row.quantity)
       + (typeof _invoiceLineFloorHintHtml === 'function' ? _invoiceLineFloorHintHtml(type, row, draft) : '');
     if (slot.innerHTML !== html) slot.innerHTML = html;
@@ -51665,6 +51703,10 @@ async function saveInvoiceForm(action) {
   if (action !== 'draft' && (!draft.lines.length || draft.lines.some(line => !line.type_id))) {
     const product = items[draft.lines.findIndex(line => !line.type_id)]?.querySelector('[data-invoice-line="type_id"]');
     return _invoiceFormError(_invoiceText('کالا یا خدمت را از فهرست انتخاب کنید.', 'Select a product or service from the list.'), product);
+  }
+  if (action === 'final') {
+    const expiryBlockErr = typeof _expirySaleBlockError === 'function' ? _expirySaleBlockError(draft.lines, draft.warehouse_id) : '';
+    if (expiryBlockErr) return _invoiceFormError(expiryBlockErr);
   }
   const unchecked = action === 'draft' ? null : items.find(item => item.classList.contains('invoice-photo-check'));
   if (unchecked) {

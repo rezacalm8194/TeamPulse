@@ -2479,7 +2479,7 @@ function normalizeBatchNo(value) {
   return String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, 40);
 }
 
-function computeExpiryLots(moves, typeId, { warehouseId = '', dayOf = null } = {}) {
+function computeExpiryLots(moves, typeId, { warehouseId = '', dayOf = null, todayDay = null } = {}) {
   if (typeId == null || typeId === '') return [];
   const targetId = String(typeId);
   const filtered = [];
@@ -2527,8 +2527,14 @@ function computeExpiryLots(moves, typeId, { warehouseId = '', dayOf = null } = {
         }
       }
       if (rem > 0) {
+        const isSale = m.reason === 'sale' || m.ref_type === 'package' || m.ref_type === 'invoice';
+        const moveDay = isSale
+          ? (dayVal(normalizeExpiryDate(m.date_jalali)) ?? (Number.isFinite(todayDay) ? todayDay : null))
+          : null;
         for (const lot of sortLots()) {
           if (rem <= 0) break;
+          // خروج فروش هرگز از سری منقضی‌شده کم نمی‌شود؛ خروج کالای منقضی فقط با ضایعات/تعدیل یا ذکر صریح سری مجاز است.
+          if (isSale && Number.isFinite(moveDay) && lot.day != null && lot.day < moveDay) continue;
           const take = Math.min(lot.units, rem);
           lot.units -= take;
           rem -= take;
@@ -2542,6 +2548,28 @@ function computeExpiryLots(moves, typeId, { warehouseId = '', dayOf = null } = {
     qty: Math.round(l.units) / 1000,
     day: l.day,
   }));
+}
+
+function evaluateExpirySaleStock(pt, moves, requestedQty, { warehouseId = '', todayDay = null, dayOf = null, totalQty = null } = {}) {
+  if (!pt || pt.track_stock !== true || pt.track_expiry !== true) return null;
+  const raw = computeExpiryLots(moves, pt.id, { warehouseId, dayOf, todayDay });
+  const lots = classifyExpiryLots(raw, { todayDay, dayOf });
+  const expiredUnits = lots.filter(l => l.status === 'expired').reduce((s, l) => s + Math.round(l.qty * 1000), 0);
+  const datedHealthyUnits = lots.filter(l => l.status !== 'expired').reduce((s, l) => s + Math.round(l.qty * 1000), 0);
+  const totalUnits = Math.round((totalQty != null ? Number(totalQty) : Number(pt.stock_qty || 0)) * 1000);
+  const usableUnits = Math.max(0, totalUnits - expiredUnits);
+  const reqUnits = Math.round((Number(requestedQty) || 0) * 1000);
+  const hasExpired = expiredUnits > 0;
+  const shortageUnits = reqUnits > usableUnits ? reqUnits - usableUnits : 0;
+  return {
+    hasExpired,
+    expiredQty: expiredUnits / 1000,
+    totalQty: totalUnits / 1000,
+    usableQty: usableUnits / 1000,
+    datedHealthyQty: datedHealthyUnits / 1000,
+    shortage: shortageUnits / 1000,
+    blocked: hasExpired && reqUnits > 0 && reqUnits > usableUnits,
+  };
 }
 
 function classifyExpiryLots(lots, { todayDay = null, dayOf = null, warnDays = 60, urgentDays = 30 } = {}) {
@@ -2611,7 +2639,7 @@ if (typeof module !== 'undefined' && module.exports) {
     invoiceReturnTax,
     normalizeInvoiceTaxRate,
     warehouseList, warehouseBalance, warehouseHasStock, warehouseTransferPlan, warehouseOpening,
-    normalizeExpiryDate, normalizeBatchNo, computeExpiryLots, classifyExpiryLots, nextFefoLot, expiryAlertsSummary,
+    normalizeExpiryDate, normalizeBatchNo, computeExpiryLots, classifyExpiryLots, nextFefoLot, expiryAlertsSummary, evaluateExpirySaleStock,
     invoiceTaxAmount, invoiceLineAmounts,
     customerTaxIds,
     invoiceReturnedCredit,
