@@ -185,6 +185,7 @@ test('New Todo modal always starts without an auto-attached form and only lights
 test('Session editor saves on both Ctrl+Enter (including NumpadEnter) and configured save_session shortcut', () => {
   assert.match(appJs, /e\.code === 'Enter' \|\| e\.code === 'NumpadEnter'/);
   assert.match(appJs, /document\.querySelector\('\.session-editor-modal'\)/);
+  assert.match(appJs, /\.session-editor-modal\.open \.modal-actions \.btn-primary/);
   const matchSrc = extractFunction(appJs, '_shortcutComboMatches');
   assert.match(matchSrc, /NumpadEnter/);
 });
