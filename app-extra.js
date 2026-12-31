@@ -5528,6 +5528,14 @@ function _staffHubNavHtml(activeTab) {
   }).join('')}</nav>`;
 }
 
+// زیر «پرداختی این ماه»: پاداش و جریمه جدا، و اگر هزینه حقوق همین ماه عدد دیگری است، علتش.
+function _staffPaidNotesHtml({ paidThisMonth, bonusThisMonth, penaltyThisMonth, payrollExpense }) {
+  const parts = [bonusThisMonth ? `پاداش و پروژه ${fmt(bonusThisMonth)}` : '', penaltyThisMonth ? `جریمه ${fmt(penaltyThisMonth)}` : ''].filter(Boolean);
+  const gap = payrollExpense == null ? 0 : payrollExpense - paidThisMonth;
+  return `<div class="stat-sub">پول پرداخت‌شده به پرسنل</div>${parts.length ? `<div class="stat-sub">ثبت‌شده، جدا از این عدد: ${parts.join(' · ')}</div>` : ''}${
+    gap ? `<div class="stat-sub">هزینه حقوق این ماه: ${fmt(payrollExpense)} (${gap > 0 ? `${fmt(gap)} هزینه حقوقِ دستی` : `${fmt(-gap)} پرداخت بدون هزینه`})</div>` : ''}`;
+}
+
 async function renderStaff() {
   const availTabs = _staffHubAvailableTabs();
   let hubTab = window._staffHubTab || 'members';
@@ -5615,7 +5623,7 @@ async function renderStaff() {
     <div class="stat-card s-green">
       <div class="stat-label">پرداختی این ماه</div>
       <div class="stat-value">${fmt(dash.paidThisMonth)}</div>
-      <div class="stat-sub">حقوق + پاداش/جریمه/پروژه</div>
+      ${_staffPaidNotesHtml(dash)}
     </div>
     <div class="stat-card">
       <div class="stat-label">یادآوری‌های باز</div>

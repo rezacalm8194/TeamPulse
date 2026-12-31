@@ -692,7 +692,7 @@
     'نوع': 'Type', 'طرف حساب': 'Party', 'شرح': 'Description', 'مبلغ': 'Amount', 'دریافت از مشتری': 'Payment from client',
     'پرداخت حقوق': 'Salary payment', 'پرداخت ثبت‌شده هنگام ویرایش': 'Payment recorded while editing',
     'تعداد پرسنل و اعضا': 'Staff & members', 'جمع حقوق ثابت ماهانه': 'Total fixed monthly salary', 'پرداختی این ماه': 'Paid this month',
-    'حقوق + پاداش/جریمه/پروژه': 'Salary + bonus/penalty/project', 'یادآوری‌های باز': 'Open reminders', 'لیست پرسنل و اعضا': 'Staff & members list',
+    'پول پرداخت‌شده به پرسنل': 'Money paid to staff', 'یادآوری‌های باز': 'Open reminders', 'لیست پرسنل و اعضا': 'Staff & members list',
     'مدیریت نقش‌ها': 'Manage roles', 'نام': 'Name', 'نقش‌ها': 'Roles', 'شماره کارت': 'Card number', 'جمع پرداختی': 'Total paid',
     'سررسید این ماه': 'Due this month', 'پرسنل': 'Staff', 'ثبت پرداخت اصلاحی': 'Record correction payment', 'جزئیات و آمار': 'Details & stats',
     'حساب و کتاب': 'Ledger', 'تغییر رمز': 'Change password', 'پایان همکاری': 'End employment', 'واریز حقوق': 'Pay salary',
