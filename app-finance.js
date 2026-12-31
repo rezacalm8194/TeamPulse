@@ -751,7 +751,7 @@ function renderChequeQueueResults(value = chequeQueueSearch, filter = chequeQueu
         ${row.pending ? `<span class="cheque-queue-meta">${[0, 1, 3, 7].includes(cheque.remind_days) ? (cheque.remind_days === 0 ? '🔔 یادآور روز سررسید' : `🔔 یادآور ${fa(cheque.remind_days)} روز قبل + روز سررسید`) : '🔕 بدون یادآور'}</span>` : ''}</div>
       <div>${_chequeRowBadgesHtml(row)}${chequeQueueUrgentSayad(row)
         ? `<span class="cheque-sayad-urgent">${t('⚠️ صیاد نزدیک سررسید', '⚠️ Sayad action due soon')}</span>` : ''}</div>
-      <div class="cheque-bank-actions">${chequeQueueActionHtml(row, supplierAccess)}</div>
+      <div class="cheque-bank-actions">${chequeQueueActionHtml(row, supplierAccess)}${row.direction === 'in' && !row.handedOff && (row.pending || Number(cheque.status) === 2) && typeof openCollectionFollowupModal === 'function' ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openCollectionFollowupModal({studentId:${Number(row.record.student_id || 0)},customerName:'${_tpOnclickStr(row.customer || '')}',amount:${Math.round(Number(cheque.amount) || 0)},currency:'${_tpOnclickStr(_moneyCurrency(row.record.currency))}',dueDate:'${_tpOnclickStr(row.due || '')}',kind:'cheque',overdue:${Number(cheque.status) === 2 || (Number.isFinite(row.days) && row.days < 0) ? 'true' : 'false'},chequeInfo:'${_tpOnclickStr(rawSayad ? 'صیاد ' + rawSayad : '')}'})" title="ارسال پیام یادآوری چک در واتساپ">💬 یادآوری</button>` : ''}</div>
     </article>`;
   }).join('') : '<div class="empty">چکی برای این فیلتر پیدا نشد.</div>'}`;
   const cards = target.querySelector('.cheque-month-cards');
@@ -3357,8 +3357,18 @@ function _buildCustomerPriceListHtml(items, opts = {}) {
     td.num{width:40px;color:#71717a}
     td.price{white-space:nowrap;font-size:13.5px}
     .sku{font-size:11px;color:#71717a}
+    .photo-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:8px}
+    .photo-card{border:1px solid #e4e4e7;border-radius:10px;overflow:hidden;background:#fff;break-inside:avoid;display:flex;flex-direction:column}
+    .photo-box{height:135px;background:#f4f4f5;display:flex;align-items:center;justify-content:center;overflow:hidden}
+    .photo-box img{width:100%;height:100%;object-fit:contain;background:#fff}
+    .photo-empty{font-size:28px;color:#a1a1aa}
+    .photo-body{padding:8px 10px;display:flex;flex-direction:column;gap:4px;flex:1}
+    .photo-title{font-size:12.5px;font-weight:700;color:#18181b;line-height:1.45}
+    .photo-meta{font-size:11px;color:#71717a}
+    .photo-price{margin-top:auto;padding-top:6px;border-top:1px dashed #e4e4e7;font-size:13.5px;font-weight:800;color:#4338ca}
     footer{margin-top:16px;padding-top:10px;border-top:1px dashed #d4d4d8;font-size:12px;color:#52525b}
     .contact{margin-top:4px;font-size:11.5px;color:#3f3f46}
+    @media print{.photo-grid{gap:10px}}
   </style></head><body>
     <header>
       <div class="brand">
@@ -3370,10 +3380,24 @@ function _buildCustomerPriceListHtml(items, opts = {}) {
       </div>
       ${opts.date ? `<div class="date">تاریخ: ${e(opts.date)}</div>` : ''}
     </header>
-    <table>
+    ${opts.showPhotos ? `<div class="photo-grid">${items.map(pt => {
+      const p = priceOf(pt);
+      const rawImg = String(pt.image || '').trim();
+      const safeImg = /^(data:image\/(png|jpeg|jpg|webp|gif);base64,|\/api\/uploads\/|https?:\/\/)/i.test(rawImg) ? rawImg : '';
+      const unitTxt = typeof _pkgTypeUnitLabel === 'function' ? _pkgTypeUnitLabel(pt) : 'عدد';
+      const metaParts = [opts.showSku && pt.sku ? `کد ${pt.sku}` : '', unitTxt].filter(Boolean).join(' · ');
+      return `<div class="photo-card">
+        <div class="photo-box">${safeImg ? `<img src="${safeImg.replace(/"/g, '&quot;')}" alt="">` : '<span class="photo-empty">📦</span>'}</div>
+        <div class="photo-body">
+          <div class="photo-title">${e(pt.label)}</div>
+          ${metaParts ? `<div class="photo-meta">${e(metaParts)}</div>` : ''}
+          <div class="photo-price">${fmt(p)} ${e(cur)}</div>
+        </div>
+      </div>`;
+    }).join('')}</div>` : `<table>
       <thead><tr><th>#</th><th>شرح کالا / خدمت</th>${showKind ? '<th>نوع</th>' : ''}<th>واحد</th><th>قیمت</th></tr></thead>
       <tbody>${rows}</tbody>
-    </table>
+    </table>`}
     <footer>
       ${opts.footer ? `<div>${e(opts.footer)}</div>` : ''}
       ${contact ? `<div class="contact">${contact}</div>` : ''}
@@ -3384,16 +3408,21 @@ function _buildCustomerPriceListHtml(items, opts = {}) {
 function _priceListSelectedItems() {
   const scope = document.getElementById('pls-scope')?.value || 'priced';
   const tier = document.getElementById('pls-tier')?.value || 'retail';
+  const cat = document.getElementById('pls-category')?.value || '';
+  const inStockOnly = !!document.getElementById('pls-in-stock-only')?.checked;
   const priceOf = pt => typeof _pkgTypeEffectivePrice === 'function' ? _pkgTypeEffectivePrice(pt, tier) : _pkgTypePrice(pt.price);
   return (PKG_TYPES || []).filter(pt => {
     if (scope === 'selected') {
-      return _priceListShareState.onlyIds && _priceListShareState.onlyIds.has(String(pt.id)) && priceOf(pt) > 0;
+      if (!(_priceListShareState.onlyIds && _priceListShareState.onlyIds.has(String(pt.id)) && priceOf(pt) > 0)) return false;
+    } else {
+      const p = priceOf(pt);
+      if (!(p > 0)) return false;
+      const kind = typeof _pkgTypeItemKind === 'function' ? _pkgTypeItemKind(pt.item_kind) : '';
+      if (scope === 'service' && kind !== 'service') return false;
+      if (scope === 'product' && kind !== 'product') return false;
     }
-    const p = priceOf(pt);
-    if (!(p > 0)) return false;
-    const kind = typeof _pkgTypeItemKind === 'function' ? _pkgTypeItemKind(pt.item_kind) : '';
-    if (scope === 'service') return kind === 'service';
-    if (scope === 'product') return kind === 'product';
+    if (cat && String(pt.category || '').trim() !== cat) return false;
+    if (inStockOnly && pt.track_stock === true && !(Number(pt.stock_qty || 0) > 0)) return false;
     return true;
   });
 }
@@ -3414,6 +3443,7 @@ function _priceListCurrentOpts() {
     currency: typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان',
     showSku: !!document.getElementById('pls-show-sku')?.checked,
     showKind: !!document.getElementById('pls-show-kind')?.checked,
+    showPhotos: !!document.getElementById('pls-show-photos')?.checked,
     tier,
   };
 }
@@ -3482,9 +3512,12 @@ async function openPriceListShareModal(selectedIds) {
   _priceListShareState = { branding, logo, unchecked: new Set(), onlyIds, retailTitle: defaultTitle, partnerTitle };
   const defaultFooter = branding.footer || 'جهت سفارش و مشاوره با ما در تماس باشید.';
 
-  openModal('📋 اشتراک لیست قیمت', `
+  const categories = [...new Set((PKG_TYPES || []).map(pt => String(pt?.category || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fa'));
+  const hasAnyPhoto = (PKG_TYPES || []).some(pt => !!String(pt?.image || '').trim());
+
+  openModal('📋 اشتراک لیست قیمت و کاتالوگ عکس‌دار', `
     <p class="tp-desc" style="font-size:12px;color:var(--text2);line-height:1.75;margin-bottom:10px">
-      فقط نام و قیمت فروش اقلام انتخاب‌شده نمایش داده می‌شود — <strong>قیمت خرید، نام تأمین‌کننده و حاشیه سود هرگز در این لیست نمی‌آید.</strong>
+      فقط نام، عکس و قیمت فروش اقلام انتخاب‌شده نمایش داده می‌شود — <strong>قیمت خرید، قیمت جایگزینی، نام تأمین‌کننده و حاشیه سود هرگز در این لیست نمی‌آید.</strong>
     </p>
     <div class="form-grid">
       <div class="form-group">
@@ -3504,8 +3537,15 @@ async function openPriceListShareModal(selectedIds) {
           <option value="product">فقط کالاها (📦)</option>
         </select>
       </div>
+      ${categories.length ? `<div class="form-group invoice-brand-full">
+        <label class="form-label" for="pls-category">فیلتر دسته کالا</label>
+        <select class="form-select" id="pls-category" onchange="_renderPriceListSharePreview()">
+          <option value="">همه دسته‌ها (${fa(categories.length)})</option>
+          ${categories.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('')}
+        </select>
+      </div>` : ''}
       <div class="form-group invoice-brand-full">
-        <label class="form-label" for="pls-title">عنوان لیست قیمت</label>
+        <label class="form-label" for="pls-title">عنوان لیست قیمت / کاتالوگ</label>
         <input class="form-input" id="pls-title" value="${escapeHtml(defaultTitle)}" oninput="_renderPriceListSharePreview()">
       </div>
       <div class="form-group invoice-brand-full">
@@ -3514,6 +3554,8 @@ async function openPriceListShareModal(selectedIds) {
       </div>
     </div>
     <div class="svc-upd-fields" style="margin-bottom:10px">
+      <label class="svc-upd-chip"><input type="checkbox" id="pls-show-photos" ${hasAnyPhoto ? 'checked' : ''} onchange="_renderPriceListSharePreview()"><span>🖼 کاتالوگ عکس‌دار (PDF)</span></label>
+      <label class="svc-upd-chip"><input type="checkbox" id="pls-in-stock-only" onchange="_renderPriceListSharePreview()"><span>📦 فقط کالاهای موجود</span></label>
       <label class="svc-upd-chip"><input type="checkbox" id="pls-show-kind" checked onchange="_renderPriceListSharePreview()"><span>نمایش نوع (خدمت/کالا)</span></label>
       <label class="svc-upd-chip"><input type="checkbox" id="pls-show-sku" onchange="_renderPriceListSharePreview()"><span>نمایش کد کالا</span></label>
     </div>
@@ -6775,6 +6817,7 @@ async function renderReminders(search = '', embedded = false, contentPrefix = ''
           <button class="row-menu-btn" onclick="toggleRowMenu(event,'${reminderMenuId}')" aria-label="عملیات یادآوری">⋮</button>
           <div class="row-menu-panel" id="${reminderMenuId}">
             ${!r.done && (r.invoice_id || paid) ? `<div class="row-menu-item" onclick="markReminderPaid(${r.id})">✓ پرداخت شد</div>` : ''}
+            ${!r.done && remaining > 0 && typeof openCollectionFollowupModal === 'function' ? `<div class="row-menu-item" onclick="openCollectionFollowupModal({studentId:${Number(r.student_id || 0)},customerName:'${_tpOnclickStr(`${r.name || ''} ${r.lname || ''}`.trim())}',amount:${Math.round(remaining)},currency:'${_tpOnclickStr(currency)}',dueDate:'${_tpOnclickStr(r.due_date_jalali || '')}',kind:'reminder',overdue:${when.state === 'bounced' ? 'true' : 'false'}})">💬 پیگیری واتساپ / پیام</div>` : ''}
             ${!r.done && remaining > 0 ? `<div class="row-menu-item" onclick="openBalePaymentRequest({student_id:${r.student_id},reminder_id:${r.id},package_id:${r.package_id == null ? 'null' : `'${_tpOnclickStr(r.package_id)}'`},amount:${Math.round(remaining)},title:'${_tpOnclickStr(String(r.title || 'سررسید پرداخت').slice(0, 32))}'})">بله‌پی</div>` : ''}
             ${!r.done ? `<div class="row-menu-item" onclick="savePurchaseFromReminder(${r.id})">🛒 خرید جدید</div>` : ''}
             <div class="row-menu-item" onclick="openEditReminder(${r.id})">✏️ ویرایش</div>

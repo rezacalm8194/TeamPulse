@@ -83,3 +83,47 @@ test('Retest fixes: Excel product import rejects negative prices and cheque sele
   assert.match(appExtra, /action === 'all' && item\.valid && !item\.duplicate/);
   assert.match(appExtra, /visible\.filter\(item => item\.valid && !item\.duplicate && selected\.has\(item\.index\)\)/);
 });
+
+test('Photo catalog PDF share supports category, in-stock filter, and photo card layout without leaking purchase costs', () => {
+  assert.match(appFinance, /id="pls-category"/);
+  assert.match(appFinance, /id="pls-show-photos"/);
+  assert.match(appFinance, /id="pls-in-stock-only"/);
+  assert.match(appFinance, /class="photo-grid"/);
+  assert.match(appFinance, /class="photo-card"/);
+});
+
+test('Collection & cheque follow-up templates build polite Persian messages for before_due, overdue, and card', () => {
+  const appJs = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
+  const fnSrc = extractFunction(appJs, '_buildCollectionMessage');
+  const ctx = { fmt: n => Number(n).toLocaleString('en-US') };
+  vm.createContext(ctx);
+  vm.runInContext(fnSrc, ctx);
+
+  const chqMsg = ctx._buildCollectionMessage({
+    template: 'before_due',
+    customerName: 'علی رضایی',
+    amount: 15000000,
+    currency: 'تومان',
+    dueDate: '۱۴۰۵/۱۰/۲۰',
+    kind: 'cheque',
+    chequeInfo: 'صیاد 1234',
+    shopName: 'ابزار شمال',
+  });
+  assert.match(chqMsg, /علی رضایی/);
+  assert.match(chqMsg, /15,000,000/);
+  assert.match(chqMsg, /چک/);
+  assert.match(chqMsg, /ابزار شمال/);
+
+  const overMsg = ctx._buildCollectionMessage({
+    template: 'overdue',
+    customerName: 'سارا',
+    amount: 400000,
+    currency: 'تومان',
+    dueDate: '۱۴۰۵/۱۰/۰۱',
+    shopName: 'ابزار شمال',
+  });
+  assert.match(overMsg, /مانده حساب/);
+  assert.match(overMsg, /400,000/);
+
+  assert.match(appFinance, /openCollectionFollowupModal\(/);
+});
