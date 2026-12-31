@@ -2287,7 +2287,7 @@
     "ذخیره عکس": "Save photo",
     "اطلاعات پایه": "Basic details",
     "حقوق ثابت ماهانه": "Fixed monthly salary",
-    "حقوق کل تخمینی این ماه": "Estimated total salary this month",
+    "حقوق پایه و کارکرد این ماه": "Base & role salary this month",
     "جمع پرداختی تا امروز": "Total paid to date",
     "حقوق و دستمزد (پرداخت‌های آزاد)": "Salary & wages (free payments)",
     "پرداختی ثبت نشده": "No payments recorded",

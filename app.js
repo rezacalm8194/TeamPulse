@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp17dbb19f07';
+const TP_ASSET_V = 'tp97ab9b7116';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpcd1d8bab4f','app-allocations.js':'tpc2d5bc99e1','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tpc430f4d96d','app-finance.js':'tpacbd733eb9','app-guide.js':'tp5a5e3e9a08','app-ltr.css':'tp3bdfd48c7e','app-partners.js':'tp5a5431a25b','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp0d0cae0788','app-suppliers.js':'tp3f446ebaa6','app-todos.js':'tp49d49b21d7','app.css':'tp49a02aa77d','i18n-en.js':'tp7ad3a315e7','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpcd1d8bab4f','app-allocations.js':'tpc2d5bc99e1','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tpf683cce035','app-finance.js':'tp72cbbbbb8b','app-guide.js':'tp5a5e3e9a08','app-ltr.css':'tp3bdfd48c7e','app-partners.js':'tp5a5431a25b','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp0d0cae0788','app-suppliers.js':'tp31d8ff4e77','app-todos.js':'tpcc7bf106bc','app.css':'tp49a02aa77d','i18n-en.js':'tp98237321c5','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -321,19 +321,41 @@ function _updateReceiptAmountPreview(prefix, fixedStudentId = null) {
     wordsEl.textContent = txt;
   }
   if (afterEl) {
-    const sid = fixedStudentId != null ? Number(fixedStudentId) : Number(document.getElementById('gp-student')?.value || 0);
+    if (fixedStudentId != null && afterEl.dataset) afterEl.dataset.studentId = String(fixedStudentId);
+    const sid = fixedStudentId != null ? Number(fixedStudentId) : Number(afterEl.dataset?.studentId || document.getElementById('gp-student')?.value || 0);
     const s = sid && typeof _resolveStudentFinanceSummary === 'function' ? _resolveStudentFinanceSummary(sid) : null;
     if (validPositive && s) {
       const fxBook = cur === mainCur ? null : (s.fxBooks || []).find(b => _moneyCurrency(b.currency) === _moneyCurrency(cur));
       const curBal = cur === mainCur ? Number(s.balance || 0) : Number(fxBook?.balance || 0);
       const nextBal = Math.round((curBal - amount) * 100) / 100;
+      const isUnclearedCheque = typeof _isUnclearedReceiptCheque === 'function' && _isUnclearedReceiptCheque(prefix);
+      const chequeStatus = Number(document.getElementById(prefix + '-cheque-status')?.value ?? 0);
       afterEl.hidden = false;
-      afterEl.className = 'tp-after-balance' + (nextBal === 0 ? ' is-settled' : nextBal < 0 ? ' is-over' : '');
-      afterEl.textContent = nextBal === 0
-        ? 'مانده جدید پس از این دریافت: تسویه کامل ✓'
-        : nextBal > 0
-          ? `مانده جدید پس از این دریافت: ${fmt(nextBal)} ${cur} بدهی`
-          : `⚠️ ${fmt(Math.abs(nextBal))} ${cur} بیشتر از بدهی فعلی است (مشتری بستانکار می‌شود)`;
+      if (isUnclearedCheque) {
+        afterEl.className = 'tp-after-balance';
+        const nowText = curBal === 0
+          ? 'تسویه'
+          : curBal > 0
+            ? `${fmt(curBal)} ${cur} بدهی`
+            : `${fmt(Math.abs(curBal))} ${cur} بستانکار`;
+        if (chequeStatus === 2) {
+          afterEl.textContent = `مانده قطعی اکنون: ${nowText} (چک برگشتی از بدهی کم نمی‌شود)`;
+        } else {
+          const clearedText = nextBal === 0
+            ? 'تسویه کامل ✓'
+            : nextBal > 0
+              ? `${fmt(nextBal)} ${cur} بدهی`
+              : `${fmt(Math.abs(nextBal))} ${cur} بستانکار`;
+          afterEl.textContent = `مانده قطعی اکنون: ${nowText} · مانده پس از وصول چک: ${clearedText}`;
+        }
+      } else {
+        afterEl.className = 'tp-after-balance' + (nextBal === 0 ? ' is-settled' : nextBal < 0 ? ' is-over' : '');
+        afterEl.textContent = nextBal === 0
+          ? 'مانده جدید پس از این دریافت: تسویه کامل ✓'
+          : nextBal > 0
+            ? `مانده جدید پس از این دریافت: ${fmt(nextBal)} ${cur} بدهی`
+            : `⚠️ ${fmt(Math.abs(nextBal))} ${cur} بیشتر از بدهی فعلی است (مشتری بستانکار می‌شود)`;
+      }
     } else {
       afterEl.hidden = true;
       afterEl.textContent = '';
@@ -676,6 +698,11 @@ function _syncReceiptChequeLabels(prefix) {
     : (gregorian ? 'تاریخ (میلادی) *' : 'تاریخ (شمسی) *');
   if (accountHint) accountHint.hidden = !isCheque || Number(document.getElementById(prefix + '-cheque-status')?.value || 0) !== 0;
   if (typeof _syncReceiptSendToggle === 'function') _syncReceiptSendToggle(prefix);
+  if (typeof _updateReceiptAmountPreview === 'function') {
+    const afterEl = document.getElementById(prefix + '-after-balance');
+    const fixedSid = afterEl?.dataset?.studentId ? Number(afterEl.dataset.studentId) : null;
+    _updateReceiptAmountPreview(prefix, fixedSid);
+  }
 }
 
 function toggleChequeFields(prefix) {
@@ -6863,7 +6890,9 @@ function _staffSummary(s) {
     .sort((a,b)=>_jalaliKey(a.due_date_jalali)-_jalaliKey(b.due_date_jalali))[0];
   const daysUntil=rem?_daysUntil(rem.due_date_jalali):null;
   const remainingThisMonth=isActive?_staffRemainingThisMonth(s.id,expectedMonthly,paidThisMonth):0;
-  return{...s,roles,expectedMonthly,paidThisMonthAmount,adjThisMonth,adjTotal,remainingThisMonth,totalPaid:paymentsTotal,paid_this_month:paidThisMonth,days_until:daysUntil,counts_missing:!paidThisMonth&&_staffCountsMissing(s)};
+  const netExpectedThisMonth=s.person_type==='partner'?0:Math.max(0,expectedMonthly+adjThisMonth);
+  const netRemainingThisMonth=isActive?_staffRemainingThisMonth(s.id,netExpectedThisMonth,paidThisMonth):0;
+  return{...s,roles,expectedMonthly,netExpectedThisMonth,paidThisMonthAmount,adjThisMonth,adjTotal,remainingThisMonth,netRemainingThisMonth,totalPaid:paymentsTotal,paid_this_month:paidThisMonth,days_until:daysUntil,counts_missing:!paidThisMonth&&_staffCountsMissing(s)};
 }
 
 function _packageReminderSuppressed(pkgId) {
@@ -18496,11 +18525,24 @@ async function openStudentDetail(id) {
       </div>`).join('')
     : '<div class="detail-row"><span class="detail-key" style="color:var(--text3)">خریدی ثبت نشده</span></div>';
 
-  const pkgRows = (s.packages || []).map(p => `
+  const returnedByKey = new Map();
+  for (const r of (s.packages || [])) {
+    if (!r?.sale_return) continue;
+    const rk = `${r.invoice_id || ''}|${r.type_id || ''}`;
+    returnedByKey.set(rk, (returnedByKey.get(rk) || 0) + Math.abs(Number(r.quantity) || 0));
+  }
+  const pkgRows = (s.packages || []).map(p => {
+    const rk = `${p.invoice_id || ''}|${p.type_id || ''}`;
+    const retQty = !p.sale_return ? (returnedByKey.get(rk) || 0) : 0;
+    const origQty = !p.sale_return ? (Number(p.quantity) || 0) : 0;
+    const netQty = retQty > 0 && origQty > 0 ? Math.max(0, Math.round((origQty - retQty) * 1000) / 1000) : null;
+    const netBadge = netQty !== null ? ` <small style="color:var(--amber)">(خالص پس از مرجوعی: ${fa(netQty)})</small>` : '';
+    return `
     <div class="detail-row">
-      <span class="detail-key">${escapeHtml(p.type_label)}${p.initial_cost ? ` <small style="color:var(--text3)">(+${fmt(p.initial_cost)} بدهی قبلی)</small>` : ''}</span>
+      <span class="detail-key">${escapeHtml(p.type_label)}${netBadge}${p.initial_cost ? ` <small style="color:var(--text3)">(+${fmt(p.initial_cost)} بدهی قبلی)</small>` : ''}</span>
       <span class="detail-val">${_packageMoneyLabel(p, p.grand_total)}${!p.is_chargeable?' · آینده':''}</span>
-    </div>`).join('');
+    </div>`;
+  }).join('');
 
   const payRows = payments.length
     ? payments.map(p => `
@@ -20729,8 +20771,20 @@ async function saveNewPurchase(studentId, reminderId = 0, openChequeAfter = fals
 }
 
 // ── Wallet adjust modal ────────────────────────────────────────────────────────
+function _resolveStudentForWallet(studentId) {
+  const sid = String(studentId ?? '');
+  const list = Array.isArray(allStudents) ? allStudents : [];
+  const fromList = list.find(x => String(x?.id) === sid);
+  const fromDb = ((_db && _db.students) || []).find(x => String(x?.id) === sid);
+  const summary = typeof _resolveStudentFinanceSummary === 'function' ? _resolveStudentFinanceSummary(Number(studentId)) : null;
+  const base = fromList || fromDb || summary;
+  if (!base) return null;
+  const wallet = Number(summary?.wallet ?? fromList?.wallet ?? fromDb?.wallet ?? 0) || 0;
+  return { ...base, name: base.name || '', lname: base.lname || '', wallet };
+}
 function openWalletAdjust(studentId, sign) {
-  const s = allStudents.find(x => x.id === studentId);
+  const s = _resolveStudentForWallet(studentId);
+  if (!s) { showToast('اطلاعات مشتری پیدا نشد؛ لطفاً صفحه را تازه کنید', 'error'); return; }
   const title = sign > 0 ? 'افزایش موجودی کیف پول' : 'برداشت از کیف پول';
   openModal(`${title} — ${escapeHtml(s.name)} ${escapeHtml(s.lname)}`, `
     <div class="form-grid">
@@ -20749,17 +20803,18 @@ function openWalletAdjust(studentId, sign) {
     </div>
     <p style="font-size:11px;color:var(--text3);margin-top:6px">موجودی فعلی: ${fmt(s.wallet)} ${_curLabel()}</p>
   `, [
-    { label: 'ثبت', cls: 'btn-primary', action: `saveWalletAdjust(${studentId}, ${sign})` },
+    { label: 'ثبت', cls: 'btn-primary', action: `saveWalletAdjust(${Number(studentId)}, ${sign})` },
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
   ]);
   initDatePickers();
 }
 
 async function saveWalletAdjust(studentId, sign) {
-  const amount = +(document.getElementById('f-wallet-amount')?.value || 0);
+  const rawVal = document.getElementById('f-wallet-amount')?.value || '';
+  const amount = typeof _receiptAmountNumber === 'function' ? _receiptAmountNumber(rawVal) : +rawVal;
   if (!amount || amount <= 0) { showToast('مبلغ را وارد کنید', 'error'); return; }
   const _wRes = await window.api.wallet.adjust({
-    student_id: studentId,
+    student_id: Number(studentId),
     delta: sign * amount,
     date: document.getElementById('f-wallet-date')?.value || '',
     note: document.getElementById('f-wallet-note')?.value || '',
@@ -23781,6 +23836,10 @@ function _lastBackupTs() {
 }
 function _recordBackupTime(ts) {
   try { localStorage.setItem('tp_last_backup_ts', String(ts)); } catch (e) {}
+  try {
+    const el = document.getElementById('last-backup-val');
+    if (el && typeof _fmtBackupTime === 'function') el.textContent = _fmtBackupTime(ts);
+  } catch (e) {}
   if ((Number(META?.lastBackupAt) || 0) >= ts) return;
   try {
     META = { ...META, lastBackupAt: ts };
@@ -25441,7 +25500,7 @@ async function renderSettings() {
             <strong style="color:var(--green)">پشتیبان خودکار سرور فعال است:</strong>
             تمام اطلاعات پس از هر تغییر ذخیره می‌شود و هر روز به‌صورت خودکار روی سرور نسخه پشتیبان گرفته می‌شود (فهرست نسخه‌ها در بخش پایین).
           </div>
-          <div class="detail-row"><span class="detail-key">آخرین پشتیبان دستی (فایل دانلودی)</span><span class="detail-val">${lastBackup}</span></div>
+          <div class="detail-row"><span class="detail-key">آخرین پشتیبان دستی (فایل دانلودی)</span><span class="detail-val" id="last-backup-val">${lastBackup}</span></div>
           <div class="detail-row"><span class="detail-key">آخرین بازیابی</span><span class="detail-val">${lastRestore}</span></div>
           <div class="detail-row"><span class="detail-key">حجم فایل داده</span><span class="detail-val">${dbSize}</span></div>
           <div id="storage-quota" class="detail-row"><span class="detail-key">فضای فایل‌ها</span><span class="detail-val">در حال دریافت...</span></div>
@@ -27189,11 +27248,30 @@ function followupBucket(date, today = _jalaliToday()) {
   const key = _jalaliKey(date);
   return !key ? '' : key < today ? 'overdue' : key > today ? 'future' : 'today';
 }
+function _customerOpenSessionFollowups(studentId) {
+  const sid = String(studentId ?? '');
+  const out = [];
+  for (const sess of (_db?.sessions || [])) {
+    if (!sess || String(sess.student_id) !== sid || !Array.isArray(sess.followups)) continue;
+    for (const f of sess.followups) {
+      if (!f || f.done || !String(f.text || '').trim()) continue;
+      out.push({ sessionId: sess.id, text: String(f.text).trim(), due: String(f.due_date_jalali || '').trim(), key: _jalaliKey(f.due_date_jalali || '') || 99999999 });
+    }
+  }
+  return out.sort((a, b) => a.key - b.key);
+}
 function customerNextFollowup(s) {
   const bucket = followupBucket(s.next_activity_date);
-  if (!bucket) return 'بدون پیگیری زمان‌بندی‌شده';
-  return [CONTACT_TYPES[s.next_activity_type] || 'تماس', DateService.disp(s.next_activity_date),
-    FOLLOWUP_FILTERS[bucket], s.next_activity_note, s.next_activity_owner].filter(Boolean).join(' · ');
+  if (bucket) {
+    return [CONTACT_TYPES[s.next_activity_type] || 'تماس', DateService.disp(s.next_activity_date),
+      FOLLOWUP_FILTERS[bucket], s.next_activity_note, s.next_activity_owner].filter(Boolean).join(' · ');
+  }
+  const datedAction = _customerOpenSessionFollowups(s?.id).find(f => followupBucket(f.due));
+  if (datedAction) {
+    const ab = followupBucket(datedAction.due);
+    return ['اقدام جلسه', DateService.disp(datedAction.due), FOLLOWUP_FILTERS[ab], datedAction.text].filter(Boolean).join(' · ');
+  }
+  return 'بدون پیگیری زمان‌بندی‌شده';
 }
 function customerContactHistory(s) {
   return Array.isArray(s.contact_history) ? s.contact_history : [];
@@ -27201,7 +27279,7 @@ function customerContactHistory(s) {
 function customerFollowupSummary(s) {
   if (s.archived) return '';
   const latest = customerContactHistory(s)[0];
-  const hasScheduled = !!followupBucket(s.next_activity_date);
+  const hasScheduled = !!followupBucket(s.next_activity_date) || _customerOpenSessionFollowups(s?.id).some(f => !!followupBucket(f.due));
   const state = customerState(s);
   const line1Parts = [];
   if (state && state !== 'فعال') line1Parts.push(state);
@@ -27210,14 +27288,29 @@ function customerFollowupSummary(s) {
   const line2 = latest ? `<div class="mstu-family">آخرین ارتباط · ${escapeHtml(studentIsoJalali(latest.at))} · ${escapeHtml(latest.result)}</div>` : '';
   return line1 + line2;
 }
+function _convertSessionActionToTodo(studentId, dueDate, titleText) {
+  closeModal();
+  if (typeof openAddTodo === 'function') {
+    openAddTodo(dueDate || '', '', 0, Number(studentId));
+    setTimeout(() => {
+      const inp = document.getElementById('td-title') || document.getElementById('todo-title-input');
+      if (inp && titleText && !inp.value) inp.value = titleText;
+    }, 60);
+  }
+}
 function customerFollowupSection(s) {
   const id = Number(s.id);
   const history = customerContactHistory(s);
+  const openActions = _customerOpenSessionFollowups(id);
   return `<section class="detail-section">
     <h3>ارتباط و پیگیری</h3>
     ${s.archived ? '' : `<div class="detail-row"><span>وضعیت مشتری</span><strong>${escapeHtml(customerState(s))}${customerLevelBadgeHtml(id)}</strong></div>`}
     <div class="detail-row"><span>پیگیری بعدی</span><span>${escapeHtml(customerNextFollowup(s))}</span></div>
     ${s.relationship_status ? `<div class="detail-row"><span>وضعیت ارتباط سرنخ</span><span>${escapeHtml(s.relationship_status)}</span></div>` : ''}
+    ${openActions.length ? `<div style="margin:8px 0;padding:8px 10px;border:1px solid var(--border);border-radius:10px;background:var(--bg3)">
+      <div style="font-size:11.5px;font-weight:700;color:var(--text2);margin-bottom:6px">📌 اقدام‌های باز جلسات (${fa(openActions.length)})</div>
+      ${openActions.slice(0, 4).map(a => `<div class="detail-row" style="padding:4px 0"><span>${escapeHtml(a.text)}${a.due ? ` <small style="color:var(--text3)">· ${DateService.disp(a.due)}</small>` : ''}</span><button type="button" class="btn btn-ghost btn-sm" onclick="_convertSessionActionToTodo(${id}, ${escapeAttr(a.due)}, ${escapeAttr(a.text)})">✅ تبدیل به کار</button></div>`).join('')}
+    </div>` : ''}
     ${_teamCanWriteOwnerStudents() ? `<div class="crm-followup-actions">
       <button type="button" class="btn btn-primary btn-sm" onclick="openCustomerMessageModal(${id})">💬 ارسال پیام</button>
       <button type="button" class="btn btn-ghost btn-sm" onclick="openCustomerFollowup(${id})">ثبت ارتباط یا برنامه‌ریزی پیگیری</button>
