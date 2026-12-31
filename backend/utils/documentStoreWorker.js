@@ -6,6 +6,7 @@ const store = require('./documentStore');
 
 const db = new Database(workerData.dbPath);
 db.pragma('journal_mode = WAL');
+db.pragma('synchronous = NORMAL');
 db.pragma('foreign_keys = ON');
 db.pragma('busy_timeout = 8000');
 store.ensureDocumentStoreSchema(db);

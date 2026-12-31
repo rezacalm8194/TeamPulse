@@ -11,6 +11,7 @@ if (process.env.TP_ENV === 'staging' &&
   db.exec(require('node:fs').readFileSync(path.join(__dirname, '../database/schema.sql'), 'utf8'));
 }
 db.pragma('journal_mode = WAL');
+db.pragma('synchronous = NORMAL');
 db.pragma('journal_size_limit = 67108864');
 db.pragma('foreign_keys = ON');
 db.pragma('busy_timeout = 5000');
