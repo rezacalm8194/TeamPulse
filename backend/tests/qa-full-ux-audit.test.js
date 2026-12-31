@@ -67,9 +67,11 @@ test('G-01: _tpSuppliersTab, _homeNavigate, and openFinanceDestination always sy
   assert.match(finDestSrc, /updatePageTitle\(\)/);
 });
 
-test('G-03: Global search (Ctrl+K) is visible on desktop and indexes catalog products (SKU/name) & Settings subpages', () => {
-  assert.match(appCss, /\.tp-search-open-btn\{display:inline-flex/);
-  assert.match(appJs, /tp-search-open-kbd.*Ctrl\+K/);
+test('G-03: Global search (Ctrl+K) lives in sidebar on desktop (no duplicate topbar box) and indexes catalog & Settings', () => {
+  assert.match(appHtml, /id="tp-sidebar-search-btn"/);
+  assert.match(appHtml, /tp-search-open-kbd[^>]*>Ctrl\+K<\/kbd>/);
+  assert.match(appCss, /\.tp-sidebar-search-btn\{display:flex/);
+  assert.match(appCss, /\.tp-search-open-btn\{display:none/);
   assert.match(appJs, /catalog:\s*'کالا و خدمات'/);
   assert.match(appJs, /for\s*\(const pt of \(_db && _db\.package_types\)/);
   assert.match(appJs, /if\s*\(item\.kind === 'catalog'\)/);
@@ -156,4 +158,26 @@ test('F-06 & F-08: Financial Ledger uses compact 1-row filter layout and removes
   const ledgerSrc = extractFunction(appExtra, 'renderFinancialTransactions');
   assert.match(ledgerSrc, /class="ft-filters-row"/);
   assert.ok(!ledgerSrc.includes('openFiscalYearClosing()'), 'Year Closing should live under Period & Control, not daily Ledger header');
+});
+
+test('Completion checklist editor opens as a nested overlay without closing the underlying Add/Edit Todo modal', () => {
+  const appTodos = fs.readFileSync(path.join(root, 'app-todos.js'), 'utf8');
+  const openSrc = extractFunction(appTodos, '_openCompletionChecklistEditor');
+  const saveSrc = extractFunction(appTodos, '_saveCompletionChecklistEditor');
+  assert.match(openSrc, /tp-cc-editor-overlay/);
+  assert.ok(!openSrc.includes('openModal('), 'Must not replace underlying Add/Edit Todo modal');
+  assert.match(saveSrc, /_closeCompletionChecklistEditor\(\)/);
+  assert.ok(!saveSrc.includes('closeModal()'), 'Saving checklist questions must not close underlying Todo modal');
+});
+
+test('New Todo modal always starts without an auto-attached form and only lights up Form chip when a form is selected', () => {
+  const appTodos = fs.readFileSync(path.join(root, 'app-todos.js'), 'utf8');
+  const blockSrc = extractFunction(appTodos, '_todoFormBlockHtml');
+  assert.match(blockSrc, /if\s*\(!t\)\s*\{\s*current = null;\s*window\._tpFormOpen = false;\s*\}/);
+  const syncSrc = extractFunction(appTodos, '_tpFormRowSync');
+  assert.match(syncSrc, /const hasForm = !!\(d && d\.form\)/);
+  assert.match(syncSrc, /chip\.classList\.toggle\('is-on', hasForm\)/);
+  const applySrc = extractFunction(appTodos, '_tpCatDefaultsApply');
+  assert.ok(!applySrc.includes('_onTodoFormSelect('), 'Category memory must not auto-attach a form to new tasks');
+  assert.match(applySrc, /_tpQuickApplySuggestedForm/);
 });

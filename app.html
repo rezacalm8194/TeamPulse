@@ -16,13 +16,13 @@
   <link rel="apple-touch-icon" href="/app-icon-192-v3.png?v=3">
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=1">
   <link rel="preload" href="/fonts/Vazirmatn-Regular.woff2?v=tp402" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="/app.css?v=tp747ec1d8a5" as="style">
+  <link rel="preload" href="/app.css?v=tp6deffd6d50" as="style">
     <link rel="preload" href="/tp-inline-bind.js?v=tpe43527fa51" as="script">
-  <link rel="preload" href="/app.js?v=tp333afc0450" as="script">
-  <link rel="stylesheet" href="/app.css?v=tp747ec1d8a5">
+  <link rel="preload" href="/app.js?v=tp92d9cd9024" as="script">
+  <link rel="stylesheet" href="/app.css?v=tp6deffd6d50">
   <script src="/tp-inline-bind.js?v=tpe43527fa51" defer></script>
   <script src="/app-allocations.js?v=tp11daad0592" defer></script>
-  <script src="/app.js?v=tp333afc0450" defer></script>
+  <script src="/app.js?v=tp92d9cd9024" defer></script>
 
 </head>
 <body>
@@ -37,6 +37,13 @@
       <button type="button" id="sidebar-theme-btn" class="sidebar-theme-btn" data-tp-onclick="cycleThemeMode()" title="تغییر پوسته (تیره / روشن)" aria-label="تغییر پوسته (تیره یا روشن)"><span id="sidebar-theme-icon" class="topbar-theme-icon" aria-hidden="true"></span></button>
       <img src="logo.png" id="logo-icon" style="width:40px;height:40px;border-radius:10px;flex-shrink:0;object-fit:cover" alt="TeamPulse">
       <div><h1 id="app-title">TeamPulse</h1><p id="app-subtitle">مدیریت مشتریان</p></div>
+    </div>
+    <div class="tp-sidebar-search-wrap">
+      <button type="button" id="tp-sidebar-search-btn" class="tp-sidebar-search-btn" aria-label="جست‌وجوی سریع (Ctrl+K)" title="جست‌وجوی سریع در کل برنامه (Ctrl+K)">
+        <svg width="14" height="14" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="9" cy="9" r="6" stroke="currentColor" stroke-width="2"/><path d="M15 15l3 3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        <span class="tp-sidebar-search-label">جست‌وجوی سریع…</span>
+        <kbd class="tp-search-open-kbd" dir="ltr">Ctrl+K</kbd>
+      </button>
     </div>
     <div class="sidebar-scroll" id="sidebar-scroll">
     <nav class="sidebar-nav" id="sidebar-nav" aria-label="ناوبری اصلی">

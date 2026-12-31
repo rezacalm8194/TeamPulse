@@ -6265,21 +6265,56 @@ async function _returnTodoForFix(id, inModal = false) {
   showToast('کار برای اصلاح برگشت ✓', 'success');
   void _todoReviewSync(t, _isTeamGuest() ? 'edit' : 'reopen');
 }
+function _closeCompletionChecklistEditor() {
+  const ov = document.getElementById('tp-cc-editor-overlay');
+  if (ov) ov.remove();
+  if (window._tpCcEditorEscHandler) {
+    document.removeEventListener('keydown', window._tpCcEditorEscHandler, true);
+    window._tpCcEditorEscHandler = null;
+  }
+}
 function _openCompletionChecklistEditor() {
+  _closeCompletionChecklistEditor();
   const items = _todoCompletionChecklistDefaults();
   const rowHtml = (x) => `<div class="tp-cc-row" style="display:flex;gap:6px;align-items:center;margin-bottom:6px">
     <input class="form-input tp-cc-text" value="${escapeHtml(x.text || '')}" placeholder="متن سوال یا مورد چک‌لیست…" style="flex:1;min-width:0">
     <label style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--text2);white-space:nowrap;cursor:pointer"><input type="checkbox" class="tp-cc-req" ${x.required ? 'checked' : ''}> الزامی</label>
     <button type="button" class="btn btn-ghost btn-sm" style="color:var(--red);padding:4px 8px" onclick="this.closest('.tp-cc-row').remove()" title="حذف">✕</button>
   </div>`;
-  openModal('⚙️ تنظیم سوالات پایان کار همکاران', `
-    <div style="font-size:12px;color:var(--text2);margin-bottom:10px;line-height:1.7">این سوالات هنگام تیک زدن کار توسط همکار نمایش داده می‌شود. موارد «الزامی» باید حتماً تیک بخورند.</div>
-    <div id="tp-cc-editor-list">${items.map(rowHtml).join('')}</div>
-    <button type="button" class="btn btn-ghost btn-sm" style="margin-top:4px" onclick="_addCompletionChecklistRow()">+ افزودن سوال جدید</button>
-  `, [
-    { label: 'ذخیره سوالات', cls: 'btn-primary', action: '_saveCompletionChecklistEditor()' },
-    { label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' },
-  ]);
+  const overlay = document.createElement('div');
+  overlay.id = 'tp-cc-editor-overlay';
+  overlay.className = 'modal-overlay';
+  overlay.style.zIndex = '10040';
+  overlay.setAttribute('role', 'dialog');
+  overlay.setAttribute('aria-modal', 'true');
+  overlay.setAttribute('aria-label', 'تنظیم سوالات پایان کار همکاران');
+  overlay.innerHTML = `<div class="modal" style="max-width:540px">
+    <div class="modal-header">
+      <div class="modal-title">⚙️ تنظیم سوالات پایان کار همکاران</div>
+      <button type="button" class="modal-close" aria-label="بستن" onclick="_closeCompletionChecklistEditor()">✕</button>
+    </div>
+    <div class="modal-body">
+      <div style="font-size:12px;color:var(--text2);margin-bottom:10px;line-height:1.7">این سوالات هنگام تیک زدن کار توسط همکار نمایش داده می‌شود. موارد «الزامی» باید حتماً تیک بخورند.</div>
+      <div id="tp-cc-editor-list">${items.map(rowHtml).join('')}</div>
+      <button type="button" class="btn btn-ghost btn-sm" style="margin-top:4px" onclick="_addCompletionChecklistRow()">+ افزودن سوال جدید</button>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-primary" onclick="_saveCompletionChecklistEditor()">ذخیره سوالات</button>
+      <button type="button" class="btn btn-ghost" onclick="_closeCompletionChecklistEditor()">بستن</button>
+    </div>
+  </div>`;
+  overlay.addEventListener('click', (e) => {
+    if (e.target === overlay) _closeCompletionChecklistEditor();
+  });
+  document.body.appendChild(overlay);
+  window._tpCcEditorEscHandler = (e) => {
+    if (e.key === 'Escape' && document.getElementById('tp-cc-editor-overlay')) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      _closeCompletionChecklistEditor();
+    }
+  };
+  document.addEventListener('keydown', window._tpCcEditorEscHandler, true);
 }
 function _addCompletionChecklistRow() {
   const list = document.getElementById('tp-cc-editor-list');
@@ -6300,7 +6335,7 @@ function _saveCompletionChecklistEditor() {
   })).filter(x => x.text);
   _db.todo_completion_checklist = rows;
   _save(true, { urgent: true });
-  closeModal();
+  _closeCompletionChecklistEditor();
   showToast('سوالات پایان کار ذخیره شد ✓', 'success');
 }
 
@@ -11239,7 +11274,11 @@ function _todoFormBlockHtml(t) {
   const cfg = _todoFormsCfg();
   const own = t && t.form ? t.form : null;
   let current = own;
-  if (!t) current = _todoFormSnapshot(_todoFormById(_todoLastFormId(cfg)));
+  // کار جدید همیشه بدون فرم و بسته شروع می‌شود تا کارهای ساده بی‌دلیل برچسب «اطلاعات ناقص» نگیرند.
+  if (!t) {
+    current = null;
+    window._tpFormOpen = false;
+  }
   window._quickTodoPeopleState = [];
   window._quickTodoActive = null;
   window._todoFormDraft = {
@@ -13426,14 +13465,15 @@ function _tpFormRowSync() {
   if (!ov || !ov.classList.contains('tp-new-todo')) return;
   const hasBlock = document.getElementById('todo-form-block') || document.getElementById('todo-form-block-empty');
   const d = window._todoFormDraft;
-  const open = !!(d && d.form) || !!window._tpFormOpen;
+  const hasForm = !!(d && d.form);
+  const open = hasForm || !!window._tpFormOpen;
   ov.classList.toggle('tp-form-collapsed', !!hasBlock && !open);
   const chip = document.getElementById('tp-qo-form');
   if (chip) {
     chip.hidden = !hasBlock;
-    chip.classList.toggle('is-on', open);
-    chip.setAttribute('aria-pressed', open ? 'true' : 'false');
-    chip.title = open ? 'برداشتن فرم از این کار' : 'افزودن فرم به این کار';
+    chip.classList.toggle('is-on', hasForm);
+    chip.setAttribute('aria-pressed', hasForm ? 'true' : 'false');
+    chip.title = hasForm ? 'برداشتن فرم از این کار' : (open ? 'بستن بخش فرم' : 'افزودن فرم به این کار');
   }
 }
 // تراشه‌ی «📝 فرم» باز و بسته می‌کند؛ بستن یعنی «بدون فرم» (اگر چیزی در فرم نوشته شده، اول می‌پرسد)
@@ -13519,14 +13559,13 @@ function _tpCatDefaultsApply(cat) {
   const bits = [];
   let changed = false;
   const sel = document.getElementById('todo-form-select');
-  if (sel && !touched.form && !window._tpFormTouched && rec.formId != null) {
-    const want = rec.formId === 'none' ? '' : (_todoFormById(rec.formId) ? rec.formId : null);
-    if (want != null && sel.value !== '__own' && sel.value !== want) {
-      sel.value = want;
-      _onTodoFormSelect(want);
-      changed = true;
+  window._tpCatSuggestedFormId = '';
+  if (sel && !touched.form && !window._tpFormTouched && own('formId') && rec.formId && rec.formId !== 'none') {
+    const suggested = _todoFormById(rec.formId);
+    if (suggested && String(sel.value || '') !== String(suggested.id)) {
+      window._tpCatSuggestedFormId = String(suggested.id);
+      bits.push(`<button type="button" class="tp-cat-mem-apply" onclick="_tpQuickApplySuggestedForm('${escapeHtml(String(suggested.id))}')">+ 📝 ${escapeHtml(suggested.name || 'فرم')}</button>`);
     }
-    if (want && own('formId')) bits.push('📝 ' + escapeHtml((_todoFormById(want) || {}).name || 'فرم'));
   }
   const du = document.getElementById('todo-duration');
   if (du && !touched.dur && rec.dur && String(du.dataset.quickTodoDefault ?? du.value) !== String(rec.dur)) {
@@ -13553,6 +13592,20 @@ function _tpCatDefaultsApply(cat) {
   try { _tpExtraSummary(); } catch (_) {}
   _tpCatMemNote();
   if (changed) setTimeout(() => { try { _updateQuickTodoPreview(); } catch (_) {} }, 0);
+}
+function _tpQuickApplySuggestedForm(formId) {
+  const id = String(formId || '');
+  const sel = document.getElementById('todo-form-select');
+  if (!sel || !id || !_todoFormById(id)) return;
+  window._tpFormOpen = true;
+  if (window._tpCatTouched) window._tpCatTouched.form = true;
+  window._tpCatSuggestedFormId = '';
+  sel.value = id;
+  _onTodoFormSelect(id);
+  _tpFormRowSync();
+  window._tpCatMemBits = (window._tpCatMemBits || []).filter(b => !String(b).includes('_tpQuickApplySuggestedForm'));
+  _tpCatMemNote();
+  try { _updateQuickTodoPreview(); } catch (_) {}
 }
 function _tpCatMemNote() {
   const box = document.getElementById('tp-cat-mem');
