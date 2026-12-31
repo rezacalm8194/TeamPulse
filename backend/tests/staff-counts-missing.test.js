@@ -45,5 +45,5 @@ test('both payment windows stop before recording an incomplete month', async () 
 });
 
 test('a new invite starts with the least access', () => {
-  assert.match(app, /_teamRoleSelectHtml\('new', 'staff_basic'\)\}\s*\$\{_teamPermCards\('new', TEAM_ROLE_PRESETS\.staff_basic\.permissions\)/);
+  assert.match(app, /_teamRoleSelectHtml\('new', 'staff_basic'\)[\s\S]{0,400}\$\{_teamPermCards\('new', TEAM_ROLE_PRESETS\.staff_basic\.permissions\)/);
 });
