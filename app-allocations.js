@@ -394,6 +394,11 @@ function sanitizeFinancePolicy(raw) {
   if (raw.cost_method === 'average') out.cost_method = 'average';
   // فقط حالت سخت‌گیرانه ذخیره می‌شود؛ نبودنش یعنی پیش‌فرض «فقط هشدار».
   if (raw.credit_limit_mode === 'block') out.credit_limit_mode = 'block';
+  if (['off', 'block_staff', 'strict'].includes(raw.below_cost_mode)) out.below_cost_mode = raw.below_cost_mode;
+  if (typeof raw.price_validity_days === 'number' && Number.isSafeInteger(raw.price_validity_days)
+      && raw.price_validity_days >= 1 && raw.price_validity_days <= 365 && raw.price_validity_days !== 14) {
+    out.price_validity_days = raw.price_validity_days;
+  }
   return Object.keys(out).length ? out : undefined;
 }
 
@@ -475,7 +480,10 @@ function evaluateReplacementFloor({
   buyPrice = 0,
   minMarginPct = 0,
 } = {}) {
-  const qty = Number(quantity) > 0 ? Number(quantity) : 0;
+  const qtyRaw = typeof quantity === 'string'
+    ? _fpNormalizeDigits(quantity).replace(/[٫/]/g, '.').replace(/[,،٬\s]/g, '')
+    : quantity;
+  const qty = Number(qtyRaw) > 0 ? Number(qtyRaw) : 0;
   const rep = Math.max(0, Number(replacementCost) || 0);
   const buy = Math.max(0, Number(buyPrice) || 0);
   const baseCost = Math.max(rep, buy);
@@ -484,12 +492,14 @@ function evaluateReplacementFloor({
   }
   const gross = Math.max(0, Number(unitPrice) || 0) * qty;
   const net = Math.max(0, gross - Math.max(0, Number(lineDiscount) || 0) - Math.max(0, Number(invoiceDiscountShare) || 0));
+  const totalBaseCost = baseCost * qty;
   const effectiveUnitPrice = net / qty;
   const minPct = Math.max(0, Math.min(90, Number(minMarginPct) || 0));
   const floorPrice = minPct > 0 ? Math.round(baseCost * (1 + minPct / 100)) : baseCost;
-  const belowCost = effectiveUnitPrice + 0.0001 < baseCost;
-  const belowMargin = !belowCost && minPct > 0 && effectiveUnitPrice + 0.0001 < floorPrice;
-  const lossTotal = belowCost ? Math.max(1, Math.round((baseCost - effectiveUnitPrice) * qty)) : 0;
+  const totalFloor = minPct > 0 ? totalBaseCost * (1 + minPct / 100) : totalBaseCost;
+  const belowCost = net + 0.01 < totalBaseCost;
+  const belowMargin = !belowCost && minPct > 0 && net + 0.01 < totalFloor;
+  const lossTotal = belowCost ? Math.max(1, Math.round(totalBaseCost - net)) : 0;
   const marginPct = Math.round(((effectiveUnitPrice - baseCost) / baseCost) * 1000) / 10;
   return {
     active: true,

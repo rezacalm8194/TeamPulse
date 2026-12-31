@@ -6,11 +6,66 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const root = path.resolve(__dirname, '..', '..');
-const { parseFinancePolicyInput, evaluateReplacementFloor } = require(path.join(root, 'app-allocations.js'));
+const { parseFinancePolicyInput, sanitizeFinancePolicy, stripFinancePolicyForStaff, evaluateReplacementFloor } = require(path.join(root, 'app-allocations.js'));
 const appJs = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
 const appSuppliers = fs.readFileSync(path.join(root, 'app-suppliers.js'), 'utf8');
 const appGuide = fs.readFileSync(path.join(root, 'app-guide.js'), 'utf8');
 const aiGuide = fs.readFileSync(path.join(root, 'backend', 'utils', 'aiGuideQuery.js'), 'utf8');
+
+test('QA Bug #1: sanitizeFinancePolicy and stripFinancePolicyForStaff preserve below_cost_mode and price_validity_days', () => {
+  for (const [mode, days] of [['strict', '7'], ['block_staff', '30'], ['off', '365'], ['strict', '۱'], ['off', '۳۶۵']]) {
+    const parsed = parseFinancePolicyInput({ below_cost_mode: mode, price_validity_days: days });
+    assert.equal(parsed.ok, true);
+    const clean = sanitizeFinancePolicy(parsed.value);
+    assert.equal(clean.below_cost_mode, mode);
+    assert.equal(clean.price_validity_days, parsed.value.price_validity_days);
+    const forStaff = stripFinancePolicyForStaff({ ...clean, fixed_monthly_cost: 50000000 });
+    assert.equal(forStaff.below_cost_mode, mode);
+    assert.equal(forStaff.price_validity_days, parsed.value.price_validity_days);
+    assert.equal(forStaff.fixed_monthly_cost, undefined);
+  }
+});
+
+test('QA Bug #2: evaluateReplacementFloor handles Persian quantities ("۳", "۵", "۲٫۵") and exact boundary scenarios F03..F27', () => {
+  // F03: 3 kg @ 220k, discount 209,999 -> net 450,001 >= 450,000 -> loss 0
+  const f03 = evaluateReplacementFloor({ unitPrice: 220000, quantity: '۳', lineDiscount: 209999, replacementCost: 150000, buyPrice: 140000 });
+  assert.equal(f03.belowCost, false);
+  assert.equal(f03.lossTotal, 0);
+
+  // F04: 3 kg @ 220k, discount 210,000 -> net 450,000 == 450,000 -> loss 0
+  const f04 = evaluateReplacementFloor({ unitPrice: 220000, quantity: '۳', lineDiscount: 210000, replacementCost: 150000, buyPrice: 140000 });
+  assert.equal(f04.belowCost, false);
+  assert.equal(f04.lossTotal, 0);
+
+  // F05: 3 kg @ 220k, discount 210,001 -> net 449,999 -> loss 1
+  const f05 = evaluateReplacementFloor({ unitPrice: 220000, quantity: '۳', lineDiscount: 210001, replacementCost: 150000, buyPrice: 140000 });
+  assert.equal(f05.belowCost, true);
+  assert.equal(f05.lossTotal, 1);
+
+  // F11: 5 kg @ 100k -> loss 250,000
+  const f11 = evaluateReplacementFloor({ unitPrice: 100000, quantity: '۵', replacementCost: 150000, buyPrice: 140000 });
+  assert.equal(f11.belowCost, true);
+  assert.equal(f11.lossTotal, 250000);
+
+  // F14: 2.5 kg ("۲٫۵") @ 100k -> loss 125,000
+  const f14 = evaluateReplacementFloor({ unitPrice: 100000, quantity: '۲٫۵', replacementCost: 150000, buyPrice: 140000 });
+  assert.equal(f14.belowCost, true);
+  assert.equal(f14.lossTotal, 125000);
+
+  // F27: 3 electrodes (660k) + 2 discs (170k) = 830k, invoice discount 300k -> losses 28,554 and 11,446 (sum 40,000)
+  const share1 = (660000 / 830000) * 300000;
+  const share2 = (170000 / 830000) * 300000;
+  const f27a = evaluateReplacementFloor({ unitPrice: 220000, quantity: '۳', invoiceDiscountShare: share1, replacementCost: 150000, buyPrice: 140000 });
+  const f27b = evaluateReplacementFloor({ unitPrice: 85000, quantity: '۲', invoiceDiscountShare: share2, replacementCost: 60000, buyPrice: 55000 });
+  assert.equal(f27a.lossTotal, 28554);
+  assert.equal(f27b.lossTotal, 11446);
+  assert.equal(f27a.lossTotal + f27b.lossTotal, 40000);
+});
+
+test('QA Bug #3: saveSupplierForm and saveSupplierPayment never reference purchase items', () => {
+  const occurrences = (appSuppliers.match(/pt\.replacement_cost = unitCost;/g) || []).length;
+  assert.equal(occurrences, 1, 'replacement_cost update from items must only exist inside saveSupplierPurchase');
+});
 
 test('evaluateReplacementFloor catches below-replacement-cost discount even when above old purchase price', () => {
   // Old buy = 200, new supplier replacement cost = 210, selling at 215 with 10 discount -> net 205 (< 210)
