@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp333afc0450';
+const TP_ASSET_V = 'tp92d9cd9024';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp16a9e08fcd','app-allocations.js':'tp11daad0592','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp127c0a5ee9','app-finance.js':'tpf36fc5fba9','app-guide.js':'tp842e2b3ac1','app-ltr.css':'tp32ec67eff1','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tpef7a4a9e92','app-suppliers.js':'tpa12b9e3f97','app-todos.js':'tp7561536bdc','app.css':'tp747ec1d8a5','i18n-en.js':'tp3a1f0e688d','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp16a9e08fcd','app-allocations.js':'tp11daad0592','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp127c0a5ee9','app-finance.js':'tpf36fc5fba9','app-guide.js':'tp842e2b3ac1','app-ltr.css':'tp32ec67eff1','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tpef7a4a9e92','app-suppliers.js':'tpa12b9e3f97','app-todos.js':'tp290128f15d','app.css':'tp6deffd6d50','i18n-en.js':'tp3a1f0e688d','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -47759,6 +47759,14 @@ function _tpSearchInit() {
   if (_tpSearchUi.inited) return;
   _tpSearchUi.inited = true;
   _tpSearchEnsureMobileBtn();
+  const sideBtn = document.getElementById('tp-sidebar-search-btn');
+  if (sideBtn && !sideBtn.dataset.bound) {
+    sideBtn.dataset.bound = '1';
+    sideBtn.addEventListener('click', () => {
+      if (typeof closeSidebar === 'function') closeSidebar();
+      void _tpSearchOpen();
+    });
+  }
   document.addEventListener('keydown', e => {
     if (e.isComposing || e.repeat) return;
     if ((e.ctrlKey || e.metaKey) && e.code === 'KeyK') {
