@@ -2395,6 +2395,11 @@ async function renderSuppliers(search) {
   else if (tab === 'debts') html = _renderSuppliersDebtsTab(search);
   else html = await _renderSuppliersCatalogTab(search);
 
+  if ((tab === 'catalog' || tab === 'suppliers') && typeof _stalePriceBannerHtml === 'function') {
+    const staleBanner = _stalePriceBannerHtml(false);
+    if (staleBanner) html = staleBanner + html;
+  }
+
   // صورتحساب‌هایی که کسب‌وکارهای متصل برای این حساب فرستاده‌اند (app-partylinks.js)
   if (_suppliersModuleOn()) {
     try {
@@ -3278,6 +3283,26 @@ async function saveSupplierPurchase(purchaseId) {
       });
     }
   }
+  const nowIso = new Date().toISOString();
+  if (items.length && Array.isArray(_db.package_types)) {
+    let ptChanged = false;
+    for (const it of items) {
+      const unitCost = Number(it?.unit_price || 0);
+      if (!(unitCost > 0) || !it?.type_id) continue;
+      const pt = _db.package_types.find(x => String(x.id) === String(it.type_id));
+      if (!pt || pt.item_kind === 'service') continue;
+      pt.replacement_cost = unitCost;
+      pt.replacement_cost_updated_at = nowIso;
+      pt.updated_at = nowIso;
+      ptChanged = true;
+    }
+    const sup = (_db.students || []).find(s => String(s.id) === String(supplierId));
+    if (sup && ptChanged) {
+      sup.price_list_updated_at = nowIso;
+      sup.price_list_updated_jalali = dateJalali;
+    }
+    if (ptChanged && typeof _save === 'function') _save();
+  }
   try { if (typeof _syncToServer === 'function') await _syncToServer(); } catch (e) { /* */ }
   closeModal();
   showToast('خرید ذخیره شد ✓', 'success');
@@ -3754,6 +3779,26 @@ async function saveSupplierPayment(expenseId) {
     }
   }
   if (typeof _save === 'function') _save(true, { urgent: true });
+  const nowIso = new Date().toISOString();
+  if (items.length && Array.isArray(_db.package_types)) {
+    let ptChanged = false;
+    for (const it of items) {
+      const unitCost = Number(it?.unit_price || 0);
+      if (!(unitCost > 0) || !it?.type_id) continue;
+      const pt = _db.package_types.find(x => String(x.id) === String(it.type_id));
+      if (!pt || pt.item_kind === 'service') continue;
+      pt.replacement_cost = unitCost;
+      pt.replacement_cost_updated_at = nowIso;
+      pt.updated_at = nowIso;
+      ptChanged = true;
+    }
+    const sup = (_db.students || []).find(s => String(s.id) === String(supplierId));
+    if (sup && ptChanged) {
+      sup.price_list_updated_at = nowIso;
+      sup.price_list_updated_jalali = dateJalali;
+    }
+    if (ptChanged && typeof _save === 'function') _save();
+  }
   try { if (typeof _syncToServer === 'function') await _syncToServer(); } catch (e) { /* */ }
   closeModal();
   showToast('پرداخت ذخیره شد ✓', 'success');
@@ -4031,6 +4076,10 @@ function openSupplierForm(id) {
         <label class="form-label">شخصیت و خوش‌قولی</label>
         <select class="form-select" id="sf-rating">${ratingOpts}</select>
       </div>
+      <div class="form-group">
+        <label class="form-label" for="sf-price-validity">بازه اعتبار لیست قیمت (روز)</label>
+        <input class="form-input" id="sf-price-validity" type="text" inputmode="numeric" value="${s?.price_validity_days ? escapeHtml(String(s.price_validity_days)) : ''}" placeholder="خالی = پیش‌فرض فروشگاه (${typeof _belowCostPolicy === 'function' ? fa(_belowCostPolicy().validityDays) : '۱۴'} روز)">
+      </div>
       <div class="form-group" style="justify-content:flex-end">
         <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12.5px;color:var(--text2)">
           <input type="checkbox" id="sf-is-client" ${s && _partyRoles(s).is_client ? 'checked' : ''}>
@@ -4052,6 +4101,9 @@ function _readSupplierForm() {
   const marginPct = marginNum > 0 && marginNum <= 1000 ? Math.round(marginNum * 100) / 100 : null;
   const roundRaw = Number(document.getElementById('sf-margin-round')?.value);
   const marginRound = [1000, 5000, 10000].includes(roundRaw) ? roundRaw : 1000;
+  const rawValidity = enDigits(String(document.getElementById('sf-price-validity')?.value || '').trim());
+  const validityNum = /^\d+$/.test(rawValidity) ? Number(rawValidity) : 0;
+  const priceValidityDays = validityNum >= 1 && validityNum <= 365 ? validityNum : null;
   return {
     phone: (document.getElementById('sf-phone')?.value || '').trim(),
     contact_name: (document.getElementById('sf-contact')?.value || '').trim(),
@@ -4060,6 +4112,7 @@ function _readSupplierForm() {
     supplier_rating: Number(document.getElementById('sf-rating')?.value) || 0,
     default_margin_pct: marginPct,
     default_margin_round: marginRound,
+    price_validity_days: priceValidityDays,
     description: (document.getElementById('sf-desc')?.value || '').trim(),
     ..._readTaxIdFields('sf'),
     is_supplier: true,
@@ -4096,6 +4149,26 @@ async function saveSupplierForm(id) {
       is_client: s.is_client === true || fields.is_client,
     });
     showToast('تامین‌کننده ذخیره شد ✓', 'success');
+  }
+  const nowIso = new Date().toISOString();
+  if (items.length && Array.isArray(_db.package_types)) {
+    let ptChanged = false;
+    for (const it of items) {
+      const unitCost = Number(it?.unit_price || 0);
+      if (!(unitCost > 0) || !it?.type_id) continue;
+      const pt = _db.package_types.find(x => String(x.id) === String(it.type_id));
+      if (!pt || pt.item_kind === 'service') continue;
+      pt.replacement_cost = unitCost;
+      pt.replacement_cost_updated_at = nowIso;
+      pt.updated_at = nowIso;
+      ptChanged = true;
+    }
+    const sup = (_db.students || []).find(s => String(s.id) === String(supplierId));
+    if (sup && ptChanged) {
+      sup.price_list_updated_at = nowIso;
+      sup.price_list_updated_jalali = dateJalali;
+    }
+    if (ptChanged && typeof _save === 'function') _save();
   }
   try { if (typeof _syncToServer === 'function') await _syncToServer(); } catch (e) { /* */ }
   closeModal();
@@ -6998,7 +7071,10 @@ function _supplierPriceListAgeInfo(s, todayJalali = null) {
       }
     } catch (_) {}
   }
-  return { date: jDate || iso.slice(0, 10), days, stale: days != null && days >= 30 };
+  const limitDays = Number(s?.price_validity_days) > 0
+    ? Number(s.price_validity_days)
+    : (typeof _belowCostPolicy === 'function' ? _belowCostPolicy().validityDays : 14);
+  return { date: jDate || iso.slice(0, 10), days, limitDays, stale: days != null && days >= limitDays };
 }
 
 async function saveCatalogSupplier(id, value) {
@@ -7147,7 +7223,11 @@ function _priceApply(types, rows, options, nextId, stamp) {
     if (code) codes.add(code);
     names.add(_serviceMergeKey(pt.label));
     pt.supplier_id = options.supplier;
-    if (options.kind === 'buy') pt.buy_price = plan.buy;
+    if (options.kind === 'buy') {
+      pt.buy_price = plan.buy;
+      pt.replacement_cost = plan.buy;
+      pt.replacement_cost_updated_at = stamp;
+    }
     if (options.kind === 'sale' || options.auto) {
       _recordPkgPriceHistory(pt, pt.price, plan.sale, 'لیست تأمین‌کننده');
       pt.price = plan.sale;

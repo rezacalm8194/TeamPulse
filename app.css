@@ -13457,3 +13457,54 @@ body.light-theme .stu-table-wrap::-webkit-scrollbar-track {
 .sessions-board *:hover::-webkit-scrollbar-thumb {
   background: rgba(167, 139, 250, .48);
 }
+
+/* ── Below-Cost Shield & Stale Supplier Price Alerts ── */
+.tp-floor-alert {
+  margin-block-start: 4px;
+  padding-block: 5px;
+  padding-inline: 8px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.tp-floor-alert.is-danger {
+  background: rgba(248, 113, 113, .14);
+  border: 1px solid rgba(248, 113, 113, .45);
+  color: var(--red);
+}
+.tp-floor-alert.is-warn {
+  background: rgba(251, 191, 36, .14);
+  border: 1px solid rgba(251, 191, 36, .42);
+  color: var(--amber);
+}
+.tp-floor-stale {
+  margin-block-start: 4px;
+  font-size: 11px;
+  color: var(--amber);
+}
+.tp-stale-price-banner {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-block: 10px;
+  padding-inline: 14px;
+  margin-block-end: 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(251, 191, 36, .42);
+  background: rgba(251, 191, 36, .09);
+}
+.tp-stale-price-banner.is-compact { margin-block-end: 0; }
+.tp-stale-price-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-inline-size: 0;
+  flex: 1 1 220px;
+}
+.tp-stale-price-info strong { font-size: 12.5px; color: var(--amber); }
+.tp-stale-price-info span { font-size: 11.5px; color: var(--text2); }
+.tp-stale-price-actions { display: flex; flex-wrap: wrap; gap: 6px; flex-shrink: 0; }
