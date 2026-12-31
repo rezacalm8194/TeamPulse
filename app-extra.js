@@ -16383,7 +16383,7 @@ function _financeImportExpenseRows(matrix, columns, rial, existing) {
 function _financeImportSelection(rows, selected, from, to) {
   const visible = rows.filter(({row}) => !row.date_jalali ||
     ((!from || row.date_jalali >= from) && (!to || row.date_jalali <= to)));
-  const chosen = visible.filter(item => item.valid && selected.has(item.index));
+  const chosen = visible.filter(item => item.valid && !item.duplicate && selected.has(item.index));
   const months = new Map();
   let total = 0;
   for (const {row} of chosen) {
@@ -17349,7 +17349,7 @@ async function openFinanceImportModal(tab = 'expenses', fromWizard = false) {
     if ((action === 'all' || action === 'none') && fileTabs.includes(tab)) {
       const st = tabState[tab];
       for (const item of selectionFor(tab)?.visible || []) {
-        if (action === 'all' && item.valid) st.selected.add(item.index);
+        if (action === 'all' && item.valid && !item.duplicate) st.selected.add(item.index);
         else st.selected.delete(item.index);
       }
       previewFor(tab);

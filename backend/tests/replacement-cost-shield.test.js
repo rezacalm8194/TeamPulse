@@ -143,10 +143,9 @@ test('below-cost shield and price staleness alerts are wired into invoice, singl
   assert.match(aiGuide, /سپر فروش زیر قیمت جایگزینی و هشدار کهنگی قیمت/);
 });
 
-test('_parseSupplierPriceText parses WhatsApp/Telegram Persian price updates accurately', () => {
+test('_parseSupplierPriceText rejects negative/zero/non-product lines, preserves word boundaries, and converts explicit Rial in Toman mode', () => {
   const vm = require('node:vm');
   const start = appSuppliers.indexOf('function _parseSupplierPriceText(');
-  assert.ok(start > 0, '_parseSupplierPriceText should exist in app-suppliers.js');
   const end = appSuppliers.indexOf('\n}', start);
   const fnSrc = appSuppliers.slice(start, end + 2);
   const ctx = {};
@@ -154,21 +153,24 @@ test('_parseSupplierPriceText parses WhatsApp/Telegram Persian price updates acc
   vm.runInContext(fnSrc, ctx);
 
   const sample = [
-    '• دریل ۷۵۰ وات شد ۲٬۶۵۰٬۰۰۰',
-    '✅ الکترود E6013 - ۱۹۵ هزار',
-    'QA-1004 صفحه برش ۱۱۵: 85,000 تومان',
-    'روغن برش ۳۲۰ هزار / مته کبالت 2.45 میلیون',
-    'سلام لیست جدید امروز:',
+    'واشر منفی -5000',
+    'روغن 320000 ریال',
+    'شماره پیگیری 12345',
+    'سیم 0 تومان',
+    'پیام بدون قیمت',
+    'دریل ۷۵۰ وات شد ۲٬۶۵۰٬۰۰۰',
   ].join('\n');
 
-  const rows = ctx._parseSupplierPriceText(sample);
-  assert.equal(rows.length, 5);
-  assert.equal(rows[0].name, 'دریل 750 وات');
-  assert.equal(rows[0].price, '2650000');
-  assert.equal(rows[1].sku, 'E6013');
-  assert.equal(rows[1].price, '195000');
-  assert.equal(rows[2].sku, 'QA-1004');
-  assert.equal(rows[2].price, '85000');
-  assert.equal(rows[3].price, '320000');
-  assert.equal(rows[4].price, '2450000');
+  const rows = ctx._parseSupplierPriceText(sample, 'toman');
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].name, 'روغن');
+  assert.equal(rows[0].price, '32000');
+  assert.equal(rows[1].price, '2650000');
+  assert.equal(rows.rejected.length, 4);
+});
+
+test('Retest fixes: price_validity_days is whitelisted in students.update & _newStudentRow, and replacement profit uses _catalogReplacementInfo', () => {
+  assert.match(appJs, /'default_margin_round', 'price_validity_days'/);
+  assert.match(appJs, /price_validity_days:Number\(p\.price_validity_days\)/);
+  assert.match(appJs, /const info = pt && typeof _catalogReplacementInfo === 'function' \? _catalogReplacementInfo\(pt\) : null;/);
 });

@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpcf0eafa979';
+const TP_ASSET_V = 'tpfdfa8fbc54';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp16a9e08fcd','app-allocations.js':'tpf076672d71','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp127c0a5ee9','app-finance.js':'tp4c69ab6d13','app-guide.js':'tpa8b94d4f2d','app-ltr.css':'tp32ec67eff1','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tpef7a4a9e92','app-suppliers.js':'tp433345d766','app-todos.js':'tp290128f15d','app.css':'tp2760eb750c','i18n-en.js':'tp3a1f0e688d','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp16a9e08fcd','app-allocations.js':'tpf076672d71','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp169ab9375b','app-finance.js':'tp61fbd9e491','app-guide.js':'tpa8b94d4f2d','app-ltr.css':'tp32ec67eff1','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tpef7a4a9e92','app-suppliers.js':'tp86da46140f','app-todos.js':'tp290128f15d','app.css':'tp2760eb750c','i18n-en.js':'tp3a1f0e688d','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -7260,7 +7260,7 @@ window.api = {
         if (typeof p.is_supplier === 'boolean') s.is_supplier = p.is_supplier;
         if (typeof p.supplier_archived === 'boolean') s.supplier_archived = p.supplier_archived;
         if (p.supplierProfile === true) {
-          for (const key of ['name', 'lname', 'supplier_category', 'payment_terms', 'supplier_rating', 'default_margin_pct', 'default_margin_round', 'price_list_updated_at', 'price_list_updated_jalali']) {
+          for (const key of ['name', 'lname', 'supplier_category', 'payment_terms', 'supplier_rating', 'default_margin_pct', 'default_margin_round', 'price_validity_days', 'price_list_updated_at', 'price_list_updated_jalali']) {
             if (p[key] !== undefined) s[key] = p[key];
           }
           if (p.phone !== undefined) s.phone = _tpPhoneCanonical(p.phone);
@@ -13293,7 +13293,7 @@ function _taxIdFieldsError(ids) {
 function _newStudentRow(p, id, createdAt) {
   const description = p.description || p.address || p.main_need || '';
   const roles = _partyRoles({ is_supplier: !!p.is_supplier, is_client: p.is_client });
-  return {id,...(p.default_price_tier?{default_price_tier:p.default_price_tier}:{}),name:p.name,lname:p.lname,phone:_tpPhoneCanonical(p.phone),email:String(p.email||'').trim().toLowerCase(),date_jalali:p.date||'',customer_category:p.customer_category||'شخصی',referral_source:p.referral_source||'متفرقه',organization_name:p.organization_name||'',description,address:description,main_need:'',relationship_status:p.relationship_status===''?'':(p.relationship_status||'مشتری شد'),next_activity_type:'',next_activity_date:'',next_activity_note:'',last_activity_at:'',loss_reason:String(p.loss_reason||'').trim().slice(0,200),archive_data:{...(p.archive_data||{})},pinned_note:String(p.pinned_note||'').trim().slice(0,500),converted_from_archive_at:'',note_updated_at:p.note?createdAt:'',pinned_note_updated_at:p.pinned_note?createdAt:'',note:p.note||'',family_id:p.family_id||null,is_supplier:roles.is_supplier,is_client:roles.is_client,supplier_category:String(p.supplier_category||'').trim(),payment_terms:String(p.payment_terms||'').trim(),supplier_rating:Number(p.supplier_rating)||0,supplier_note:String(p.supplier_note||'').trim(),...(Number(p.default_margin_pct)>0?{default_margin_pct:Number(p.default_margin_pct),default_margin_round:Number(p.default_margin_round)||1000}:{}),contact_name:String(p.contact_name||'').trim().slice(0,120),wallet:0,wallet_base:0,created_at:createdAt,updated_at:createdAt,...(p.national_id?{national_id:String(p.national_id).slice(0,20)}:{}),...(p.economic_code?{economic_code:String(p.economic_code).slice(0,20)}:{})};
+  return {id,...(p.default_price_tier?{default_price_tier:p.default_price_tier}:{}),name:p.name,lname:p.lname,phone:_tpPhoneCanonical(p.phone),email:String(p.email||'').trim().toLowerCase(),date_jalali:p.date||'',customer_category:p.customer_category||'شخصی',referral_source:p.referral_source||'متفرقه',organization_name:p.organization_name||'',description,address:description,main_need:'',relationship_status:p.relationship_status===''?'':(p.relationship_status||'مشتری شد'),next_activity_type:'',next_activity_date:'',next_activity_note:'',last_activity_at:'',loss_reason:String(p.loss_reason||'').trim().slice(0,200),archive_data:{...(p.archive_data||{})},pinned_note:String(p.pinned_note||'').trim().slice(0,500),converted_from_archive_at:'',note_updated_at:p.note?createdAt:'',pinned_note_updated_at:p.pinned_note?createdAt:'',note:p.note||'',family_id:p.family_id||null,is_supplier:roles.is_supplier,is_client:roles.is_client,supplier_category:String(p.supplier_category||'').trim(),payment_terms:String(p.payment_terms||'').trim(),supplier_rating:Number(p.supplier_rating)||0,supplier_note:String(p.supplier_note||'').trim(),...(Number(p.default_margin_pct)>0?{default_margin_pct:Number(p.default_margin_pct),default_margin_round:Number(p.default_margin_round)||1000}:{}),...(Number(p.price_validity_days)>=1&&Number(p.price_validity_days)<=365?{price_validity_days:Number(p.price_validity_days)}:{}),contact_name:String(p.contact_name||'').trim().slice(0,120),wallet:0,wallet_base:0,created_at:createdAt,updated_at:createdAt,...(p.national_id?{national_id:String(p.national_id).slice(0,20)}:{}),...(p.economic_code?{economic_code:String(p.economic_code).slice(0,20)}:{})};
 }
 function _isClientStudent(s) {
   if (!_moduleEnabled('suppliers')) return true;
@@ -50232,7 +50232,10 @@ function _renderInvoiceProfitSummary(draft, valid) {
       const gross = invoiceLineGross(row.quantity, row.unit_price, row.unit);
       const buy = row.type_id ? lastBuys.get(String(row.type_id)) : null;
       const pt = row.type_id ? pkgById.get(String(row.type_id)) : null;
-      const repCost = pt && pt.item_kind !== 'service' ? Math.max(Number(pt.replacement_cost) || 0, Number(buy?.price) || 0) : (Number(buy?.price) || 0);
+      const info = pt && typeof _catalogReplacementInfo === 'function' ? _catalogReplacementInfo(pt) : null;
+      const repCost = pt && pt.item_kind !== 'service'
+        ? Math.max(Number(info?.baseCost) || 0, Number(pt.replacement_cost) || 0, Number(pt.buy_price) || 0, Number(buy?.price) || 0)
+        : (Number(buy?.price) || 0);
       if (repCost > 0 && Number(buy?.price) > 0 && Math.abs(repCost - Number(buy.price)) >= 1) hasDifferentReplacement = true;
       return {
         gross: Number.isSafeInteger(gross) ? gross : 0,
