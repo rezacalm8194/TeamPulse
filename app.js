@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp7092d751f8';
+const TP_ASSET_V = 'tpa5394fdb0d';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpcd1d8bab4f','app-allocations.js':'tp2029ba845c','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp8f49c69768','app-finance.js':'tp5e95664f0a','app-guide.js':'tp2e7394b935','app-ltr.css':'tp3bdfd48c7e','app-partners.js':'tp5a5431a25b','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp0d0cae0788','app-suppliers.js':'tpdbeae66cc9','app-todos.js':'tp49d49b21d7','app.css':'tp87739a597e','i18n-en.js':'tp7ad3a315e7','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpcd1d8bab4f','app-allocations.js':'tp8d2b4cafdf','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp12315017fd','app-finance.js':'tp0ca78ddc68','app-guide.js':'tpdd70659b8b','app-ltr.css':'tp3bdfd48c7e','app-partners.js':'tp5a5431a25b','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp0d0cae0788','app-suppliers.js':'tpdbeae66cc9','app-todos.js':'tp49d49b21d7','app.css':'tp78b07ad6c9','i18n-en.js':'tp7ad3a315e7','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -14448,12 +14448,14 @@ function _tpDialog({ title = '', message = '', okText = 'تأیید', cancelText
       buttonDefs.forEach(btn => {
         const b = document.createElement('button');
         b.type = 'button';
-        b.className = 'btn ' + (btn.danger ? 'btn-danger tp-dialog-ok-danger' : btn.primary ? 'btn-primary' : 'btn-ghost');
+        b.className = 'btn ' + (btn.danger ? 'btn-danger tp-dialog-ok-danger' : btn.primary ? 'btn-primary' : 'btn-ghost') + (btn.faint ? ' tp-dialog-faint' : '');
         b.textContent = btn.label;
         actions.appendChild(b);
         b.addEventListener('click', () => finish(btn.value));
         if (btn === cancelDef || (!cancelDef && btn === buttonDefs[buttonDefs.length - 1])) focusEl = b;
       });
+      const focusIndex = buttonDefs.findIndex(b => b.focus);
+      if (focusIndex >= 0) focusEl = actions.children[focusIndex];
     } else {
       ok = document.createElement('button');
       ok.type = 'button';
@@ -19449,6 +19451,53 @@ function refreshNewPurchaseStaffOptions() {
   sel.innerHTML = purchaseStaffOptionsHtml(first?.type_id || '', selected);
 }
 
+// تخفیف رُند فروش سریع فقط تا وقتی برقرار است که اختلاف جمع و پرداخت همان عدد بماند؛ با هر تغییر سبد یا مبلغ خودش برداشته می‌شود.
+function _npRoundOffRows(rows) {
+  const off = Number(window._npRoundOff) || 0;
+  if (!(off > 0) || document.getElementById('np-installments')?.checked) return rows;
+  const currency = _moneyCurrency(document.getElementById('np-pay-currency')?.value);
+  const mine = rows.filter(row => _moneyCurrency(row.currency) === currency);
+  const old = _isTomanCurrency(currency) ? Number(document.getElementById('np-initial')?.value) || 0 : 0;
+  const total = mine.reduce((sum, row) => sum + (Number(row.total_amount) || 0), 0);
+  const paid = Number(document.getElementById('np-current')?.value) || 0;
+  if (Math.abs(total + old - paid - off) > 0.001 || off >= total) return rows;
+  // اول قلم تک‌تعدادی که قیمت واحدش هم رُند بماند، وگرنه گران‌ترین قلم
+  const order = [...mine].sort((a, b) => ((b.quantity === 1 && b.total_amount > off) - (a.quantity === 1 && a.total_amount > off)) || b.total_amount - a.total_amount);
+  const cuts = new Map();
+  let left = off;
+  for (const row of order) {
+    const cut = Math.round(Math.min(left, row.total_amount) * 100) / 100;
+    if (cut > 0) cuts.set(row, cut);
+    left = Math.round((left - cut) * 100) / 100;
+  }
+  return rows.map(row => {
+    const cut = cuts.get(row);
+    if (!cut) return row;
+    const total_amount = Math.round((row.total_amount - cut) * 100) / 100;
+    return { ...row, total_amount, unit_price: total_amount / row.quantity, list_price: row.unit_price, round_off: cut };
+  });
+}
+
+function _renderNewPurchaseRoundOff(state) {
+  const box = document.getElementById('np-round-off');
+  if (!box) return;
+  const off = state.lines.reduce((sum, row) => sum + (row.round_off || 0), 0);
+  if (!off) window._npRoundOff = 0;
+  const total = (state.byCur.get(state.payCurrency) || 0) + (_isTomanCurrency(state.payCurrency) ? state.initial : 0);
+  const gap = off || document.getElementById('np-installments')?.checked ? 0 : _roundOffGap(total, state.paid, state.payCurrency);
+  const html = off ? `<span class="round-off-done">✓ ${fmt(off)} ${escapeHtml(state.payCurrency)} تخفیف رُند شد</span> <button type="button" class="btn btn-ghost btn-sm" onclick="setNewPurchaseRoundOff(0)">برداشتن</button>`
+    : gap && gap < (state.byCur.get(state.payCurrency) || 0) ? `<button type="button" class="btn btn-ghost btn-sm" onclick="setNewPurchaseRoundOff(${gap})">${escapeHtml(_roundOffLabel(gap, state.payCurrency))}</button>` : '';
+  if (box.innerHTML !== html) box.innerHTML = html;
+  box.hidden = !html;
+}
+
+function setNewPurchaseRoundOff(gap) {
+  window._npAutoPayFull = false;
+  window._npRoundOff = Number(gap) || 0;
+  updateNewPurchaseSummary();
+  if (window._npRoundOff) showToast(`${fmt(gap)} ${_moneyCurrency(document.getElementById('np-pay-currency')?.value)} تخفیف شد؛ مانده صفر است ✓`, 'success');
+}
+
 function newPurchaseCartState() {
   const services = collectNewPurchaseServices();
   const extraOn = !!document.getElementById('np-new-toggle')?.checked;
@@ -19458,9 +19507,10 @@ function newPurchaseCartState() {
   const extraCurrency = _moneyCurrency(document.getElementById('np-new-service-currency')?.value);
   const extraAmount = extraQty * extraUnit;
   const extraKind = document.getElementById('np-new-service-kind')?.value || '';
-  const lines = extraOn
+  const allLines = extraOn
     ? services.concat([{ quantity: extraQty, unit_price: extraUnit, currency: extraCurrency, total_amount: extraAmount, label: extraLabel, kind: extraKind }])
     : services;
+  const lines = typeof _npRoundOffRows === 'function' ? _npRoundOffRows(allLines) : allLines;
   const byCur = new Map();
   lines.forEach(line => {
     const cur = _moneyCurrency(line.currency);
@@ -19560,6 +19610,7 @@ function updateNewPurchaseSummary() {
       liveEl.innerHTML = `<span>جمع کل: <b>${totals}</b>${totalWords ? ` <small class="np-live-words">(${escapeHtml(totalWords)})</small>` : ''}</span><span class="np-pay-live-remain${remainCls}">مانده: <b>${fmt(state.remain)} ${escapeHtml(state.payCurrency)}</b></span>`;
     }
   }
+  if (typeof _renderNewPurchaseRoundOff === 'function') _renderNewPurchaseRoundOff(state);
   _syncNewPurchaseProductMode(allProducts, state);
   if (typeof _renderSaleCreditLimit === 'function') _renderSaleCreditLimit(state);
   if (typeof _refreshNewPurchaseStockHints === 'function') _refreshNewPurchaseStockHints();
@@ -19900,6 +19951,7 @@ async function openNewPurchase(studentId, preset = {}) {
   const reminderId = preset.reminder_id ? Number(preset.reminder_id) : 0;
   window._npQuickAppliedIds = [];
   window._npAutoPayFull = false;
+  window._npRoundOff = 0;
 
   const studentPickerHtml = hasFixedStudent
     ? `<div class="np-card np-card-customer"><input type="hidden" id="np-student-id" value="${Number(studentId)}"><div id="np-customer-glance"></div></div>`
@@ -19966,6 +20018,7 @@ async function openNewPurchase(studentId, preset = {}) {
             <button type="button" class="btn btn-ghost btn-sm np-pay-full-btn" onclick="_npFillFullPayment()">تسویه کامل</button>
           </div>
           <span class="tp-money-words" id="np-current-words" hidden></span>
+          <div class="round-off" id="np-round-off" aria-live="polite" hidden></div>
         </div>
         <div class="np-dates-row">
           <div class="form-group" id="np-date-wrap">
@@ -20105,7 +20158,8 @@ function _saleInvoicePrefill(services) {
     currency: _moneyCurrency(services[0].currency), initial_payment: Number(enDigits(val('np-current')).replace(/[,٬]/g, '')) || 0,
     ...(wh ? { warehouse_id: wh } : {}),
     internal_note: val('np-note'), description: val('np-public-note'),
-    lines: services.map(row => ({ type_id: row.type_id, name: row.label, quantity: row.quantity, unit_price: row.unit_price })),
+    lines: services.map(row => ({ type_id: row.type_id, name: row.label, quantity: row.quantity, unit_price: row.list_price ?? row.unit_price,
+      ...(row.round_off ? { discount: row.round_off } : {}) })),
   };
 }
 
@@ -20195,7 +20249,7 @@ async function openInvoiceFromSale() {
     const services = collectNewPurchaseServices();
     if (extra && !services.some(row => String(row.type_id) === String(extra.type_id))) services.push(extra);
     if (!services.length) return;
-    const prefill = _saleInvoicePrefill(services);
+    const prefill = _saleInvoicePrefill(typeof _npRoundOffRows === 'function' ? _npRoundOffRows(services) : services);
     const snap = _captureNewPurchaseSnapshot(services);
     window._tpPendingModalBack = { label: 'بازگشت به ثبت فروش', fn: () => _restoreNewPurchaseSnapshot(snap) };
     await openInvoiceForm('', false, false, prefill.student_id, prefill);
@@ -20288,8 +20342,9 @@ async function saveNewPurchase(studentId, reminderId = 0, openChequeAfter = fals
   try {
   const extra = await resolveNewPurchaseExtraService();
   if (extra === false) return;
-  const services = collectNewPurchaseServices();
+  let services = collectNewPurchaseServices();
   if (extra && !services.some(x => String(x.type_id) === String(extra.type_id))) services.push(extra);
+  if (typeof _npRoundOffRows === 'function') services = _npRoundOffRows(services);
   if (!services.length) {
     showToast('حداقل یک خدمت را تیک بزنید', 'error');
     return;
@@ -20399,7 +20454,7 @@ async function saveNewPurchase(studentId, reminderId = 0, openChequeAfter = fals
       ...(installments ? { installments } : {}),
       ...(payMethod ? { payment_method: payMethod, payment_account_id: _pickDefaultFinancialAccountId(payMethod, _moneyCurrency(svc.currency)) || null } : {}),
       repeat_months,
-      note,
+      note: svc.round_off ? [note, `تخفیف رُند ${fmt(svc.round_off)} ${_moneyCurrency(svc.currency)}`].filter(Boolean).join(' · ') : note,
       public_note: publicNote,
       date,
       payment_due_date: paymentDueDate,
@@ -49422,7 +49477,7 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
   await Promise.all([_ensureCompleteBusinessParts(['students']), _ensureDocumentParts(['financial_accounts', 'package_types'])]);
   const row = (_db.invoices || []).find(item => item.id === id);
   if (row && row.status !== 'draft' && !copy) return openInvoiceDetail(id);
-  if (convert && (row?.status !== 'quote' || row.converted_invoice_id)) return;
+  if (convert && (row?.status !== 'quote' || row.converted_invoice_id || row.quote_closed_at)) return;
   const draftKind = convert ? 'convert' : copy ? 'copy' : row ? 'edit' : 'new';
   let savedDraft = _findInvDraft(draftKind, row?.id, customerId);
   if (savedDraft?.sent) {
@@ -49530,6 +49585,7 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
         </div>
         <span class="tp-field-hint invoice-pay-hint" id="invoice-pay-hint">${t('با وارد کردن مبلغ، انتخاب روش دریافت و حساب مالی باز می‌شود', 'Enter an amount to choose receipt method and account')}</span>
         <span class="tp-money-words" id="invoice-initial-words" hidden></span>
+        <div class="round-off" id="invoice-round-off" aria-live="polite" hidden></div>
       </div>
       ${installmentFields('invoice', copy ? null : fill?.installments)}
       <div class="form-group" id="invoice-method-group"><label class="form-label" for="invoice-method">${t('روش دریافت', 'Receipt method')}</label>
@@ -50487,7 +50543,72 @@ function refreshInvoiceTotals() {
   if (typeof _renderInvoiceStockHints === 'function') _renderInvoiceStockHints(draft, fieldsets);
   if (typeof _renderInvoiceProfitSummary === 'function') _renderInvoiceProfitSummary(draft, valid);
   if (typeof _scheduleInvoiceCreditCalc === 'function') _scheduleInvoiceCreditCalc();
+  if (typeof _renderInvoiceRoundOff === 'function') _renderInvoiceRoundOff(valid ? draft : null, totalAmount);
   return valid ? { subtotal, line_discount: lineDiscount, ...(draft.tax_rate ? { tax_amount: taxAmount } : {}), total_amount: totalAmount } : null;
+}
+
+// ── رُند کردن: اختلاف کوچک دریافت با جمع، به‌جای بدهی، تخفیف می‌شود ──
+// کوچک یعنی کمتر از ۵٪ کل، یا زیر ۵۰٬۰۰۰ تومان به شرطی که از یک‌پنجم فروش بیشتر نباشد.
+function _roundOffGap(total, paid, currency) {
+  const gap = Math.round((Number(total) - Number(paid)) * 100) / 100;
+  if (!(paid > 0) || !(gap > 0)) return 0;
+  const small = { 'تومان': 50000, IRT: 50000, 'ریال': 500000, IRR: 500000 }[currency] || 0;
+  return gap < total * 0.05 || (gap < small && gap <= total * 0.2) ? gap : 0;
+}
+
+// تخفیف کلی که جمع فاکتور را دقیقاً برابر دریافت می‌کند. مالیات روی مبلغ بعد از تخفیف است، پس خود تخفیف از اختلاف کمتر می‌شود.
+// بعضی مبلغ‌ها با مالیات رُندشده ساختنی نیستند؛ آن وقت چند واحد از دریافت هم کم می‌شود (receipt) تا مانده صفر شود.
+function _invoiceRoundOffPlan(draft, total) {
+  const paid = draft.initial_payment;
+  if (!Number.isSafeInteger(paid) || !Number.isSafeInteger(draft.discount)) return null;
+  const gap = _roundOffGap(total, paid, draft.currency);
+  if (!gap) return null;
+  if (!draft.tax_rate) return { gap, discount: draft.discount + gap, receipt: paid };
+  const rows = draft.lines.map(row => ({ ...row, gross: invoiceLineGross(row.quantity, row.unit_price, row.unit) }));
+  const base = rows.reduce((sum, row) => sum + row.gross - row.discount, 0);
+  const totalAt = discount => base - discount + invoiceLineAmounts(rows, discount, draft.tax_rate).tax;
+  let low = draft.discount;
+  let high = Math.min(base, draft.discount + gap);
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (totalAt(middle) <= paid) high = middle; else low = middle + 1;
+  }
+  const receipt = totalAt(low);
+  if (receipt === paid) return { gap, discount: low, receipt };
+  return receipt > 0 && receipt < paid && paid - receipt <= 5 && draft.payment_method !== 'چک' ? { gap, discount: low, receipt } : null;
+}
+
+function _renderInvoiceRoundOff(draft, total) {
+  const box = document.getElementById('invoice-round-off');
+  if (!box) return;
+  const plan = draft && !document.getElementById('invoice-installments')?.checked ? _invoiceRoundOffPlan(draft, total) : null;
+  const html = plan ? `<button type="button" class="btn btn-ghost btn-sm" onclick="applyInvoiceRoundOff()">${escapeHtml(_roundOffLabel(plan.gap, draft.currency))}</button>` : '';
+  if (box.innerHTML !== html) box.innerHTML = html;
+  box.hidden = !html;
+}
+
+function _roundOffLabel(gap, currency) {
+  return _invoiceText(`✨ ${fmt(gap)} ${currency} اختلاف را تخفیف بزن و تسویه کن`, `✨ Discount the ${fmt(gap)} ${currency} difference and settle`);
+}
+
+function applyInvoiceRoundOff() {
+  const totals = refreshInvoiceTotals();
+  const draft = _readInvoiceForm();
+  const plan = totals ? _invoiceRoundOffPlan(draft, totals.total_amount) : null;
+  const discount = document.getElementById('invoice-discount');
+  const initial = document.getElementById('invoice-initial');
+  if (!plan || !discount || !initial) return false;
+  discount.value = fmt(plan.discount);
+  discount.dispatchEvent(new Event('input', { bubbles: true })); // تخفیف دستی حساب می‌شود و پیش‌نویس محلی هم ذخیره می‌شود
+  if (plan.receipt !== draft.initial_payment) {
+    initial.value = fmt(plan.receipt);
+    initial.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  if (refreshInvoiceTotals()?.total_amount !== plan.receipt) return false;
+  const trimmed = draft.initial_payment - plan.receipt;
+  showToast(_invoiceText(`${fmt(plan.discount - draft.discount)} ${draft.currency} تخفیف شد؛ مانده صفر است ✓${trimmed ? ` (برای رُند شدن مالیات، دریافت ${fmt(trimmed)} ${draft.currency} کمتر شد)` : ''}`,
+    `Discounted ${fmt(plan.discount - draft.discount)} ${draft.currency}; nothing is left to pay ✓`), 'success');
+  return true;
 }
 
 function _invoiceLineFloorHintHtml(type, row, draft) {
@@ -51328,6 +51449,9 @@ function _invoiceError(error) {
     invoice_credit_limit_exceeded: t('این فاکتور از سقف اعتبار مشتری بیشتر است و قطعی‌کردنش فقط با مدیر است. دریافت نقدی اولیه را بیشتر کن یا پیش‌نویس را ذخیره کن تا مدیر قطعی کند.', 'This invoice is above the customer’s credit limit; only the owner can finalize it. Take a larger cash payment or save a draft for the owner.')
       + (error.credit ? ` (${t('بیشتر از سقف', 'Above the limit')}: ${_moneyLabel(error.credit.over, _mainCurrency())})` : ''),
     invoice_credit_cancelled: t('فاکتور قطعی نشد؛ از سقف اعتبار مشتری بیشتر است.', 'Not finalized: it is above the customer’s credit limit.'),
+    invoice_not_quote: t('این سند دیگر پیش‌فاکتور باز نیست.', 'This document is no longer an open quote.'),
+    invoice_quote_closed: t('این پیش‌فاکتور بسته شده است. اول «باز کردن دوباره» را بزنید.', 'This quote is closed. Reopen it first.'),
+    invoice_quote_already_converted: t('این پیش‌فاکتور قبلاً به فاکتور قطعی تبدیل شده است.', 'This quote was already converted to an invoice.'),
     invoice_not_final: t('این فاکتور دیگر قطعی نیست.', 'This invoice is no longer final.'),
     invoice_due_already_set: t('این فاکتور از قبل سررسید دارد.', 'This invoice already has a due date.'),
     forbidden: t('دسترسی ندارید.', 'Access denied.'),
@@ -51422,6 +51546,60 @@ function _invoiceFormError(message, field) {
   box.scrollIntoView({ block: 'nearest' });
 }
 
+// ── نگهبان مشتری گذری: بدهی روی حساب بی‌نام بعداً قابل پیگیری نیست ──
+function _walkInUnpaid(customer, draft, total) {
+  return total > 0 && draft.initial_payment < total && _isAnonymousStudent(customer);
+}
+
+// وقتی دریافتی وارد نشده، روش و حساب در فرم پنهان بوده‌اند؛ پس روش رایج فروشگاه و حساب پیش‌فرضش می‌آید و پیش از ثبت گفته می‌شود.
+function _walkInReceipt(draft) {
+  if (draft.initial_payment > 0) return { method: draft.payment_method, account_id: draft.account_id };
+  const method = _preferredReceiptMethod() || 'کارت‌به‌کارت';
+  return { method, account_id: _pickDefaultFinancialAccountId(method, draft.currency) || '' };
+}
+
+function _askWalkInInvoice(draft, total) {
+  const t = _invoiceText;
+  const money = amount => `${fmt(amount)} ${draft.currency}`;
+  const paid = draft.initial_payment;
+  const cheque = paid > 0 && draft.payment_method === 'چک';
+  const receipt = _walkInReceipt(draft);
+  const account = (_db.financial_accounts || []).find(row => String(row.id) === String(receipt.account_id));
+  const plan = draft.installments ? null : _invoiceRoundOffPlan(draft, total);
+  const message = [
+    `${t('مبلغ فاکتور', 'Invoice total')}: ${money(total)} · ${t('دریافت', 'Received')}: ${money(paid)}`,
+    t('بدهی روی «مشتری گذری» بعداً قابل پیگیری نیست.', 'A balance on a walk-in customer cannot be followed up later.'),
+    !draft.installments && !cheque && t(`با «تسویه کامل»، کل مبلغ با ${receipt.method}${account ? ` (${account.name})` : ' (بدون حساب مالی)'} ثبت می‌شود.`,
+      `“Paid in full” records the whole amount by ${receipt.method}${account ? ` (${account.name})` : ' (no account)'}.`),
+    !draft.installments && paid > 0 && t(`پیش‌فاکتور دریافت ندارد؛ با انتخاب آن، ${money(paid)} ثبت نمی‌شود.`, `A quote holds no receipt; ${money(paid)} would not be recorded.`),
+  ].filter(Boolean).join('\n');
+  return _tpDialog({
+    title: t(`مشتری گذری · ${money(total - paid)} باز می‌ماند`, `Walk-in customer · ${money(total - paid)} left unpaid`),
+    message,
+    buttons: [
+      ...(plan ? [{ label: _roundOffLabel(plan.gap, draft.currency), value: 'round' }] : []),
+      ...(draft.installments ? [] : [
+        { label: cheque ? t('✓ چک برای کل مبلغ است', '✓ The cheque covers the full amount') : t('✓ الان تسویه کامل شد', '✓ Paid in full now'), value: 'settled', primary: true },
+        { label: draft.source_quote_id ? t('📄 فروش هنوز قطعی نشده ← پیش‌فاکتور بماند', '📄 Not a sale yet ← keep the quote')
+          : t('📄 فروش هنوز قطعی نشده ← ثبت به عنوان پیش‌فاکتور', '📄 Not a sale yet ← save as a quote'), value: 'quote' },
+      ]),
+      { label: t('👤 نسیه است ← انتخاب مشتری واقعی', '👤 On credit ← choose the real customer'), value: 'customer', focus: true },
+      { label: t('ادامه با همین وضعیت', 'Continue as is'), value: 'continue', faint: true },
+    ],
+    extraClass: 'tp-dialog-menu',
+  });
+}
+
+function _focusInvoiceCustomer() {
+  const input = document.getElementById('invoice-customer');
+  if (!input) return;
+  input.scrollIntoView?.({ block: 'center' });
+  input.focus();
+  input.select?.();
+  _openInvoiceLookup(input, true);
+  showToast(_invoiceText('نام مشتری واقعی را انتخاب کن، یا «+ جدید» را بزن', 'Choose the real customer, or add a new one'), 'info');
+}
+
 async function saveInvoiceForm(action) {
   if (_invoiceSubmitting || !_moduleEnabled('invoices') || !_teamPerm('payments')) return;
   // تا تنظیم مالیات نرسیده، مبلغ نهایی قطعی نیست؛ پیش از ثبت یک بار دیگر گرفته می‌شود.
@@ -51504,6 +51682,28 @@ async function saveInvoiceForm(action) {
   if (action === 'final' && draft.payment_method === 'چک' && draft.initial_payment === 0 && (draft.cheque?.sayad_id || draft.cheque?.due)) {
     return _invoiceFormError(_invoiceText('مبلغ چک را در «دریافت اولیه» وارد کنید (یا دکمه تسویه کامل را بزنید).', 'Enter the cheque amount in Initial receipt.'), field('initial'));
   }
+  const customer = (_db.students || []).find(row => String(row.id) === draft.student_id);
+  let walkIn = '';
+  if (action === 'final' && typeof _walkInUnpaid === 'function' && _walkInUnpaid(customer, draft, totals.total_amount)) {
+    _invoiceSubmitting = true;
+    try { walkIn = await _askWalkInInvoice(draft, totals.total_amount); } finally { _invoiceSubmitting = false; }
+    if (!walkIn || _invoiceEditingId !== draft.id || !field('customer')) return; // پنجره بسته شد: فرم دست‌نخورده می‌ماند
+    if (walkIn === 'customer') return _focusInvoiceCustomer();
+    if (walkIn === 'round') return applyInvoiceRoundOff() ? saveInvoiceForm('final') : undefined; // با قیمت تازه همه بررسی‌ها دوباره انجام می‌شود
+    if (walkIn === 'quote') {
+      if (draft.source_quote_id) { _clearOpenInvDraft(); return openInvoiceDetail(draft.source_quote_id); }
+      action = 'quote';
+      draft.initial_payment = 0;
+      setInvoiceInitialShare(0);
+    }
+    if (walkIn === 'settled') {
+      const receipt = _walkInReceipt(draft);
+      if (receipt.method !== draft.payment_method) selectInvoiceMethodChip(receipt.method);
+      Object.assign(draft, { initial_payment: totals.total_amount, payment_method: receipt.method, account_id: String(receipt.account_id || '') });
+      setInvoiceInitialShare(1);
+      if (field('account')) field('account').value = draft.account_id;
+    }
+  }
   if (action === 'final' && draft.initial_payment > 0 && draft.payment_method === 'چک') {
     try {
       draft.cheque = readChequeFields('invoice', draft.initial_payment, draft.date_jalali || _todayJalaliStr(), _db.payments || []);
@@ -51517,8 +51717,8 @@ async function saveInvoiceForm(action) {
   } else if (action !== 'draft') {
     delete draft.cheque;
   }
-  const customer = (_db.students || []).find(row => String(row.id) === draft.student_id);
-  if (action === 'final') {
+  // پرسش مشتری گذری خودش تأیید است؛ فقط چک، چون جزئیاتش باید دیده شود، دوباره پرسیده می‌شود.
+  if (action === 'final' && (!walkIn || draft.payment_method === 'چک')) {
     _invoiceSubmitting = true;
     try {
       const isPendingCheque = draft.payment_method === 'چک' && draft.initial_payment > 0 && Number(draft.cheque?.status || 0) !== 1;
@@ -51703,13 +51903,19 @@ async function openInvoiceDetail(id) {
   if (_teamPerm('payments') && invoice.status === 'draft') {
     actions.push({ label: t('ویرایش', 'Edit'), cls: 'btn-primary', action: `openInvoiceForm('${id}')` });
   }
-  if (_teamPerm('payments') && invoice.status === 'quote' && !invoice.converted_invoice_id) {
+  const openQuote = _isOpenQuote(invoice);
+  if (_teamPerm('payments') && openQuote) {
     actions.push({ label: t('تبدیل به فاکتور قطعی', 'Convert to final invoice'), cls: 'btn-primary', action: `openInvoiceForm('${id}',true,true)` });
+    actions.push({ label: t('بستن / انصراف مشتری', 'Close / customer declined'), cls: 'btn-ghost', action: `setQuoteClosed('${id}',true)` });
+  }
+  if (_teamPerm('payments') && invoice.status === 'quote' && invoice.quote_closed_at) {
+    actions.push({ label: t('↩ باز کردن دوباره پیش‌فاکتور', '↩ Reopen quote'), cls: 'btn-primary', action: `setQuoteClosed('${id}',false)` });
   }
   if (_teamPerm('payments') && hasBalance) {
     actions.push({ label: t('ثبت دریافت', 'Record receipt'), cls: credit && !credit.claim ? 'btn-ghost' : 'btn-primary', action: `openInvoiceReceipt('${id}')` });
   }
   const returnState = invoice.status === 'final' ? invoiceReturnState(invoice) : [];
+  const allReturned = invoiceFullyReturned(invoice);
   if (_teamPerm('payments') && returnState.some(line => line.remaining > 0)) {
     actions.push({ label: `↩ ${t('مرجوعی کالا', 'Return items')}`, cls: 'btn-ghost', action: `openInvoiceReturnModal('${id}')` });
   }
@@ -51735,7 +51941,7 @@ async function openInvoiceDetail(id) {
     </div>
   </details>`;
   openModal(_invoiceDocumentLabel(invoice), `
-    <p>${escapeHtml(invoice.customer_name || '')} · ${_invoiceStatus(invoice.status)}${invoice.profile_label ? ` · <span class="invoice-profile-tag">${escapeHtml(invoice.profile_label)}</span>` : ''}</p>
+    <p>${escapeHtml(invoice.customer_name || '')} · ${invoice.quote_closed_at ? t('پیش‌فاکتور بسته‌شده', 'Closed quote') : _invoiceStatus(invoice.status)}${openQuote ? _quoteAgeHtml(invoice) : ''}${invoice.profile_label ? ` · <span class="invoice-profile-tag">${escapeHtml(invoice.profile_label)}</span>` : ''}</p>
     <p>${_invoiceDisplayDate(invoice.date_jalali) || '—'}${invoice.due_date_jalali ? ` · ${t('سررسید', 'Due date')} ${_invoiceDisplayDate(invoice.due_date_jalali)}` : ''}</p>
     ${(invoice.lines || []).map((row, i) => `<div class="detail-row"><span>${escapeHtml(row.name || '')} × ${_invoiceQuantityLabel(row)}
       ${returnState[i]?.returned ? `<small class="inv-return-mark">↩ ${t('مرجوع‌شده', 'Returned')} ${_invoiceQuantityLabel({ ...row, quantity: returnState[i].returned })}</small>` : ''}
@@ -51755,6 +51961,7 @@ async function openInvoiceDetail(id) {
         ${amountRow(t('پوشیده با اعتبار مشتری', 'Covered by customer credit'), credit.credit)}
         ${amountRow(t('قابل مطالبه از مشتری', 'Actually owed by the customer'), credit.claim, credit.claim ? 'is-final-total' : 'is-settled')}
         <p class="tp-field-hint">${t('دریافت یا اعتبار این مشتری به این فاکتور وصل نشده، ولی از بدهی‌اش کم شده است.', 'This customer’s receipts or credit are not linked to this invoice, but they already reduce the debt.')}${credit.free ? ' ' + t(`مشتری بعد از آن هم ${_moneyLabel(credit.free, invoice.currency)} طلبکار است.`, `The customer still has ${_moneyLabel(credit.free, invoice.currency)} in credit.`) : ''}</p>` : '')
+        : allReturned ? `<div class="detail-row is-settled"><span>${t('وضعیت فاکتور', 'Invoice status')}</span><span>↩ ${coverage.pending > 0 ? t('همه اقلام برگشت خورده؛ چک در جریان است', 'Everything returned; a cheque is pending') : t('همه اقلام برگشت خورده؛ مانده صفر است', 'Everything returned; balance is zero')}</span></div>`
         : (Number(invoice.total_amount || 0) > 0 ? `<div class="detail-row is-settled"><span>${t('وضعیت پرداخت', 'Payment status')}</span><span>✓ ${t('تسویه کامل', 'Paid in full')}</span></div>` : '')) +
       (coverage.excess ? amountRow(t('پوشش مازاد', 'Excess coverage'), coverage.excess) : '')
     ) : ''}
@@ -51770,6 +51977,54 @@ async function openInvoiceDetail(id) {
     ${invoice.status !== 'draft' && typeof _financeDocHistoryHtml === 'function' ? _financeDocHistoryHtml(['invoices', id], ...(invoice.returns || []).map(row => ['invoice_returns', row.id])) : ''}
     ${moreMenuHtml}
     <div id="invoice-void-controls" data-invoice="${id}"></div>`, actions, { fullPage: true });
+}
+
+// ── پیش‌فاکتور باز: هنوز نه قطعی شده و نه بسته ──
+// بستن، وضعیت سند را عوض نمی‌کند (status همان quote می‌ماند)؛ فقط quote_closed_at می‌گیرد تا تاریخچه و شماره بماند.
+const QUOTE_OLD_DAYS = 7;
+function _isOpenQuote(invoice) {
+  return invoice?.status === 'quote' && !invoice.converted_invoice_id && !invoice.quote_closed_at;
+}
+
+function _quoteOpenDays(invoice) {
+  return jalaliKey(invoice?.date_jalali) ? Math.max(0, -_daysUntil(invoice.date_jalali)) : 0;
+}
+
+function _oldOpenQuotes() {
+  return (_db.invoices || []).filter(row => _isOpenQuote(row) && _quoteOpenDays(row) > QUOTE_OLD_DAYS);
+}
+
+function _quoteAgeHtml(invoice) {
+  const days = _quoteOpenDays(invoice);
+  return days > QUOTE_OLD_DAYS ? ` <span class="quote-age">${_invoiceText(`باز از ${fa(days)} روز پیش`, `Open for ${days} days`)}</span>` : '';
+}
+
+// از یادآور داشبورد: همه پیش‌فاکتورهای باز، بدون فیلتر تاریخ، مشتری یا پروفایل قبلی. اینجاست چون app-finance.js شاید هنوز بارگذاری نشده باشد.
+function openOpenQuotes() {
+  closeModal();
+  window._invoiceListFilter = 'quote';
+  window._invoiceListProfile = 'all';
+  window._salesView = 'invoices';
+  window._paymentsHistoryView = { studentId: '', range: 'all' };
+  return openFinanceDestination('income');
+}
+
+async function setQuoteClosed(id, closed) {
+  if (_invoiceSubmitting || !_teamPerm('payments')) return;
+  const t = _invoiceText;
+  const inDetail = document.getElementById('invoice-void-controls')?.dataset.invoice === id;
+  _invoiceSubmitting = true;
+  try {
+    await _syncToServer();
+    const result = await _requestInvoiceAction(closed ? 'close-quote' : 'reopen-quote', { id });
+    await _acceptInvoiceAction(result);
+    if (inDetail && document.getElementById('invoice-void-controls')?.dataset.invoice === id) await openInvoiceDetail(id);
+    const label = _invoiceDocumentLabel(result.invoice);
+    if (closed) _tpShowActionToast(t(`${label} بسته شد؛ انبار و حساب مشتری تغییری نکرد`, `${label} closed; stock and balance are unchanged`), t('بازگردانی', 'Undo'), () => setQuoteClosed(id, false), 8000);
+    else showToast(t(`${label} دوباره باز شد ✓`, `${label} reopened ✓`), 'success');
+  } catch (error) {
+    showToast(error.message === 'offline' ? t('برای بستن یا باز کردن پیش‌فاکتور، اتصال اینترنت لازم است', 'Connect to close or reopen a quote') : _invoiceError(error), 'error');
+  } finally { _invoiceSubmitting = false; }
 }
 
 // ── مرجوعی چند قلم از فاکتور قطعی ──
@@ -51807,6 +52062,7 @@ function openInvoiceReturnModal(id) {
   const tracked = new Set((_db.package_types || []).filter(row => row.track_stock === true).map(row => String(row.id)));
   const account = _pickDefaultFinancialAccountId('نقدی', invoice.currency);
   const accounts = (_db.financial_accounts || []).filter(row => (row.currency || _mainCurrency()) === invoice.currency);
+  const codes = new Map((_db.package_types || []).map(row => [String(row.id), row.sku || row.barcode || '']));
   const mode = (value, title, text, on) => `<label class="sale-ret-mode${on ? ' is-active' : ''}">
       <input type="radio" name="inv-ret-mode" value="${value}"${on ? ' checked' : ''} onchange="_syncInvoiceReturn('${id}')">
       <span><strong>${title}</strong><small>${text}</small></span></label>`;
@@ -51815,7 +52071,7 @@ function openInvoiceReturnModal(id) {
     ${typeof warehouseReturnLabel === 'function' ? warehouseReturnLabel(invoice) : ''}
     <div class="inv-ret-lines">${invoice.lines.map((line, i) => state[i].remaining > 0 ? `<div class="inv-ret-line">
         <div class="inv-ret-name"><strong>${escapeHtml(line.name || '')}</strong>
-          <small>${t('قابل مرجوعی', 'Returnable')}: ${_invoiceQuantityLabel({ ...line, quantity: state[i].remaining })}${state[i].returned ? ` ${t('از', 'of')} ${_invoiceQuantityLabel(line)}` : ''}${tracked.has(String(line.type_id)) ? ` · 📦 ${t('به انبار برمی‌گردد', 'goes back to stock')}` : ''}</small></div>
+          <small>${codes.get(String(line.type_id)) ? `${t('کد', 'Code')} <bdi dir="ltr">${escapeHtml(codes.get(String(line.type_id)))}</bdi> · ` : ''}${t('قابل مرجوعی', 'Returnable')}: ${_invoiceQuantityLabel({ ...line, quantity: state[i].remaining })}${state[i].returned ? ` ${t('از', 'of')} ${_invoiceQuantityLabel(line)}` : ''}${tracked.has(String(line.type_id)) ? ` · 📦 ${t('به انبار برمی‌گردد', 'goes back to stock')}` : ''}</small></div>
         <input class="form-input" type="text" inputmode="decimal" data-num data-return-line="${i}" placeholder="۰" aria-label="${t('تعداد مرجوعی', 'Return quantity')} ${escapeHtml(line.name || '')}" oninput="_syncInvoiceReturn('${id}')">
         <button type="button" class="btn btn-ghost btn-sm" onclick="_fillInvoiceReturnLine('${id}',${i})">${t('همه', 'All')}</button>
         <small class="inv-ret-amount" data-return-amount="${i}"></small>
@@ -51898,11 +52154,27 @@ function _syncInvoiceReturn(id) {
   if (plan.error) { box.textContent = '⚠️ ' + plan.error; return; }
   if (!plan.lines.length) { box.textContent = t('هنوز قلمی انتخاب نشده', 'Nothing selected yet'); return; }
   const coverage = _invoiceCoverage(invoice);
-  const cut = mode === 'deduct' ? Math.min(plan.amount, Math.floor(coverage.uncovered)) : 0;
-  const result = mode === 'deduct' ? `${t('مانده فاکتور', 'Invoice balance')}: ${money(coverage.uncovered)} ← ${money(coverage.uncovered - cut)}${plan.amount > cut ? ` · ${money(plan.amount - cut)} ${t('بستانکاری مشتری می‌شود', 'becomes customer credit')}` : ''}`
-    : mode === 'refund' ? `${t('به مشتری برگردانده می‌شود', 'Goes back to the customer')}${coverage.settled < plan.amount ? ` · ⚠️ ${t('روی این فاکتور فقط', 'only')} ${money(coverage.settled)} ${t('دریافت ثبت شده', 'was received on this invoice')}` : ''}`
-      : t('در حساب مشتری بستانکار می‌ماند', 'Stays as customer credit');
-  box.innerHTML = `${t('مبلغ مرجوعی', 'Return amount')}: <strong>${money(plan.amount)}</strong>${plan.tax > 0 ? ` <small>(${t('شامل مالیات', 'incl. VAT')} ${money(plan.tax)})</small>` : ''}<br>${result}`;
+  const split = invoiceReturnSplit(invoiceReturnState(invoice), plan.lines, plan.amount, coverage.uncovered, mode);
+  const { left } = split;
+  const result = [
+    coverage.uncovered > 0 && `${t('مانده فاکتور', 'Invoice balance')}: ${money(coverage.uncovered)} ← ${money(left)}`,
+    split.refunded > 0 && `${money(split.refunded)} ${t('به مشتری برگردانده می‌شود', 'goes back to the customer')}${coverage.settled < split.refunded ? ` · ⚠️ ${t('روی این فاکتور فقط', 'only')} ${money(coverage.settled)} ${t('دریافت ثبت شده', 'was received on this invoice')}` : ''}`,
+    split.credited > 0 && `${money(split.credited)} ${t('در حساب مشتری بستانکار می‌ماند', 'stays as customer credit')}`,
+    split.whole && `✓ ${t('کل فاکتور برگشت می‌خورد', 'The whole invoice is returned')}${left > 0 ? '' : ` ${t('و مانده‌اش صفر می‌شود', 'and its balance becomes zero')}`}`,
+  ].filter(Boolean).join('<br>');
+  box.innerHTML = `${_invoiceReturnGoodsHtml(invoice, plan)}${t('مبلغ مرجوعی', 'Return amount')}: <strong>${money(plan.amount)}</strong>${plan.tax > 0 ? ` <small>(${t('شامل مالیات', 'incl. VAT')} ${money(plan.tax)})</small>` : ''}<br>${result}`;
+}
+
+// دقیقاً کدام کالا و چه تعدادی برمی‌گردد؛ کالایی که موجودی‌اش پیگیری نمی‌شود جدا گفته می‌شود.
+function _invoiceReturnGoodsHtml(invoice, plan) {
+  const t = _invoiceText;
+  const tracked = new Set((_db.package_types || []).filter(row => row.track_stock === true).map(row => String(row.id)));
+  const names = rows => rows.map(({ line, quantity }) =>
+    `<strong>${escapeHtml(invoice.lines[line].name || '')} × ${_invoiceQuantityLabel({ ...invoice.lines[line], quantity })}</strong>`).join('، ');
+  const stock = plan.lines.filter(row => tracked.has(String(invoice.lines[row.line].type_id)));
+  const other = plan.lines.filter(row => !stock.includes(row));
+  return `${stock.length ? `📦 ${t('به موجودی انبار برمی‌گردد', 'Goes back to stock')}: ${names(stock)}<br>` : ''}${
+    other.length ? `↩ ${t('برگشت می‌خورد (موجودی‌اش پیگیری نمی‌شود)', 'Returned (stock not tracked)')}: ${names(other)}<br>` : ''}`;
 }
 
 async function saveInvoiceReturn(id) {
@@ -51920,14 +52192,16 @@ async function saveInvoiceReturn(id) {
   const button = document.querySelector('#modals .modal-actions .btn-primary');
   if (button) button.disabled = true;
   try {
-    if (settlement === 'refund' && _invoiceCoverage(invoice).settled < plan.amount &&
+    const { settled, uncovered } = _invoiceCoverage(invoice);
+    if (settlement === 'refund' && settled < invoiceReturnSplit(invoiceReturnState(invoice), plan.lines, plan.amount, uncovered, settlement).refunded &&
         !await tpConfirm(t('روی این فاکتور کمتر از این مبلغ دریافت ثبت شده. با عودت وجه، مشتری به همان اندازه بدهکارتر می‌شود. ادامه می‌دهید؟', 'Less than this was received on the invoice. Refund anyway?'), { danger: false, okText: t('بله، عودت شود', 'Refund') })) return;
     await _syncToServer();
     const result = await _requestInvoiceAction('return', request);
     await _acceptInvoiceAction(result);
     if (_reconcileStudentPaymentReminders(invoice.student_id)) _save(true, { urgent: true });
     if (typeof _partnerAfterReturn === 'function') await _partnerAfterReturn(null);
-    showToast(t(`مرجوعی ${fmt(result.return.amount)} ${invoice.currency} ثبت شد ✓`, 'Return recorded ✓'), 'success');
+    const goods = plan.lines.map(({ line, quantity }) => `${invoice.lines[line].name} × ${_invoiceQuantityLabel({ ...invoice.lines[line], quantity }, false)}`).join('، ');
+    showToast(t(`برگشت ${goods} ثبت شد ✓${result.return.deducted > 0 ? ` ${fmt(result.return.deducted)} ${invoice.currency} از مانده فاکتور کم شد` : ''}`, 'Return recorded ✓'), 'success');
     if (typeof currentPage !== 'undefined' && currentPage === 'payments' && typeof renderPayments === 'function') await renderPayments();
     else if (typeof _fillSalesSummary === 'function') void _fillSalesSummary();
     await openInvoiceDetail(id);

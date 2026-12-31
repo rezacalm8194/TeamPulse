@@ -533,6 +533,7 @@ function _dashboardAlertActionLabel(item) {
   if (item?.kind === 'cheque') return 'چک‌ها';
   if (item?.kind === 'budget') return 'بودجه';
   if (item?.kind === 'commitment') return 'جزئیات';
+  if (item?.kind === 'quotes') return 'بررسی';
   return item?.kind === 'expense' ? 'جزئیات' : 'پرداخت';
 }
 
@@ -556,10 +557,20 @@ function _dashboardStockAlert() {
   return { kind: 'stock', title: '📦 موجودی انبار', detail: `${parts}${names ? ` · ${names}` : ''}`, urgent: out.length > 0 };
 }
 
+// پیش‌فاکتورهایی که بیش از یک هفته بی‌تکلیف مانده‌اند؛ فوری نیست، چون بدهی و موجودی را عوض نمی‌کند.
+function _dashboardQuoteAlert() {
+  if (!_moduleEnabled('invoices') || !_teamPerm('payments') || typeof _oldOpenQuotes !== 'function') return null;
+  const old = _oldOpenQuotes();
+  if (!old.length) return null;
+  const oldest = Math.max(...old.map(_quoteOpenDays));
+  return { kind: 'quotes', title: `📄 ${fa(old.length)} پیش‌فاکتور بازِ قدیمی داری`, detail: `قطعی شدند یا لغو؟ · قدیمی‌ترین از ${fa(oldest)} روز پیش`, urgent: false };
+}
+
 function runDashboardAlertAction(index) {
   const item = (window._dashboardFinanceAlerts || [])[index];
   if (!item) return;
   if (item.kind === 'stock') { if (typeof closeModal === 'function') closeModal(); return _openDashboardStockAlert(); }
+  if (item.kind === 'quotes') return openOpenQuotes();
   if (item.kind === 'cheque') {
     if (!_teamCan('payments')) return openCashForecast(30);
     closeModal();
@@ -985,7 +996,7 @@ const FA_LOG_ACTION = { create: ['ثبت', 'good'], update: ['ویرایش', 'wa
   restore: ['بازگردانی', 'warn'], lock: ['بستن قفل', 'good'], unlock: ['باز کردن قفل', 'bad'] };
 const FA_LOG_FIELD = { amount: 'مبلغ', date: 'تاریخ سند', account: 'حساب', to_account: 'به حساب', party: 'طرف حساب', item: 'کالا یا خدمت', quantity: 'تعداد', category: 'دسته',
   method: 'روش', cheque: 'چک', number: 'شماره', due: 'سررسید', status: 'وضعیت', mode: 'نوع مرجوعی', currency: 'ارز', note: 'شرح', lock_date: 'قفل تا', count: 'تعداد سند', from: 'از تاریخ', to: 'تا تاریخ' };
-const FA_LOG_WORD = { status: { final: 'قطعی', void: 'باطل', quote: 'پیش‌فاکتور' }, mode: { refund: 'پس دادن پول', exchange: 'تعویض', credit: 'بستانکاری', deduct: 'کم شدن از مانده' } };
+const FA_LOG_WORD = { status: { final: 'قطعی', void: 'باطل', quote: 'پیش‌فاکتور', quote_closed: 'پیش‌فاکتور بسته‌شده' }, mode: { refund: 'پس دادن پول', exchange: 'تعویض', credit: 'بستانکاری', deduct: 'کم شدن از مانده' } };
 let _faLog = null;
 
 function _faLogValue(key, value, currency) {
@@ -5067,19 +5078,21 @@ async function renderDashboard() {
   // Now: paint at once from the local cache, finish syncing in the background
   // (skipped entirely when already complete for the current server etag),
   // then repaint once with complete totals.
+  // فاکتورها فقط برای یادآور «پیش‌فاکتور باز» لازم‌اند، پس به پیش‌نیازهای پیش‌بینی نقدینگی اضافه نمی‌شوند.
+  const parts = _moduleEnabled('invoices') && _teamPerm('payments') ? [..._DASHBOARD_PARTS, 'invoices'] : _DASHBOARD_PARTS;
   const needsSync = typeof _businessPartCompleteAndFresh === 'function'
-    ? _DASHBOARD_PARTS.some(key => !_businessPartCompleteAndFresh(key))
+    ? parts.some(key => !_businessPartCompleteAndFresh(key))
     : true;
   if (!needsSync) return _paintDashboard(false);
-  const hasLocalData = _DASHBOARD_PARTS.some(key => Array.isArray(_db?.[key]) && _db[key].length > 0);
+  const hasLocalData = parts.some(key => Array.isArray(_db?.[key]) && _db[key].length > 0);
   if (!hasLocalData) {
     // Nothing cached yet (fresh install): avoid flashing zero totals.
-    await _ensureCompleteBusinessParts(_DASHBOARD_PARTS);
+    await _ensureCompleteBusinessParts(parts);
     return _paintDashboard(false);
   }
   const token = (window._dashboardPaintToken = (window._dashboardPaintToken || 0) + 1);
   await _paintDashboard(true);
-  _ensureCompleteBusinessParts(_DASHBOARD_PARTS).then(() => {
+  _ensureCompleteBusinessParts(parts).then(() => {
     if (token !== window._dashboardPaintToken || currentPage !== 'dashboard') return;
     return _paintDashboard(false);
   }).catch(() => {
@@ -5206,7 +5219,7 @@ async function _paintDashboard(syncing) {
     ...(staffPaymentAlerts||[]).map(item=>({kind:'staff',title:`حقوق ${item.name} ${item.lname}`,detail:`${dueLabel(item.dueIn)} · ${fmt(item.amount)} ${_curLabel()}`,id:item.staffId,name:`${item.name||''} ${item.lname||''}`.trim(),urgent:item.dueIn<=0})),
     ...(forecast ? [] : expenseDueAlerts||[]).map(item=>({kind:'expense-reminder',title:`هزینه ${item.category}`,detail:`${dueLabel(item.dueIn)} · ${fmt(item.amount)} ${_curLabel()}${item.description?` · ${item.description}`:''}`,id:item.expenseId,urgent:item.dueIn<=0})),
     ...(previousMonthExpenses>0&&expenseChangePercent>=20?[{kind:'expense',title:'افزایش هزینه ماهانه',detail:`هزینه‌ها ${fa(expenseChangePercent)}٪ بیشتر از ماه قبل شده‌اند`,urgent:true}]:[]),
-    ...(()=>{const a=_dashboardStockAlert();return a?[a]:[];})()
+    ...[_dashboardQuoteAlert(), _dashboardStockAlert()].filter(Boolean)
   ];
   window._dashboardFinanceAlerts = financialAlerts;
   const urgentAlerts = financialAlerts.filter(item => item.urgent);
