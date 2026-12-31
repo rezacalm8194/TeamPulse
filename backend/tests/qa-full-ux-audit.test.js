@@ -181,3 +181,10 @@ test('New Todo modal always starts without an auto-attached form and only lights
   assert.ok(!applySrc.includes('_onTodoFormSelect('), 'Category memory must not auto-attach a form to new tasks');
   assert.match(applySrc, /_tpQuickApplySuggestedForm/);
 });
+
+test('Session editor saves on both Ctrl+Enter (including NumpadEnter) and configured save_session shortcut', () => {
+  assert.match(appJs, /e\.code === 'Enter' \|\| e\.code === 'NumpadEnter'/);
+  assert.match(appJs, /document\.querySelector\('\.session-editor-modal'\)/);
+  const matchSrc = extractFunction(appJs, '_shortcutComboMatches');
+  assert.match(matchSrc, /NumpadEnter/);
+});
