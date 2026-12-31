@@ -7139,6 +7139,57 @@ function _priceAmount(value, from, to) {
   return Number.isSafeInteger(result) && result > 0 && result <= 1e13 ? result : 0;
 }
 
+function _parseSupplierPriceText(rawText) {
+  const lines = String(rawText || '')
+    .split(/\r?\n|(?:\s+\/\s+)/)
+    .map(l => l.trim())
+    .filter(Boolean);
+  const out = [];
+  const amtRe = /(\d[\d,٬،.\u066B]*)\s*(میلیون|ملیون|هزار)?\s*(تومان|تومن|ریال|ت)?\s*$/;
+  for (const rawLine of lines) {
+    let line = rawLine
+      .replace(/[۰-۹٠-٩]/g, d => String(d.charCodeAt(0) & 15))
+      .replace(/^[\s•·▪▫✅🔹🔸⚡📌\-–—*]+/, '')
+      .replace(/^\d{1,3}\s*[).\-–]\s+/, '')
+      .trim();
+    if (!line) continue;
+    const m = amtRe.exec(line);
+    if (!m) continue;
+    const numStr = m[1].replace(/[,٬،]/g, '').replace(/\u066B/g, '.');
+    const baseNum = Number(numStr);
+    if (!Number.isFinite(baseNum) || baseNum <= 0) continue;
+    const scaleWord = m[2] || '';
+    const mult = /میلیون|ملیون/.test(scaleWord) ? 1e6 : /هزار/.test(scaleWord) ? 1e3 : 1;
+    const price = Math.round(baseNum * mult);
+    if (!Number.isSafeInteger(price) || price <= 0 || price > 1e13) continue;
+    let rest = line.slice(0, m.index)
+      .replace(/(?:قیمت|فی|شد|شده|جدید|نرخ)\s*[:：\-–—=]*\s*$/u, '')
+      .replace(/[:：\-–—=،,]+\s*$/u, '')
+      .trim();
+    let sku = '';
+    const skuPrefix = rest.match(/^(?:کد\s*[:：]?\s*)?([A-Za-z0-9][A-Za-z0-9\-_]{1,20})\s+(.+)$/);
+    if (skuPrefix && /\d/.test(skuPrefix[1])) {
+      sku = skuPrefix[1].trim();
+      rest = skuPrefix[2].trim();
+    } else {
+      const skuTag = rest.match(/(?:کد\s*[:：]?\s*)([A-Za-z0-9][A-Za-z0-9\-_]{1,20})/);
+      if (skuTag && /\d/.test(skuTag[1])) {
+        sku = skuTag[1].trim();
+        rest = rest.replace(skuTag[0], '').replace(/\s{2,}/g, ' ').trim();
+      } else {
+        const alphaNumSku = rest.match(/\b([A-Za-z][A-Za-z0-9\-_]{1,20})\b/);
+        if (alphaNumSku && /\d/.test(alphaNumSku[1])) {
+          sku = alphaNumSku[1].trim();
+        }
+      }
+    }
+    const name = rest.replace(/^[:：\-–—=\s]+|[:：\-–—=\s]+$/g, '').trim();
+    if (!name && !sku) continue;
+    out.push({ sku, name: name || sku, price: String(price), unit: '' });
+  }
+  return out;
+}
+
 function _pricePlan(row, pt, options) {
   const amount = _priceAmount(row.price, options.currency, options.account);
   const purchase = options.kind === 'buy';
@@ -7281,11 +7332,19 @@ async function openSupplierPrices(presetSupplierId = null) {
   if (!['ریال', 'تومان'].includes(currency)) return _priceMessage('واحد حساب باید تومان یا ریال باشد');
   const initialSupplier = presetSupplierId != null && presetSupplierId !== '' ? String(presetSupplierId) : _priceSupplierFilter;
   openModal('📄 ورود و آپدیت از لیست قیمت تأمین‌کننده', `<div id="price-import" class="price-import">
+    <div class="price-source-tabs" role="tablist" aria-label="روش ورود قیمت">
+      <button type="button" class="price-source-tab is-active" data-src-mode="file" role="tab" aria-selected="true">📄 فایل (PDF / اکسل / عکس)</button>
+      <button type="button" class="price-source-tab" data-src-mode="text" role="tab" aria-selected="false">💬 متن پیام (واتساپ / تلگرام)</button>
+    </div>
     <div class="price-fields">
       <label>تأمین‌کننده<select name="supplier" class="form-select"><option value="">انتخاب کن</option>${_supplierPickerOptionsHtml(initialSupplier)}</select></label>
-      <label>واحد پول فایل<select name="currency" class="form-select"><option value="">انتخاب کن</option><option value="toman">تومان</option><option value="rial">ریال</option></select></label>
-      <label>قیمت فایل<select name="kind" class="form-select"><option value="buy">قیمت خرید</option><option value="sale">قیمت فروش</option></select></label>
-      <label>فایل<input type="file" name="file" class="form-input" accept=".pdf,.jpg,.jpeg,.png,.webp,.xlsx,.csv"></label>
+      <label>واحد پول<select name="currency" class="form-select"><option value="">انتخاب کن</option><option value="toman"${currency === 'تومان' ? ' selected' : ''}>تومان</option><option value="rial"${currency === 'ریال' ? ' selected' : ''}>ریال</option></select></label>
+      <label>نوع قیمت<select name="kind" class="form-select"><option value="buy">قیمت خرید</option><option value="sale">قیمت فروش</option></select></label>
+      <label data-file-wrap>فایل<input type="file" name="file" class="form-input" accept=".pdf,.jpg,.jpeg,.png,.webp,.xlsx,.csv"></label>
+    </div>
+    <div class="price-text-wrap" data-text-wrap hidden>
+      <label class="form-label" for="price-paste-text">متن لیست یا پیام تغییر قیمت تأمین‌کننده (هر خط یک کالا)</label>
+      <textarea id="price-paste-text" name="pasteText" class="form-textarea" rows="5" placeholder="مثلاً:&#10;دریل ۷۵۰ وات شد ۲٬۶۵۰٬۰۰۰&#10;الکترود E6013 - ۱۹۵ هزار&#10;صفحه برش ۱۱۵: ۸۵٬۰۰۰ تومان"></textarea>
     </div>
     <div class="price-brand-hint" data-brand-hint hidden></div>
     <div class="price-fields" data-sale>
@@ -7295,12 +7354,12 @@ async function openSupplierPrices(presetSupplierId = null) {
       <label class="price-save-margin" data-save-margin hidden><input type="checkbox" name="saveMargin"> <span>ذخیره این درصد سود به‌عنوان قانون پیش‌فرض این برند</span></label>
     </div>
     <div data-source></div>
-    <p>واحد حساب ${currency} است. برای خواندن عکس و PDF، تصویر صفحه‌های انتخابی به هوش مصنوعی ارسال می‌شود.</p>
+    <p data-source-note>واحد حساب ${currency} است. برای خواندن عکس و PDF، تصویر صفحه‌های انتخابی به هوش مصنوعی ارسال می‌شود.</p>
     <button class="btn btn-primary" data-preview>پیش‌نمایش</button>
     <div data-list></div>
   </div>`, [{ label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' }]);
   const box = document.getElementById('price-import');
-  const session = _priceSession = { box, db, workspace: window._activeDBKey, currency };
+  const session = _priceSession = { box, db, workspace: window._activeDBKey, currency, mode: 'file' };
   const observer = new MutationObserver(() => {
     if (box.isConnected) return;
     observer.disconnect();
@@ -7337,12 +7396,36 @@ async function openSupplierPrices(presetSupplierId = null) {
   const refresh = () => {
     list.replaceChildren();
     session.rows = null;
+    const isText = session.mode === 'text';
+    const fileWrap = box.querySelector('[data-file-wrap]');
+    const textWrap = box.querySelector('[data-text-wrap]');
+    const noteEl = box.querySelector('[data-source-note]');
+    if (fileWrap) fileWrap.hidden = isText;
+    if (textWrap) textWrap.hidden = !isText;
+    if (source) source.hidden = isText;
+    if (noteEl) {
+      noteEl.textContent = isText
+        ? `واحد حساب ${currency} است. متن پیام بدون ارسال به بیرون و روی همین دستگاه خوانده می‌شود.`
+        : `واحد حساب ${currency} است. برای خواندن عکس و PDF، تصویر صفحه‌های انتخابی به هوش مصنوعی ارسال می‌شود.`;
+    }
     const saleHidden = field('kind').value === 'sale';
     box.querySelector('[data-sale]').hidden = saleHidden;
     field('profit').disabled = field('auto').value !== 'profit';
     field('round').disabled = !field('auto').value;
     if (saveMarginWrap) saveMarginWrap.hidden = saleHidden || field('auto').value !== 'profit';
   };
+  box.querySelectorAll('[data-src-mode]').forEach(tabBtn => {
+    tabBtn.addEventListener('click', () => {
+      session.mode = tabBtn.dataset.srcMode === 'text' ? 'text' : 'file';
+      box.querySelectorAll('[data-src-mode]').forEach(b => {
+        const on = b.dataset.srcMode === session.mode;
+        b.classList.toggle('is-active', on);
+        b.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      refresh();
+      if (session.mode === 'text') field('pasteText')?.focus();
+    });
+  });
   applyBrandPreset();
   refresh();
   box.onchange = event => {
@@ -7366,18 +7449,22 @@ async function openSupplierPrices(presetSupplierId = null) {
     const currency = field('currency').value;
     const kind = field('kind').value;
     const auto = kind === 'buy' ? field('auto').value : '';
-    if (!supplier || !_isSupplierAvailableForEntry(supplier) || !currency || !session.file)
-      return _priceMessage('تأمین‌کننده، واحد پول و فایل را انتخاب کن');
+    const isText = session.mode === 'text';
+    const rawPaste = isText ? String(field('pasteText')?.value || '').trim() : '';
+    if (!supplier || !_isSupplierAvailableForEntry(supplier) || !currency || (!isText && !session.file) || (isText && !rawPaste))
+      return _priceMessage(isText ? 'تأمین‌کننده، واحد پول و متن پیام قیمت را وارد کن' : 'تأمین‌کننده، واحد پول و فایل را انتخاب کن');
     const profit = enDigits(field('profit').value.trim()).replace(/[٠-٩]/g, digit => String(digit.charCodeAt(0) & 15)).replace('٫', '.');
     if (auto === 'profit' && (!/^\d+(?:\.\d+)?$/.test(profit) || Number(profit) > 1000))
       return _priceMessage('درصد سود را بررسی کن');
     session.options = { supplier: Number(supplier), currency, kind, auto, profit: Number(profit),
       round: Number(field('round').value), account: session.currency === 'ریال' ? 'rial' : 'toman' };
     button.disabled = true;
-    const controls = [...box.querySelectorAll('input,select')].filter(el => !el.disabled);
+    const controls = [...box.querySelectorAll('input,select,textarea')].filter(el => !el.disabled);
     controls.forEach(el => { el.disabled = true; });
     try {
-      const items = session.sheets ? _priceSheetRows(session) : await _priceImages(session, button);
+      const items = isText
+        ? _parseSupplierPriceText(rawPaste)
+        : (session.sheets ? _priceSheetRows(session) : await _priceImages(session, button));
       if (!_priceActive(session)) return;
       if (!items.length) throw Error('ردیفی برای بررسی پیدا نشد');
       if (items.length > 2000) throw Error('حداکثر ۲۰۰۰ ردیف در هر نوبت. فایل را به چند بخش تقسیم کن');

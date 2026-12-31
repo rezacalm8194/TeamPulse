@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp2b61c6acea';
+const TP_ASSET_V = 'tp03b37ba78d';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp16a9e08fcd','app-allocations.js':'tp6705f24a79','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp127c0a5ee9','app-finance.js':'tpf36fc5fba9','app-guide.js':'tp4b6bbc1c9f','app-ltr.css':'tp32ec67eff1','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tpef7a4a9e92','app-suppliers.js':'tpb5c6153172','app-todos.js':'tp290128f15d','app.css':'tp103d83a226','i18n-en.js':'tp3a1f0e688d','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp16a9e08fcd','app-allocations.js':'tp6705f24a79','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp127c0a5ee9','app-finance.js':'tp4c69ab6d13','app-guide.js':'tpa8b94d4f2d','app-ltr.css':'tp32ec67eff1','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tpef7a4a9e92','app-suppliers.js':'tpc2ca5e028c','app-todos.js':'tp290128f15d','app.css':'tp2760eb750c','i18n-en.js':'tp3a1f0e688d','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -50211,7 +50211,44 @@ function _renderInvoiceProfitSummary(draft, valid) {
         : `${t('حداقل سود تنظیم نشده —', 'Minimum margin is not set —')} <button type="button" class="invoice-credit-link" data-margin-action="open-policy">${t('در تنظیمات وارد کن', 'Set in Settings')}</button>`
       }</div>`
     : '';
-  summaryEl.innerHTML = `<div class="invoice-margin-total">${t('سود کل فاکتور:', 'Total invoice profit:')} <strong>${escapeHtml(profitText)}</strong> (${escapeHtml(totalPctText)})${statusHint}${partialNote}</div>${extraTotalHtml}${unsetHtml}`;
+  let replacementHtml = '';
+  try {
+    const pkgById = new Map((_db?.package_types || []).map(pt => [String(pt.id), pt]));
+    let hasDifferentReplacement = false;
+    const repLines = (draft.lines || []).map(row => {
+      const qtyTh = invoiceQuantityThousandths(row.quantity, row.unit);
+      const qty = qtyTh !== null ? Number(qtyTh) / 1000 : 0;
+      const gross = invoiceLineGross(row.quantity, row.unit_price, row.unit);
+      const buy = row.type_id ? lastBuys.get(String(row.type_id)) : null;
+      const pt = row.type_id ? pkgById.get(String(row.type_id)) : null;
+      const repCost = pt && pt.item_kind !== 'service' ? Math.max(Number(pt.replacement_cost) || 0, Number(buy?.price) || 0) : (Number(buy?.price) || 0);
+      if (repCost > 0 && Number(buy?.price) > 0 && Math.abs(repCost - Number(buy.price)) >= 1) hasDifferentReplacement = true;
+      return {
+        gross: Number.isSafeInteger(gross) ? gross : 0,
+        discount: Number.isSafeInteger(row.discount) ? row.discount : 0,
+        quantity: qty,
+        unitCost: repCost > 0 ? repCost : null,
+      };
+    });
+    if (hasDifferentReplacement) {
+      const repResult = calculateInvoiceProfit({
+        lines: repLines,
+        invoiceDiscount: Number.isSafeInteger(draft.discount) ? draft.discount : 0,
+        minMarginPct,
+        currency,
+      });
+      if (repResult && repResult.pricedLineCount > 0) {
+        const absRep = fmt(Math.abs(repResult.totalProfit));
+        const repProfitTxt = repResult.totalProfit < 0
+          ? t(`−${absRep} ${currency}`, `-${absRep} ${currency}`)
+          : `${absRep} ${currency}`;
+        const repPctTxt = repResult.totalMarginPct != null ? `${_fmtMarginPct(repResult.totalMarginPct)}${pctUnit}` : t('زیان کامل', 'Full loss');
+        const repCls = repResult.totalProfit < 0 ? ' is-loss' : (repResult.status === 'low' ? ' is-low' : '');
+        replacementHtml = `<div class="invoice-margin-replacement${repCls}">🛡 ${t('سود واقعی (بر مبنای قیمت جایگزینی امروز):', 'Real profit (at today’s replacement cost):')} <strong>${escapeHtml(repProfitTxt)}</strong> (${escapeHtml(repPctTxt)})</div>`;
+      }
+    }
+  } catch (_) {}
+  summaryEl.innerHTML = `<div class="invoice-margin-total">${t('سود کل فاکتور:', 'Total invoice profit:')} <strong>${escapeHtml(profitText)}</strong> (${escapeHtml(totalPctText)})${statusHint}${partialNote}</div>${replacementHtml}${extraTotalHtml}${unsetHtml}`;
 }
 
 let _invoiceCreditState = { mode: 'deferred', count: 3, intervalDays: 30, timer: null, historyPromise: null };

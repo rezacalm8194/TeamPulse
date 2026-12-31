@@ -13508,3 +13508,169 @@ body.light-theme .stu-table-wrap::-webkit-scrollbar-track {
 .tp-stale-price-info strong { font-size: 12.5px; color: var(--amber); }
 .tp-stale-price-info span { font-size: 11.5px; color: var(--text2); }
 .tp-stale-price-actions { display: flex; flex-wrap: wrap; gap: 6px; flex-shrink: 0; }
+
+/* ── Price Import Text Paste Switcher & Invoice Replacement Profit ── */
+.price-source-tabs {
+  display: inline-flex;
+  gap: 6px;
+  padding: 4px;
+  margin-block-end: 10px;
+  border-radius: 10px;
+  background: var(--bg3);
+  border: 1px solid var(--border);
+}
+.price-source-tab {
+  padding-block: 6px;
+  padding-inline: 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text2);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background .15s, color .15s;
+}
+.price-source-tab.is-active {
+  background: var(--accent);
+  color: #fff;
+}
+.price-text-wrap {
+  margin-block: 8px 10px;
+}
+.price-text-wrap textarea {
+  inline-size: 100%;
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+.invoice-margin-replacement {
+  margin-block-start: 4px;
+  padding-block: 4px;
+  padding-inline: 8px;
+  border-radius: 7px;
+  font-size: 12px;
+  background: rgba(124, 106, 247, .1);
+  color: var(--text);
+}
+.invoice-margin-replacement.is-loss {
+  background: rgba(248, 113, 113, .14);
+  color: var(--red);
+}
+.invoice-margin-replacement.is-low {
+  background: rgba(251, 191, 36, .14);
+  color: var(--amber);
+}
+
+/* ── 10-Minute Shop Setup Wizard Progress & Opening Reconciliation ── */
+.mig-progress-card {
+  padding-block: 12px;
+  padding-inline: 14px;
+  margin-block-end: 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(124, 106, 247, .35);
+  background: rgba(124, 106, 247, .08);
+}
+.mig-progress-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-block-end: 8px;
+}
+.mig-progress-top strong { display: block; font-size: 13px; color: var(--text); }
+.mig-progress-top small { font-size: 11.5px; color: var(--text2); }
+.mig-progress-pct {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--accent2);
+  white-space: nowrap;
+}
+.mig-progress-track {
+  inline-size: 100%;
+  block-size: 7px;
+  border-radius: 999px;
+  background: var(--bg3);
+  overflow: hidden;
+}
+.mig-progress-fill {
+  block-size: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent), var(--accent2));
+  transition: inline-size .25s ease;
+}
+.mig-reconcile-box {
+  margin-block-start: 12px;
+  padding-block: 10px;
+  padding-inline: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border2);
+  background: var(--bg3);
+}
+.mig-reconcile-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-block-end: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+}
+.mig-reconcile-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+  gap: 8px;
+  margin-block-end: 10px;
+}
+.mig-reconcile-grid > div {
+  padding-block: 7px;
+  padding-inline: 9px;
+  border-radius: 8px;
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.mig-reconcile-grid > div span { font-size: 10.5px; color: var(--text3); }
+.mig-reconcile-grid > div strong { font-size: 13px; font-weight: 800; color: var(--text); }
+.mig-reconcile-grid > div.is-net {
+  grid-column: 1 / -1;
+  border-color: rgba(124, 106, 247, .42);
+  background: rgba(124, 106, 247, .1);
+}
+.mig-checks-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text2);
+  margin-block: 4px 6px;
+}
+.mig-checks-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.mig-check-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-block: 6px;
+  padding-inline: 9px;
+  border-radius: 8px;
+  font-size: 11.5px;
+}
+.mig-check-item.is-ok {
+  background: rgba(62, 207, 142, .1);
+  color: var(--green);
+}
+.mig-check-item.is-warn {
+  background: rgba(251, 191, 36, .11);
+  color: var(--amber);
+}
