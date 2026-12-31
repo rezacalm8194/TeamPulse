@@ -355,7 +355,7 @@ function writeWorkspaceDocument(db, accountId, data, {
         if (!hasMigratedCollection(db, accountId, key) || replaceBusinessCollections.includes(key)) {
           hashes[key] = replaceRows(db, accountId, key, collections[key]);
         } else {
-          upsertRows(db, accountId, key, collections[key]);
+          upsertRows(db, accountId, key, collections[key], { authoritative: true });
           hashes[key] = collectionState(db, accountId, key)?.data_hash;
         }
       } else hashes[key] = upsertPartRow(db, accountId, key, JSON.stringify(collections[key]));
@@ -546,7 +546,7 @@ async function writeWorkspaceDocumentAsync(db, accountId, data, {
         if (!hasMigratedCollection(db, accountId, key) || replaceBusinessCollections.includes(key)) {
           hashes[key] = replaceRows(db, accountId, key, collections[key]);
         } else {
-          upsertRows(db, accountId, key, collections[key]);
+          upsertRows(db, accountId, key, collections[key], { authoritative: true });
           hashes[key] = collectionState(db, accountId, key)?.data_hash;
         }
       } else hashes[key] = upsertPartRow(db, accountId, key, JSON.stringify(collections[key]));
