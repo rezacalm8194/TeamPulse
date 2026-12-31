@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp54b92961f6';
+const TP_ASSET_V = 'tp107ac3a522';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpcd1d8bab4f','app-allocations.js':'tp68337f0e73','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tpd39c776e91','app-finance.js':'tp3566194535','app-guide.js':'tpc4957be86a','app-ltr.css':'tp3bdfd48c7e','app-partners.js':'tp5a5431a25b','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp0d0cae0788','app-suppliers.js':'tpdbeae66cc9','app-todos.js':'tp49d49b21d7','app.css':'tpfd54d45143','i18n-en.js':'tpa9fda9b610','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpcd1d8bab4f','app-allocations.js':'tp2029ba845c','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp8f49c69768','app-finance.js':'tp5e95664f0a','app-guide.js':'tp2e7394b935','app-ltr.css':'tp3bdfd48c7e','app-partners.js':'tp5a5431a25b','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp0d0cae0788','app-suppliers.js':'tpdbeae66cc9','app-todos.js':'tp49d49b21d7','app.css':'tp87739a597e','i18n-en.js':'tp7ad3a315e7','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -7991,8 +7991,13 @@ window.api = {
       const activeStaff=_db.staff.filter(s=>s.is_active!==false&&s.is_active!==0).length;
       const endedStaff=_db.staff.length-activeStaff;
       const isThisMonth=d=>DateService.inMonth(d,thisMonth);
-      const paidThisMonth=_db.staff_payments.filter(p=>isThisMonth(p.date_jalali)).reduce((a,p)=>a+(p.amount||0),0)+_db.staff_adjustments.filter(a=>isThisMonth(a.date_jalali)).reduce((a,adj)=>a+(adj.type==='penalty'?-(adj.amount||0):(adj.amount||0)),0);
-      return _P({totalStaff:activeStaff,activeStaff,endedStaff,allStaff:_db.staff.length,totalMonthlySalary,paidThisMonth,upcomingReminders:_db.staff_reminders.filter(r=>!r.done).length});
+      const paidThisMonth=_db.staff_payments.filter(p=>isThisMonth(p.date_jalali)).reduce((a,p)=>a+(Number(p.amount)||0),0);
+      // پاداش و جریمه پول پرداخت‌شده نیست؛ داخل همان حقوقی است که پرداخت می‌شود و با جمع زدن دو بار حساب می‌شد.
+      const adjustments=_db.staff_adjustments.filter(a=>isThisMonth(a.date_jalali));
+      const bonusThisMonth=adjustments.filter(a=>a.type!=='penalty').reduce((a,adj)=>a+(Number(adj.amount)||0),0);
+      const penaltyThisMonth=adjustments.filter(a=>a.type==='penalty').reduce((a,adj)=>a+(Number(adj.amount)||0),0);
+      const payrollExpense=_tpPartLoaded('expenses')?(_db.expenses||[]).filter(e=>e&&_moneyCurrency(e.currency)===_mainCurrency()&&(e.source==='staff_payment'||e.category==='حقوق و دستمزد')&&isThisMonth(e.date_jalali)).reduce((a,e)=>a+(Number(e.amount)||0),0):null;
+      return _P({totalStaff:activeStaff,activeStaff,endedStaff,allStaff:_db.staff.length,totalMonthlySalary,paidThisMonth,bonusThisMonth,penaltyThisMonth,payrollExpense,upcomingReminders:_db.staff_reminders.filter(r=>!r.done).length});
     },
     add: (p)=>{
       const id=_nextId('staff');
@@ -51584,10 +51589,31 @@ function _invoiceCoverage(invoice, payments = _db.payments || []) {
   return { settled, pending, returned, uncovered: Math.max(0, remaining), excess: Math.max(0, -remaining) };
 }
 
+// مانده خود فاکتور با چیزی که واقعاً باید از مشتری گرفت فرق دارد: دریافتِ وصل‌نشده یا اعتبار مشتری، بدهی‌اش را می‌پوشاند.
+// null یعنی فرقی نیست. claim: قابل مطالبه، credit: بخشی از مانده که اعتبار می‌پوشاند، free: اعتباری که بعد از آن هم می‌ماند.
+function _invoiceCredit(invoice, coverage, accounts = new Map()) {
+  if (invoice?.status !== 'final' || !(coverage.uncovered > 0)) return null;
+  const customer = (_db.students || []).find(row => String(row.id) === String(invoice.student_id));
+  if (!customer) return null;
+  const currency = _moneyCurrency(invoice.currency), main = _mainCurrency();
+  const key = customer.id + '|' + currency;
+  if (!accounts.has(key)) {
+    const same = part => _rowsForStudent(part, customer.id).map(row => ({ ...row, currency: _moneyCurrency(row.currency) }));
+    accounts.set(key, _openSalesAccount(customer, same('packages'), same('payments'), currency, main, _jalaliKey(_formatJalali(..._todayJalali()))));
+  }
+  const account = accounts.get(key);
+  const left = account.sales.get('i' + invoice.id);
+  if (left === undefined) return null;
+  const claim = Math.min(coverage.uncovered, Math.max(0, left - coverage.pending));
+  const credit = coverage.uncovered - claim;
+  return credit > 0 ? { claim, credit, free: account.free } : null;
+}
+
 function openInvoiceReceipt(id) {
   const invoice = (_db.invoices || []).find(row => row.id === id && row.status === 'final');
   if (invoice?.package_ids?.length && _teamPerm('payments')) {
-    openAddPayment(invoice.student_id, invoice.package_ids[0], invoice.currency, _invoiceCoverage(invoice).uncovered);
+    const coverage = _invoiceCoverage(invoice), credit = _invoiceCredit(invoice, coverage);
+    openAddPayment(invoice.student_id, invoice.package_ids[0], invoice.currency, credit ? credit.claim : coverage.uncovered);
   }
 }
 
@@ -51669,6 +51695,7 @@ async function openInvoiceDetail(id) {
   const coverage = _invoiceCoverage(invoice);
   const amountRow = (label, amount, cls = '') => `<div class="detail-row${cls ? ' ' + cls : ''}"><span>${label}</span><span>${_moneyLabel(amount, invoice.currency)}</span></div>`;
   const hasBalance = invoice.status === 'final' && Number(coverage.uncovered || 0) > 0;
+  const credit = hasBalance ? _invoiceCredit(invoice, coverage) : null;
   const hasDiscount = Number(invoice.line_discount || 0) > 0 || Number(invoice.discount || 0) > 0;
   const hasTax = Number(invoice.tax_amount || 0) > 0;
   const canVoid = invoice.status === 'final' && !_teamAccessSession() && _sbUser?.id;
@@ -51680,7 +51707,7 @@ async function openInvoiceDetail(id) {
     actions.push({ label: t('تبدیل به فاکتور قطعی', 'Convert to final invoice'), cls: 'btn-primary', action: `openInvoiceForm('${id}',true,true)` });
   }
   if (_teamPerm('payments') && hasBalance) {
-    actions.push({ label: t('ثبت دریافت', 'Record receipt'), cls: 'btn-primary', action: `openInvoiceReceipt('${id}')` });
+    actions.push({ label: t('ثبت دریافت', 'Record receipt'), cls: credit && !credit.claim ? 'btn-ghost' : 'btn-primary', action: `openInvoiceReceipt('${id}')` });
   }
   const returnState = invoice.status === 'final' ? invoiceReturnState(invoice) : [];
   if (_teamPerm('payments') && returnState.some(line => line.remaining > 0)) {
@@ -51689,7 +51716,7 @@ async function openInvoiceDetail(id) {
   if (invoice.status !== 'draft' && _teamPerm('payments')) {
     actions.push({
       label: `🖨 ${t('چاپ و اشتراک', 'Print and share')}`,
-      cls: invoice.status === 'final' && !hasBalance ? 'btn-primary' : 'btn-ghost',
+      cls: invoice.status === 'final' && (!hasBalance || (credit && !credit.claim)) ? 'btn-primary' : 'btn-ghost',
       action: `openInvoiceExport('${id}')`,
     });
     actions.push({ label: `🧾 ${t('چاپ فیش', 'Thermal receipt')}`, cls: 'btn-ghost', action: `printInvoiceThermalReceipt('${id}')` });
@@ -51724,7 +51751,10 @@ async function openInvoiceDetail(id) {
       (Number(coverage.settled || 0) > 0 || hasBalance ? amountRow(t('وصول قطعی', 'Settled receipts'), coverage.settled) : '') +
       (Number(coverage.pending || 0) > 0 ? amountRow(t('چک در جریان', 'Pending cheques'), coverage.pending) : '') +
       (coverage.returned > 0 ? amountRow(t('مرجوعیِ کم‌شده از مانده', 'Returns taken off the balance'), coverage.returned) : '') +
-      (hasBalance ? amountRow(t('مانده بدون پوشش', 'Uncovered balance'), coverage.uncovered)
+      (hasBalance ? amountRow(t('مانده این فاکتور', 'Balance of this invoice'), coverage.uncovered) + (credit ? `
+        ${amountRow(t('پوشیده با اعتبار مشتری', 'Covered by customer credit'), credit.credit)}
+        ${amountRow(t('قابل مطالبه از مشتری', 'Actually owed by the customer'), credit.claim, credit.claim ? 'is-final-total' : 'is-settled')}
+        <p class="tp-field-hint">${t('دریافت یا اعتبار این مشتری به این فاکتور وصل نشده، ولی از بدهی‌اش کم شده است.', 'This customer’s receipts or credit are not linked to this invoice, but they already reduce the debt.')}${credit.free ? ' ' + t(`مشتری بعد از آن هم ${_moneyLabel(credit.free, invoice.currency)} طلبکار است.`, `The customer still has ${_moneyLabel(credit.free, invoice.currency)} in credit.`) : ''}</p>` : '')
         : (Number(invoice.total_amount || 0) > 0 ? `<div class="detail-row is-settled"><span>${t('وضعیت پرداخت', 'Payment status')}</span><span>✓ ${t('تسویه کامل', 'Paid in full')}</span></div>` : '')) +
       (coverage.excess ? amountRow(t('پوشش مازاد', 'Excess coverage'), coverage.excess) : '')
     ) : ''}
@@ -52853,6 +52883,7 @@ function _invoicePublicView(invoice, coverage, logo = '') {
           rows.push([t('مرجوعی', 'Returned'), money(coverage.returned)]);
         }
         rows.push([t('مانده', 'Balance'), money(Number(invoice.total_amount || 0) - coverage.settled - (coverage.returned || 0))]);
+        if (coverage.credit) rows.push([t('کسر از اعتبار مشتری', 'Covered by customer credit'), money(coverage.credit.credit)], [t('قابل پرداخت', 'Payable'), money(coverage.credit.claim + (coverage.pending || 0))]);
         return rows;
       })()],
     description: [invoice.description, invoice.installments && installmentSummary(invoice.installments, invoice.currency)].filter(Boolean).join('\n'), footer: brand.footer || '',
@@ -52926,7 +52957,8 @@ async function openInvoiceExport(id) {
   if (!invoice || invoice.status === 'draft') return;
   let logo = '';
   try { if (invoice.branding?.logo_hash) ({ logo } = await _requestInvoiceAction('logo', { id })); } catch {}
-  const view = _invoicePublicView(invoice, _invoiceCoverage(invoice), logo);
+  const coverage = _invoiceCoverage(invoice);
+  const view = _invoicePublicView(invoice, { ...coverage, credit: _invoiceCredit(invoice, coverage) }, logo);
   const key = [_sbUser?.id, _teamAccessSession()?.ownerUserId, _workspaceQuery(), id].join('|');
   _invoiceExport = { view, key };
   const t = _invoiceText;
@@ -54037,7 +54069,11 @@ function _invoiceQuickShareMessage(invoice, coverage) {
   if (invoice.status === 'final' && coverage) {
     if (Number(coverage.settled || 0) > 0) lines.push(`${t('پرداخت‌شده', 'Paid')}: ${_moneyLabel(coverage.settled, invoice.currency)}`);
     if (Number(coverage.returned || 0) > 0) lines.push(`${t('مرجوعی', 'Returned')}: ${_moneyLabel(coverage.returned, invoice.currency)}`);
-    if (Number(coverage.uncovered || 0) > 0) lines.push(`${t('مانده قابل پرداخت', 'Balance due')}: ${_moneyLabel(coverage.uncovered, invoice.currency)}`);
+    if (coverage.credit) {
+      lines.push(`${t('مانده فاکتور', 'Invoice balance')}: ${_moneyLabel(coverage.uncovered, invoice.currency)}`);
+      lines.push(`${t('کسر از اعتبار شما', 'Covered by your credit')}: ${_moneyLabel(coverage.credit.credit, invoice.currency)}`);
+      lines.push(`${t('مانده قابل پرداخت', 'Balance due')}: ${_moneyLabel(coverage.credit.claim, invoice.currency)}`);
+    } else if (Number(coverage.uncovered || 0) > 0) lines.push(`${t('مانده قابل پرداخت', 'Balance due')}: ${_moneyLabel(coverage.uncovered, invoice.currency)}`);
     else if (Number(invoice.total_amount || 0) > 0) lines.push(t('وضعیت: تسویه کامل ✓', 'Status: Paid in full ✓'));
   }
   const bankLines = [];
@@ -54059,7 +54095,8 @@ function shareInvoiceQuick(id, channel = 'wa') {
     showToast(_invoiceText('در نسخه آزمایشی پیام واقعی ارسال نمی‌شود', 'Real messages are disabled on staging'), 'info');
     return;
   }
-  const msg = _invoiceQuickShareMessage(invoice, _invoiceCoverage(invoice));
+  const coverage = _invoiceCoverage(invoice);
+  const msg = _invoiceQuickShareMessage(invoice, { ...coverage, credit: _invoiceCredit(invoice, coverage) });
   const stu = [...(allStudents || []), ...((_db && _db.students) || [])].find(s => String(s.id) === String(invoice.student_id));
   const phones = typeof _crmPhoneVariants === 'function' ? _crmPhoneVariants(stu?.phone || '') : { sms: '', wa: '' };
   if (channel === 'sms') {

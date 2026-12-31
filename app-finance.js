@@ -5209,12 +5209,12 @@ function _invoiceListRows(invoices, payments, todayKey) {
 function _invoiceStateLabel(state) {
   const t = _invoiceText;
   return { settled: t('تسویه', 'Paid'), cheque: t('چک در جریان', 'Cheque pending'), overdue: t('سررسید گذشته', 'Overdue'),
-    partial: t('بخشی پرداخت‌شده', 'Partly paid'), unpaid: t('پرداخت‌نشده', 'Unpaid'), converted: t('تبدیل‌شده به فاکتور', 'Converted') }[state] || _invoiceStatus(state);
+    covered: t('پوشیده با اعتبار', 'Covered by credit'), partial: t('بخشی پرداخت‌شده', 'Partly paid'), unpaid: t('پرداخت‌نشده', 'Unpaid'), converted: t('تبدیل‌شده به فاکتور', 'Converted') }[state] || _invoiceStatus(state);
 }
 
 const _invoiceListFilters = {
   all: () => true,
-  open: row => row.remaining > 0,
+  open: row => row.remaining > 0 && row.state !== 'covered',
   overdue: row => row.state === 'overdue',
   settled: row => row.state === 'settled',
   quote: row => row.state === 'quote',
@@ -5278,6 +5278,13 @@ function invoiceListHtml(search = '', packages = []) {
         ...(invoice.lines || []).map(line => line.name)].join(' '));
       return words.every(word => text.includes(word));
     });
+  const accounts = new Map();
+  for (const row of allRows) {
+    if (!row.remaining) continue;
+    row.credit = _invoiceCredit(row.invoice, _invoiceCoverage(row.invoice), accounts);
+    if (row.credit && !row.credit.claim) row.state = 'covered';
+  }
+  const creditNote = row => row.credit ? `<small style="display:block;color:var(--text2)">${t('قابل مطالبه', 'Owed')} ${_moneyLabel(row.credit.claim, row.invoice.currency)}</small>` : '';
   const profileMap = new Map();
   for (const { invoice } of (_db.invoices || []).map(invoice => ({ invoice }))) {
     if (!invoice) continue;
@@ -5317,7 +5324,7 @@ function invoiceListHtml(search = '', packages = []) {
           ${canEdit ? _invoiceListMenuHtml(row) : ''}</div>
         <div class="mpay-meta">${open(row.invoice)} ${['quote', 'draft'].includes(row.state) ? '' : state(row)}
           <span>${date(row.invoice.date_jalali)}</span>
-          ${row.remaining ? `<span>${t('مانده', 'Balance')} ${_moneyLabel(row.remaining, row.invoice.currency)}</span>` : ''}
+          ${row.remaining ? `<span>${t('مانده', 'Balance')} ${_moneyLabel(row.remaining, row.invoice.currency)}${creditNote(row)}</span>` : ''}
           ${row.remaining && row.invoice.due_date_jalali ? `<span>${t('سررسید', 'Due')} ${date(row.invoice.due_date_jalali)}</span>` : ''}</div>
       </div>`).join('')
     : `<table><thead><tr><th>${t('مشتری', 'Customer')}</th><th>${t('شماره', 'Number')}</th><th>${t('تاریخ', 'Date')}</th><th>${t('سررسید', 'Due date')}</th>
@@ -5326,7 +5333,7 @@ function invoiceListHtml(search = '', packages = []) {
           <td style="font-weight:500">${customer(row.invoice)}</td><td>${open(row.invoice)}</td>
           <td>${date(row.invoice.date_jalali)}</td><td>${date(row.invoice.due_date_jalali)}</td>
           <td>${_moneyLabel(row.invoice.total_amount, row.invoice.currency)}</td>
-          <td>${row.invoice.status === 'final' ? _moneyLabel(row.remaining, row.invoice.currency) : '—'}</td>
+          <td>${row.invoice.status === 'final' ? _moneyLabel(row.remaining, row.invoice.currency) + creditNote(row) : '—'}</td>
           <td>${state(row)}</td>${canEdit ? `<td>${_invoiceListMenuHtml(row)}</td>` : ''}</tr>`).join('')}</tbody></table>`;
   const sum = (label, matching, cls = '') => matching.length ? `<span>${label} <strong class="${cls}">${_invoiceListSum(matching)}</strong></span>` : '';
   const header = salesHeaderHtml('invoices', { search,

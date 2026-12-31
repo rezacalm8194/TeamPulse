@@ -8746,7 +8746,7 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
 .sales-filters .sales-returns { flex: 0 0 auto; height: 32px; min-height: 32px; padding: 0 12px; border-radius: 999px; }
 .sales-sums { display: flex; flex-wrap: wrap; gap: 4px 20px; flex: 1 1 100%; font-size: 12px; color: var(--text2); }
 .invoice-state { display: inline-block; padding: 2px 8px; border: 1px solid currentColor; border-radius: 999px; font-size: 11px; white-space: nowrap; color: var(--text3); }
-.invoice-state-settled { color: var(--green); }
+.invoice-state-settled, .invoice-state-covered { color: var(--green); }
 .invoice-state-overdue { color: var(--red); }
 .invoice-state-partial, .invoice-state-unpaid { color: var(--amber); }
 .invoice-state-cheque, .invoice-state-quote { color: var(--blue); }
