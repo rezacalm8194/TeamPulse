@@ -64,24 +64,17 @@ test('settings tabs exclude advanced; danger zone lives in data pane', () => {
 
 test('each settings section sits in the correct tab pane', () => {
   const expect = {
-    // بخش شماره تماس و تکمیل حساب از _recoveryPhoneSectionHtml() می‌آید (پایین چک می‌شود).
-    account: ['🔐 امنیت حساب و رمز عبور'],
-    business: [
-      'برچسب‌های برنامه',
-      'بخش‌های اختیاری',
-      'خدمات قابل ارائه',
-      'اتوماسیون ساده',
-      '🤖 پیام خودکار به مشتری (پیامک و بله)',
-      '🌍 منطقه زمانی و تقویم',
-      'سیاست مالی',
-      '📅 دسته‌های مناسبت‌های تقویم',
-      '📝 فرم‌های کار',
-    ],
-    connections: [
+    account: ['👤 هویت و اطلاعات تماس'],
+    appearance: ['🎨 ظاهر', 'نوار پایین گوشی', '🎙️ ورودی صوتی (تبدیل گفتار به متن)'],
+    workspace: ['برچسب‌های برنامه', 'بخش‌های اختیاری', 'خدمات قابل ارائه'],
+    finance: ['💱 ارز اصلی و تیپ‌های قیمتی', 'سیاست مالی'],
+    planning: ['🌍 منطقه زمانی و تقویم', '📅 دسته‌های مناسبت‌های تقویم', '📝 فرم‌های کار'],
+    automation: [
       '🗓️ اتصال به Google Calendar',
       '☁️ اتصال به Google Drive',
+      'اتوماسیون ساده',
+      '🤖 پیام خودکار به مشتری (پیامک و بله)',
     ],
-    personal: ['🎨 ظاهر', 'نوار پایین گوشی', '🎙️ ورودی صوتی (Voice to Text)'],
     data: ['درون‌ریزی / انتقال داده', 'درباره و پشتیبان‌گیری', '↩️ بازگشت به نسخه‌های قبلی', '⚠️ منطقه خطرناک'],
   };
   for (const [pane, titles] of Object.entries(expect)) {
@@ -94,25 +87,28 @@ test('each settings section sits in the correct tab pane', () => {
     assert.equal(found.length, titles.length, `pane ${pane} section count`);
   }
   assert.match(paneBlock('account'), /\$\{_recoveryPhoneSectionHtml\(\)\}/);
-  assert.match(paneBlock('connections'), /\$\{_balePaySectionHtml\(\)\}/);
-  const personal = paneBlock('personal');
-  assert.match(personal, /\$\{_pushSettingsSectionHtml\(\)\}/);
-  assert.match(personal, /settings-voice/);
+  assert.match(paneBlock('automation'), /\$\{_balePaySectionHtml\(\)\}/);
+  assert.match(paneBlock('notifications'), /\$\{_pushSettingsSectionHtml\(\)\}/);
+  assert.match(paneBlock('appearance'), /settings-voice/);
 });
 
 test('legacy settings tab keys map to new tabs', () => {
   const ctx = bootSettingsTabVm();
   const cases = [
-    ['general', 'business'],
-    ['services', 'business'],
+    ['general', 'workspace'],
+    ['services', 'workspace'],
+    ['business', 'workspace'],
     ['advanced', 'data'],
     ['security', 'account'],
     ['backup', 'data'],
-    ['personal', 'personal'],
+    ['personal', 'appearance'],
+    ['connections', 'automation'],
     ['team', 'team'],
     ['data', 'data'],
-    ['connections', 'connections'],
     ['account', 'account'],
+    ['finance', 'finance'],
+    ['planning', 'planning'],
+    ['notifications', 'notifications'],
   ];
   for (const [legacy, tab] of cases) {
     assert.equal(vm.runInContext(`_normalizeSettingsTab('${legacy}')`, ctx), tab, legacy);
@@ -123,7 +119,7 @@ test('legacy settings tab keys map to new tabs', () => {
   );
   assert.deepEqual(
     vm.runInContext(`JSON.stringify(_resolveSettingsTabTarget('services',''))`, ctx),
-    JSON.stringify({ tab: 'business', section: 'settings-services' }),
+    JSON.stringify({ tab: 'workspace', section: 'settings-services' }),
   );
   assert.deepEqual(
     vm.runInContext(`JSON.stringify(_resolveSettingsTabTarget('security',''))`, ctx),
@@ -137,14 +133,12 @@ test('setup checklist respects force-show flag and reopen link', () => {
   assert.match(app, /function dismissSetupChecklist\(\)[\s\S]*window\._tpForceShowSetupChecklist = false/);
   assert.match(app, /\$\{checklistHidden \? `<p[^`]*_reopenSetupChecklist\(\)/);
   assert.doesNotMatch(app, /\$\{allDone \? `<p[^`]*_reopenSetupChecklist/);
-  assert.doesNotMatch(app, /SETTINGS_TAB_LEGACY_MAP = \{[\s\S]*personal: 'personal'/);
-  assert.doesNotMatch(app, /SETTINGS_TAB_LEGACY_MAP = \{[\s\S]*connections: 'connections'/);
 });
 
-test('normalize settings tab still maps personal and connections by id list', () => {
+test('normalize settings tab maps personal and connections to appearance and automation', () => {
   const ctx = bootSettingsTabVm();
-  assert.equal(vm.runInContext(`_normalizeSettingsTab('personal')`, ctx), 'personal');
-  assert.equal(vm.runInContext(`_normalizeSettingsTab('connections')`, ctx), 'connections');
+  assert.equal(vm.runInContext(`_normalizeSettingsTab('personal')`, ctx), 'appearance');
+  assert.equal(vm.runInContext(`_normalizeSettingsTab('connections')`, ctx), 'automation');
 });
 
 test('mobile settings tabs have touch scroll and 44px tap height', () => {

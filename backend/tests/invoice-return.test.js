@@ -235,7 +235,7 @@ function client(db, more = {}) {
     _teamPerm: () => true, _teamAccessSession: () => null, studentIsoJalali: v => v.slice(0, 10), _moduleEnabled: () => true, _costBook: () => ctx.createCostBook({ types: _db.package_types, packages: _db.packages, purchases: _db.purchases, dayOf: key }), _packageTypeDisplayFields: () => ({ type_label: 'کالا' }), ...more,
   });
   const names = ['_packagePaymentDueDate', '_packageDefersUntilDue', '_packageChargeDate', '_isPackageChargeable', '_saleBalances', '_settledInvoiceShare', '_invoiceCoverage', '_invoiceReminderBalance', '_packageQuantity', 'invoiceQuantityThousandths', '_invoiceQuantityLabel', '_canRefundMoney', '_invoiceReturnsHtml', '_invoiceReturnPlan', '_dropCancelledReturnRows', '_packageExactKey', '_dedupeExactPackages', 'uniquePaymentPackageOptions'];
-  vm.runInContext(allocations + names.map(n => fn(app, n)).join('') + ['_receiptState', '_saleLeft', '_dailyRegisterDatePredicate', '_computeDailyRegisterReport', '_dailyRegisterPlainText', 'salesSummaryFigures', '_partyTxSortKey', '_partyTxPaymentLabel', '_partyTxPublicDesc', '_buildPartyTxItems', '_partyTxPayWord', '_partyTxKindLabel', '_partyTxCellText', 'reminderBalances', '_groupPurchasesHistory'].map(n => fn(finance, n)).join('') +
+  vm.runInContext(allocations + names.map(n => fn(app, n)).join('') + ['_receiptState', '_saleLeft', '_dailyRegisterDatePredicate', '_computeDailyRegisterReport', '_dailyRegisterPlainText', 'salesSummaryFigures', '_partyTxSortKey', '_partyTxPaymentLabel', '_partyTxPublicDesc', '_buildPartyTxItems', '_partyTxPayWord', '_partyTxKindLabel', '_partyTxCellText', '_groupPurchasesHistory'].map(n => fn(finance, n)).join('') +
     finance.match(/\nconst _PARTY_TX_GENERIC_PAY_LABELS[\s\S]*?;\n/)[0], ctx);
   return ctx;
 }

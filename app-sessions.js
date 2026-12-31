@@ -292,10 +292,13 @@ function _sessFinanceInfo(sid){
   const today=_todayJalaliStr(); const tk=_jalaliToday(); const td=_jalaliApproxDays(today);
   // سررسیدها از «یادآوری پرداخت» (reminders) می‌آیند؛ تاریخ سررسید خود پکیج هم اگر بود حساب می‌شود.
   const dues=[];
+  const live=typeof _liveReminderBalances==='function'?_liveReminderBalances():null;
   ((_db&&_db.reminders)||[]).forEach(r=>{
     if(!r||r.done||r.deleted_at||Number(r.student_id)!==Number(sid))return;
     const d=String(r.due_date_jalali||''); const k=d?_jalaliKey(d):0; if(!k)return;
-    dues.push({k,d,days:(_jalaliApproxDays(d)||td)-td,amount:Number(r.amount)||0,label:String(r.title||''),reminderId:r.id,packageId:r.package_id??null});
+    const bal=live&&live.get(String(r.id));
+    if(bal&&bal.amount>0&&bal.remaining<=0)return;
+    dues.push({k,d,days:(_jalaliApproxDays(d)||td)-td,amount:bal?bal.remaining:Number(r.amount)||0,label:String(r.title||''),reminderId:r.id,packageId:r.package_id??null});
   });
   (s.packages||[]).forEach(p=>{
     const d=p.payment_due_date; const k=d?_jalaliKey(d):0;
@@ -553,7 +556,8 @@ async function _sessAutoDueTick(ev,id,sid){
   if(!r||r.done)return _sessToggleTodayTodo(null,id,sid);
   const st=((_db&&_db.students)||[]).find(x=>Number(x.id)===sid)||{};
   const name=`${st.name||''} ${st.lname||''}`.trim();
-  const amount=Number(r.amount)||0; const due=String(r.due_date_jalali||'');
+  const live=typeof _liveReminderBalances==='function'?_liveReminderBalances().get(String(r.id)):null;
+  const amount=live?live.remaining:Number(r.amount)||0; const due=String(r.due_date_jalali||'');
   const label=String(r.title||'سررسید پرداخت');
   const renewal=/تجدید|تمدید/.test(label);
   window._sessFinCtx={sid,amount:Math.round(amount),title:label,reminderId:r.id,packageId:r.package_id??null,due,dueAmount:amount};
@@ -752,8 +756,9 @@ async function renderSessions(search = '') {
   } else {
     const stuById = new Map((allStudents || []).map(s => [Number(s.id), s]));
     groupsSorted = groupsSorted.filter(g => {
-      if ((g.sessions || []).length > 0) return true;
       const stu = stuById.get(Number(g.student_id));
+      if ((g.sessions || []).length > 0) return true;
+      if (stu && typeof _isClientStudent === 'function' && !_isClientStudent(stu)) return false;
       if (!stu?.family_id) return true;
       const isProjectSub = stu.customer_category === 'پروژه' || /^\([^)]+\)$/.test(String(stu.lname || '').trim());
       return !isProjectSub;

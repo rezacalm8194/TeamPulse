@@ -390,7 +390,7 @@ function reminderBody(item, personName = '') {
 }
 
 let pushCronRunning = false;
-const reminderCollectionKeys = ['todos', 'habits', 'habit_logs', 'students', 'staff', 'reminders', 'staff_reminders', 'key_events'];
+const reminderCollectionKeys = ['todos', 'habits', 'habit_logs', 'students', 'staff', 'reminders', 'staff_reminders', 'key_events', 'packages', 'payments'];
 let lastDeliveryPruneMs = 0;
 
 // accountId here is the document storage key (owner id, or

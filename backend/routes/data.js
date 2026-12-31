@@ -230,6 +230,7 @@ const { keepOwnerRefunds } = require('../utils/teamRefundGuard');
 const { ensureFinanceAuditSchema, readFinanceLock, enforceFinanceLock, recordFinanceChanges, recordFinanceRestore } = require('../utils/financeAudit');
 ensureFinanceAuditSchema(db);
 const { keepOwnerCredit } = require('../utils/teamCreditGuard');
+const { hidePartnerFields } = require('../../app-allocations');
 
 ensureBusinessStoreSchema(db);
 
@@ -604,8 +605,8 @@ function sanitizeDataForTeamMember(data, grant) {
       const ownIds = new Set(ownStaff.map(row => String(row?.id)));
       const colleagues = (Array.isArray(data.staff) ? data.staff : [])
         .filter(row => row && row.id != null && !ownIds.has(String(row.id)) &&
-          (row.person_type || 'personnel') === 'personnel' && row.is_active !== false && row.is_active !== 0)
-        .map(row => ({ id: row.id, name: row.name || '', email: row.email || '', person_type: 'personnel', is_active: true }));
+          ['personnel', 'partner'].includes(row.person_type || 'personnel') && row.is_active !== false && row.is_active !== 0)
+        .map(row => ({ id: row.id, name: row.name || '', email: row.email || '', person_type: row.person_type || 'personnel', is_active: true }));
       clean.staff = ownStaff.concat(colleagues);
     }
     ['staff_payments','staff_reminders','staff_adjustments','staff_monthly','staff_role_entries'].forEach(key => {
@@ -614,6 +615,10 @@ function sanitizeDataForTeamMember(data, grant) {
         : [];
     });
   }
+  // قرارداد، یادداشت مدیر، سهم و امتیاز همکار: نه برای خودش، نه برای کسی که دسترسی «پرسنل و همکاران» ندارد.
+  const seesPartners = permissions.includes('staff');
+  if (Array.isArray(clean.staff)) clean.staff = clean.staff.map(row => hidePartnerFields(row, { ownIds: ownStaffIds, canSee: seesPartners }));
+  if (Array.isArray(clean.partner_jobs)) clean.partner_jobs = seesPartners ? clean.partner_jobs.filter(row => !ownStaffIds.has(String(row?.staff_id))) : [];
   clean.team_members = (Array.isArray(data.team_members) ? data.team_members : []).filter(member =>
     String(member?.email || '').trim().toLowerCase() === memberEmail &&
     member?.status !== 'حذف‌شده'
@@ -1765,6 +1770,8 @@ router.get('/:accountId', auth, async (req, res) => {
       availableParts = Object.keys(hashes).filter(key => key !== SCALARS_PART);
       const selectedKeys = (includeKeys || availableParts).filter(key =>
         key !== 'todos' && !BUSINESS_COLLECTIONS.includes(key));
+      // بدون فهرست پرسنل معلوم نیست کدام ردیف مال خود همین هم‌تیمی است.
+      if (selectedKeys.includes('partner_jobs') && !selectedKeys.includes('staff')) selectedKeys.push('staff');
       const parts = await loadDocumentPartsAsync(db, workspace.storageKey, selectedKeys);
       loaded = { ...meta, data: parts.data };
       if (!includeKeys) {

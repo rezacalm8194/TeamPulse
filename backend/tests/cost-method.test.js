@@ -205,7 +205,7 @@ test('tapping the number opens the summary: net sales, return, cost, method, pur
   assert.doesNotMatch(card(false), /class="profit-why"/);
   assert.match(card(false), /class="profit-num" aria-expanded="false"[^>]*onclick="_rpToggle\('why','profit-0-0'\)"><span>920</);
   const html = card(true);
-  for (const text of ['فروش: 8 عدد × 263', 'مرجوعی: 1 عدد', 'فروش خالص: 7 عدد', 'بهای تمام‌شده: 7 عدد × 143', '−1000', 'سود ناخالص', 'حاشیه 47.9٪', 'میانگین موزون خریدها، تا روز هر فروش', '1405/10/01 · 10 عدد', 'فی 250', '1405/09/01 · 10 عدد', 'فی 100']) assert.ok(html.includes(text), text);
+  for (const text of ['فروش: 8 عدد × 263', 'مرجوعی: 1 عدد', 'فروش خالص: 7 عدد', 'بهای تمام‌شده: 7 عدد × 143', '−1000', 'سود ناخالص', 'سود روی خرید 92٪', 'میانگین موزون خریدها، تا روز هر فروش', '1405/10/01 · 10 عدد', 'فی 250', '1405/09/01 · 10 عدد', 'فی 100']) assert.ok(html.includes(text), text);
   assert.doesNotMatch(html, /شمارش‌های انبار به این دستگاه نرسیده/);
   loaded.moves = false;
   assert.match(card(true), /شمارش‌های انبار به این دستگاه نرسیده/);

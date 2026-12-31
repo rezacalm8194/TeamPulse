@@ -590,12 +590,12 @@ function _supMoreMenuHtml(menuId, items, extra = '') {
 }
 
 // یک خط زیر نام: برای کالای انبار موجودی و سرعت فروش و سود؛ برای بقیه تعداد و زمان آخرین فروش.
-function _supCatSummaryParts({ pt, stat = {}, saleMarginPct = null }) {
+function _supCatSummaryParts({ pt, stat = {}, marginPct = null }) {
   const count = stat.count || 0;
   if (pt.track_stock === true) {
     const sold = _monthlySalesText(stat.daily);
     return [_stockBadgeHtml(pt), sold ? sold : count ? `آخرین فروش: ${_supDaysAgo(stat.lastDays)}` : 'هنوز فروشی ندارد',
-      saleMarginPct != null ? `سود ${fa(Math.round(saleMarginPct))}٪` : ''];
+      marginPct != null ? `${marginPct < 0 ? 'زیان' : 'سود روی خرید'} ${fa(Math.abs(Math.round(marginPct)))}٪` : ''];
   }
   if (!count) return ['هنوز فروشی ندارد'];
   return [`${fa(count)} فروش`, stat.lastDays != null ? `آخرین: ${_supDaysAgo(stat.lastDays)}` : ''];
@@ -878,9 +878,16 @@ function _tpSuppliersTab(tab, keepSearch) {
   Object.values(_supLists).forEach(list => { list.open.clear(); list.newIds = []; });
   _suppliersListRenderKey = '';
   const search = keepSearch ? currentSuppliersSearch() : '';
-  if (currentPage === 'suppliers') renderSuppliers(search);
-  else {
+  if (currentPage === 'suppliers') {
+    if (typeof setActiveMenu === 'function') setActiveMenu('suppliers');
+    if (typeof updatePageTitle === 'function') updatePageTitle();
+    renderSuppliers(search);
+  } else {
     currentPage = 'suppliers';
+    try { localStorage.setItem('tp_last_page', 'suppliers'); } catch (_) {}
+    if (location.hash !== '#suppliers') location.hash = 'suppliers';
+    if (typeof setActiveMenu === 'function') setActiveMenu('suppliers');
+    if (typeof updatePageTitle === 'function') updatePageTitle();
     renderPage();
   }
 }
@@ -1876,14 +1883,11 @@ async function _renderSuppliersCatalogTab(search) {
     const price = _pkgTypePrice(pt.price);
     const buyInfo = lastBuys.get(String(pt.id));
     const marginState = canFinance && typeof _serviceCatalogMarginState === 'function'
-      ? _serviceCatalogMarginState(pt.id, price, buyInfo, minMarginPct)
+      ? _serviceCatalogMarginState(pt.id, price, buyInfo, minMarginPct, 0, pt)
       : { rowClass: '', html: '' };
-    const marginPct = (buyInfo && buyInfo.price > 0 && price > 0)
-      ? ((price - buyInfo.price) / buyInfo.price) * 100
-      : null;
+    const marginPct = canFinance && price > 0 ? profitOnCostPct(price, _catalogBaseCost(pt, buyInfo)) : null;
     const slowInfo = slowState.byId.get(String(pt.id));
     const stat = salesStats.get(String(pt.id)) || { count: 0, total: 0 };
-    const saleMarginPct = canFinance && buyInfo?.price > 0 && price > 0 ? ((price - buyInfo.price) / price) * 100 : null;
     if (kind === 'service') serviceCount++;
     else if (kind === 'product') productCount++;
     if (!(price > 0)) { noPriceCount++; if (kind === 'product') noPriceProducts++; }
@@ -1892,7 +1896,7 @@ async function _renderSuppliersCatalogTab(search) {
     if (stat.count > 0 && (!topSeller || stat.count > topSeller.count)) {
       topSeller = { label: pt.label, count: stat.count, total: stat.total };
     }
-    return { pt, kind, price, buyInfo, marginState, marginPct, saleMarginPct, slowInfo, stat, canFinance };
+    return { pt, kind, price, buyInfo, marginState, marginPct, slowInfo, stat, canFinance };
   });
 
   const q = String(search || '').trim().toLowerCase();
@@ -1973,7 +1977,7 @@ async function _renderSuppliersCatalogTab(search) {
     <button type="button" class="sup-cat-kpi${lowMarginCount ? ' is-danger' : ' is-ok'}${activeFilter === 'lowmargin' ? ' is-active' : ''}" onclick="_setSuppliersCatalogFilter('lowmargin')">
       <span>هشدار سود</span>
       <strong>${fa(lowMarginCount)}</strong>
-      <small>${lowMarginCount ? 'زیر قیمت خرید یا حداقل سود' : 'حاشیه سودها سالم است ✓'}</small>
+      <small>${lowMarginCount ? 'زیر قیمت خرید یا حداقل سود' : 'سود کالاها سالم است ✓'}</small>
     </button>` : `
     <div class="sup-cat-kpi">
       <span>فروش ثبت‌شده</span>
@@ -2093,7 +2097,7 @@ async function _renderSuppliersCatalogTab(search) {
           fact('موجودی', `${fa(_stockQty(pt.stock_qty))} ${escapeHtml(_stockUnitLabel(pt))}`),
           fact('فروش ۹۰ روز اخیر', stat.qty90 ? fa(_stockQty(stat.qty90)) : 'ندارد'),
           canFinance && buyInfo ? fact('آخرین خرید', fmt(buyInfo.price)) : null,
-          entry.saleMarginPct != null ? fact('سود هر فروش', `${fa(Math.round(entry.saleMarginPct))}٪`) : null,
+          entry.marginPct != null ? fact(entry.marginPct < 0 ? 'زیان روی خرید' : 'سود روی خرید', `${fa(Math.abs(Math.round(entry.marginPct)))}٪`) : null,
         ] : []),
         price > 0 && stat.total > 0 && canFinance ? (kind === 'product' || isStock
           ? fact('جمع فروش', _supMoneyShort(stat.total))
@@ -2199,7 +2203,7 @@ async function _renderSuppliersCatalogTab(search) {
       ...entry, price,
       kind: typeof _pkgTypeItemKind === 'function' ? _pkgTypeItemKind(entry.pt.item_kind) : '',
       marginState: canFinance && typeof _serviceCatalogMarginState === 'function'
-        ? _serviceCatalogMarginState(entry.pt.id, price, entry.buyInfo, minMarginPct) : entry.marginState,
+        ? _serviceCatalogMarginState(entry.pt.id, price, entry.buyInfo, minMarginPct, 0, entry.pt) : entry.marginState,
     });
   };
   const rowsHtml = _supCatListCollapsed
@@ -2229,7 +2233,7 @@ async function _renderSuppliersCatalogTab(search) {
     ['top_sales', '🔥 پرفروش‌ترین'],
     ['default', 'ترتیب ثبت'],
     ...(canFinance ? [['top_revenue', '💰 بیشترین درآمد']] : []),
-    ...(lastBuys.size > 0 && canFinance ? [['lowest_margin', '⚠️ کمترین حاشیه سود']] : []),
+    ...(lastBuys.size > 0 && canFinance ? [['lowest_margin', '⚠️ کمترین سود روی خرید']] : []),
     ['price_desc', '⬆️ گران‌ترین'],
     ['price_asc', '⬇️ ارزان‌ترین'],
     ['name_asc', '🔤 الفبایی'],
@@ -2274,6 +2278,7 @@ async function _renderSuppliersCatalogTab(search) {
             <div class="sup-tools-popover" role="menu" hidden>
               <div class="sup-tools-group-label">ورود و قیمت‌گذاری</div>
               ${priceSuppliers.length ? '<button type="button" class="sup-tools-item" role="menuitem" onclick="openSupplierPrices()">📄 ورود و آپدیت از لیست قیمت تأمین‌کننده</button>' : ''}
+              ${canFinance && !_teamAccessSession() ? '<button type="button" class="sup-tools-item" role="menuitem" onclick="openAtRiskPricesModal()">🛡 کالاهای در خطر ضرر</button>' : ''}
               <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openServicesBulkImport({updateMode:true})">📥 آپدیت / ورود اکسل</button>
               ${canFinance ? '<button type="button" class="sup-tools-item sup-ai-advisor-btn" role="menuitem" onclick="_closeSupCatToolsMenu();openCatalogAiAdvisor()">✨ مشاور قیمت‌گذاری AI</button>' : ''}
               ${!_teamAccessSession() ? '<button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openPriceTiers()">تیپ‌های قیمتی</button>' : ''}
@@ -2387,6 +2392,15 @@ async function renderSuppliers(search) {
   else if (tab === 'payments') html = _renderSuppliersPaymentsTab(search);
   else if (tab === 'debts') html = _renderSuppliersDebtsTab(search);
   else html = await _renderSuppliersCatalogTab(search);
+
+  if (tab === 'catalog' && typeof _atRiskPricesBannerHtml === 'function') {
+    const riskBanner = _atRiskPricesBannerHtml();
+    if (riskBanner) html = riskBanner + html;
+  }
+  if ((tab === 'catalog' || tab === 'suppliers') && typeof _stalePriceBannerHtml === 'function') {
+    const staleBanner = _stalePriceBannerHtml(false);
+    if (staleBanner) html = staleBanner + html;
+  }
 
   // صورتحساب‌هایی که کسب‌وکارهای متصل برای این حساب فرستاده‌اند (app-partylinks.js)
   if (_suppliersModuleOn()) {
@@ -3271,12 +3285,37 @@ async function saveSupplierPurchase(purchaseId) {
       });
     }
   }
+  const nowIso = new Date().toISOString();
+  if (items.length && Array.isArray(_db.package_types)) {
+    let ptChanged = false;
+    for (const it of items) {
+      const unitCost = Number(it?.unit_price || 0);
+      if (!(unitCost > 0) || !it?.type_id) continue;
+      const pt = _db.package_types.find(x => String(x.id) === String(it.type_id));
+      if (!pt || pt.item_kind === 'service') continue;
+      pt.replacement_cost = unitCost;
+      pt.replacement_cost_updated_at = nowIso;
+      pt.updated_at = nowIso;
+      ptChanged = true;
+    }
+    const sup = (_db.students || []).find(s => String(s.id) === String(supplierId));
+    if (sup && ptChanged) {
+      sup.price_list_updated_at = nowIso;
+      sup.price_list_updated_jalali = dateJalali;
+    }
+    if (ptChanged && typeof _save === 'function') _save();
+  }
   try { if (typeof _syncToServer === 'function') await _syncToServer(); } catch (e) { /* */ }
   closeModal();
   showToast('خرید ذخیره شد ✓', 'success');
   if (currentPage === 'suppliers') await renderSuppliers(currentSuppliersSearch());
   else if (currentPage === 'payments' && _paymentsTab === 'cheques') await renderPayments();
   else if (typeof renderPage === 'function') await renderPage();
+  if (!editing && items.length && _priceAllowed()) {
+    const sup = (_db.students || []).find(s => String(s.id) === String(supplierId));
+    const sug = _purchaseSalePriceSuggestions(items, sup, _db.package_types || []);
+    if (sug.length) _openPurchaseSalePriceUpdateModal(sug, sup);
+  }
 }
 saveSupplierPurchase = _tpOncePerForm(saveSupplierPurchase);
 
@@ -3533,12 +3572,22 @@ function _bindOutgoingChequeLiquidity(expenseId) {
       amount, dueDay, todayDay, monthKey: DateService.monthKey(month),
       expenseId, outgoingCheques, forecast: _cashForecast(Math.max(0, dueIn), { excludeExpenseId: expenseId, draftCheque }),
     });
+    const selectedAccId = String(field('account')?.value || '').trim();
+    const selectedAcc = selectedAccId ? (_db.financial_accounts || []).find(a => String(a.id) === selectedAccId) : null;
+    const selectedAccBal = selectedAcc && typeof _financialAccountBalance === 'function' ? Number(_financialAccountBalance(selectedAcc) || 0) : null;
+    const selectedAccShort = selectedAcc && selectedAccBal != null && amount > selectedAccBal + 0.005 ? Math.round((amount - selectedAccBal) * 100) / 100 : 0;
+    const effectiveLevel = selectedAccShort > 0 && result.level === 'ok' ? 'warn' : result.level;
     const title = result.level === 'danger' ? `کسری پیش‌بینی‌شده: ${money(result.shortfall)}`
+      : selectedAccShort > 0 ? `⚠️ کسری ${money(selectedAccShort)} در حساب منتخب «${escapeHtml(selectedAcc.name)}»`
       : result.level === 'ok' ? 'مانده پیش‌بینی‌شده مثبت است'
       : result.conservative < 0 ? 'پوشش پرداخت به وصول دریافتی‌ها وابسته است'
       : result.clustered ? 'چند چک نزدیک این سررسید است' : 'با این چک مانده محافظه‌کارانه صفر می‌شود';
-    panel.classList.add('is-' + result.level);
+    const accShortHtml = selectedAccShort > 0
+      ? `<p style="color:var(--amber);margin:4px 0">موجودی فعلی «${escapeHtml(selectedAcc.name)}»: <b>${money(selectedAccBal)}</b> — برای پاس شدن این چک، <b>${money(selectedAccShort)}</b> کم دارد (از حساب دیگر انتقال دهید یا حساب دیگری انتخاب کنید).</p>`
+      : '';
+    panel.classList.add('is-' + effectiveLevel);
     panel.innerHTML = `<strong>${title}</strong>
+      ${accShortHtml}
       <p>پیش‌بینی تا ${escapeHtml(DateService.disp(due))}</p>
       <div class="cheque-liquidity-balances">
         <span>موجودی فعلی <b>${money(result.cash)}</b></span>
@@ -4009,6 +4058,10 @@ function openSupplierForm(id) {
         <label class="form-label">شخصیت و خوش‌قولی</label>
         <select class="form-select" id="sf-rating">${ratingOpts}</select>
       </div>
+      <div class="form-group">
+        <label class="form-label" for="sf-price-validity">بازه اعتبار لیست قیمت (روز)</label>
+        <input class="form-input" id="sf-price-validity" type="text" inputmode="numeric" value="${s?.price_validity_days ? escapeHtml(String(s.price_validity_days)) : ''}" placeholder="خالی = پیش‌فرض فروشگاه (${typeof _belowCostPolicy === 'function' ? fa(_belowCostPolicy().validityDays) : '۱۴'} روز)">
+      </div>
       <div class="form-group" style="justify-content:flex-end">
         <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12.5px;color:var(--text2)">
           <input type="checkbox" id="sf-is-client" ${s && _partyRoles(s).is_client ? 'checked' : ''}>
@@ -4030,6 +4083,9 @@ function _readSupplierForm() {
   const marginPct = marginNum > 0 && marginNum <= 1000 ? Math.round(marginNum * 100) / 100 : null;
   const roundRaw = Number(document.getElementById('sf-margin-round')?.value);
   const marginRound = [1000, 5000, 10000].includes(roundRaw) ? roundRaw : 1000;
+  const rawValidity = enDigits(String(document.getElementById('sf-price-validity')?.value || '').trim());
+  const validityNum = /^\d+$/.test(rawValidity) ? Number(rawValidity) : 0;
+  const priceValidityDays = validityNum >= 1 && validityNum <= 365 ? validityNum : null;
   return {
     phone: (document.getElementById('sf-phone')?.value || '').trim(),
     contact_name: (document.getElementById('sf-contact')?.value || '').trim(),
@@ -4038,6 +4094,7 @@ function _readSupplierForm() {
     supplier_rating: Number(document.getElementById('sf-rating')?.value) || 0,
     default_margin_pct: marginPct,
     default_margin_round: marginRound,
+    price_validity_days: priceValidityDays,
     description: (document.getElementById('sf-desc')?.value || '').trim(),
     ..._readTaxIdFields('sf'),
     is_supplier: true,
@@ -5524,7 +5581,7 @@ function _budgetPlanHtml(plan) {
     it.unmetQty > 0 ? `${fa(it.unmetQty)} ${unitOf(it)} خواستند و نبود` : '',
     ...it.notes.map(note => `💡 ${escapeHtml(note.label)}${note.days < plan.coverDays ? ` (${fa(note.days)} روز از این ${fa(plan.coverDays)} روز)` : ''}`),
     it.stock == null ? 'موجودی نامعلوم (پیگیری خاموش است)' : `موجودی ${fa(it.stock)}`,
-    it.marginPct == null ? '' : `سود ${fa(Math.round(it.marginPct))}٪`,
+    it.marginPct == null ? '' : `سود روی خرید ${fa(Math.round(it.marginPct))}٪`,
     !it.seasonStarts && it.monthly > 0 && it.seasonFrom && Math.abs(it.season - 1) >= 0.1
       ? `پارسال این موقع فروش ${it.seasonFrom === 'category' ? 'این دسته ' : ''}${times(it.season)} برابر شد` : '',
     it.qty < it.need ? `لازم ${fa(it.need)}؛ بودجه به همه‌اش نرسید` : '',
@@ -6721,7 +6778,7 @@ function _computeCatalogInsights({ types = [], packages = [], purchases = [], co
   const withCost = sold.filter(r => r.revenue > 0 && costOf(String(r.id)) > 0).map(r => {
     const revenue = Math.round(r.revenue);
     const profit = revenue - r.lines.reduce((sum, line) => sum + line.cost, 0);
-    return { ...base(r), revenue, profit, marginPct: (profit / revenue) * 100, lines: r.lines };
+    return { ...base(r), revenue, profit, marginPct: profitOnCostPct(revenue, revenue - profit), lines: r.lines };
   });
   const isGoods = r => r.pt.track_stock === true || r.pt.item_kind === 'product';
   const profitable = canMoney ? withCost.sort((a, b) => b.profit - a.profit || b.revenue - a.revenue) : [];
@@ -6833,7 +6890,7 @@ function _catalogInsightsHtml(r, { canMoney, complete = true, currency = 'توم
   const showProfit = canMoney && r.profitable.length > 0;
   const top = showProfit
     ? section('profit', '🏆 پرسودترین کالاها', `سود تقریبی = مبلغ فروش منهای ${average ? 'میانگین موزون خریدها' : 'آخرین قیمت خرید'} تا روز فروش. روی عدد سود بزن تا ریز محاسبه‌اش را ببینی.${r.totals.noCost ? ` ${fa(r.totals.noCost)} کالای فروخته‌شده قیمت خرید ندارد و اینجا نیست.` : ''}`, r.profitable,
-      item => row(item, `${_profitNumHtml(`${item.profit < 0 ? 'زیان ' : ''}${money(Math.abs(item.profit))}`, { open: openWhy.has(String(item.id)), bad: item.profit < 0, action: `_insightWhy(${Number(item.id)})` })}<small>حاشیه ${item.marginPct < 0 ? '−' : ''}${fa(Math.abs(Math.round(item.marginPct)))}٪</small>`,
+      item => row(item, `${_profitNumHtml(`${item.profit < 0 ? 'زیان ' : ''}${money(Math.abs(item.profit))}`, { open: openWhy.has(String(item.id)), bad: item.profit < 0, action: `_insightWhy(${Number(item.id)})` })}<small>سود روی خرید ${item.marginPct < 0 ? '−' : ''}${fa(Math.abs(Math.round(item.marginPct)))}٪</small>`,
         [...soldParts(item), `مبلغ: ${money(item.revenue)}`]) + whyHtml(item), '')
     : section('best', '🏆 پرفروش‌ترین کالاها و خدمات', canMoney && r.best.length ? 'برای دیدن سود، قیمت خرید کالاها را ثبت کن (با خرید از تأمین‌کننده یا ورود از اکسل).' : '', r.best,
       item => row(item, canMoney && item.revenue > 0 ? money(item.revenue) : amount(item.qty, item.id), canMoney ? soldParts(item) : [item.count > 1 ? `${fa(item.count)} بار فروش` : '']), 'در این بازه فروشی ثبت نشده است.');
@@ -6866,6 +6923,264 @@ function _supplierMarginRule(s) {
   return { pct, round };
 }
 
+function _purchaseSalePriceSuggestions(items, supplier, types) {
+  const byId = new Map((types || []).map(pt => [String(pt.id), pt]));
+  const rule = _supplierMarginRule(supplier);
+  const seen = new Set();
+  const out = [];
+  for (const it of items || []) {
+    const tid = it?.type_id != null ? String(it.type_id) : '';
+    const newBuy = Math.round(Number(it?.unit_price) || 0);
+    if (!tid || !(newBuy > 0) || seen.has(tid)) continue;
+    seen.add(tid);
+    const pt = byId.get(tid);
+    if (!pt) continue;
+    const oldBuy = Math.round(Number(pt.buy_price) || 0);
+    const oldSale = Math.round(Number(pt.price) || 0);
+    const lossRisk = oldSale > 0 && newBuy >= oldSale;
+    if (!(newBuy > oldBuy || lossRisk)) continue;
+    let suggested = 0;
+    let reason = '';
+    if (rule.pct > 0) {
+      suggested = Math.round((newBuy * (1 + rule.pct / 100)) / rule.round) * rule.round;
+      reason = `قانون سود برند (+${fa(rule.pct)}٪)`;
+    } else if (oldBuy > 0 && oldSale > oldBuy) {
+      suggested = Math.round((newBuy * (oldSale / oldBuy)) / 1000) * 1000;
+      reason = 'حفظ درصد سود قبلی';
+    } else if (lossRisk) {
+      suggested = Math.ceil((newBuy * 1.2) / 1000) * 1000;
+      reason = 'جلوگیری از فروش زیر قیمت خرید';
+    }
+    if (!(suggested > oldSale)) continue;
+    out.push({ type_id: pt.id, label: pt.label || it.name || '', oldBuy, newBuy, oldSale, suggested, lossRisk, reason });
+  }
+  return out;
+}
+
+function _openPurchaseSalePriceUpdateModal(suggestions, supplier) {
+  window._tpPurSaleSug = suggestions;
+  const cur = _curShort();
+  const supName = supplier ? _supplierDisplayName(supplier) : '';
+  const body = `<div class="st-rev-list">
+    <p class="reorder-intro">قیمت خرید این کالاها در فاکتور جدید${supName ? ` (${escapeHtml(supName)})` : ''} افزایش یافته است. در صورت تمایل قیمت فروش آن‌ها را همین الان به‌روز کن:</p>
+    ${suggestions.map((r, i) => `
+      <div class="st-rev-row${r.lossRisk ? ' is-suspicious' : ''}">
+        <input type="checkbox" id="psug-chk-${i}" checked>
+        <div class="st-rev-info">
+          <strong>${escapeHtml(r.label)}</strong>
+          <div class="st-rev-meta">
+            <span>خرید: ${r.oldBuy ? `${fmt(r.oldBuy)} ← ` : ''}<b>${fmt(r.newBuy)} ${cur}</b></span>
+            <span>فروش فعلی: ${r.oldSale ? `${fmt(r.oldSale)} ${cur}` : 'ثبت‌نشده'}</span>
+            ${r.lossRisk ? '<span class="st-rev-flag">⚠️ خرید جدید از فروش فعلی بیشتر است</span>' : `<span>${escapeHtml(r.reason)}</span>`}
+          </div>
+        </div>
+        <div class="st-rev-nums">
+          <input class="form-input" id="psug-val-${i}" type="text" inputmode="numeric" data-num value="${r.suggested}" style="inline-size:112px;text-align:end" aria-label="قیمت فروش جدید ${escapeHtml(r.label)}">
+        </div>
+      </div>`).join('')}
+  </div>`;
+  openModal('💡 پیشنهاد آپدیت قیمت فروش', body, [
+    { label: '✓ اعمال قیمت‌های جدید', cls: 'btn-primary', action: '_applyPurchaseSalePriceSuggestions()' },
+    { label: 'فعلاً نه', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+}
+
+async function _applyPurchaseSalePriceSuggestions() {
+  const list = window._tpPurSaleSug || [];
+  if (!list.length) { closeModal(); return; }
+  const nowIso = new Date().toISOString();
+  let updated = 0;
+  for (let i = 0; i < list.length; i++) {
+    if (!document.getElementById(`psug-chk-${i}`)?.checked) continue;
+    const raw = enDigits(String(document.getElementById(`psug-val-${i}`)?.value || '').replace(/[\s,٬،]/g, ''));
+    const nextSale = Math.round(Number(raw) || 0);
+    if (!(nextSale > 0)) continue;
+    const pt = (_db.package_types || []).find(t => String(t.id) === String(list[i].type_id));
+    if (!pt) continue;
+    const prevSale = Number(pt.price) || 0;
+    pt.buy_price = list[i].newBuy;
+    pt.price = nextSale;
+    pt.updated_at = nowIso;
+    if (prevSale !== nextSale) {
+      pt.price_history = [{ at: nowIso, from: prevSale, to: nextSale, note: 'آپدیت پس از خرید جدید' }, ...(Array.isArray(pt.price_history) ? pt.price_history : [])].slice(0, 30);
+    }
+    updated++;
+  }
+  window._tpPurSaleSug = null;
+  closeModal();
+  if (!updated) return;
+  _save(true, { urgent: true });
+  await _stockAfterChange(`قیمت فروش ${fa(updated)} کالا به‌روز شد ✓`);
+}
+
+function _findAtRiskCatalogItems(types, policy, students) {
+  const list = Array.isArray(types) ? types : (_db?.package_types || []);
+  const pol = policy || (typeof _belowCostPolicy === 'function' ? _belowCostPolicy() : { minMarginPct: 0 });
+  const minPct = Math.max(0, Math.min(90, Number(pol.minMarginPct) || 0));
+  const supList = Array.isArray(students) ? students : (_db?.students || []);
+  const supById = new Map(supList.map(s => [String(s?.id), s]));
+  const out = [];
+  for (const pt of list) {
+    if (!pt || pt.archived || pt.deleted_at || pt.item_kind === 'service') continue;
+    const price = Math.max(0, Number(pt.price || 0) || 0);
+    const buy = Math.max(0, Number(pt.buy_price ?? pt.purchase_price ?? pt.cost_price ?? 0) || 0);
+    const rep = Math.max(0, Number(pt.replacement_cost ?? 0) || 0);
+    const baseCost = Math.max(buy, rep);
+    if (!(baseCost > 0) || !(price > 0)) continue;
+    const floorPrice = minPct > 0 ? Math.round(priceForProfitPct(baseCost, minPct)) : baseCost;
+    const isBelowCost = price < baseCost;
+    const isLowMargin = !isBelowCost && minPct > 0 && price < floorPrice;
+    if (!isBelowCost && !isLowMargin) continue;
+    const sup = pt.supplier_id != null ? supById.get(String(pt.supplier_id)) : null;
+    const rule = typeof _supplierMarginRule === 'function' ? _supplierMarginRule(sup) : { pct: 0, round: 1000 };
+    const targetPct = rule.pct > 0 ? Math.max(rule.pct, minPct) : Math.max(minPct, 15);
+    const step = [1000, 5000, 10000].includes(Number(rule.round)) ? Number(rule.round) : 1000;
+    const rawTarget = priceForProfitPct(baseCost, targetPct);
+    const suggestedPrice = Math.max(price, Math.ceil(rawTarget / step) * step);
+    const marginPct = Math.round(profitOnCostPct(price, baseCost) * 10) / 10;
+    out.push({
+      id: pt.id,
+      label: String(pt.label || 'کالا'),
+      sku: String(pt.sku || ''),
+      price,
+      baseCost,
+      floorPrice,
+      isBelowCost,
+      isLowMargin,
+      marginPct,
+      targetPct,
+      suggestedPrice,
+      lossPerUnit: isBelowCost ? Math.round(baseCost - price) : 0,
+    });
+  }
+  out.sort((a, b) => (Number(b.isBelowCost) - Number(a.isBelowCost)) || (a.marginPct - b.marginPct));
+  return out;
+}
+
+function _atRiskPricesBannerHtml() {
+  if (_teamAccessSession() || !_canViewFinanceMargin()) return '';
+  const items = _findAtRiskCatalogItems();
+  if (!items.length) return '';
+  const belowCount = items.filter(x => x.isBelowCost).length;
+  const lowCount = items.length - belowCount;
+  const detail = [
+    belowCount ? `${fa(belowCount)} کالا زیر قیمت جایگزینی (زیان مستقیم)` : '',
+    lowCount ? `${fa(lowCount)} کالا زیر حداقل سود روی خرید` : '',
+  ].filter(Boolean).join(' · ');
+  return `<div class="tp-at-risk-banner${belowCount ? ' is-danger' : ' is-warn'}" role="status">
+    <div class="tp-stale-price-info">
+      <strong>🛡 ${fa(items.length)} کالا در خطر فروش با ضرر یا سود پایین است</strong>
+      <span>${detail}</span>
+    </div>
+    <div class="tp-stale-price-actions">
+      <button type="button" class="btn btn-primary btn-sm" onclick="openAtRiskPricesModal()">بررسی و اصلاح یک‌کلیکی</button>
+    </div>
+  </div>`;
+}
+
+function openAtRiskPricesModal() {
+  if (typeof _closeSupCatToolsMenu === 'function') _closeSupCatToolsMenu();
+  if (_teamAccessSession() || !_canViewFinanceMargin()) return;
+  const items = _findAtRiskCatalogItems();
+  if (!items.length) {
+    showToast('سود همه کالاها امن است ✓', 'success');
+    return;
+  }
+  const cur = _curShort();
+  const rowsHtml = items.map(it => `
+    <div class="tp-at-risk-row${it.isBelowCost ? ' is-danger' : ' is-warn'}" data-risk-id="${Number(it.id)}">
+      <label class="tp-at-risk-check"><input type="checkbox" class="tp-risk-cb" value="${Number(it.id)}" checked></label>
+      <div class="tp-at-risk-info">
+        <div class="tp-at-risk-name">${escapeHtml(it.label)}${it.sku ? ` <small class="st-rev-sku">(${escapeHtml(it.sku)})</small>` : ''}</div>
+        <div class="tp-at-risk-meta">
+          <span>قیمت جایگزینی: <b>${fmt(it.baseCost)}</b> ${cur}</span>
+          <span>فروش فعلی: <b>${fmt(it.price)}</b> ${cur}</span>
+          <span class="${it.isBelowCost ? 'is-loss' : 'is-low'}">${it.isBelowCost ? `زیان ${fmt(it.lossPerUnit)} ${cur}` : `سود روی خرید ${fa(it.marginPct)}٪`}</span>
+        </div>
+      </div>
+      <div class="tp-at-risk-new">
+        <label class="form-label" style="font-size:10.5px;margin-bottom:2px">قیمت پیشنهادی (${fa(it.targetPct)}٪ سود روی خرید)</label>
+        <input type="text" inputmode="numeric" class="form-input tp-risk-price" data-risk-id="${Number(it.id)}" value="${fmt(it.suggestedPrice)}" dir="ltr">
+      </div>
+    </div>`).join('');
+  openModal('🛡 کالاهای در خطر ضرر — اصلاح یک‌کلیکی قیمت فروش', `
+    <div class="tp-at-risk-modal">
+      <p style="font-size:12px;color:var(--text2);margin-bottom:10px;line-height:1.7">این کالاها نسبت به <strong>قیمت جایگزینی امروز</strong> در خطر زیان یا کمتر از حداقل سود روی خرید هستند. قیمت پیشنهادی با گرد کردن رو به بالا محاسبه شده و قبل از اعمال قابل ویرایش است.</p>
+      <div class="tp-at-risk-list">${rowsHtml}</div>
+    </div>
+  `, [
+    { label: `✓ اعمال قیمت‌های انتخاب‌شده (${fa(items.length)})`, cls: 'btn-primary', action: '_applyAtRiskPrices()' },
+    { label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+}
+
+async function _applyAtRiskPrices() {
+  if (_teamAccessSession() || !_canViewFinanceMargin()) return;
+  const rows = [...document.querySelectorAll('.tp-at-risk-row')];
+  const changes = [];
+  for (const row of rows) {
+    const cb = row.querySelector('.tp-risk-cb');
+    if (!cb || !cb.checked) continue;
+    const id = Number(row.dataset.riskId);
+    const raw = enDigits(String(row.querySelector('.tp-risk-price')?.value || '').replace(/[,٬،\s]/g, ''));
+    const nextPrice = Number(raw);
+    if (!Number.isSafeInteger(nextPrice) || nextPrice <= 0) {
+      showToast('یکی از قیمت‌های پیشنهادی نامعتبر است', 'error');
+      row.querySelector('.tp-risk-price')?.focus();
+      return;
+    }
+    const pt = (_db.package_types || []).find(x => Number(x.id) === id);
+    if (!pt) continue;
+    if (Number(pt.price) !== nextPrice) changes.push({ pt, prevPrice: Number(pt.price) || 0, nextPrice });
+  }
+  if (!changes.length) {
+    closeModal();
+    showToast('تغییری برای اعمال انتخاب نشد', 'info');
+    return;
+  }
+  // هر پیام «بازگردانی» عکس قیمت‌های همان اصلاح را نگه می‌دارد؛ اصلاح بعدی یا به‌روز شدن صفحه آن را عوض نمی‌کند.
+  const undo = { workspace: window._activeDBKey, items: changes.map(c => ({ id: c.pt.id, from: c.prevPrice, to: c.nextPrice, history: Array.isArray(c.pt.price_history) ? c.pt.price_history.slice() : null })) };
+  for (const c of changes) {
+    if (typeof _recordPkgPriceHistory === 'function') _recordPkgPriceHistory(c.pt, c.prevPrice, c.nextPrice, 'اصلاح کالاهای در خطر ضرر');
+    c.pt.price = c.nextPrice;
+    _stampPkgType(c.pt);
+  }
+  closeModal();
+  _tpShowActionToast(`قیمت فروش ${fa(changes.length)} کالا اصلاح شد ✓`, 'بازگردانی', () => _undoAtRiskPrices(undo), 15000);
+  await _persistPkgTypePrices(changes.map(c => c.pt));
+}
+
+// زمان ویرایش همیشه از قبلی جلوتر است؛ وگرنه با ساعت عقب گوشی، سرور ویرایش را کنار می‌گذارد و قیمت قبلی برمی‌گردد.
+function _stampPkgType(pt) {
+  pt.updated_at = new Date(Math.max(Date.now(), (Date.parse(pt.updated_at || '') || 0) + 1)).toISOString();
+}
+
+async function _persistPkgTypePrices(rows) {
+  rows.forEach(pt => _enqueueDurableBusinessDelta('package_types', pt, 'upsert'));
+  _save(true, { urgent: true });
+  PKG_TYPES = await window.api.packageTypes.getAll();
+  if (currentPage === 'suppliers') await renderSuppliers(currentSuppliersSearch());
+  try { await _syncToServer(); } catch (_) {}
+}
+
+async function _undoAtRiskPrices(undo) {
+  if (!undo?.items?.length) return;
+  if (undo.workspace !== window._activeDBKey) { showToast('این اصلاح برای میزکار دیگری بود؛ اول به همان میزکار برگرد', 'error'); return; }
+  const restored = [];
+  let skipped = 0;
+  for (const item of undo.items) {
+    const pt = (_db.package_types || []).find(x => String(x.id) === String(item.id));
+    if (!pt || Number(pt.price) !== item.to) { skipped++; continue; } // بعد از اصلاح، دستی عوض یا حذف شده
+    pt.price = item.from;
+    if (item.history) pt.price_history = item.history; else delete pt.price_history;
+    _stampPkgType(pt);
+    restored.push(pt);
+  }
+  if (restored.length) await _persistPkgTypePrices(restored);
+  showToast(!restored.length ? 'قیمت این کالاها بعد از اصلاح دوباره عوض شده و برگردانده نشد'
+    : skipped ? `قیمت ${fa(restored.length)} کالا برگشت؛ ${fa(skipped)} کالا بعداً عوض شده بود و دست نخورد` : 'قیمت‌های قبلی بازگردانده شد ✓', restored.length ? 'success' : 'error');
+}
+
 function _supplierPriceListAgeInfo(s, todayJalali = null) {
   const jDate = String(s?.price_list_updated_jalali || '').trim();
   const iso = String(s?.price_list_updated_at || '').trim();
@@ -6886,7 +7201,10 @@ function _supplierPriceListAgeInfo(s, todayJalali = null) {
       }
     } catch (_) {}
   }
-  return { date: jDate || iso.slice(0, 10), days, stale: days != null && days >= 30 };
+  const limitDays = Number(s?.price_validity_days) > 0
+    ? Number(s.price_validity_days)
+    : (typeof _belowCostPolicy === 'function' ? _belowCostPolicy().validityDays : 14);
+  return { date: jDate || iso.slice(0, 10), days, limitDays, stale: days != null && days >= limitDays };
 }
 
 async function saveCatalogSupplier(id, value) {
@@ -6949,6 +7267,95 @@ function _priceAmount(value, from, to) {
   if (!Number.isSafeInteger(amount)) return 0;
   const result = from === to ? amount : from === 'rial' ? amount / 10 : amount * 10;
   return Number.isSafeInteger(result) && result > 0 && result <= 1e13 ? result : 0;
+}
+
+function _parseSupplierPriceText(rawText, targetCurrency = '') {
+  const lines = String(rawText || '')
+    .split(/\r?\n|(?:\s+\/\s+)/)
+    .map(l => l.trim())
+    .filter(Boolean);
+  const out = [];
+  const rejected = [];
+  const nonProductRe = /^(?:شماره\s*(?:پیگیری|رهگیری|کارت|حساب|تماس|تلفن|موبایل)|کد\s*(?:پیگیری|رهگیری)|تلفن|موبایل|تماس|تاریخ|ساعت|آدرس|شبا)(?:\s|[:：\-–=]|$)/u;
+  const amtRe = /([-−–])?\s*(\d[\d,٬،.\u066B]*)\s*(میلیون|ملیون|هزار)?\s*(تومان|تومن|ریال|ت)?\s*$/;
+  for (const rawLine of lines) {
+    let line = rawLine
+      .replace(/[۰-۹٠-٩]/g, d => String(d.charCodeAt(0) & 15))
+      .replace(/^[\s•·▪▫✅🔹🔸⚡📌\-–—*]+/, '')
+      .replace(/^\d{1,3}\s*[).\-–]\s+/, '')
+      .trim();
+    if (!line) continue;
+    if (nonProductRe.test(line)) {
+      rejected.push({ line: rawLine, reason: 'متن غیرکالایی' });
+      continue;
+    }
+    const m = amtRe.exec(line);
+    if (!m) {
+      rejected.push({ line: rawLine, reason: 'بدون مبلغ معتبر' });
+      continue;
+    }
+    const signBefore = m[1] || '';
+    const charBeforeSign = m.index > 0 ? line[m.index - 1] : '';
+    const isNegative = signBefore && (m.index === 0 || /[\s:：=،,]/.test(charBeforeSign)) && !/\s[-–]\s+\d/.test(line.slice(Math.max(0, m.index - 1), m.index + m[0].length));
+    if (isNegative) {
+      rejected.push({ line: rawLine, reason: 'مبلغ منفی نامعتبر است' });
+      continue;
+    }
+    const numStr = m[2].replace(/[,٬،]/g, '').replace(/\u066B/g, '.');
+    const baseNum = Number(numStr);
+    if (!Number.isFinite(baseNum) || baseNum <= 0) {
+      rejected.push({ line: rawLine, reason: 'مبلغ باید بیشتر از صفر باشد' });
+      continue;
+    }
+    const scaleWord = m[3] || '';
+    const curWord = m[4] || '';
+    const explicitCurrency = curWord === 'ریال' ? 'rial' : (/^(?:تومان|تومن|ت)$/.test(curWord) ? 'toman' : '');
+    const mult = /میلیون|ملیون/.test(scaleWord) ? 1e6 : /هزار/.test(scaleWord) ? 1e3 : 1;
+    let price = Math.round(baseNum * mult);
+    let note = '';
+    if (explicitCurrency && targetCurrency && explicitCurrency !== targetCurrency) {
+      if (explicitCurrency === 'rial' && targetCurrency === 'toman') {
+        price = Math.round(price / 10);
+        note = 'تبدیل خودکار از ریال به تومان';
+      } else if (explicitCurrency === 'toman' && targetCurrency === 'rial') {
+        price = price * 10;
+        note = 'تبدیل خودکار از تومان به ریال';
+      }
+    }
+    if (!Number.isSafeInteger(price) || price <= 0 || price > 1e13) {
+      rejected.push({ line: rawLine, reason: 'مبلغ خارج از محدوده مجاز' });
+      continue;
+    }
+    let rest = line.slice(0, m.index)
+      .replace(/(?:^|\s)(?:قیمت|فی|شد|شده|جدید|نرخ)\s*[:：\-–—=]*\s*$/u, '')
+      .replace(/[:：\-–—=،,]+\s*$/u, '')
+      .trim();
+    let sku = '';
+    const skuPrefix = rest.match(/^(?:کد\s*[:：]?\s*)?([A-Za-z0-9][A-Za-z0-9\-_]{1,20})\s+(.+)$/);
+    if (skuPrefix && /\d/.test(skuPrefix[1])) {
+      sku = skuPrefix[1].trim();
+      rest = skuPrefix[2].trim();
+    } else {
+      const skuTag = rest.match(/(?:^|\s)کد\s*[:：]?\s*([A-Za-z0-9][A-Za-z0-9\-_]{1,20})/);
+      if (skuTag && /\d/.test(skuTag[1])) {
+        sku = skuTag[1].trim();
+        rest = rest.replace(skuTag[0], '').replace(/\s{2,}/g, ' ').trim();
+      } else {
+        const alphaNumSku = rest.match(/\b([A-Za-z][A-Za-z0-9\-_]{1,20})\b/);
+        if (alphaNumSku && /\d/.test(alphaNumSku[1])) {
+          sku = alphaNumSku[1].trim();
+        }
+      }
+    }
+    const name = rest.replace(/^[:：\-–—=\s]+|[:：\-–—=\s]+$/g, '').trim();
+    if (!name && !sku) {
+      rejected.push({ line: rawLine, reason: 'نام کالا مشخص نیست' });
+      continue;
+    }
+    out.push({ sku, name: name || sku, price: String(price), unit: '', ...(explicitCurrency ? { explicitCurrency } : {}), ...(note ? { note } : {}) });
+  }
+  out.rejected = rejected;
+  return out;
 }
 
 function _pricePlan(row, pt, options) {
@@ -7035,7 +7442,11 @@ function _priceApply(types, rows, options, nextId, stamp) {
     if (code) codes.add(code);
     names.add(_serviceMergeKey(pt.label));
     pt.supplier_id = options.supplier;
-    if (options.kind === 'buy') pt.buy_price = plan.buy;
+    if (options.kind === 'buy') {
+      pt.buy_price = plan.buy;
+      pt.replacement_cost = plan.buy;
+      pt.replacement_cost_updated_at = stamp;
+    }
     if (options.kind === 'sale' || options.auto) {
       _recordPkgPriceHistory(pt, pt.price, plan.sale, 'لیست تأمین‌کننده');
       pt.price = plan.sale;
@@ -7089,26 +7500,34 @@ async function openSupplierPrices(presetSupplierId = null) {
   if (!['ریال', 'تومان'].includes(currency)) return _priceMessage('واحد حساب باید تومان یا ریال باشد');
   const initialSupplier = presetSupplierId != null && presetSupplierId !== '' ? String(presetSupplierId) : _priceSupplierFilter;
   openModal('📄 ورود و آپدیت از لیست قیمت تأمین‌کننده', `<div id="price-import" class="price-import">
+    <div class="price-source-tabs" role="tablist" aria-label="روش ورود قیمت">
+      <button type="button" class="price-source-tab is-active" data-src-mode="file" role="tab" aria-selected="true">📄 فایل (PDF / اکسل / عکس)</button>
+      <button type="button" class="price-source-tab" data-src-mode="text" role="tab" aria-selected="false">💬 متن پیام (واتساپ / تلگرام)</button>
+    </div>
     <div class="price-fields">
       <label>تأمین‌کننده<select name="supplier" class="form-select"><option value="">انتخاب کن</option>${_supplierPickerOptionsHtml(initialSupplier)}</select></label>
-      <label>واحد پول فایل<select name="currency" class="form-select"><option value="">انتخاب کن</option><option value="toman">تومان</option><option value="rial">ریال</option></select></label>
-      <label>قیمت فایل<select name="kind" class="form-select"><option value="buy">قیمت خرید</option><option value="sale">قیمت فروش</option></select></label>
-      <label>فایل<input type="file" name="file" class="form-input" accept=".pdf,.jpg,.jpeg,.png,.webp,.xlsx,.csv"></label>
+      <label>واحد پول<select name="currency" class="form-select"><option value="">انتخاب کن</option><option value="toman"${currency === 'تومان' ? ' selected' : ''}>تومان</option><option value="rial"${currency === 'ریال' ? ' selected' : ''}>ریال</option></select></label>
+      <label>نوع قیمت<select name="kind" class="form-select"><option value="buy">قیمت خرید</option><option value="sale">قیمت فروش</option></select></label>
+      <label data-file-wrap>فایل<input type="file" name="file" class="form-input" accept=".pdf,.jpg,.jpeg,.png,.webp,.xlsx,.csv"></label>
+    </div>
+    <div class="price-text-wrap" data-text-wrap hidden>
+      <label class="form-label" for="price-paste-text">متن لیست یا پیام تغییر قیمت تأمین‌کننده (هر خط یک کالا)</label>
+      <textarea id="price-paste-text" name="pasteText" class="form-textarea" rows="5" placeholder="مثلاً:&#10;دریل ۷۵۰ وات شد ۲٬۶۵۰٬۰۰۰&#10;الکترود E6013 - ۱۹۵ هزار&#10;صفحه برش ۱۱۵: ۸۵٬۰۰۰ تومان"></textarea>
     </div>
     <div class="price-brand-hint" data-brand-hint hidden></div>
     <div class="price-fields" data-sale>
-      <label>آپدیت خودکار قیمت فروش<select name="auto" class="form-select"><option value="">خاموش</option><option value="keep">حفظ حاشیه سود قبلی</option><option value="profit">درصد سود روی خرید</option></select></label>
+      <label>آپدیت خودکار قیمت فروش<select name="auto" class="form-select"><option value="">خاموش</option><option value="keep">حفظ درصد سود قبلی</option><option value="profit">درصد سود روی خرید</option></select></label>
       <label>درصد سود<input type="text" name="profit" inputmode="decimal" data-num min="0" value="20" class="form-input"></label>
       <label>گرد کردن به ${currency}<select name="round" class="form-select"><option value="1000">۱٬۰۰۰</option><option value="5000">۵٬۰۰۰</option><option value="10000">۱۰٬۰۰۰</option></select></label>
       <label class="price-save-margin" data-save-margin hidden><input type="checkbox" name="saveMargin"> <span>ذخیره این درصد سود به‌عنوان قانون پیش‌فرض این برند</span></label>
     </div>
     <div data-source></div>
-    <p>واحد حساب ${currency} است. برای خواندن عکس و PDF، تصویر صفحه‌های انتخابی به هوش مصنوعی ارسال می‌شود.</p>
+    <p data-source-note>واحد حساب ${currency} است. برای خواندن عکس و PDF، تصویر صفحه‌های انتخابی به هوش مصنوعی ارسال می‌شود.</p>
     <button class="btn btn-primary" data-preview>پیش‌نمایش</button>
     <div data-list></div>
   </div>`, [{ label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' }]);
   const box = document.getElementById('price-import');
-  const session = _priceSession = { box, db, workspace: window._activeDBKey, currency };
+  const session = _priceSession = { box, db, workspace: window._activeDBKey, currency, mode: 'file' };
   const observer = new MutationObserver(() => {
     if (box.isConnected) return;
     observer.disconnect();
@@ -7145,12 +7564,36 @@ async function openSupplierPrices(presetSupplierId = null) {
   const refresh = () => {
     list.replaceChildren();
     session.rows = null;
+    const isText = session.mode === 'text';
+    const fileWrap = box.querySelector('[data-file-wrap]');
+    const textWrap = box.querySelector('[data-text-wrap]');
+    const noteEl = box.querySelector('[data-source-note]');
+    if (fileWrap) fileWrap.hidden = isText;
+    if (textWrap) textWrap.hidden = !isText;
+    if (source) source.hidden = isText;
+    if (noteEl) {
+      noteEl.textContent = isText
+        ? `واحد حساب ${currency} است. متن پیام بدون ارسال به بیرون و روی همین دستگاه خوانده می‌شود.`
+        : `واحد حساب ${currency} است. برای خواندن عکس و PDF، تصویر صفحه‌های انتخابی به هوش مصنوعی ارسال می‌شود.`;
+    }
     const saleHidden = field('kind').value === 'sale';
     box.querySelector('[data-sale]').hidden = saleHidden;
     field('profit').disabled = field('auto').value !== 'profit';
     field('round').disabled = !field('auto').value;
     if (saveMarginWrap) saveMarginWrap.hidden = saleHidden || field('auto').value !== 'profit';
   };
+  box.querySelectorAll('[data-src-mode]').forEach(tabBtn => {
+    tabBtn.addEventListener('click', () => {
+      session.mode = tabBtn.dataset.srcMode === 'text' ? 'text' : 'file';
+      box.querySelectorAll('[data-src-mode]').forEach(b => {
+        const on = b.dataset.srcMode === session.mode;
+        b.classList.toggle('is-active', on);
+        b.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      refresh();
+      if (session.mode === 'text') field('pasteText')?.focus();
+    });
+  });
   applyBrandPreset();
   refresh();
   box.onchange = event => {
@@ -7174,24 +7617,34 @@ async function openSupplierPrices(presetSupplierId = null) {
     const currency = field('currency').value;
     const kind = field('kind').value;
     const auto = kind === 'buy' ? field('auto').value : '';
-    if (!supplier || !_isSupplierAvailableForEntry(supplier) || !currency || !session.file)
-      return _priceMessage('تأمین‌کننده، واحد پول و فایل را انتخاب کن');
+    const isText = session.mode === 'text';
+    const rawPaste = isText ? String(field('pasteText')?.value || '').trim() : '';
+    if (!supplier || !_isSupplierAvailableForEntry(supplier) || !currency || (!isText && !session.file) || (isText && !rawPaste))
+      return _priceMessage(isText ? 'تأمین‌کننده، واحد پول و متن پیام قیمت را وارد کن' : 'تأمین‌کننده، واحد پول و فایل را انتخاب کن');
     const profit = enDigits(field('profit').value.trim()).replace(/[٠-٩]/g, digit => String(digit.charCodeAt(0) & 15)).replace('٫', '.');
     if (auto === 'profit' && (!/^\d+(?:\.\d+)?$/.test(profit) || Number(profit) > 1000))
       return _priceMessage('درصد سود را بررسی کن');
     session.options = { supplier: Number(supplier), currency, kind, auto, profit: Number(profit),
       round: Number(field('round').value), account: session.currency === 'ریال' ? 'rial' : 'toman' };
     button.disabled = true;
-    const controls = [...box.querySelectorAll('input,select')].filter(el => !el.disabled);
+    const controls = [...box.querySelectorAll('input,select,textarea')].filter(el => !el.disabled);
     controls.forEach(el => { el.disabled = true; });
     try {
-      const items = session.sheets ? _priceSheetRows(session) : await _priceImages(session, button);
+      const items = isText
+        ? _parseSupplierPriceText(rawPaste, currency)
+        : (session.sheets ? _priceSheetRows(session) : await _priceImages(session, button));
       if (!_priceActive(session)) return;
-      if (!items.length) throw Error('ردیفی برای بررسی پیدا نشد');
+      if (!items.length) throw Error('ردیف معتبری برای بررسی پیدا نشد');
       if (items.length > 2000) throw Error('حداکثر ۲۰۰۰ ردیف در هر نوبت. فایل را به چند بخش تقسیم کن');
       session.snapshot = JSON.stringify(_db.package_types);
       session.rows = _pricePrepare(items, _db.package_types, session.options);
       _pricePreview(session, list);
+      if (isText && Array.isArray(items.rejected) && items.rejected.length) {
+        const warn = document.createElement('div');
+        warn.className = 'tp-floor-alert is-warn';
+        warn.textContent = `⚠️ ${fa(items.rejected.length)} خط نامعتبر یا بدون قیمت نادیده گرفته شد (${items.rejected.slice(0, 3).map(r => r.reason).join('، ')})`;
+        list.prepend(warn);
+      }
     } catch (error) {
       _priceMessage(error.importText || error.message || 'خواندن فایل ممکن نشد');
     } finally {

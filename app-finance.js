@@ -119,6 +119,7 @@ async function openEditPackage(id) {
             <label class="form-label" for="ep-staff">مجری خدمت / پرسنل</label>
             <select class="form-select" id="ep-staff">${purchaseStaffOptionsHtml(p.type_id, p.staff_id || '')}</select>
           </div>
+          ${typeof _partnerShareFieldHtml === 'function' ? _partnerShareFieldHtml('ep', `pj-p-${p.id}`) : ''}
           <div class="form-group">
             <label class="form-label" for="ep-repeat">🔁 تکرار</label>
             <select class="form-select" id="ep-repeat">
@@ -202,6 +203,7 @@ async function saveEditPackage(id, studentId) {
     note: document.getElementById('ep-note')?.value,
     public_note: document.getElementById('ep-public-note')?.value || '',
   });
+  if (typeof _partnerSavePackages === 'function') void _partnerSavePackages([id], _partnerReadShare());
   closeModal();
   showToast('ذخیره شد ✓', 'success');
   _paymentsTab = 'purchases';
@@ -751,7 +753,7 @@ function renderChequeQueueResults(value = chequeQueueSearch, filter = chequeQueu
         ${row.pending ? `<span class="cheque-queue-meta">${[0, 1, 3, 7].includes(cheque.remind_days) ? (cheque.remind_days === 0 ? '🔔 یادآور روز سررسید' : `🔔 یادآور ${fa(cheque.remind_days)} روز قبل + روز سررسید`) : '🔕 بدون یادآور'}</span>` : ''}</div>
       <div>${_chequeRowBadgesHtml(row)}${chequeQueueUrgentSayad(row)
         ? `<span class="cheque-sayad-urgent">${t('⚠️ صیاد نزدیک سررسید', '⚠️ Sayad action due soon')}</span>` : ''}</div>
-      <div class="cheque-bank-actions">${chequeQueueActionHtml(row, supplierAccess)}</div>
+      <div class="cheque-bank-actions">${chequeQueueActionHtml(row, supplierAccess)}${row.direction === 'in' && !row.handedOff && (row.pending || Number(cheque.status) === 2) && typeof openCollectionFollowupModal === 'function' ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openCollectionFollowupModal({studentId:${Number(row.record.student_id || 0)},customerName:'${_tpOnclickStr(row.customer || '')}',amount:${Math.round(Number(cheque.amount) || 0)},currency:'${_tpOnclickStr(_moneyCurrency(row.record.currency))}',dueDate:'${_tpOnclickStr(row.due || '')}',kind:'cheque',overdue:${Number(cheque.status) === 2 || (Number.isFinite(row.days) && row.days < 0) ? 'true' : 'false'},chequeInfo:'${_tpOnclickStr(rawSayad ? 'صیاد ' + rawSayad : '')}'})" title="ارسال پیام یادآوری چک در واتساپ">💬 یادآوری</button>` : ''}</div>
     </article>`;
   }).join('') : '<div class="empty">چکی برای این فیلتر پیدا نشد.</div>'}`;
   const cards = target.querySelector('.cheque-month-cards');
@@ -1060,13 +1062,14 @@ function confirmGeneralPurchaseStudent() {
   if (id) openNewPurchase(id);
 }
 
-function _serviceCatalogMarginState(ptId, sellingPrice, buyInfo, minMarginPct, partnerPrice = 0) {
-  if (!buyInfo || !(buyInfo.price > 0) || typeof calculateProductMargin !== 'function') {
+function _serviceCatalogMarginState(ptId, sellingPrice, buyInfo, minMarginPct, partnerPrice = 0, pt = null) {
+  const unitCost = typeof _catalogBaseCost === 'function' ? _catalogBaseCost(pt, buyInfo) : Number(buyInfo?.price) || 0;
+  if (!(unitCost > 0) || typeof calculateProductMargin !== 'function') {
     return { rowClass: '', html: '' };
   }
   const currency = typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان';
   const calc = calculateProductMargin({
-    unitCost: buyInfo.price,
+    unitCost,
     sellingPrice,
     minMarginPct,
     currency,
@@ -1078,36 +1081,37 @@ function _serviceCatalogMarginState(ptId, sellingPrice, buyInfo, minMarginPct, p
   const parts = [];
   if (calc.hasMinMargin && calc.suggestedPrice != null) {
     parts.push(`<span>${t(
-      `پیشنهاد حداقل سود (${fmtPct(minMarginPct)}٪):`,
-      `Suggested (${fmtPct(minMarginPct)}% min):`
+      `پیشنهاد با ${fmtPct(minMarginPct)}٪ سود روی خرید:`,
+      `Suggested (${fmtPct(minMarginPct)}% on cost):`
     )} <strong>${fmt(calc.suggestedPrice)}</strong></span>`);
   }
+  const underBuy = price => !(buyInfo?.price > 0) ? !(Number(pt?.replacement_cost) >= unitCost) : price < buyInfo.price;
   let rowClass = '';
   if (calc.sellingPrice > 0) {
     const mText = `${fmtPct(calc.marginPct)}${pctUnit}`;
     if (calc.status === 'loss') {
       rowClass = ' is-loss';
-      parts.push(`<span class="service-margin-badge is-loss">${t(`زیر قیمت خرید (${mText})`, `Below cost (${mText})`)}</span>`);
+      parts.push(`<span class="service-margin-badge is-loss">${underBuy(calc.sellingPrice) ? t(`زیر قیمت خرید (${mText})`, `Below cost (${mText})`) : t(`زیر قیمت جایگزینی (${mText})`, `Below replacement cost (${mText})`)}</span>`);
     } else if (calc.belowMin) {
       rowClass = ' is-low';
       parts.push(`<span class="service-margin-badge is-low">${t(`کمتر از حداقل سود (${mText})`, `Below min margin (${mText})`)}</span>`);
     } else {
-      parts.push(`<span class="service-margin-badge is-ok">${t(`سود ${mText}`, `Margin ${mText}`)}</span>`);
+      parts.push(`<span class="service-margin-badge is-ok">${t(`سود روی خرید ${mText}`, `Profit on cost ${mText}`)}</span>`);
     }
   }
   const pPrice = _pkgTypePrice(partnerPrice);
   if (pPrice > 0) {
-    const pCalc = calculateProductMargin({ unitCost: buyInfo.price, sellingPrice: pPrice, minMarginPct, currency });
+    const pCalc = calculateProductMargin({ unitCost, sellingPrice: pPrice, minMarginPct, currency });
     if (pCalc) {
       const pmText = `${fmtPct(pCalc.marginPct)}${pctUnit}`;
       if (pCalc.status === 'loss') {
         rowClass = ' is-loss';
-        parts.push(`<span class="service-margin-badge is-loss">${t(`همکاری زیر قیمت خرید (${pmText})`, `Partner below cost (${pmText})`)}</span>`);
+        parts.push(`<span class="service-margin-badge is-loss">${underBuy(pPrice) ? t(`همکاری زیر قیمت خرید (${pmText})`, `Partner below cost (${pmText})`) : t(`همکاری زیر قیمت جایگزینی (${pmText})`, `Partner below replacement cost (${pmText})`)}</span>`);
       } else if (pCalc.belowMin) {
         if (!rowClass) rowClass = ' is-low';
         parts.push(`<span class="service-margin-badge is-low">${t(`سود همکاری کم (${pmText})`, `Low partner margin (${pmText})`)}</span>`);
       } else {
-        parts.push(`<span class="service-margin-badge is-ok">${t(`سود همکاری ${pmText}`, `Partner margin ${pmText}`)}</span>`);
+        parts.push(`<span class="service-margin-badge is-ok">${t(`سود همکاری روی خرید ${pmText}`, `Partner profit on cost ${pmText}`)}</span>`);
       }
     }
   }
@@ -1130,7 +1134,7 @@ function _refreshServiceCatalogRowMargin(id, price, partnerPrice) {
   const pt = (PKG_TYPES || []).find(x => String(x.id) === String(id));
   const effectivePrice = price !== undefined ? price : _pkgTypePrice(pt?.price);
   const effectivePartner = partnerPrice !== undefined ? partnerPrice : _pkgTypePrice(pt?.partner_price);
-  const state = _serviceCatalogMarginState(id, effectivePrice, buyInfo, minMarginPct, effectivePartner);
+  const state = _serviceCatalogMarginState(id, effectivePrice, buyInfo, minMarginPct, effectivePartner, pt);
   rowEl.classList.remove('is-low', 'is-loss');
   if (state.rowClass) rowEl.classList.add(state.rowClass.trim());
   const existing = rowEl.querySelector('.service-price-margin-bar');
@@ -1324,7 +1328,7 @@ async function openServiceProductsCatalog() {
     const price = _pkgTypePrice(pt.price);
     const hint = _pkgTypeUnitHint(pt);
     const buyInfo = lastBuys.get(String(pt.id));
-    const marginState = canFinance ? _serviceCatalogMarginState(pt.id, price, buyInfo, minMarginPct, _pkgTypePrice(pt.partner_price)) : { rowClass: '', html: '' };
+    const marginState = canFinance ? _serviceCatalogMarginState(pt.id, price, buyInfo, minMarginPct, _pkgTypePrice(pt.partner_price), pt) : { rowClass: '', html: '' };
     const slowInfo = slowState.byId.get(String(pt.id));
     const slowChip = slowInfo
       ? `<div class="service-price-slow-tag"><span class="service-margin-badge is-slow">${_invoiceText(`کم‌فروش (تقریبی · ${fmt(slowInfo.inactiveDays)} روز)`, `Slow-moving (approx. · ${fmt(slowInfo.inactiveDays)}d)`)}</span></div>`
@@ -1985,11 +1989,12 @@ const _SVC_IMPORT_COLORS = ['#7c6af7', '#22c55e', '#f59e0b', '#ef4444', '#06b6d4
 
 function _svcImportNumber(v) {
   if (typeof v === 'number') return Number.isFinite(v) && v > 0 ? Math.round(v) : 0;
-  const s = String(v == null ? '' : v)
+  const raw = String(v == null ? '' : v)
     .replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))
     .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))
-    .replace(/[٫]/g, '.')
-    .replace(/[^0-9.]/g, '');
+    .trim();
+  if (/^[-−–]\s*\d/.test(raw) || /^\(\s*\d[\d,٬،.\s]*\)$/.test(raw)) return 0;
+  const s = raw.replace(/[٫]/g, '.').replace(/[^0-9.]/g, '');
   const n = Number(s);
   return s && Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
 }
@@ -2143,6 +2148,12 @@ function _svcImportFromRows(rows, mapOverride, rial = false, catMode = 'sub') {
   return body.map((r, i) => {
     const label = String(at(r, map.name) ?? '').replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/\s+/g, ' ').trim().slice(0, 120);
     const rawPrice = at(r, map.price);
+    const _isNegCell = val => {
+      if (typeof val === 'number') return Number.isFinite(val) && val < 0;
+      const t = String(val == null ? '' : val).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).trim();
+      return /^[-−–]\s*\d/.test(t) || /^\(\s*\d[\d,٬،.\s]*\)$/.test(t);
+    };
+    const hasNegativePrice = _isNegCell(rawPrice) || (map.buy_price >= 0 && _isNegCell(at(r, map.buy_price)));
     const moneyDiv = typeof rial === 'number' && rial > 0 ? rial : (rial ? 10 : 1);
     const money = v => { const n = _svcImportNumber(v); return moneyDiv === 1 ? n : Math.round(n / moneyDiv); };
     const price = money(rawPrice);
@@ -2179,7 +2190,7 @@ function _svcImportFromRows(rows, mapOverride, rial = false, catMode = 'sub') {
     const badPack = packable && !pack_qty && ![0, 1].includes(_stockParseQty(rawPack)) ? String(rawPack ?? '').trim().slice(0, 30) : '';
     const dedupeKey = ex ? ('id:' + ex.id) : (skuKey ? ('sku:' + skuKey) : (barcode ? ('bar:' + barcode.toLowerCase()) : (nameKey ? ('name:' + nameKey) : '')));
     let status = 'new';
-    if (!label && !ex) status = 'invalid';
+    if ((!label && !ex) || hasNegativePrice) status = 'invalid';
     else if (dedupeKey && seen.has(dedupeKey)) status = 'dup';
     else if (ex) status = 'exists';
     if (dedupeKey) seen.add(dedupeKey);
@@ -3350,8 +3361,18 @@ function _buildCustomerPriceListHtml(items, opts = {}) {
     td.num{width:40px;color:#71717a}
     td.price{white-space:nowrap;font-size:13.5px}
     .sku{font-size:11px;color:#71717a}
+    .photo-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:8px}
+    .photo-card{border:1px solid #e4e4e7;border-radius:10px;overflow:hidden;background:#fff;break-inside:avoid;display:flex;flex-direction:column}
+    .photo-box{height:135px;background:#f4f4f5;display:flex;align-items:center;justify-content:center;overflow:hidden}
+    .photo-box img{width:100%;height:100%;object-fit:contain;background:#fff}
+    .photo-empty{font-size:28px;color:#a1a1aa}
+    .photo-body{padding:8px 10px;display:flex;flex-direction:column;gap:4px;flex:1}
+    .photo-title{font-size:12.5px;font-weight:700;color:#18181b;line-height:1.45}
+    .photo-meta{font-size:11px;color:#71717a}
+    .photo-price{margin-top:auto;padding-top:6px;border-top:1px dashed #e4e4e7;font-size:13.5px;font-weight:800;color:#4338ca}
     footer{margin-top:16px;padding-top:10px;border-top:1px dashed #d4d4d8;font-size:12px;color:#52525b}
     .contact{margin-top:4px;font-size:11.5px;color:#3f3f46}
+    @media print{.photo-grid{gap:10px}}
   </style></head><body>
     <header>
       <div class="brand">
@@ -3363,10 +3384,24 @@ function _buildCustomerPriceListHtml(items, opts = {}) {
       </div>
       ${opts.date ? `<div class="date">تاریخ: ${e(opts.date)}</div>` : ''}
     </header>
-    <table>
+    ${opts.showPhotos ? `<div class="photo-grid">${items.map(pt => {
+      const p = priceOf(pt);
+      const rawImg = String(pt.image || '').trim();
+      const safeImg = /^(data:image\/(png|jpeg|jpg|webp|gif);base64,|\/api\/uploads\/|https?:\/\/)/i.test(rawImg) ? rawImg : '';
+      const unitTxt = typeof _pkgTypeUnitLabel === 'function' ? _pkgTypeUnitLabel(pt) : 'عدد';
+      const metaParts = [opts.showSku && pt.sku ? `کد ${pt.sku}` : '', unitTxt].filter(Boolean).join(' · ');
+      return `<div class="photo-card">
+        <div class="photo-box">${safeImg ? `<img src="${safeImg.replace(/"/g, '&quot;')}" alt="">` : '<span class="photo-empty">📦</span>'}</div>
+        <div class="photo-body">
+          <div class="photo-title">${e(pt.label)}</div>
+          ${metaParts ? `<div class="photo-meta">${e(metaParts)}</div>` : ''}
+          <div class="photo-price">${fmt(p)} ${e(cur)}</div>
+        </div>
+      </div>`;
+    }).join('')}</div>` : `<table>
       <thead><tr><th>#</th><th>شرح کالا / خدمت</th>${showKind ? '<th>نوع</th>' : ''}<th>واحد</th><th>قیمت</th></tr></thead>
       <tbody>${rows}</tbody>
-    </table>
+    </table>`}
     <footer>
       ${opts.footer ? `<div>${e(opts.footer)}</div>` : ''}
       ${contact ? `<div class="contact">${contact}</div>` : ''}
@@ -3374,21 +3409,39 @@ function _buildCustomerPriceListHtml(items, opts = {}) {
   </body></html>`;
 }
 
+// in: پیگیری روشن و موجودی بیشتر از صفر؛ out: پیگیری روشن و ناموجود؛ unknown: خدمت یا کالای بدون پیگیری موجودی.
+function _priceListStockState(pt) {
+  return pt?.track_stock !== true ? 'unknown' : Number(pt.stock_qty || 0) > 0 ? 'in' : 'out';
+}
+
 function _priceListSelectedItems() {
   const scope = document.getElementById('pls-scope')?.value || 'priced';
   const tier = document.getElementById('pls-tier')?.value || 'retail';
+  const cat = document.getElementById('pls-category')?.value || '';
+  const inStockOnly = !!document.getElementById('pls-in-stock-only')?.checked;
   const priceOf = pt => typeof _pkgTypeEffectivePrice === 'function' ? _pkgTypeEffectivePrice(pt, tier) : _pkgTypePrice(pt.price);
-  return (PKG_TYPES || []).filter(pt => {
+  const withUntracked = !!document.getElementById('pls-with-untracked')?.checked;
+  let hidden = 0;
+  const rows = (PKG_TYPES || []).filter(pt => {
     if (scope === 'selected') {
-      return _priceListShareState.onlyIds && _priceListShareState.onlyIds.has(String(pt.id)) && priceOf(pt) > 0;
+      if (!(_priceListShareState.onlyIds && _priceListShareState.onlyIds.has(String(pt.id)) && priceOf(pt) > 0)) return false;
+    } else {
+      const p = priceOf(pt);
+      if (!(p > 0)) return false;
+      const kind = typeof _pkgTypeItemKind === 'function' ? _pkgTypeItemKind(pt.item_kind) : '';
+      if (scope === 'service' && kind !== 'service') return false;
+      if (scope === 'product' && kind !== 'product') return false;
     }
-    const p = priceOf(pt);
-    if (!(p > 0)) return false;
-    const kind = typeof _pkgTypeItemKind === 'function' ? _pkgTypeItemKind(pt.item_kind) : '';
-    if (scope === 'service') return kind === 'service';
-    if (scope === 'product') return kind === 'product';
+    if (cat && String(pt.category || '').trim() !== cat) return false;
+    if (inStockOnly) {
+      const stock = _priceListStockState(pt);
+      if (stock === 'unknown') { if (!withUntracked) { hidden++; return false; } }
+      else if (stock !== 'in') return false;
+    }
     return true;
   });
+  _priceListShareState.untrackedHidden = hidden;
+  return rows;
 }
 
 function _priceListCurrentOpts() {
@@ -3407,6 +3460,7 @@ function _priceListCurrentOpts() {
     currency: typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان',
     showSku: !!document.getElementById('pls-show-sku')?.checked,
     showKind: !!document.getElementById('pls-show-kind')?.checked,
+    showPhotos: !!document.getElementById('pls-show-photos')?.checked,
     tier,
   };
 }
@@ -3437,7 +3491,10 @@ function _renderPriceListSharePreview() {
   const textBox = document.getElementById('pls-text-preview');
   const all = _priceListSelectedItems();
   const chosen = all.filter(pt => !_priceListShareState.unchecked.has(String(pt.id)));
-  if (countEl) countEl.textContent = `${fa(chosen.length)} مورد انتخاب شده (قیمت خرید و سود نمایش داده نمی‌شود)`;
+  const untracked = _priceListShareState.untrackedHidden || 0;
+  const untrackedBox = document.getElementById('pls-untracked-box');
+  if (untrackedBox) untrackedBox.hidden = !document.getElementById('pls-in-stock-only')?.checked;
+  if (countEl) countEl.textContent = `${fa(chosen.length)} مورد انتخاب شده (قیمت خرید و سود نمایش داده نمی‌شود)${untracked ? ` · ${fa(untracked)} مورد بدون پیگیری موجودی کنار گذاشته شد` : ''}`;
   if (listBox) {
     const cur = typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان';
     const tier = document.getElementById('pls-tier')?.value || 'retail';
@@ -3475,9 +3532,12 @@ async function openPriceListShareModal(selectedIds) {
   _priceListShareState = { branding, logo, unchecked: new Set(), onlyIds, retailTitle: defaultTitle, partnerTitle };
   const defaultFooter = branding.footer || 'جهت سفارش و مشاوره با ما در تماس باشید.';
 
-  openModal('📋 اشتراک لیست قیمت', `
+  const categories = [...new Set((PKG_TYPES || []).map(pt => String(pt?.category || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fa'));
+  const hasAnyPhoto = (PKG_TYPES || []).some(pt => !!String(pt?.image || '').trim());
+
+  openModal('📋 اشتراک لیست قیمت و کاتالوگ عکس‌دار', `
     <p class="tp-desc" style="font-size:12px;color:var(--text2);line-height:1.75;margin-bottom:10px">
-      فقط نام و قیمت فروش اقلام انتخاب‌شده نمایش داده می‌شود — <strong>قیمت خرید، نام تأمین‌کننده و حاشیه سود هرگز در این لیست نمی‌آید.</strong>
+      فقط نام، عکس و قیمت فروش اقلام انتخاب‌شده نمایش داده می‌شود — <strong>قیمت خرید، قیمت جایگزینی، نام تأمین‌کننده و حاشیه سود هرگز در این لیست نمی‌آید.</strong>
     </p>
     <div class="form-grid">
       <div class="form-group">
@@ -3497,8 +3557,15 @@ async function openPriceListShareModal(selectedIds) {
           <option value="product">فقط کالاها (📦)</option>
         </select>
       </div>
+      ${categories.length ? `<div class="form-group invoice-brand-full">
+        <label class="form-label" for="pls-category">فیلتر دسته کالا</label>
+        <select class="form-select" id="pls-category" onchange="_renderPriceListSharePreview()">
+          <option value="">همه دسته‌ها (${fa(categories.length)})</option>
+          ${categories.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('')}
+        </select>
+      </div>` : ''}
       <div class="form-group invoice-brand-full">
-        <label class="form-label" for="pls-title">عنوان لیست قیمت</label>
+        <label class="form-label" for="pls-title">عنوان لیست قیمت / کاتالوگ</label>
         <input class="form-input" id="pls-title" value="${escapeHtml(defaultTitle)}" oninput="_renderPriceListSharePreview()">
       </div>
       <div class="form-group invoice-brand-full">
@@ -3507,6 +3574,9 @@ async function openPriceListShareModal(selectedIds) {
       </div>
     </div>
     <div class="svc-upd-fields" style="margin-bottom:10px">
+      <label class="svc-upd-chip"><input type="checkbox" id="pls-show-photos" ${hasAnyPhoto ? 'checked' : ''} onchange="_renderPriceListSharePreview()"><span>🖼 کاتالوگ عکس‌دار (PDF)</span></label>
+      <label class="svc-upd-chip"><input type="checkbox" id="pls-in-stock-only" onchange="_renderPriceListSharePreview()"><span>📦 فقط کالاهای موجود</span></label>
+      <label class="svc-upd-chip" id="pls-untracked-box" hidden title="موجودی این موردها در برنامه شمرده نمی‌شود و معلوم نیست"><input type="checkbox" id="pls-with-untracked" onchange="_renderPriceListSharePreview()"><span>موارد بدون پیگیری موجودی هم بیاید</span></label>
       <label class="svc-upd-chip"><input type="checkbox" id="pls-show-kind" checked onchange="_renderPriceListSharePreview()"><span>نمایش نوع (خدمت/کالا)</span></label>
       <label class="svc-upd-chip"><input type="checkbox" id="pls-show-sku" onchange="_renderPriceListSharePreview()"><span>نمایش کد کالا</span></label>
     </div>
@@ -4220,7 +4290,7 @@ function _computeDailyRegisterReport(range = 'today', refJalali = null) {
   const creditOrUnpaid = Math.max(0, salesTotal - Math.max(0, receivedTotal - refundTotal) - handoffChequeTotal);
   const hasProfitData = pricedItemsCount > 0;
   const grossProfit = pricedSalesTotal - cogsTotal;
-  const profitMarginPct = pricedSalesTotal > 0 ? Math.round((grossProfit / pricedSalesTotal) * 100) : 0;
+  const profitMarginPct = Math.round(profitOnCostPct(pricedSalesTotal, pricedSalesTotal - grossProfit) || 0);
 
   return {
     range,
@@ -4267,7 +4337,7 @@ function _dailyRegisterPlainText(r) {
     r.refundTotal > 0 ? `استرداد مرجوعی: ${fmt(r.refundTotal)} ${r.cur}` : '',
     r.expenseTotal > 0 ? `هزینه‌های بازه (${fa(r.expenseCount)} مورد): ${fmt(r.expenseTotal)} ${r.cur}` : '',
     `خالص دخل صندوق: ${fmt(r.netRegister)} ${r.cur}`,
-    r.hasProfitData ? `سود تقریبی فروش: ${fmt(r.grossProfit)} ${r.cur} (حاشیه ${fa(r.profitMarginPct)}٪)` : '',
+    r.hasProfitData ? `سود تقریبی فروش: ${fmt(r.grossProfit)} ${r.cur} (سود روی خرید ${fa(r.profitMarginPct)}٪)` : '',
     r.methods.length ? '──────────\nتفکیک دریافتی‌ها:\n' + r.methods.map(m => `• ${m.label}: ${fmt(m.amount)} ${r.cur} (${fa(m.pct)}٪)`).join('\n') : '',
     r.topItems.length ? '──────────\nپرفروش‌ترین‌ها:\n' + r.topItems.map((it, i) => `${fa(i + 1)}. ${it.name} (${fa(it.qty)} ${it.unit || 'عدد'}) — ${fmt(it.total)} ${r.cur}`).join('\n') : '',
   ];
@@ -4611,7 +4681,7 @@ async function openDailyRegisterModal(range = 'today') {
   _dailyRegisterLastReport = r;
   const canSeeProfit = typeof _canViewFinanceMargin === 'function' ? _canViewFinanceMargin() : (typeof _teamCanSeeFinanceAmounts !== 'function' || _teamCanSeeFinanceAmounts());
   const profitCardHtml = canSeeProfit && r.hasProfitData
-    ? `<div class="dreg-kpi ${r.grossProfit >= 0 ? 'is-green' : 'is-red'}"><span>سود تقریبی فروش</span><strong>${fmt(r.grossProfit)} <small>${escapeHtml(r.cur)}</small></strong><em>حاشیه ${fa(r.profitMarginPct)}٪${r.unpricedItemsCount ? ` · ${fa(r.unpricedItemsCount)} قلم بدون قیمت خرید` : ''}</em></div>`
+    ? `<div class="dreg-kpi ${r.grossProfit >= 0 ? 'is-green' : 'is-red'}"><span>سود تقریبی فروش</span><strong>${fmt(r.grossProfit)} <small>${escapeHtml(r.cur)}</small></strong><em>سود روی خرید ${fa(r.profitMarginPct)}٪${r.unpricedItemsCount ? ` · ${fa(r.unpricedItemsCount)} قلم بدون قیمت خرید` : ''}</em></div>`
     : '';
 
   const chips = [
@@ -4645,7 +4715,7 @@ async function openDailyRegisterModal(range = 'today') {
     <div class="dreg-kpi-grid">
       <div class="dreg-kpi"><span>فروش کل</span><strong>${fmt(r.salesTotal)} <small>${escapeHtml(r.cur)}</small></strong><em>${fa(r.salesCount)} سفارش${r.returnsTotal > 0 ? ` · پس از کسر ${fmt(r.returnsTotal)} مرجوعی` : ''}</em></div>
       <div class="dreg-kpi is-green"><span>وصولی نقد و کارت</span><strong>${fmt(r.receivedTotal)} <small>${escapeHtml(r.cur)}</small></strong><em>دریافتی قطعی${r.handoffChequeTotal > 0 ? ` · چک واگذارشده (غیرنقدی): ${fmt(r.handoffChequeTotal)}` : ''}</em></div>
-      <div class="dreg-kpi is-amber"><span>چک در جریان / نسیه</span><strong>${fmt(r.pendingChequeTotal || r.creditOrUnpaid)} <small>${escapeHtml(r.cur)}</small></strong><em>${r.pendingChequeCount ? `${fa(r.pendingChequeCount)} چک در جریان` : 'مانده فروش این بازه'}</em></div>
+      <div class="dreg-kpi is-amber"><span>${r.pendingChequeTotal > 0 ? 'چک در جریان' : 'مانده نسیه بازه'}</span><strong>${fmt(r.pendingChequeTotal || r.creditOrUnpaid)} <small>${escapeHtml(r.cur)}</small></strong><em>${r.pendingChequeCount ? `${fa(r.pendingChequeCount)} چک در جریان${r.creditOrUnpaid > 0 ? ` · نسیه بازه: ${fmt(r.creditOrUnpaid)}` : ''}` : 'مانده فروش این بازه'}</em></div>
       <div class="dreg-kpi ${r.netRegister >= 0 ? 'is-net' : 'is-red'}"><span>خالص دخل صندوق</span><strong>${fmt(r.netRegister)} <small>${escapeHtml(r.cur)}</small></strong><em>${r.expenseTotal || r.refundTotal ? `پس از کسر ${fmt(r.expenseTotal + r.refundTotal)}` : 'بدون هزینه/استرداد'}</em></div>
       ${profitCardHtml}
     </div>
@@ -4725,10 +4795,18 @@ function saleStateHtml(sale, { left, pending, late, undecided }) {
   if (pending >= left) return `<span class="invoice-state invoice-state-cheque">${t('چک در جریان', 'Pending cheque')}</span>`;
   const key = undecided && _teamPerm('payments') ? _openSaleKey(sale) : '';
   const quickMethod = typeof _preferredReceiptMethod === 'function' ? _preferredReceiptMethod() : 'کارت‌به‌کارت';
-  return `${undecided ? `<span class="sale-undecided" title="${t('نه دریافتی دارد، نه چک، نه سررسید', 'No receipt, cheque or due date')}">${t('بلاتکلیف', 'Undecided')}</span> ` : ''}<button type="button" class="sale-receive${late ? ' is-late' : ''}" onclick="openSaleReceipt(${Number(sale.id)})">
-    <span>${t('مانده', 'Left')} ${_moneyLabel(left - pending, sale.currency)}</span><b>${t('دریافت', 'Receive')}</b></button>${key
-      ? ` <button type="button" class="sale-quick-settle" onclick="settleOpenSale('${key}','${quickMethod}')">${t('⚡ تسویه سریع', '⚡ Quick settle')}</button>` : ''}${pending > 0
-      ? ` <small class="receipt-pending">+ ${t('چک در جریان', 'pending cheque')} ${_moneyLabel(pending, sale.currency)}</small>` : ''}`;
+  const netLeft = Math.max(0, left - pending);
+  const badge = late
+    ? `<span class="invoice-state receipt-bounced">${t('عقب‌افتاده', 'Overdue')}</span>`
+    : (undecided ? `<span class="sale-undecided" title="${t('نه دریافتی دارد، نه چک، نه سررسید', 'No receipt, cheque or due date')}">${t('بلاتکلیف', 'Undecided')}</span>` : '');
+  return `<div class="sale-state-stack">
+    <div class="sale-state-top">${badge}<span class="sale-left-amount${late ? ' is-late' : ''}">${t('مانده', 'Left')} ${_moneyLabel(netLeft, sale.currency)}</span></div>
+    <div class="sale-state-actions">
+      <button type="button" class="sale-receive${late ? ' is-late' : ''}" onclick="openSaleReceipt(${Number(sale.id)})"><b>${t('دریافت', 'Receive')}</b></button>${key
+        ? `<button type="button" class="sale-quick-settle" onclick="settleOpenSale('${key}','${quickMethod}')" title="${t('ثبت تسویه کامل با روش پیش‌فرض', 'Quick settle full amount')}">${t('⚡ تسویه سریع', '⚡ Quick settle')}</button>` : ''}
+    </div>${pending > 0
+      ? `<small class="receipt-pending">+ ${t('چک در جریان', 'pending cheque')} ${_moneyLabel(pending, sale.currency)}</small>` : ''}
+  </div>`;
 }
 
 // What is left on a sale: { left, pending cheques, late, undecided }. Undecided: nothing received, no cheque and no due date. Null when it owes nothing by nature: no
@@ -6528,61 +6606,6 @@ let financialReminderFilter = 'open';
 // What is still owed on each open reminder. Invoice reminders follow the invoice. A sale's
 // own due-date reminder follows that sale. Renewals and repeating reminders are about a
 // later purchase, so receipts for the current one do not reduce them.
-function reminderBalances(reminders, packages, payments) {
-  const sales = new Map(packages.map(row => [String(row.id), row]));
-  const received = new Map();
-  for (const payment of payments) {
-    const sale = sales.get(String(payment.package_id));
-    if (!payment.package_id && payment.allocations?.length) {
-      for (const share of paymentAllocationParts(payment).shares) {
-        const key = 'i' + share.invoice_id;
-        const matching = reminders.some(row => String(row.invoice_id) === share.invoice_id &&
-          String(row.student_id) === String(payment.student_id) && _moneyCurrency(row.currency) === _moneyCurrency(payment.currency));
-        if (!matching) continue;
-        if (!received.has(key)) received.set(key, { settled: 0, pending: 0 });
-        const sum = received.get(key);
-        if (!payment.cheque || Number(payment.cheque.status) === 1) sum.settled += share.amount;
-        else if (Number(payment.cheque.status) === 0) sum.pending += share.amount;
-      }
-    }
-    if (!sale || _moneyCurrency(payment.currency) !== _moneyCurrency(sale.currency)) continue;
-    const key = sale.invoice_id ? 'i' + sale.invoice_id : 'p' + sale.id;
-    if (!received.has(key)) received.set(key, { settled: 0, pending: 0 });
-    const sum = received.get(key);
-    if (!payment.cheque || Number(payment.cheque.status) === 1) sum.settled += Number(payment.amount) || 0;
-    else if (Number(payment.cheque.status) === 0) sum.pending += Number(payment.cheque.amount) || 0;
-  }
-  for (const row of packages) {
-    if (!row.sale_return || !(Number(row.invoice_credit) > 0)) continue;
-    const key = 'i' + row.invoice_id;
-    if (!received.has(key)) received.set(key, { settled: 0, pending: 0 });
-    received.get(key).settled += Number(row.invoice_credit);
-  }
-  const result = new Map();
-  const left = new Map();
-  for (const reminder of [...reminders].sort((a, b) => jalaliKey(a.due_date_jalali) - jalaliKey(b.due_date_jalali))) {
-    const amount = Number(reminder.amount) || 0;
-    const sale = sales.get(String(reminder.package_id));
-    const balance = { amount, remaining: amount, pending: 0, currency: _moneyCurrency(reminder.currency || sale?.currency) };
-    const ownDue = sale && !reminder.invoice_id && !(Number(reminder.repeat_months) > 0) && !(Number(sale.repeat_months) > 0) &&
-      jalaliKey(sale.payment_due_date) && jalaliKey(sale.payment_due_date) === jalaliKey(reminder.due_date_jalali) &&
-      _moneyCurrency(sale.currency) === balance.currency;
-    const key = reminder.invoice_id ? 'i' + reminder.invoice_id : ownDue ? 'p' + sale.id : '';
-    if (key && !reminder.done) {
-      const sum = received.get(key) || { settled: 0, pending: 0 };
-      if (!left.has(key)) {
-        left.set(key, Math.max(0, (reminder.invoice_id ? amount
-          : (Number(sale.total_amount) || 0) + (Number(sale.initial_cost) || 0)) - sum.settled));
-      }
-      balance.remaining = Math.min(amount, left.get(key));
-      balance.pending = Math.min(balance.remaining, sum.pending);
-      left.set(key, left.get(key) - balance.remaining);
-    }
-    result.set(String(reminder.id), balance);
-  }
-  return result;
-}
-
 function _reminderWhen(days) {
   const t = _invoiceText;
   if (!Number.isFinite(days)) return { label: t('بدون تاریخ', 'No date'), state: 'returned' };
@@ -6618,8 +6641,9 @@ function _reminderSum(rows, balances) {
 }
 
 function financialReminderMatches(reminder, filter) {
-  if (filter === 'done') return !!reminder.done;
-  if (reminder.done) return false;
+  // settled_now: پولش رسیده ولی خود یادآوری هنوز بسته نشده؛ بدهی باز نیست.
+  if (filter === 'done') return !!(reminder.done || reminder.settled_now);
+  if (reminder.done || reminder.settled_now) return false;
   if (filter === 'open') return true;
   if (!jalaliKey(reminder.due_date_jalali)) return false;
   const days = _daysUntil(reminder.due_date_jalali);
@@ -6673,6 +6697,8 @@ async function renderReminders(search = '', embedded = false, contentPrefix = ''
   allStudents = await window.api.students.getAll();
   const studentById = new Map(allStudents.map(s => [String(s.id), s]));
   const reminders = (await window.api.reminders.getAll()).filter(r => _isPaymentReminder(r) && (r.done || !_reminderPausedByArchive(r)));
+  const balances = _liveReminderBalances(reminders);
+  reminders.forEach(r => { const b = balances.get(String(r.id)); if (!r.done && b.amount > 0 && b.remaining <= 0) r.settled_now = true; });
   const today = jalaliKey(formatJalali(...todayJalali()));
 
   updateReminderBadges(_pendingPaymentReminderCount(reminders));
@@ -6696,8 +6722,7 @@ async function renderReminders(search = '', embedded = false, contentPrefix = ''
       return financialReminderFilter === 'done' ? bDue - aDue : aDue - bDue;
     });
   const t = _invoiceText;
-  const open = matching.filter(row => !row.done);
-  const balances = reminderBalances(reminders, _db.packages || [], _db.payments || []);
+  const open = matching.filter(row => !row.done && !row.settled_now);
   const soon = open.filter(row => financialReminderMatches(row, 'today') || financialReminderMatches(row, 'week'));
   const sum = (label, rows, cls) => {
     const value = _reminderSum(rows, balances);
@@ -6760,6 +6785,7 @@ async function renderReminders(search = '', embedded = false, contentPrefix = ''
           <button class="row-menu-btn" onclick="toggleRowMenu(event,'${reminderMenuId}')" aria-label="عملیات یادآوری">⋮</button>
           <div class="row-menu-panel" id="${reminderMenuId}">
             ${!r.done && (r.invoice_id || paid) ? `<div class="row-menu-item" onclick="markReminderPaid(${r.id})">✓ پرداخت شد</div>` : ''}
+            ${!r.done && remaining > 0 && typeof openCollectionFollowupModal === 'function' ? `<div class="row-menu-item" onclick="openCollectionFollowupModal({reminderId:${Number(r.id)},studentId:${Number(r.student_id || 0)},customerName:'${_tpOnclickStr(`${r.name || ''} ${r.lname || ''}`.trim())}',amount:${Math.round(remaining)},currency:'${_tpOnclickStr(currency)}',dueDate:'${_tpOnclickStr(r.due_date_jalali || '')}',kind:'reminder',overdue:${when.state === 'bounced' ? 'true' : 'false'}})">💬 پیگیری واتساپ / پیام</div>` : ''}
             ${!r.done && remaining > 0 ? `<div class="row-menu-item" onclick="openBalePaymentRequest({student_id:${r.student_id},reminder_id:${r.id},package_id:${r.package_id == null ? 'null' : `'${_tpOnclickStr(r.package_id)}'`},amount:${Math.round(remaining)},title:'${_tpOnclickStr(String(r.title || 'سررسید پرداخت').slice(0, 32))}'})">بله‌پی</div>` : ''}
             ${!r.done ? `<div class="row-menu-item" onclick="savePurchaseFromReminder(${r.id})">🛒 خرید جدید</div>` : ''}
             <div class="row-menu-item" onclick="openEditReminder(${r.id})">✏️ ویرایش</div>
@@ -6850,7 +6876,7 @@ async function markReminderPaid(id) {
     <div class="form-grid">
       <div class="form-group">
         <label class="form-label">مبلغ دریافتی (${_curLabel()})</label>
-        <input class="form-input amount-input" id="rp-amount" type="text" inputmode="decimal" data-num value="${reminderBalances(reminders, _db.packages || [], _db.payments || []).get(String(r.id)).remaining}">
+        <input class="form-input amount-input" id="rp-amount" type="text" inputmode="decimal" data-num value="${_liveReminderBalances(reminders).get(String(r.id)).remaining}">
       </div>
       <div class="form-group">
         <label class="form-label">تاریخ دریافت (شمسی)</label>
@@ -9176,13 +9202,137 @@ function _leaveMigrationWizard() {
   closeModal();
 }
 
+async function _migOpenSupplierPrices() {
+  try { await _tpEnsureChunk('app-suppliers.js'); } catch (_) {}
+  if (typeof openSupplierPrices === 'function') openSupplierPrices();
+}
+
+async function _migOpenAddSupplier() {
+  try { await _tpEnsureChunk('app-suppliers.js'); } catch (_) {}
+  if (typeof openSupplierForm === 'function') openSupplierForm();
+}
+
+function _migrationReadinessReport(sum, done, canFinance = true) {
+  const types = (_db.package_types || []).filter(pt => pt && !pt.deleted_at && !pt.archived);
+  const products = types.filter(pt => pt.item_kind !== 'service');
+  const tracked = products.filter(pt => pt.track_stock === true);
+  const unpricedStockCount = tracked.filter(pt => {
+    const buy = Number(pt.buy_price ?? pt.purchase_price ?? pt.cost_price ?? 0) || 0;
+    const rep = Number(pt.replacement_cost ?? 0) || 0;
+    return !(Math.max(buy, rep) > 0);
+  }).length;
+  const noSalePriceCount = products.filter(pt => !(Number(pt.price || 0) > 0)).length;
+  const noSupplierCount = products.filter(pt => pt.supplier_id == null || pt.supplier_id === '').length;
+
+  const accounts = _db.financial_accounts || [];
+  const cashTotal = accounts.reduce((s, a) => s + (typeof _financialAccountBalance === 'function' ? Number(_financialAccountBalance(a) || 0) : Number(a.opening_balance || 0)), 0);
+
+  let receivablesTotal = 0;
+  for (const st of (_db.students || [])) {
+    if (!st || st.archived) continue;
+    const info = typeof _studentListSummary === 'function' ? _studentListSummary(st) : st;
+    const bal = Number(info?.balance || 0);
+    if (bal > 0) receivablesTotal += bal;
+  }
+
+  let supplierDebtsTotal = 0;
+  const supPurchases = (_db.purchases || []).filter(p => p && !p.deleted_at && (!p.currency || _isTomanCurrency(p.currency)));
+  const supPayments = (_db.expenses || []).filter(e => e && !e.deleted_at && e.source === 'supplier_payment' && (!e.currency || _isTomanCurrency(e.currency)) && !(e.cheque && Number(e.cheque.status) === 2));
+  const supBalMap = new Map();
+  for (const p of supPurchases) {
+    const sid = String(p.supplier_id || '');
+    if (!sid) continue;
+    supBalMap.set(sid, (supBalMap.get(sid) || 0) + (Number(p.total_amount || 0)));
+  }
+  for (const e of supPayments) {
+    const sid = String(e.supplier_id || '');
+    if (!sid) continue;
+    supBalMap.set(sid, (supBalMap.get(sid) || 0) - (Number(e.amount || 0)));
+  }
+  for (const v of supBalMap.values()) if (v > 0) supplierDebtsTotal += v;
+
+  const inventoryValue = Number(sum?.value || 0);
+  const netOpeningCapital = cashTotal + inventoryValue + receivablesTotal - supplierDebtsTotal;
+
+  const stepKeys = ['catalog', 'parties', ...(_canImportFinance() ? ['cheques'] : []), 'accounts'];
+  const completedSteps = stepKeys.filter(k => done[k]).length;
+  const totalSteps = stepKeys.length;
+  const progressPct = totalSteps ? Math.round((completedSteps / totalSteps) * 100) : 0;
+  const estMinutesLeft = Math.max(0, (totalSteps - completedSteps) * 2);
+
+  const policy = typeof _belowCostPolicy === 'function' ? _belowCostPolicy() : { mode: 'warn', validityDays: 14 };
+  const checks = [];
+  if (unpricedStockCount > 0) {
+    checks.push({ ok: false, text: `${fa(unpricedStockCount)} کالای موجودی‌پذیر بدون قیمت خرید/جایگزینی است (ارزش انبار و سپر فروش روی آن‌ها محاسبه نمی‌شود).`, actionLabel: 'آپدیت لیست قیمت', action: '_migOpenSupplierPrices()' });
+  } else if (tracked.length > 0) {
+    checks.push({ ok: true, text: 'همه کالاهای انبار دارای قیمت خرید/جایگزینی هستند.' });
+  }
+  if (noSalePriceCount > 0) {
+    checks.push({ ok: false, text: `${fa(noSalePriceCount)} کالا هنوز قیمت فروش ندارد.`, actionLabel: 'رفتن به کالاها', action: '_leaveMigrationWizard();_homeNavigate(\'suppliers\')' });
+  } else if (products.length > 0) {
+    checks.push({ ok: true, text: 'همه کالاها قیمت فروش دارند.' });
+  }
+  if (products.length > 0 && noSupplierCount > 0) {
+    checks.push({ ok: false, text: `${fa(noSupplierCount)} کالا هنوز به تأمین‌کننده اصلی وصل نشده است.`, actionLabel: 'اتصال با لیست قیمت', action: '_migOpenSupplierPrices()' });
+  }
+  if (!accounts.length) {
+    checks.push({ ok: false, text: 'هنوز حساب بانکی یا صندوقی ثبت نشده است.', actionLabel: 'ثبت حساب‌ها', action: 'openFinancialAccounts()' });
+  } else {
+    checks.push({ ok: true, text: `${fa(accounts.length)} حساب مالی فعال با موجودی اولیه ثبت شده است.` });
+  }
+  checks.push({
+    ok: policy.mode !== 'off',
+    text: policy.mode === 'off'
+      ? 'سپر فروش زیر قیمت جایگزینی خاموش است (توصیه می‌شود روشن باشد).'
+      : `سپر فروش زیر قیمت فعال است · بازه اعتبار لیست قیمت: ${fa(policy.validityDays)} روز.`,
+    actionLabel: 'سیاست مالی',
+    action: 'openFinancePolicySettings()',
+  });
+
+  const cur = _curLabel();
+  const reportText = [
+    `📊 گزارش تراز و آمادگی راه‌اندازی فروشگاه (${META?.appTitle || 'تیم‌پالس'})`,
+    `• پیشرفت راه‌اندازی: ${fa(completedSteps)} از ${fa(totalSteps)} مرحله (${fa(progressPct)}٪)`,
+    `• کالا و خدمت: ${fa(sum.items)} (موجودی‌پذیر: ${fa(sum.tracked)})`,
+    `• مشتری: ${fa(sum.clients)} | تأمین‌کننده: ${fa(sum.suppliers)} | حساب مالی: ${fa(sum.accounts)}`,
+    ...(canFinance ? [
+      `— تراز اول‌دوره (${cur}) —`,
+      `• نقدینگی بانک و صندوق: ${fmt(cashTotal)}`,
+      `• ارزش موجودی انبار: ${fmt(inventoryValue)}`,
+      `• مطالبات از مشتریان: ${fmt(receivablesTotal)}`,
+      `• بدهی به تأمین‌کنندگان: ${fmt(supplierDebtsTotal)}`,
+      `• خالص سرمایه عملیاتی اول‌دوره: ${fmt(netOpeningCapital)} ${cur}`,
+    ] : []),
+    `— کنترل خطاها —`,
+    ...checks.map(c => `${c.ok ? '✓' : '⚠️'} ${c.text}`),
+  ].join('\n');
+
+  return {
+    cashTotal, inventoryValue, receivablesTotal, supplierDebtsTotal, netOpeningCapital,
+    unpricedStockCount, noSalePriceCount, noSupplierCount,
+    completedSteps, totalSteps, progressPct, estMinutesLeft,
+    checks, reportText,
+  };
+}
+
+function _copyMigrationReconciliationReport() {
+  const txt = window._tpLastMigReportText || '';
+  if (!txt) return;
+  if (navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(txt).then(() => showToast('گزارش تراز اول‌دوره کپی شد ✓', 'success')).catch(() => showToast('کپی انجام نشد', 'error'));
+  }
+}
+
 async function openMigrationWizardModal() {
   window._tpMigWizardOpen = true;
-  try { if (typeof _ensureDocumentParts === 'function') await _ensureDocumentParts(['package_types', 'stock_moves', 'financial_accounts']); } catch (e) { /* offline */ }
-  try { if (typeof _ensureCompleteBusinessParts === 'function') await _ensureCompleteBusinessParts(['students', 'packages', 'purchases', 'payments', 'expenses']); } catch (e) { /* offline */ }
+  try { if (typeof _tpEnsureExtra === 'function') await _tpEnsureExtra(); } catch (e) { /* offline */ }
+  try { if (typeof _ensureDocumentParts === 'function') await _ensureDocumentParts(['package_types', 'stock_moves', 'financial_accounts', 'account_transfers', 'loans']); } catch (e) { /* offline */ }
+  try { if (typeof _ensureCompleteBusinessParts === 'function') await _ensureCompleteBusinessParts(['students', 'packages', 'purchases', 'payments', 'expenses', 'staff_payments']); } catch (e) { /* offline */ }
   const done = _migrationSteps();
   const sum = _migrationSummary();
   const canFinance = typeof _canViewFinanceMargin === 'function' ? _canViewFinanceMargin() : !_teamAccessSession();
+  const readiness = _migrationReadinessReport(sum, done, canFinance);
+  window._tpLastMigReportText = readiness.reportText;
   const optional = [
     _canImportFinance() ? '<button type="button" class="btn btn-ghost btn-sm" onclick="openFinanceImportModal(\'expenses\', true)">📥 درآمد و هزینه‌های گذشته</button>' : '',
     !_teamAccessSession() && sum.tracked ? '<button type="button" class="btn btn-ghost btn-sm" onclick="openSalesHistoryImport()">📅 فروش سال گذشته، برای خرید فصلی</button>' : '',
@@ -9197,8 +9347,34 @@ async function openMigrationWizardModal() {
   if (_migApps().cur === '2') ['catalog', 'parties'].forEach(k => { done[k] = _migSlotUsed('2', k); });
   const canAdd = (_migSlotUsed('1') || _migSlotUsed('2')) && !_migSlotUsed('2') && _migApps().cur !== '2';
   const addMore = key => (done[key] && canAdd ? '<button type="button" class="btn btn-ghost btn-sm" onclick="_migAddSecondApp()">➕ افزودن از یک نرم‌افزار دیگر</button>' : '');
+  const progressCard = `<div class="mig-progress-card">
+    <div class="mig-progress-top">
+      <div><strong>🚀 راه‌اندازی سریع فروشگاه در ۱۰ دقیقه</strong><small>${readiness.completedSteps === readiness.totalSteps ? 'همه مراحل اصلی آماده است — فقط تراز پایین را چک کن!' : `${fa(readiness.completedSteps)} از ${fa(readiness.totalSteps)} مرحله انجام شده · حدود ${fa(readiness.estMinutesLeft)} دقیقه باقی‌مانده`}</small></div>
+      <span class="mig-progress-pct">${fa(readiness.progressPct)}٪</span>
+    </div>
+    <div class="mig-progress-track" aria-hidden="true"><div class="mig-progress-fill" style="inline-size:${readiness.progressPct}%"></div></div>
+  </div>`;
+  const asOfDate = typeof _todayJalaliStr === 'function' && typeof DateService !== 'undefined' ? DateService.disp(_todayJalaliStr()) : '';
+  const reconcileHtml = `<div class="mig-reconcile-box">
+    ${canFinance ? `<div class="mig-reconcile-head"><span>⚖️ تراز جاری حساب‌ها${asOfDate ? ` (تا ${escapeHtml(asOfDate)})` : ''} — برای تطبیق با نرم‌افزار قبلی</span><button type="button" class="btn btn-ghost btn-sm" onclick="_copyMigrationReconciliationReport()">📋 کپی گزارش تراز</button></div>
+    <div class="mig-reconcile-grid">
+      <div><span>نقدینگی بانک و صندوق</span><strong>${fmt(readiness.cashTotal)}</strong></div>
+      <div><span>ارزش موجودی انبار</span><strong>${fmt(readiness.inventoryValue)}</strong></div>
+      <div><span>مطالبات مشتریان</span><strong style="color:var(--green)">${fmt(readiness.receivablesTotal)}</strong></div>
+      <div><span>بدهی به تأمین‌کنندگان</span><strong style="color:var(--red)">${fmt(readiness.supplierDebtsTotal)}</strong></div>
+      <div class="is-net"><span>خالص سرمایه عملیاتی اول‌دوره (${escapeHtml(_curLabel())})</span><strong>${fmt(readiness.netOpeningCapital)}</strong></div>
+    </div>` : ''}
+    <div class="mig-checks-title">کنترل خودکار خطاها و آمادگی</div>
+    <ul class="mig-checks-list">
+      ${readiness.checks.map(c => `<li class="mig-check-item ${c.ok ? 'is-ok' : 'is-warn'}">
+        <span>${c.ok ? '✓' : '⚠️'} ${escapeHtml(c.text)}</span>
+        ${!c.ok && c.action ? `<button type="button" class="btn btn-ghost btn-sm" onclick="${c.action}">${escapeHtml(c.actionLabel || 'اصلاح')}</button>` : ''}
+      </li>`).join('')}
+    </ul>
+  </div>`;
   const body = `<div class="mig-wizard">
-    <p class="mig-intro">وضعیت امروز کسب‌وکارت را با فایل اکسل بیاور. هر ورود پیش‌نمایش دارد و تا ۳ روز، روی همین دستگاه، قابل برگرداندن است. نرم‌افزار قبلی را برای دیدن سابقه نگه دار.</p>
+    ${progressCard}
+    <p class="mig-intro">وضعیت امروز کسب‌وکارت را با فایل اکسل یا لیست قیمت تأمین‌کنندگان بیاور. هر ورود پیش‌نمایش دارد و تا ۳ روز، روی همین دستگاه، قابل برگرداندن است. نرم‌افزار قبلی را برای دیدن سابقه نگه دار.</p>
     ${picker}
     ${_migApps().guide ? `<p class="mig-intro">${guide.note}</p>` : ''}
     ${_migrationUndoBannerHtml(true)}
@@ -9207,12 +9383,14 @@ async function openMigrationWizardModal() {
         ${guide.catalog}
         <div class="mig-actions">
           <button type="button" class="btn btn-primary btn-sm" onclick="openServicesBulkImport({updateMode:true,fromWizard:true})">📥 ورود اکسل کالاها</button>
+          ${!_teamAccessSession() ? '<button type="button" class="btn btn-ghost btn-sm" onclick="_migOpenSupplierPrices()">📄 ورود لیست قیمت تأمین‌کننده (PDF / واتساپ)</button>' : ''}
           <button type="button" class="btn btn-ghost btn-sm" onclick="downloadServicesTemplate()">⬇ فایل نمونه استاندارد</button>${addMore('catalog')}
         </div>`)}
       ${step(2, 'parties', '👥 مشتریان، تأمین‌کنندگان و مانده اول دوره', `
         ${guide.parties}
         <div class="mig-actions">
           <button type="button" class="btn btn-primary btn-sm" onclick="openPartyImportModal()">📥 ورود اکسل اشخاص</button>
+          ${!_teamAccessSession() ? '<button type="button" class="btn btn-ghost btn-sm" onclick="_migOpenAddSupplier()">🏭 افزودن سریع تأمین‌کننده</button>' : ''}
           <button type="button" class="btn btn-ghost btn-sm" onclick="downloadPartyTemplate()">⬇ فایل نمونه اشخاص</button>${addMore('parties')}
         </div>`)}
       ${_canImportFinance() ? step(3, 'cheques', '🧾 چک‌های وصول‌نشده', `
@@ -9229,7 +9407,7 @@ async function openMigrationWizardModal() {
           <div class="mig-actions">${optional}</div></div></li>` : ''}
       <li class="mig-step is-summary">
         <span class="mig-step-num" aria-hidden="true">${fa(_canImportFinance() ? 5 : 4)}</span>
-        <div class="mig-step-body"><div class="mig-step-title">🚀 بررسی نهایی و شروع کار <small>(اختیاری)</small></div>
+        <div class="mig-step-body"><div class="mig-step-title">🚀 بررسی نهایی، تراز اول‌دوره و شروع کار</div>
           <div class="mig-summary">
             <div><strong>${fa(sum.items)}</strong><span>کالا و خدمت</span></div>
             <div><strong>${fa(sum.tracked)}</strong><span>کالا با موجودی</span></div>
@@ -9239,11 +9417,12 @@ async function openMigrationWizardModal() {
             ${canFinance && sum.cheques ? `<div><strong>${fa(sum.cheques)}</strong><span>چک باز</span></div>` : ''}
             <div><strong>${fa(sum.accounts)}</strong><span>حساب مالی</span></div>
           </div>
+          ${reconcileHtml}
         </div>
       </li>
     </ol>
   </div>`;
-  openModal('🚀 انتقال از نرم‌افزار قبلی', body, [
+  openModal('🚀 انتقال از نرم‌افزار قبلی (راه‌اندازی ۱۰ دقیقه‌ای)', body, [
     { label: 'شروع کار', cls: 'btn-primary', action: '_leaveMigrationWizard();renderPage()' },
     { label: 'بستن', cls: 'btn-ghost', action: '_leaveMigrationWizard()' },
   ], { isWizard: true });
@@ -9891,7 +10070,7 @@ async function downloadPartyTemplate() {
 function _managerDeckSales(ref, previousStart, currentStart, currency) {
   const main = row => (row.currency || currency) === currency;
   const types = new Map((_db.package_types || []).map(pt => [String(pt.id), pt]));
-  const month = () => ({ sales: 0, cost: 0, priced: 0, missing: 0, services: 0, pricedSales: 0 });
+  const month = () => ({ sales: 0, cost: 0, priced: 0, missing: 0, services: 0, pricedSales: 0, goods: 0 });
   const current = month(), previous = month();
   const invoicePackages = new Set((_db.invoices || []).flatMap(inv => (inv.package_ids || []).map(String)));
   const period = date => {
@@ -9906,6 +10085,7 @@ function _managerDeckSales(ref, previousStart, currentStart, currency) {
     if (price > 0) {
       row.priced++;
       row.cost += quantity * price;
+      row.goods += net;
       row.pricedSales += net;
     } else if ((type?.item_kind || item.item_kind) === 'service') {
       row.services++;
@@ -9917,7 +10097,7 @@ function _managerDeckSales(ref, previousStart, currentStart, currency) {
     const row = period(inv.date_jalali || inv.date);
     if (!row) continue;
     let net = 0;
-    const pricedBefore = row.pricedSales;
+    const pricedBefore = row.pricedSales, goodsBefore = row.goods;
     for (const line of inv.lines || []) {
       const quantity = Number(line.quantity || 1);
       const amount = Number(line.net ?? (quantity * Number(line.unit_price || 0) - Number(line.discount || 0)));
@@ -9927,7 +10107,10 @@ function _managerDeckSales(ref, previousStart, currentStart, currency) {
     const total = Number(inv.total_amount ?? net) - Number(inv.tax_amount || 0); // مالیات، فروش و سود نیست
     row.sales += total;
     if (!inv.lines?.length) row.missing++;
-    else if (net > 0) row.pricedSales = pricedBefore + (row.pricedSales - pricedBefore) * total / net;
+    else if (net > 0) {
+      row.pricedSales = pricedBefore + (row.pricedSales - pricedBefore) * total / net;
+      row.goods = goodsBefore + (row.goods - goodsBefore) * total / net;
+    }
   }
   for (const pkg of _db.packages || []) {
     if (!main(pkg) || pkg.invoice_id || invoicePackages.has(String(pkg.id)) || pkg.voided_at) continue;
@@ -9947,6 +10130,7 @@ function _managerDeckSales(ref, previousStart, currentStart, currency) {
   for (const row of [current, previous]) {
     const base = row.missing ? row.pricedSales : row.sales;
     row.margin = base > 0 && row.priced ? 100 * (base - row.cost) / base : null;
+    row.markup = profitOnCostPct(row.goods, row.cost); // فقط کالاهای دارای قیمت خرید؛ با حداقل سود سنجیده می‌شود
     row.serviceOnly = row.services > 0 && !row.priced && !row.missing;
   }
   return { current, previous };
@@ -10079,7 +10263,7 @@ function _computeManagerCommandDeck(refJalali = _formatJalali(..._todayJalali())
     const key = _jalaliKey(payment.date_jalali || payment.date);
     if (key >= recent && key < thisMonth) paid += Number(payment.amount) || 0;
   }
-  const salary = (_db.staff || []).filter(s => main(s) && staffIsActive(s) && staffIsPersonnel(s))
+  const salary = (_db.staff || []).filter(s => main(s) && staffIsActive(s) && staffIsPersonnel(s) && s.person_type !== 'partner')
     .reduce((sum, s) => sum + (Number(s.salary) || 0), 0);
   const fixed = salary + (costs > 0 ? costs / 3 : currentCosts);
   const average = (costs + paid) / 3;
@@ -10121,16 +10305,17 @@ function _computeManagerCommandDeck(refJalali = _formatJalali(..._todayJalali())
   const lag = expected ? 100 * (expected - current.sales) / expected : null;
   const breakeven = card('breakeven', 'فروش در برابر سربه‌سر', weekly,
     !goal ? 'incomplete' : lag > 15 ? 'danger' : lag > 5 ? 'warn' : 'ok', goal ? current.sales : null,
-    !goal ? (fixed > 0 ? 'برای محاسبه، حاشیه فروش مثبت لازم است.' : 'حقوق یا هزینه ماهانه را ثبت کن.')
+    !goal ? (fixed > 0 ? 'برای محاسبه، فروش باید سود داشته باشد.' : 'حقوق یا هزینه ماهانه را ثبت کن.')
       : 'هدف تا امروز ' + money(expected) + ' · سربه‌سر ماه ' + money(goal) + (rate === 100 ? '، برابر هزینه ثابت' : ''),
     { sales: current.sales, fixed, salary, goal, expected, lag });
-  const drop = margin === null ? null : Math.max(0, ...[target, previous.margin].filter(n => n != null).map(n => n - margin));
-  const profit = card('margin', 'حاشیه فروش واقعی', monthly,
-    margin === null ? 'incomplete' : margin < 0 || drop > 3 ? 'danger' : drop >= 1 ? 'warn' : 'ok', margin,
-    margin === null ? (current.sales ? 'قیمت خرید کالاهای فروخته‌شده را ثبت کن.' : 'برای این ماه هنوز فروشی ثبت نشده است.')
+  const markup = current.markup;
+  const drop = markup === null ? null : Math.max(0, ...[target, previous.markup].filter(n => n != null).map(n => n - markup));
+  const profit = card('margin', 'سود روی خرید کالاها', monthly,
+    markup === null ? 'incomplete' : markup < 0 || drop > 3 ? 'danger' : drop >= 1 ? 'warn' : 'ok', markup,
+    markup === null ? (current.sales ? 'قیمت خرید کالاهای فروخته‌شده را ثبت کن.' : 'برای این ماه هنوز فروشی ثبت نشده است.')
       : 'پس از تخفیف و با ' + _costMethodLabel() + ' تا روز فروش' + (target != null ? ' · هدف ' + pct(target) : '') +
-        (previous.margin != null ? ' · ماه قبل ' + pct(previous.margin) : '') +
-        (current.missing ? ' · ' + fa(current.missing) + ' قلم بدون قیمت خرید' : ''),
+        (previous.markup != null ? ' · ماه قبل ' + pct(previous.markup) : '') +
+        (current.missing ? ' · ' + fa(current.missing) + ' قلم بدون قیمت خرید حساب نشده' : ''),
     { current, previous, target, drop });
   const aging = _managerDeckAging(date, currency);
   const lastWeek = new Date(Date.parse(jalaliStrToISO(date) + 'T00:00:00Z') - 7 * 86400000);
@@ -10276,6 +10461,7 @@ const NW_STALE_DAYS = 90;
 const NW_LABELS = {
   cash: ['🏦', 'موجودی نقد و حساب‌های مالی'], stock: ['📦', 'ارزش موجودی انبار'], cheques: ['🧾', 'چک‌های دریافتی وصول‌نشده'],
   receivables: ['👤', 'طلب از مشتریان'], payables: ['🏭', 'بدهی به تأمین‌کنندگان'], chequesOut: ['🧾', 'چک‌های پرداختی وصول‌نشده'], loans: ['🏦', 'مانده وام‌ها و اقساط'],
+  customerCredit: ['💳', 'بستانکاری مشتریان'],
 };
 const NW_SEGMENTS = [['cash', 'نقدینگی'], ['stock', 'موجودی انبار'], ['cheques', 'چک‌های دریافتی'], ['receivables', 'طلب مشتریان'], ['fixed', 'دارایی‌های ثابت']];
 const _nwView = { scope: 'business', workspace: '', report: null };
@@ -10382,7 +10568,7 @@ function _computeNetWorth(scope = 'business', today = _todayJalaliStr()) {
   fixed.forEach(row => add(money.fixed, row.currency, row.amount));
   const round = value => Math.round(value * 100) / 100;
   const sum = (keys, cur) => round(keys.reduce((total, key) => total + (money[key].get(cur) || 0), 0));
-  const assetKeys = NW_SEGMENTS.map(([key]) => key), debtKeys = ['payables', 'chequesOut', 'loans'];
+  const assetKeys = NW_SEGMENTS.map(([key]) => key), debtKeys = ['payables', 'chequesOut', 'loans', 'customerCredit'];
   const currencies = [...new Set([main, ...[...assetKeys, ...debtKeys].flatMap(key => [...money[key].keys()])])];
   const totals = currencies.map(currency => {
     const assets = sum(assetKeys, currency), debts = sum(debtKeys, currency);
@@ -10408,7 +10594,6 @@ function _nwNotes(report) {
     info.stockMissing && `${fa(info.stockMissing)} کالای موجود قیمت خرید ندارد و در ارزش انبار نیامده است.`,
     !info.accounts && 'هنوز حساب مالی ثبت نشده؛ موجودی نقد صفر حساب شده است.',
     info.handedOff && `${fa(info.handedOff)} چک واگذارشده تا وصول، هم در طلب مشتری و هم در بدهی تأمین‌کننده است و ارزش خالص را عوض نمی‌کند.`,
-    money.customerCredit.size && `${credit('customerCredit')} بستانکاری مشتریان (پیش‌پرداخت، کیف پول یا چک بیشتر از مانده) در این بدهی‌ها حساب نشده است.`,
     money.supplierCredit.size && `${credit('supplierCredit')} پیش‌پرداخت به تأمین‌کنندگان در این دارایی‌ها حساب نشده است.`,
   ].filter(Boolean);
 }
@@ -10423,6 +10608,7 @@ function _nwHint(report, key) {
     payables: info.creditors ? `${fa(info.creditors)} تأمین‌کننده${info.chequesOut ? '، بدون مبلغ چک‌های در جریان' : ''}` : 'بدهی بازی نیست',
     chequesOut: info.chequesOut ? `${fa(info.chequesOut)} چک در جریان` : 'چکی در جریان نیست',
     loans: info.loans ? `${fa(info.loans)} وام فعال` : 'وام فعالی نیست',
+    customerCredit: report.money.customerCredit.size ? 'اعتبار و پیش‌پرداخت مشتریان نزد ما' : 'بستانکاری بازی نیست',
   }[key];
 }
 const NW_GO = {
@@ -10430,6 +10616,7 @@ const NW_GO = {
   stock: () => _moduleEnabled('suppliers') && _teamCan('suppliers'),
   cheques: () => _teamCan('payments'), receivables: () => _teamCan('payments'), chequesOut: () => _teamCan('payments'),
   payables: () => _canSeeSupplierDebts(), loans: () => _teamCan('expenses'),
+  customerCredit: () => _teamCan('payments'),
 };
 async function openNetWorthSource(key) {
   if (!_canSeeNetWorth() || !NW_GO[key]?.()) return;
@@ -10457,8 +10644,9 @@ function _nwBarHtml(total) {
 }
 function _nwHeroHtml(report) {
   const label = NW_SCOPES.find(([key]) => key === report.scope)[1];
-  return `<section class="nw-hero" aria-label="ارزش خالص">
-    <header><h2>💎 ارزش خالص</h2><small>${label} · ${escapeHtml(DateService.disp(report.today))}</small></header>
+  const heroTitle = report.scope === 'personal' ? '💎 جمع دارایی شخصی' : '💎 ارزش خالص';
+  return `<section class="nw-hero" aria-label="${heroTitle}">
+    <header><h2>${heroTitle}</h2><small>${label} · ${escapeHtml(DateService.disp(report.today))}</small></header>
     ${report.totals.map(total => `<div class="nw-total">
       <strong class="${total.net < 0 ? 'is-negative' : ''}"><bdi>${escapeHtml(_nwMoney(total.net, total.currency))}</bdi></strong>
       ${report.scope === 'personal' ? '' : `<p>کل دارایی‌ها <b>${escapeHtml(_nwMoney(total.assets, total.currency))}</b> − کل بدهی‌ها <b>${escapeHtml(_nwMoney(total.debts, total.currency))}</b></p>`}
@@ -10494,8 +10682,9 @@ function _nwFixedHtml(report, printing = false) {
 }
 function _nwSectionsHtml(report, printing = false) {
   const auto = report.scope !== 'personal';
+  const debtList = ['payables', 'chequesOut', 'loans', ...(report.money.customerCredit.size ? ['customerCredit'] : [])];
   return (auto ? _nwAutoHtml(report, 'دارایی‌های جاری', ['cash', 'stock', 'cheques', 'receivables'], printing) : '')
-    + _nwFixedHtml(report, printing) + (auto ? _nwAutoHtml(report, 'بدهی‌ها', ['payables', 'chequesOut', 'loans'], printing) : '');
+    + _nwFixedHtml(report, printing) + (auto ? _nwAutoHtml(report, 'بدهی‌ها', debtList, printing) : '');
 }
 
 // 'fresh' تازه از سرور · 'offline' نسخه کامل روی دستگاه · '' ناقص؛ عدد ناقص نشان داده نمی‌شود.
@@ -10582,7 +10771,7 @@ function openAssetForm(id = '') {
   const options = (list, selected) => list.map(([key, label]) => `<option value="${key}"${key === selected ? ' selected' : ''}>${label}</option>`).join('');
   const scopeEntries = allowPersonal ? Object.entries(ASSET_SCOPES) : [['business', ASSET_SCOPES.business]];
   openModal(id ? '✏️ ویرایش دارایی' : '💎 افزودن دارایی', `<div class="form-grid">
-    <div class="form-group full"><label class="form-label" for="asset-title">نام دارایی *</label><input class="form-input" id="asset-title" maxlength="120" value="${escapeAttr(asset.title || '')}" placeholder="مثلاً: دستگاه قهوه‌ساز"></div>
+    <div class="form-group full"><label class="form-label" for="asset-title">نام دارایی *</label><input class="form-input" id="asset-title" maxlength="120" value="${escapeHtml(asset.title || '')}" placeholder="مثلاً: دستگاه قهوه‌ساز"></div>
     <div class="form-group"><label class="form-label" for="asset-category">دسته</label><select class="form-select" id="asset-category">${options(Object.entries(ASSET_CATEGORIES).map(([key, [, label]]) => [key, label]), ASSET_CATEGORIES[asset.category] ? asset.category : id ? 'other' : 'equipment')}</select></div>
     <div class="form-group"><label class="form-label" for="asset-scope">مربوط به</label><select class="form-select" id="asset-scope">${options(scopeEntries, _assetScope(asset))}</select></div>
     <div class="form-group"><label class="form-label" for="asset-amount">ارزش تقریبی *</label>${_assetAmountHtml(asset.amount, currency)}</div>
@@ -10732,7 +10921,7 @@ const SBI_FILE_KEYS = new Set(['attachments', 'receipts', 'report_attachments', 
 const SBI_TERMS = ['entitySingular', 'entityPlural', 'sessionSingular', 'sessionPlural'];
 const SBI_META = ['jobId', 'modules', 'automation', 'message_templates', 'voiceGlossary', 'archive_stale_days', 'customer_level_by', 'customer_table_columns', 'tx_columns', 'earner_custom', 'finance_policy'];
 const SBI_RECEIPT = ['store_name', 'phone', 'address', 'footer', 'account_name', 'card', 'iban', 'show_card', 'show_iban'];
-const SBI_NOT_MOVED = { topics: 'موضوع‌های پرونده', key_events: 'رویدادهای مهم', case_forms: 'فرم‌های پرونده', staff_payments: 'پرداخت‌های پرسنل', staff_monthly: 'حقوق ماهانه',
+const SBI_NOT_MOVED = { topics: 'موضوع‌های پرونده', key_events: 'رویدادهای مهم', case_forms: 'فرم‌های پرونده', staff_payments: 'پرداخت‌های پرسنل', partner_jobs: 'سهم و امتیاز همکاران', staff_monthly: 'حقوق ماهانه',
   staff_adjustments: 'پاداش و جریمه', staff_reminders: 'یادآوری حقوق', loans: 'وام‌ها', account_transfers: 'انتقال بین حساب‌ها', financial_budgets: 'بودجه‌ها', team_members: 'دسترسی هم‌تیمی‌ها' };
 
 // نام مشتری در هر حساب همان واژه خود کاربر است (شاگرد، مراجع، …).

@@ -35,7 +35,6 @@
 :where(html[dir="ltr"]) .ses-timer{padding:0 7px 0 10px}
 :where(html[dir="ltr"]) .ses-context-toggle{text-align:left}
 :where(html[dir="ltr"]) .np-quick-box .form-textarea,:where(html[dir="ltr"]) .todo-quick-box .form-textarea{padding-right:42px;padding-left:0}
-:where(html[dir="ltr"]) .settings-tab{border-left:none;border-right:none}
 :where(html[dir="ltr"]) .tp-hint-pop{text-align:left;direction:ltr}
 :where(html[dir="ltr"]) .pkg-empty ul{text-align:left}
 :where(html[dir="ltr"]) .staff-pay-role-amt{margin-left:auto;margin-right:0}
@@ -190,6 +189,7 @@
 :where(html[dir="ltr"]) .tp-unified-search-icon::after{left:-5px;right:auto}
 :where(html[dir="ltr"]) .tp-rt-chip{padding:4px 5px 4px 10px}
 :where(html[dir="ltr"]) .sup-cat-check:checked::after{border-width:0 0 2px 2px}
+:where(html[dir="ltr"]) .partner-star-row{direction:ltr}
 
 /* hand-written LTR extras */
 html[dir="ltr"] body{direction:ltr}

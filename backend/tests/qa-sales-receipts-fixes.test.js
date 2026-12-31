@@ -80,6 +80,7 @@ test('SR-03, SR-09 & SR-12: daily register excludes handed-off cheques from cash
       package_types: [{ id: 10, label: 'روغن برش', stock_unit: 'کیلو' }],
       financial_accounts: [],
     },
+    profitOnCostPct: require('../../app-allocations').profitOnCostPct,
     _dailyRegisterDatePredicate: () => ({ label: 'امروز', sub: '1405/10/09', match: () => true }),
     _costBook: () => ({ forSale: () => null, unitCostAt: () => 0, saleCost: () => 0 }),
     _packageQuantity: r => Number(r?.quantity || 1),

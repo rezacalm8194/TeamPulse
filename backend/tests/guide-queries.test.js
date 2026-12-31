@@ -48,6 +48,9 @@ const QUESTIONS = {
   schedule_agenda: ['فردا چه جلساتی دارم؟', { range: 'tomorrow', scope: 'sessions' }],
   upcoming_cheques: ['چک‌های این هفته چیا هستن؟', { range: 'this_week', direction: 'all' }],
   payment_reminders: ['یادآوری‌های پرداخت امروز چیا هستن؟', { range: 'today' }],
+  stock_item: ['موجودی الکترود چقدره؟', { item_name: 'الکترود' }],
+  goals_progress: ['پیشرفت اهدافم چقدره؟', {}],
+  staff_performance: ['درصد انجام کارهای پرسنل چقدره؟', { customer_name: null }],
   trace_cheque: ['چک با صیادی 1234567890123456 مال کیه؟', { sayad_id: '1234567890123456', serial: null, amount: null, party_name: null }],
 };
 
@@ -220,12 +223,12 @@ const money = view => Object.fromEntries(view.stats.map(row => [row.label, plain
 test('sales summary: exact sums and counts for every range, other currencies apart', async () => {
   const r = runtime();
   const figures = async (range, metric = 'all') => { const { view } = (await r.query('sales_summary', { range, metric })).query; return [money(view), plain(view.stats.map(row => row.count))]; };
-  assert.deepEqual(await figures('today'), [{ فروش: [['تومان', 7000000]], دریافت: [['تومان', 2500000]], هزینه: [['تومان', 350000]] }, ['۱ فروش', '۱ دریافت', '۱ هزینه']]);
+  assert.deepEqual(await figures('today'), [{ فروش: [['تومان', 7000000]], دریافت: [['تومان', 2500000]], هزینه: [['تومان', 350000]], 'خالص گردش نقد (دریافت − هزینه)': [['تومان', 2150000]] }, ['۱ فروش', '۱ دریافت', '۱ هزینه', null]]);
   assert.deepEqual(await figures('yesterday', 'sales'), [{ فروش: [['تومان', 3200000]] }, ['۱ فروش']]);
   // هفته از شنبه است؛ ۱۴۰۵/۱۰/۰۴ جمعه هفته قبل بود.
   assert.deepEqual(await figures('this_week', 'sales'), [{ فروش: [['تومان', 7000000]] }, ['۱ فروش']]);
-  assert.deepEqual(await figures('this_month'), [{ فروش: [['تومان', 10200000], ['دلار', 500]], دریافت: [['تومان', 3500000], ['دلار', 100]], هزینه: [['تومان', 350000], ['دلار', 20]] }, ['۳ فروش', '۳ دریافت', '۲ هزینه']]);
-  assert.deepEqual(await figures('last_month'), [{ فروش: [['تومان', 9000000]], دریافت: [['تومان', 1000000]], هزینه: [['تومان', 650000]] }, ['۱ فروش', '۱ دریافت', '۱ هزینه']]);
+  assert.deepEqual(await figures('this_month'), [{ فروش: [['تومان', 10200000], ['دلار', 500]], دریافت: [['تومان', 3500000], ['دلار', 100]], هزینه: [['تومان', 350000], ['دلار', 20]], 'خالص گردش نقد (دریافت − هزینه)': [['تومان', 3150000], ['دلار', 80]] }, ['۳ فروش', '۳ دریافت', '۲ هزینه', null]]);
+  assert.deepEqual(await figures('last_month'), [{ فروش: [['تومان', 9000000]], دریافت: [['تومان', 1000000]], هزینه: [['تومان', 650000]], 'خالص گردش نقد (دریافت − هزینه)': [['تومان', 350000]] }, ['۱ فروش', '۱ دریافت', '۱ هزینه', null]]);
   assert.deepEqual((await figures('this_year', 'sales'))[0], { فروش: [['تومان', 19600000], ['دلار', 500]] });
   assert.match(r.html(), /19,600,000 تومان|۱۹,۶۰۰,۰۰۰ تومان/);
   assert.match(r.html(), /500 دلار|۵۰۰ دلار/);
@@ -381,7 +384,7 @@ test('cheques: the asked range and direction, with a total for each side', async
   const cheques = async (range, direction = 'all') => { const { view } = (await r.query('upcoming_cheques', { range, direction })).query; return [money(view), view.rows.length]; };
   assert.deepEqual(await cheques('today'), [{ دریافتی: [['تومان', 700000]] }, 1]);
   assert.deepEqual(await cheques('this_week'), [{ دریافتی: [['تومان', 6700000]] }, 2]);
-  assert.deepEqual(await cheques('this_month'), [{ دریافتی: [['تومان', 14700000]], پرداختی: [['تومان', 4000000]] }, 4]);
+  assert.deepEqual(await cheques('this_month'), [{ دریافتی: [['تومان', 14700000]], پرداختی: [['تومان', 4000000]], 'تراز خالص چک‌ها (دریافتی − پرداختی)': [['تومان', 10700000]] }, 4]);
   assert.deepEqual(await cheques('this_month', 'outgoing'), [{ پرداختی: [['تومان', 4000000]] }, 1]);
   assert.deepEqual(await cheques('overdue'), [{ دریافتی: [['تومان', 8000000]] }, 1]);
   assert.match(r.html(), /۳ روز گذشته/);

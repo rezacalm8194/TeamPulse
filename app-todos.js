@@ -1484,8 +1484,10 @@ function _todoStaffFilteredListHtml() {
   const _tpRk = t => (_tpTodoPrioSeqOf(t) || 99);
   const todayOpenItems = todayItems.filter(t => !t.done && !(hideRankedToday && _parseMainTodayRank(t.main_today_rank) > 0))
     .sort((a, b) => (_tpRk(a) - _tpRk(b)) || _sortByTime(a, b));
-  const doneTodayItems = _uniqueTodoStaffDoneItems(list.filter(t => _todoStaffDoneToday(t, todayKey)))
+  const doneTodayAll = _uniqueTodoStaffDoneItems(list.filter(t => _todoStaffDoneToday(t, todayKey)))
     .sort((a,b) => new Date(b.done_at || b.completed_at || 0) - new Date(a.done_at || a.completed_at || 0));
+  const pendingReviewToday = doneTodayAll.filter(t => t.status === 'pending_review' || t.review_status === 'pending');
+  const doneTodayItems = doneTodayAll.filter(t => t.status !== 'pending_review' && t.review_status !== 'pending');
   const tomorrowItems = list.filter(t => !t.done && t.date_jalali && tomorrowKey && _jalaliKey(t.date_jalali) === tomorrowKey).sort(_sortByTime);
   const futureItems = list.filter(t => !t.done && t.date_jalali && _jalaliKey(t.date_jalali) > (tomorrowKey || todayKey)).sort(sortByDateTime);
   const noDateItems = list.filter(t => !t.done && !_todoScheduledDate(t)).sort(_sortByTime);
@@ -1502,15 +1504,17 @@ function _todoStaffFilteredListHtml() {
     ? `<details class="todo-staff-block is-fold"><summary class="todo-staff-block-head"><span>${title}</span><span>${fa(count)}</span></summary>${body}</details>`
     : '';
   const rangeTitle = ({today:'امروز', week:'این هفته', month:'این ماه', year:'امسال', custom:'بازه دلخواه'})[_todoStaffFilter.range] || 'این بازه';
-  const summary = `<div class="todo-staff-summary"><span>${escapeHtml(staffName)}</span><span>${fa(todayOpenItems.length)} مانده · ${fa(doneTodayItems.length)} انجام</span></div>`;
+  const summary = `<div class="todo-staff-summary"><span>${escapeHtml(staffName)}</span><span>${fa(todayOpenItems.length)} مانده${pendingReviewToday.length ? ` · ${fa(pendingReviewToday.length)} منتظر تأیید` : ''} · ${fa(doneTodayItems.length)} تأییدشده</span></div>`;
   const rangeList = `${staff135Html}${summary}
     ${block('مانده', openItems.length, openItems.map(t => _todoStaffTaskRow(t, todayKey)).join('') || empty)}
+    ${block('منتظر تأیید', pendingReviewToday.length, pendingReviewToday.map(t => _todoStaffTaskRow(t, todayKey)).join(''))}
     ${fold('انجام‌شده امروز', doneTodayItems.length, doneTodayItems.map(t => _todoStaffTaskRow(t, todayKey)).join(''))}
     ${oldDoneItems.length && _todoStaffFilter.status === 'done' ? fold('قدیمی‌تر', oldDoneItems.length, oldDoneItems.map(t => _todoStaffTaskRow(t, todayKey)).join('')) : ''}`;
   const todayLayout = `${staff135Html}${summary}
     ${overdueItems.some(t => _todoCanEdit(t)) ? `<div style="display:flex;justify-content:flex-end;margin-block:4px"><button type="button" class="btn btn-ghost btn-sm" onclick="_openResolveAllOverdueTodos('staff')">تعیین تکلیف عقب‌افتاده‌ها</button></div>` : ''}
     ${block('عقب‌افتاده', overdueItems.length, overdueItems.map(t => _todoStaffTaskRow(t, todayKey)).join(''), 'is-overdue')}
     ${block('امروز', todayOpenItems.length, todayOpenItems.map(t => _todoStaffTaskRow(t, todayKey)).join(''), '', true)}
+    ${block('منتظر تأیید', pendingReviewToday.length, pendingReviewToday.map(t => _todoStaffTaskRow(t, todayKey)).join(''))}
     ${fold('انجام‌شده امروز', doneTodayItems.length, doneTodayItems.map(t => _todoStaffTaskRow(t, todayKey)).join(''))}
     ${fold('فردا', tomorrowItems.length, tomorrowItems.map(t => _todoStaffTaskRow(t, todayKey)).join(''))}
     ${fold('بعد', futureItems.length, futureItems.map(t => _todoStaffTaskRow(t, todayKey)).join(''))}
@@ -5363,7 +5367,8 @@ function _todoSubtaskDeferLabel(item) {
 
 function _todoSubtaskProgress(t) {
   const list = _todoSubtasks(t);
-  return { total: list.length, done: list.filter(item => item.done).length };
+  const done = t?._occurrence ? 0 : list.filter(item => item.done).length;
+  return { total: list.length, done };
 }
 
 function _todoSubtaskBadgeHtml(t) {
@@ -5440,10 +5445,12 @@ function _todoSubtaskAddRowHtml(todoId) {
 
 function _todoSubtasksBlockHtml(t) {
   const list = _todoSubtasks(t);
-  const canEdit = _todoCanEdit(t);
-  const canComplete = _todoCanComplete(t);
+  const isFutureOcc = !!t?._occurrence;
+  const canEdit = !isFutureOcc && _todoCanEdit(t);
+  const canComplete = !isFutureOcc && _todoCanComplete(t);
   if (!list.length && !canEdit) return '';
-  const items = list.map(item => {
+  const items = list.map(rawItem => {
+    const item = isFutureOcc ? { ...rawItem, done: false, deferred: false, defer_to: '' } : rawItem;
     const colors = _todoSubtaskTickColors(t, item);
     const dest = _todoSubtaskDeferTo(item);
     const deferBtn = (canComplete || canEdit) && !item.done
@@ -5578,23 +5585,33 @@ function _persistTodoSubtasks(t) {
 
 function _paintTodoSubtasks(t) {
   if (!t) return;
+  const parseEl = html => {
+    if (!html) return null;
+    const tmp = document.createElement('div');
+    tmp.innerHTML = html;
+    return tmp.firstElementChild;
+  };
   document.querySelectorAll('.todo-row[data-todo-id="' + t.id + '"]').forEach(row => {
-    const nextBlock = _todoSubtasksBlockHtml(t);
+    const nextEl = parseEl(_todoSubtasksBlockHtml(t));
     const current = row.querySelector('.todo-subtasks');
-    if (current) current.outerHTML = nextBlock || '';
-    else if (nextBlock) row.insertAdjacentHTML('beforeend', nextBlock);
+    if (current) {
+      if (nextEl) current.replaceWith(nextEl);
+      else current.remove();
+    } else if (nextEl) {
+      row.appendChild(nextEl);
+    }
     const badge = row.querySelector('[data-todo-sub-progress]');
-    const nextBadge = _todoSubtaskBadgeHtml(t);
+    const nextBadgeEl = parseEl(_todoSubtaskBadgeHtml(t));
     if (badge) {
-      if (nextBadge) badge.outerHTML = nextBadge;
+      if (nextBadgeEl) badge.replaceWith(nextBadgeEl);
       else badge.remove();
-    } else if (nextBadge) {
-      row.querySelector('[data-todo-title]')?.insertAdjacentHTML('afterend', nextBadge);
+    } else if (nextBadgeEl) {
+      row.querySelector('[data-todo-title]')?.after(nextBadgeEl);
     }
   });
   document.querySelectorAll('.todo-135-item[data-todo-id="' + t.id + '"] [data-todo-sub-progress]').forEach(badge => {
-    const nextBadge = _todoSubtaskBadgeHtml(t);
-    if (nextBadge) badge.outerHTML = nextBadge;
+    const nextBadgeEl = parseEl(_todoSubtaskBadgeHtml(t));
+    if (nextBadgeEl) badge.replaceWith(nextBadgeEl);
     else badge.remove();
   });
 }
@@ -5828,6 +5845,7 @@ function _undoTodoTick(t) {
       if (typeof _dropStaleTodoTickPersists === 'function') _dropStaleTodoTickPersists([t.id, template.id]);
       if (typeof _rememberDeletedTodos === 'function') _rememberDeletedTodos([t.id]);
       _db.todos = (_db.todos || []).filter(row => String(row.id) !== String(t.id));
+      if (typeof _partnerAfterTodoReopen === 'function') void _partnerAfterTodoReopen(null, t.id);
       renderTodoList({ skipMaintenance: true });
       try {
         _save(true, { scheduleServerSync: false, quiet: true });
@@ -5854,6 +5872,7 @@ function _undoTodoTick(t) {
     }
     t.updated_at = new Date().toISOString();
     _todoAddHistory(t, 'unchecked', true, false);
+    if (typeof _partnerAfterTodoReopen === 'function') void _partnerAfterTodoReopen(t);
     if (typeof _dropStaleTodoTickPersists === 'function') _dropStaleTodoTickPersists([t.id]);
     renderTodoList({ skipMaintenance: true });
     try {
@@ -6219,6 +6238,7 @@ function _approveTodoCompletion(id, inModal = false) {
   t.updated_at = now;
   _todoAddHistory(t, _isTeamGuest() ? 'reviewed' : 'approved', from, t.status);
   showToast(t.status === 'pending_approval' ? 'تأیید شد و برای تأیید نهایی به مدیر رفت ✓' : 'انجام کار تأیید شد ✓', 'success');
+  if (typeof _partnerAfterTodoDone === 'function') void _partnerAfterTodoDone(t);
   void _todoReviewSync(t, 'edit');
 }
 
@@ -6245,24 +6265,60 @@ async function _returnTodoForFix(id, inModal = false) {
   _todoAddHistory(t, 'returned', from, reason);
   _todoAddHistory(t, 'unchecked', true, false);
   t.history[t.history.length - 1].created_at = now;
+  if (typeof _partnerAfterTodoReopen === 'function') void _partnerAfterTodoReopen(t);
   showToast('کار برای اصلاح برگشت ✓', 'success');
   void _todoReviewSync(t, _isTeamGuest() ? 'edit' : 'reopen');
 }
+function _closeCompletionChecklistEditor() {
+  const ov = document.getElementById('tp-cc-editor-overlay');
+  if (ov) ov.remove();
+  if (window._tpCcEditorEscHandler) {
+    document.removeEventListener('keydown', window._tpCcEditorEscHandler, true);
+    window._tpCcEditorEscHandler = null;
+  }
+}
 function _openCompletionChecklistEditor() {
+  _closeCompletionChecklistEditor();
   const items = _todoCompletionChecklistDefaults();
   const rowHtml = (x) => `<div class="tp-cc-row" style="display:flex;gap:6px;align-items:center;margin-bottom:6px">
     <input class="form-input tp-cc-text" value="${escapeHtml(x.text || '')}" placeholder="متن سوال یا مورد چک‌لیست…" style="flex:1;min-width:0">
     <label style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--text2);white-space:nowrap;cursor:pointer"><input type="checkbox" class="tp-cc-req" ${x.required ? 'checked' : ''}> الزامی</label>
     <button type="button" class="btn btn-ghost btn-sm" style="color:var(--red);padding:4px 8px" onclick="this.closest('.tp-cc-row').remove()" title="حذف">✕</button>
   </div>`;
-  openModal('⚙️ تنظیم سوالات پایان کار همکاران', `
-    <div style="font-size:12px;color:var(--text2);margin-bottom:10px;line-height:1.7">این سوالات هنگام تیک زدن کار توسط همکار نمایش داده می‌شود. موارد «الزامی» باید حتماً تیک بخورند.</div>
-    <div id="tp-cc-editor-list">${items.map(rowHtml).join('')}</div>
-    <button type="button" class="btn btn-ghost btn-sm" style="margin-top:4px" onclick="_addCompletionChecklistRow()">+ افزودن سوال جدید</button>
-  `, [
-    { label: 'ذخیره سوالات', cls: 'btn-primary', action: '_saveCompletionChecklistEditor()' },
-    { label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' },
-  ]);
+  const overlay = document.createElement('div');
+  overlay.id = 'tp-cc-editor-overlay';
+  overlay.className = 'modal-overlay';
+  overlay.style.zIndex = '10040';
+  overlay.setAttribute('role', 'dialog');
+  overlay.setAttribute('aria-modal', 'true');
+  overlay.setAttribute('aria-label', 'تنظیم سوالات پایان کار همکاران');
+  overlay.innerHTML = `<div class="modal" style="max-width:540px">
+    <div class="modal-header">
+      <div class="modal-title">⚙️ تنظیم سوالات پایان کار همکاران</div>
+      <button type="button" class="modal-close" aria-label="بستن" onclick="_closeCompletionChecklistEditor()">✕</button>
+    </div>
+    <div class="modal-body">
+      <div style="font-size:12px;color:var(--text2);margin-bottom:10px;line-height:1.7">این سوالات هنگام تیک زدن کار توسط همکار نمایش داده می‌شود. موارد «الزامی» باید حتماً تیک بخورند.</div>
+      <div id="tp-cc-editor-list">${items.map(rowHtml).join('')}</div>
+      <button type="button" class="btn btn-ghost btn-sm" style="margin-top:4px" onclick="_addCompletionChecklistRow()">+ افزودن سوال جدید</button>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-primary" onclick="_saveCompletionChecklistEditor()">ذخیره سوالات</button>
+      <button type="button" class="btn btn-ghost" onclick="_closeCompletionChecklistEditor()">بستن</button>
+    </div>
+  </div>`;
+  overlay.addEventListener('click', (e) => {
+    if (e.target === overlay) _closeCompletionChecklistEditor();
+  });
+  document.body.appendChild(overlay);
+  window._tpCcEditorEscHandler = (e) => {
+    if (e.key === 'Escape' && document.getElementById('tp-cc-editor-overlay')) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      _closeCompletionChecklistEditor();
+    }
+  };
+  document.addEventListener('keydown', window._tpCcEditorEscHandler, true);
 }
 function _addCompletionChecklistRow() {
   const list = document.getElementById('tp-cc-editor-list');
@@ -6283,7 +6339,7 @@ function _saveCompletionChecklistEditor() {
   })).filter(x => x.text);
   _db.todo_completion_checklist = rows;
   _save(true, { urgent: true });
-  closeModal();
+  _closeCompletionChecklistEditor();
   showToast('سوالات پایان کار ذخیره شد ✓', 'success');
 }
 
@@ -6821,6 +6877,7 @@ function _completeTodoWithReport(t, report) {
     }
     // کارهای غیر تکراری: در renderTodoList روز بعد archive میشن
   }
+  if (typeof _partnerAfterTodoDone === 'function') void (intendedOp === 'complete' ? _partnerAfterTodoDone(extraTodos[0] || t) : _partnerAfterTodoReopen(t));
   // ابتدا نتیجه کلیک را فوراً نشان بده. ذخیره localStorage نباید پشت setTimeout
   // بماند؛ در اندروید با رفتن برنامه به پس‌زمینه آن تایمر اجرا نمی‌شود و تیک برمی‌گردد.
   const stillOpenToday = !t.done && _todoRemainsOpenToday(t);
@@ -6869,6 +6926,7 @@ async function _resolveOverdueTodo(id, action) {
       _todoAddHistory(t, 'completed', false, true);
       t.updated_at = completedAt;
       showToast(`نوبت ${DateService.disp(scheduledDate)} تکمیل شد.`, 'success');
+      if (typeof _partnerAfterTodoDone === 'function') void _partnerAfterTodoDone(snapshot);
       if (!_todoRemainsOpenToday(t) && _paintTodoCheckedFast(t.id)) {
         _queueTodoTickPersist(t, 'complete', [snapshot]);
         return;
@@ -6885,6 +6943,7 @@ async function _resolveOverdueTodo(id, action) {
     _todoClearReviewResult(t);
     t.updated_at = t.done_at;
     _todoAddHistory(t, 'completed', false, true);
+    if (typeof _partnerAfterTodoDone === 'function') void _partnerAfterTodoDone(t);
     if (!_paintTodoCheckedFast(t.id)) renderTodoList();
     _queueTodoTickPersist(t, 'complete');
     return;
@@ -7414,7 +7473,7 @@ function _extractQuickTodoTime(line) {
     time = _quickTodoPadTime(colon[1], colon[2]);
     work = work.replace(colon[0], ' ');
   } else {
-    const military = work.match(/(?:^|[^\d])(1[3-9]|2[0-3])(?![\d.\/])(?!\s*(?:دقیقه|ساعت|روز|ماه|سال|هفته|لیتر|لیتری|کیلو|کیلویی|گرم|گرمی|متر|متری|سانت|سانتی|اینچ|اینچی|عدد|عددی|تا|تایی|نفر|نفره|بسته|جلد|کارتن|درصد|هزار|میلیون|تومن|تومان|ریال|ام|م(?![\u0600-\u06FF])))/);
+    const military = work.match(/(?:^|[^\d])(1[3-9]|2[0-3])(?![\d.\/])(?!\s*(?:دقیقه|ساعت|روز|ماه|سال|هفته|لیتر|لیتری|کیلو|کیلویی|گرم|گرمی|متر|متری|سانت|سانتی|اینچ|اینچی|عدد|عددی|تا|تایی|نفر|نفره|بسته|جلد|کارتن|درصد|هزار|میلیون|تومن|تومان|ریال|قلم|کالا|محصول|مورد|قطعه|جلسه|سفارش|فاکتور|پکیج|ردیف|برگ|شماره|مشتری|پرسنل|کار|کد|مدل|واحد|جفت|حلقه|دست|ست|تخته|ورق|شاخه|رول|کلاف|ام|م(?![\u0600-\u06FF])))/);
     if (military) {
       time = _quickTodoPadTime(military[1], 0);
       work = work.replace(military[1], ' ');
@@ -7423,11 +7482,17 @@ function _extractQuickTodoTime(line) {
   return { time, rest: work };
 }
 
-function _cleanQuickTodoTitle(s) {
+function _cleanQuickTodoTitle(s, opts) {
+  opts = opts || {};
+  const dropWords = ['آینده', 'دیگر', 'دیگه'];
+  if (opts.hadDate !== false) dropWords.push('تاریخ');
+  if (opts.hadTime !== false) dropWords.push('ساعت', 'صبح', 'ظهر', 'عصر', 'شب');
+  if (opts.hadDuration !== false) dropWords.push('مدت');
+  const wordRe = new RegExp(`(?:^|[\\s،,;؛])(?:${dropWords.join('|')})(?=[\\s،,;؛]|$)`, 'g');
   return String(s || '')
     .replace(/بعد[\s]*از[\s]*ظهر/g, ' ')
-    .replace(/\d+\s*(?:روز|ماه|سال)/g, ' ')
-    .replace(/(?:^|[\s،,;؛])(?:ساعت|تاریخ|روز|ماه|سال|مدت|انجام|هفته|آینده|دیگر|دیگه|صبح|ظهر|عصر|شب)(?=[\s،,;؛]|$)/g, ' ')
+    .replace(/\d+\s*(?:روز|ماه|سال)\s*(?:دیگه|دیگر|بعد)/g, ' ')
+    .replace(wordRe, ' ')
     .replace(/^[و،,؛;:.+\-*/|\\()\[\]{}"'\s]+/g, '')
     .replace(/[،,؛;:.+\-*/|\\()\[\]{}"'\s]+$/g, '')
     .replace(/\s{2,}/g, ' ')
@@ -7563,7 +7628,7 @@ function _quickTodoTokenSpecs() {
     { type: 'time', re: new RegExp('^ساعت\\s*\\d{1,2}(?:[:.]\\d{2})?(?:\\s*' + period + ')?') },
     { type: 'time', re: /^\d{1,2}[:.]\d{2}/ },
     { type: 'time', re: new RegExp('^\\d{1,2}\\s*' + period) },
-    { type: 'time', re: /^(?:1[3-9]|2[0-3])(?!\s*(?:دقیقه|ساعت|روز|ماه|سال|\d))/ },
+    { type: 'time', re: /^(?:1[3-9]|2[0-3])(?!\s*(?:دقیقه|ساعت|روز|ماه|سال|هفته|قلم|کالا|محصول|مورد|قطعه|جلسه|سفارش|فاکتور|پکیج|عدد|تا|نفر|تومان|ریال|\d))/ },
     { type: 'time', re: /^\d+(?:\.\d+)?\s*(?:دقیقه|ساعت)(?!\s*\d)/ },
     { type: 'title', re: new RegExp('^(?:جلسه|تماس|زنگ|قرار)' + _QUICK_TODO_VERB_NEXT + '\\s+(?:با\\s+)?\\S+') },
   ];
@@ -7698,8 +7763,9 @@ function _parseQuickTodoChunk(chunk, defaults) {
   const dated = _extractQuickTodoDate(chunk, defaults);
   const timed = _extractQuickTodoTime(dated.rest);
   const dur = _extractQuickTodoDuration(timed.rest);
-  const phoneLess = _cleanQuickTodoTitle(String(dur.rest || '').replace(_QUICK_TODO_PHONE_RE, ' '));
-  const title = phoneLess || _cleanQuickTodoTitle(dur.rest);
+  const cleanOpts = { hadDate: !!dated.dateJalali, hadTime: !!timed.time, hadDuration: !!dur.durationMin };
+  const phoneLess = _cleanQuickTodoTitle(String(dur.rest || '').replace(_QUICK_TODO_PHONE_RE, ' '), cleanOpts);
+  const title = phoneLess || _cleanQuickTodoTitle(dur.rest, cleanOpts);
   if (!title) return null;
   const dateJalali = dated.dateJalali || defaults?.dateJalali || _formatJalali(..._quickTodoTodayParts(defaults));
   const time = timed.time || '';
@@ -8389,10 +8455,14 @@ function _todoDurationRowHtml(value) {
   return `<div class="todo-duration-row">
           <label class="form-label" for="todo-duration">مدت (دقیقه)</label>
           <div class="todo-duration-line">
-            <input class="form-input" id="todo-duration" type="text" inputmode="decimal" data-num min="5" step="5" value="${cur}" onchange="_updateTodoEndPreview()" oninput="_updateTodoEndPreview()">
+            <input class="form-input" id="todo-duration" type="text" inputmode="decimal" data-num min="5" step="5" value="${cur}" onchange="_onTodoDurationChange()" oninput="_onTodoDurationChange()">
             ${_TODO_DURATION_CHIPS.map(n => `<button type="button" class="todo-duration-chip" data-min="${n}" aria-pressed="${n === cur}" onclick="_setTodoDuration(${n})">${fa(n)}</button>`).join('')}
           </div>
         </div>`;
+}
+function _onTodoDurationChange() {
+  _updateTodoEndPreview();
+  if (typeof _updateQuickTodoPreview === 'function') _updateQuickTodoPreview();
 }
 function _setTodoDuration(min) {
   const input = document.getElementById('todo-duration');
@@ -8400,6 +8470,7 @@ function _setTodoDuration(min) {
   input.value = String(min);
   input.dispatchEvent(new Event('input', { bubbles: true }));
   input.dispatchEvent(new Event('change', { bubbles: true }));
+  if (typeof _updateQuickTodoPreview === 'function') _updateQuickTodoPreview();
 }
 function _todoDurationChipsSync() {
   const cur = _todoDurationMinutes(document.getElementById('todo-duration')?.value);
@@ -9309,11 +9380,14 @@ function openAddTodo(dateStr, presetAssigneeId = '', presetMainTodayRank = 0, pr
   const defaultCategory = window._tpQuickCat || ((isStaffTodo || isForOwnerGuest || window._tpCustomerPick.id != null) ? 'clients' : 'personal');
   const defaultPriority = isStaffTodo ? 'urgent' : 'high';
   const staffRows = (_db.staff || []).filter(s => staffIsPersonnel(s) && (!isGuest || canChooseAssignee || String(s.id) === selectedAssigneeId));
+  const staffIndex = typeof _partnerIndex === 'function' ? _partnerIndex() : null;
+  const staffPick = staffIndex ? _staffRowsForPick(staffRows, staffIndex) : staffRows;
+  const staffPickText = s => escapeHtml(staffIndex ? _staffOptionText(s, staffIndex) : _todoStaffName(s));
   const assigneeOptions = isGuest
     ? (canChooseAssignee ? `<option value="__owner__" ${selectedAssigneeId === '__owner__' ? 'selected' : ''}>${escapeHtml(_todoOwnerOptionLabel())}</option>` : '') +
-      staffRows.map(s=>`<option value="${s.id}" ${String(s.id)===selectedAssigneeId?'selected':''}>${escapeHtml(_todoStaffName(s))}</option>`).join('')
+      staffPick.map(s=>`<option value="${s.id}" ${String(s.id)===selectedAssigneeId?'selected':''}>${staffPickText(s)}</option>`).join('')
     : `<option value="" ${selectedAssigneeId ? '' : 'selected'}>کار شخصی من</option>` +
-      staffRows.map(s=>`<option value="${s.id}" ${String(s.id)===selectedAssigneeId?'selected':''}>${escapeHtml(_todoStaffName(s))}</option>`).join('');
+      staffPick.map(s=>`<option value="${s.id}" ${String(s.id)===selectedAssigneeId?'selected':''}>${staffPickText(s)}</option>`).join('');
   const weekDays = [
     {key:'sat', label:'ش'}, {key:'sun', label:'ی'}, {key:'mon', label:'د'},
     {key:'tue', label:'س'}, {key:'wed', label:'چ'}, {key:'thu', label:'پ'}, {key:'fri', label:'ج'}
@@ -9412,6 +9486,7 @@ function openAddTodo(dateStr, presetAssigneeId = '', presetMainTodayRank = 0, pr
           <select class="form-input" id="todo-visibility"><option value="private" ${defaultVisibility === 'private' ? 'selected' : ''}>فقط من</option><option value="assignee" ${defaultVisibility === 'assignee' ? 'selected' : ''}>فقط مسئول انجام</option><option value="selected" ${defaultVisibility === 'selected' ? 'selected' : ''}>افراد انتخاب‌شده</option><option value="team" ${defaultVisibility === 'team' ? 'selected' : ''}>اعضای مجاز تیم</option></select>
           </div>
           ${_todoReviewerFieldHtml(null, selectedAssigneeId)}
+          ${typeof _partnerShareFieldHtml === 'function' ? _partnerShareFieldHtml('todo') : ''}
         </div>
       </details>
       <details class="todo-edit-accordion todo-compact-section">
@@ -9647,6 +9722,18 @@ async function _onTodoGcalToggleInner(cb) {
 }
 
 
+function _isValidTodoJalaliDate(str) {
+  const raw = String(str || '').trim();
+  if (!raw) return true;
+  const norm = typeof enDigits === 'function' ? enDigits(raw) : raw;
+  const m = norm.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})$/);
+  if (!m) return false;
+  const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+  if (y < 1200 || y > 1600 || mo < 1 || mo > 12 || d < 1) return false;
+  const maxD = typeof _jalaliDaysInMonth === 'function' ? _jalaliDaysInMonth(y, mo) : (mo <= 6 ? 31 : 30);
+  return d <= maxD;
+}
+
 function _todoCreateMetaFromForm() {
   const repeat = document.getElementById('todo-repeat')?.value || 'none';
   const weekdays = repeat === 'custom_weekdays'
@@ -9656,6 +9743,13 @@ function _todoCreateMetaFromForm() {
   const isQuick = !!String(document.getElementById('todo-quick')?.value || '').trim();
   const formSched = isQuick ? { date: '', time: '' } : (() => { const c = _todoFormCollect(); return c && c.form ? _todoFormSchedule(c.form, c.form_values) : { date: '', time: '' }; })();
   const dateJalali = formSched.date || _quickTodoScheduleDefault('date').trim() || _todayJalaliStr();
+  if (!_isValidTodoJalaliDate(dateJalali)) {
+    return { error: 'تاریخ واردشده معتبر نیست؛ تاریخ شمسی صحیح وارد کن (مثلاً ۱۴۰۵/۱۰/۱۰)' };
+  }
+  const rawDurVal = String(document.getElementById('todo-duration')?.value || '').trim();
+  if (rawDurVal && Number(typeof enDigits === 'function' ? enDigits(rawDurVal) : rawDurVal) < 0) {
+    return { error: 'مدت زمان کار نمی‌تواند منفی باشد' };
+  }
   const time = formSched.time || _quickTodoScheduleDefault('time');
   const durationMin = time ? (_todoDurationMinutes(document.getElementById('todo-duration')?.value || '30') || 30) : 0;
   const priority = document.getElementById('todo-priority')?.value || 'medium';
@@ -9761,6 +9855,7 @@ function _applyTodoMainTodayRank(newTodo) {
 }
 
 async function _commitNewTodos(created, relatedRankChanged) {
+  const partnerShare = typeof _partnerReadShare === 'function' ? _partnerReadShare() : null;
   created.forEach(newTodo => {
     if (newTodo.remind_min > 0 && newTodo.time && newTodo.date_jalali) {
       _scheduleTodoNotification(newTodo.id, newTodo.title, newTodo.date_jalali, newTodo.time, newTodo.remind_min);
@@ -9776,11 +9871,12 @@ async function _commitNewTodos(created, relatedRankChanged) {
     ? (created.length === 1 ? `کار برای ${ownerName} ثبت شد (در «کارهای من» مدیر دیده می‌شود) ✓` : `${fa(created.length)} کار برای ${ownerName} ثبت شد (در «کارهای من» مدیر دیده می‌شود) ✓`)
     : (created.length === 1 ? 'کار روی دستگاه ذخیره شد ✓' : `${fa(created.length)} کار روی دستگاه ذخیره شد ✓`);
   showToast(savedToast, 'success');
-  // کاری که از راهنمای هوشمند ثبت شد، صفحه راهنما و گفتگو را با فهرست کارها عوض نکند.
-  const repaint = () => (typeof currentPage === 'string' && currentPage === 'tutorial' ? renderPage() : renderTodoList());
+  // کاری که از راهنمای هوشمند، مرکز دانش یا صفحه دیگری ثبت شد، صفحه فعلی و عنوان نوار بالا را خراب نکند.
+  const repaint = () => (typeof currentPage === 'string' && currentPage !== 'todolist' ? renderPage() : renderTodoList());
   repaint();
   await new Promise(resolve => requestAnimationFrame(() => resolve()));
   _save(true, { scheduleServerSync: false });
+  if (typeof _partnerSaveTodos === 'function') void _partnerSaveTodos(created, partnerShare);
   window._todoSaveInProgress = false;
   const syncPromise = relatedRankChanged
     ? _syncToServer()
@@ -10030,7 +10126,7 @@ function openEditTodo(id) {
         <div class="todo-edit-grid-2">
           <div class="form-group">
             <label class="form-label">مسئول انجام</label>
-            <select class="form-input" id="todo-assignee" onchange="_suggestTodoVisibilityForAssignee()" ${(_isTeamGuest() && !_teamPerm('todo_edit_manager') && !_teamPerm('todo_manage_staff')) ? 'disabled' : ''}>${_isTeamGuest() ? `<option value="__owner__" ${(!t.assignee_id && !t.staff_id && !t.assignee_email) ? 'selected' : ''}>${escapeHtml(_todoOwnerOptionLabel())}</option>` : `<option value="" ${(!t.assignee_id && !t.staff_id && !t.assignee_email) ? 'selected' : ''}>کار شخصی من</option>`}${(_db.staff||[]).filter(staffIsPersonnel).map(s=>`<option value="${s.id}" ${String(t.assignee_id||t.staff_id||'')===String(s.id)?'selected':''}>${escapeHtml(_todoStaffName(s))}</option>`).join('')}</select>
+            <select class="form-input" id="todo-assignee" onchange="_suggestTodoVisibilityForAssignee()" ${(_isTeamGuest() && !_teamPerm('todo_edit_manager') && !_teamPerm('todo_manage_staff')) ? 'disabled' : ''}>${_isTeamGuest() ? `<option value="__owner__" ${(!t.assignee_id && !t.staff_id && !t.assignee_email) ? 'selected' : ''}>${escapeHtml(_todoOwnerOptionLabel())}</option>` : `<option value="" ${(!t.assignee_id && !t.staff_id && !t.assignee_email) ? 'selected' : ''}>کار شخصی من</option>`}${_staffRowsForPick((_db.staff||[]).filter(staffIsPersonnel)).map(s=>`<option value="${s.id}" ${String(t.assignee_id||t.staff_id||'')===String(s.id)?'selected':''}>${escapeHtml(_staffOptionText(s))}</option>`).join('')}</select>
           </div>
           <div class="form-group">
             <label class="form-label">سطح دسترسی</label>
@@ -10038,6 +10134,7 @@ function openEditTodo(id) {
           </div>
         </div>
         ${_todoReviewerFieldHtml(t, t.assignee_id || t.staff_id)}
+        ${typeof _partnerShareFieldHtml === 'function' ? _partnerShareFieldHtml('todo', `pj-t-${t.id}`) : ''}
         </div>
       </details>
       <details class="todo-edit-accordion todo-compact-section">
@@ -10414,6 +10511,17 @@ async function updateTodo(id) {
   const remindMin = parseInt(document.getElementById('todo-remind')?.value || '0');
   const formSched = (() => { const c = _todoFormCollect(); return c && c.form ? _todoFormSchedule(c.form, c.form_values) : { date: '', time: '' }; })();
   const dateJalali = formSched.date || document.getElementById('todo-date')?.value.trim() || t.date_jalali;
+  if (!_isValidTodoJalaliDate(dateJalali)) {
+    showToast('تاریخ واردشده معتبر نیست؛ تاریخ شمسی صحیح وارد کن (مثلاً ۱۴۰۵/۱۰/۱۰)', 'error');
+    _focusTodoInvalidField('todo-date');
+    return;
+  }
+  const rawDurEdit = String(document.getElementById('todo-duration')?.value || '').trim();
+  if (rawDurEdit && Number(typeof enDigits === 'function' ? enDigits(rawDurEdit) : rawDurEdit) < 0) {
+    showToast('مدت زمان کار نمی‌تواند منفی باشد', 'error');
+    _focusTodoInvalidField('todo-duration');
+    return;
+  }
   const time = formSched.time || document.getElementById('todo-time')?.value || '';
   const durationMin = time ? (_todoDurationMinutes(document.getElementById('todo-duration')?.value || '30') || 30) : 0;
   const mainTodayRank = _parseMainTodayRank(document.getElementById('todo-main-today-rank')?.value);
@@ -10506,6 +10614,7 @@ async function updateTodo(id) {
       _advanceRecurringTodoOccurrence(t, originalScheduledDate);
       try { _gcal.onOccurrenceDetached(t, originalScheduledDate); } catch (e) {}
       _save();
+      if (typeof _partnerSaveTodos === 'function') void _partnerSaveTodos([occurrence], _partnerReadShare());
       if (remindMin > 0 && time && dateJalali) _scheduleTodoNotification(occurrence.id, title, dateJalali, time, remindMin);
       if (syncGcalWanted && dateJalali) _gcal.upsertEvent(occurrence);
       closeModal();
@@ -10538,6 +10647,7 @@ async function updateTodo(id) {
   _tpCustomerPickApply(t);
   _todoFormApply(t, _todoFormCollect());
   _save(true, { scheduleServerSync: false });
+  if (typeof _partnerSaveTodos === 'function') void _partnerSaveTodos([t], _partnerReadShare());
 
   if (remindMin > 0 && time && dateJalali) {
     _scheduleTodoNotification(t.id, title, dateJalali, time, remindMin);
@@ -10850,7 +10960,19 @@ async function _clearTodoArchive(kind = window._todoArchiveTab || 'mine') {
 
 function _restoreTodo(id) {
   const t = _db.todos.find(x => x.id == id);
-  if (t) { t.archived = false; t.done = false; t.done_at = null; _save(); closeModal(); renderTodoList(); }
+  if (t) {
+    t.archived = false;
+    t.done = false;
+    t.done_at = null;
+    t.completed_at = null;
+    t.completedAt = null;
+    t.status = 'pending';
+    t.updated_at = new Date().toISOString();
+    _save(true, { scheduleServerSync: false });
+    void _syncTodoDelta(t, 'edit');
+    closeModal();
+    renderTodoList();
+  }
 }
 
 function _deleteTodoForever(id) {
@@ -11168,7 +11290,11 @@ function _todoFormBlockHtml(t) {
   const cfg = _todoFormsCfg();
   const own = t && t.form ? t.form : null;
   let current = own;
-  if (!t) current = _todoFormSnapshot(_todoFormById(_todoLastFormId(cfg)));
+  // کار جدید همیشه بدون فرم و بسته شروع می‌شود تا کارهای ساده بی‌دلیل برچسب «اطلاعات ناقص» نگیرند.
+  if (!t) {
+    current = null;
+    window._tpFormOpen = false;
+  }
   window._quickTodoPeopleState = [];
   window._quickTodoActive = null;
   window._todoFormDraft = {
@@ -13221,7 +13347,7 @@ function _tpQuickInviteBoxHtml() {
     <div class="tp-share-contacts">${teamStaff.map(s => {
       const on = activeStaffId === String(s.id);
       const fullName = `${s.name || ''} ${s.lname || ''}`.trim() || s.email || 'همکار';
-      return `<button type="button" class="tp-share-contact${on ? ' is-picked' : ''}" onclick="_tpQuickAssignStaff('${escapeHtml(String(s.id))}')"><span class="tp-share-avatar">${escapeHtml(fullName.charAt(0))}</span><span>${escapeHtml(fullName)}</span><b>${on ? '✓' : '+'}</b></button>`;
+      return `<button type="button" class="tp-share-contact${on ? ' is-picked' : ''}" onclick="_tpQuickAssignStaff('${escapeHtml(String(s.id))}')"><span class="tp-share-avatar">${escapeHtml(fullName.charAt(0))}</span><span>${escapeHtml(staffIsPartner(s) ? _staffOptionText(s) : fullName)}</span><b>${on ? '✓' : '+'}</b></button>`;
     }).join('')}</div>
   </div>` : '';
   const hasPartner = !!activeStaffId || picked.length > 0;
@@ -13355,14 +13481,15 @@ function _tpFormRowSync() {
   if (!ov || !ov.classList.contains('tp-new-todo')) return;
   const hasBlock = document.getElementById('todo-form-block') || document.getElementById('todo-form-block-empty');
   const d = window._todoFormDraft;
-  const open = !!(d && d.form) || !!window._tpFormOpen;
+  const hasForm = !!(d && d.form);
+  const open = hasForm || !!window._tpFormOpen;
   ov.classList.toggle('tp-form-collapsed', !!hasBlock && !open);
   const chip = document.getElementById('tp-qo-form');
   if (chip) {
     chip.hidden = !hasBlock;
-    chip.classList.toggle('is-on', open);
-    chip.setAttribute('aria-pressed', open ? 'true' : 'false');
-    chip.title = open ? 'برداشتن فرم از این کار' : 'افزودن فرم به این کار';
+    chip.classList.toggle('is-on', hasForm);
+    chip.setAttribute('aria-pressed', hasForm ? 'true' : 'false');
+    chip.title = hasForm ? 'برداشتن فرم از این کار' : (open ? 'بستن بخش فرم' : 'افزودن فرم به این کار');
   }
 }
 // تراشه‌ی «📝 فرم» باز و بسته می‌کند؛ بستن یعنی «بدون فرم» (اگر چیزی در فرم نوشته شده، اول می‌پرسد)
@@ -13448,14 +13575,13 @@ function _tpCatDefaultsApply(cat) {
   const bits = [];
   let changed = false;
   const sel = document.getElementById('todo-form-select');
-  if (sel && !touched.form && !window._tpFormTouched && rec.formId != null) {
-    const want = rec.formId === 'none' ? '' : (_todoFormById(rec.formId) ? rec.formId : null);
-    if (want != null && sel.value !== '__own' && sel.value !== want) {
-      sel.value = want;
-      _onTodoFormSelect(want);
-      changed = true;
+  window._tpCatSuggestedFormId = '';
+  if (sel && !touched.form && !window._tpFormTouched && own('formId') && rec.formId && rec.formId !== 'none') {
+    const suggested = _todoFormById(rec.formId);
+    if (suggested && String(sel.value || '') !== String(suggested.id)) {
+      window._tpCatSuggestedFormId = String(suggested.id);
+      bits.push(`<button type="button" class="tp-cat-mem-apply" onclick="_tpQuickApplySuggestedForm('${escapeHtml(String(suggested.id))}')">+ 📝 ${escapeHtml(suggested.name || 'فرم')}</button>`);
     }
-    if (want && own('formId')) bits.push('📝 ' + escapeHtml((_todoFormById(want) || {}).name || 'فرم'));
   }
   const du = document.getElementById('todo-duration');
   if (du && !touched.dur && rec.dur && String(du.dataset.quickTodoDefault ?? du.value) !== String(rec.dur)) {
@@ -13482,6 +13608,20 @@ function _tpCatDefaultsApply(cat) {
   try { _tpExtraSummary(); } catch (_) {}
   _tpCatMemNote();
   if (changed) setTimeout(() => { try { _updateQuickTodoPreview(); } catch (_) {} }, 0);
+}
+function _tpQuickApplySuggestedForm(formId) {
+  const id = String(formId || '');
+  const sel = document.getElementById('todo-form-select');
+  if (!sel || !id || !_todoFormById(id)) return;
+  window._tpFormOpen = true;
+  if (window._tpCatTouched) window._tpCatTouched.form = true;
+  window._tpCatSuggestedFormId = '';
+  sel.value = id;
+  _onTodoFormSelect(id);
+  _tpFormRowSync();
+  window._tpCatMemBits = (window._tpCatMemBits || []).filter(b => !String(b).includes('_tpQuickApplySuggestedForm'));
+  _tpCatMemNote();
+  try { _updateQuickTodoPreview(); } catch (_) {}
 }
 function _tpCatMemNote() {
   const box = document.getElementById('tp-cat-mem');

@@ -33,12 +33,12 @@ function createVm(sources, extra = {}) {
   return ctx;
 }
 
-test('product margin and suggested catalog price match cost / (1 - minMargin) and flag low/loss prices', () => {
-  // Cost = 80,000, min margin = 20% -> suggested = 80,000 / 0.8 = 100,000
+test('product margin and suggested catalog price match cost * (1 + minMargin) and flag low/loss prices', () => {
+  // Cost = 80,000, min margin = 20% -> suggested = 80,000 * 1.2 = 96,000
   const low = calculateProductMargin({ unitCost: 80000, sellingPrice: 95000, minMarginPct: 20, currency: 'تومان' });
   assert.ok(low);
-  assert.equal(low.suggestedPrice, 100000);
-  assert.equal(low.marginPct.toFixed(2), '15.79');
+  assert.equal(low.suggestedPrice, 96000);
+  assert.equal(low.marginPct.toFixed(2), '18.75');
   assert.equal(low.belowMin, true);
   assert.equal(low.belowCost, false);
   assert.equal(low.status, 'low');
@@ -54,17 +54,17 @@ test('product margin and suggested catalog price match cost / (1 - minMargin) an
   assert.equal(ok.belowMin, false);
   assert.equal(ok.status, 'ok');
 
-  // Rounding UP to currency step: cost 100,000, min margin 30% -> 142,857.14 -> 143,000 Toman / 150,000 Rial / 142,858 USD
-  assert.equal(calculateProductMargin({ unitCost: 100000, sellingPrice: 0, minMarginPct: 30, currency: 'تومان' }).suggestedPrice, 143000);
-  assert.equal(calculateProductMargin({ unitCost: 100000, sellingPrice: 0, minMarginPct: 30, currency: 'ریال' }).suggestedPrice, 150000);
-  assert.equal(calculateProductMargin({ unitCost: 100, sellingPrice: 0, minMarginPct: 30, currency: 'USD' }).suggestedPrice, 143);
+  // Rounding UP to currency step: cost 100,100, 30% -> 130,130 -> 131,000 Toman / 140,000 Rial; 101 USD -> 131.3 -> 132
+  assert.equal(calculateProductMargin({ unitCost: 100100, sellingPrice: 0, minMarginPct: 30, currency: 'تومان' }).suggestedPrice, 131000);
+  assert.equal(calculateProductMargin({ unitCost: 100100, sellingPrice: 0, minMarginPct: 30, currency: 'ریال' }).suggestedPrice, 140000);
+  assert.equal(calculateProductMargin({ unitCost: 101, sellingPrice: 0, minMarginPct: 30, currency: 'USD' }).suggestedPrice, 132);
 
   // Unset minMarginPct -> no guessed suggested price
   const unset = calculateProductMargin({ unitCost: 80000, sellingPrice: 100000, minMarginPct: undefined, currency: 'تومان' });
   assert.equal(unset.hasMinMargin, false);
   assert.equal(unset.suggestedPrice, null);
   assert.equal(unset.belowMin, false);
-  assert.equal(unset.marginPct.toFixed(2), '20.00');
+  assert.equal(unset.marginPct.toFixed(2), '25.00');
 
   // Product without purchase price -> null (show nothing)
   assert.equal(calculateProductMargin({ unitCost: 0, sellingPrice: 100000, minMarginPct: 20 }), null);
@@ -103,12 +103,12 @@ test('invoice profit handles line discounts, invoice-level discount share, loss/
     currency: 'تومان',
   });
 
-  // Line 1: eligible 180k, share 18k -> net 162k, cost 140k -> profit 22k, margin 13.58% (< 20% -> low)
+  // Line 1: eligible 180k, share 18k -> net 162k, cost 140k -> profit 22k, profit on cost 15.71% (< 20% -> low)
   assert.equal(res.lines[0].hasCost, true);
   assert.equal(res.lines[0].invoiceDiscountShare, 18000);
   assert.equal(res.lines[0].netRevenue, 162000);
   assert.equal(res.lines[0].profit, 22000);
-  assert.equal(res.lines[0].marginPct.toFixed(2), '13.58');
+  assert.equal(res.lines[0].marginPct.toFixed(2), '15.71');
   assert.equal(res.lines[0].status, 'low');
   // prevMargin = (200-140)/200 = 0.30, nextMargin = 22/162 -> 0.30 / (22/162) - 1 = 120.91%
   assert.equal(res.lines[0].extraSalesPct.toFixed(2), '120.91');
@@ -131,7 +131,7 @@ test('invoice profit handles line discounts, invoice-level discount share, loss/
   assert.equal(res.pricedRevenue, 252000);
   assert.equal(res.pricedCost, 230000);
   assert.equal(res.totalProfit, 22000);
-  assert.equal(res.totalMarginPct.toFixed(2), '8.73');
+  assert.equal(res.totalMarginPct.toFixed(2), '9.57');
   assert.equal(res.status, 'low');
 
   // Negative profit -> red loss status
@@ -219,7 +219,7 @@ test('invoice form renders line margins, total profit, discount volume hint, uns
   }
 
   // 1. Owner with purchase price and discount -> shows line 1 margin, low warning, extra sales, total; hides line 2 (no purchase price)
-  const owner = runRender({ isStaff: false, minMarginPct: 25, discount: 20000 });
+  const owner = runRender({ isStaff: false, minMarginPct: 35, discount: 20000 });
   const m1 = owner.fs1.querySelector('.invoice-line-margin');
   assert.ok(m1 && !m1.hidden);
   assert.match(m1.className, /is-low/);
@@ -235,12 +235,12 @@ test('invoice form renders line margins, total profit, discount volume hint, uns
   assert.doesNotMatch(unset.fs1.querySelector('.invoice-line-margin').className, /is-low/);
 
   // 3. Staff WITHOUT financial permission -> sees NOTHING
-  const nonFinStaff = runRender({ isStaff: true, perms: ['todolist', 'students'], minMarginPct: 25, discount: 20000 });
+  const nonFinStaff = runRender({ isStaff: true, perms: ['todolist', 'students'], minMarginPct: 35, discount: 20000 });
   assert.equal(nonFinStaff.fs1.querySelector('.invoice-line-margin'), null);
   assert.equal(nonFinStaff.summaryEl.hidden, true);
 
   // 4. Staff WITH financial permission (payments) -> sees margin and total
-  const finStaff = runRender({ isStaff: true, perms: ['payments'], minMarginPct: 25, discount: 20000 });
+  const finStaff = runRender({ isStaff: true, perms: ['payments'], minMarginPct: 35, discount: 20000 });
   assert.ok(finStaff.fs1.querySelector('.invoice-line-margin'));
   assert.equal(finStaff.summaryEl.hidden, false);
 
@@ -264,10 +264,10 @@ test('product catalog margin state marks low/loss prices and shows nothing witho
     fmt: n => String(n),
   });
 
-  // Below min margin (cost 80k, price 95k, min 20% -> suggested 100k)
+  // Below min margin (cost 80k, price 95k, min 20% -> suggested 96k)
   const low = ctx._serviceCatalogMarginState(1, 95000, { price: 80000 }, 20);
   assert.equal(low.rowClass, ' is-low');
-  assert.match(low.html, /100000/);
+  assert.match(low.html, /96000/);
   assert.match(low.html, /کمتر از حداقل سود/);
 
   // Below cost (loss)
@@ -278,7 +278,7 @@ test('product catalog margin state marks low/loss prices and shows nothing witho
   // Above min margin
   const ok = ctx._serviceCatalogMarginState(3, 120000, { price: 80000 }, 20);
   assert.equal(ok.rowClass, '');
-  assert.match(ok.html, /100000/);
+  assert.match(ok.html, /96000/);
 
   // Without purchase price -> empty
   const none = ctx._serviceCatalogMarginState(4, 120000, null, 20);

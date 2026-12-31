@@ -15,11 +15,11 @@ const ACTIONS = {
   record_payment: { fields: { customer_name: 'quote', amount: 'money', date_jalali: 'quote', method: RECEIPT_METHODS, note: 'text' }, required: ['customer_name', 'amount'] },
   record_sale: { fields: { customer_name: 'quote', item_name: 'quote', total_amount: 'money', initial_payment: 'money', date_jalali: 'quote', due_date: 'quote', note: 'text' }, required: ['customer_name', 'item_name', 'total_amount'] },
   record_expense: { fields: { title: 'text', amount: 'money', category: 'category', date_jalali: 'quote', method: EXPENSE_METHODS }, required: ['title', 'amount'] },
-  create_todo: { fields: { title: 'text', date_jalali: 'quote', time: 'quote', customer_name: 'quote', note: 'text' }, required: ['title'] },
+  create_todo: { fields: { title: 'text', date_jalali: 'quote', time: 'quote', duration: 'count', customer_name: 'quote', note: 'text' }, required: ['title'] },
   complete_todo: { fields: { title: 'text', customer_name: 'quote', date_jalali: 'quote' }, required: [] },
   create_session: { fields: { customer_name: 'quote', date_jalali: 'quote', title: 'text', note: 'text' }, required: ['customer_name', 'note'] },
   record_cheque: { fields: { direction: ['incoming', 'outgoing'], party_name: 'quote', amount: 'money', due_date: 'quote', bank: 'quote', sayad_id: 'sayad', note: 'text' }, required: ['party_name', 'amount', 'due_date'] },
-  create_invoice: { fields: { customer_name: 'quote', items: 'items', date_jalali: 'quote', due_date: 'quote', discount: 'discount', note: 'text' }, required: ['customer_name', 'items'] },
+  create_invoice: { fields: { customer_name: 'quote', items: 'items', date_jalali: 'quote', due_date: 'quote', discount: 'discount', initial_payment: 'money', payment_method: RECEIPT_METHODS, note: 'text' }, required: ['customer_name', 'items'] },
   record_supplier_buy: { fields: { supplier_name: 'quote', item_name: 'quote', qty: 'count', unit_price: 'money', total_amount: 'money', date_jalali: 'quote', note: 'text' }, required: ['supplier_name', 'item_name', 'qty', 'unit_price'] },
   create_reminder: { fields: { customer_name: 'quote', amount: 'money', date_jalali: 'quote', title: 'text', note: 'text' }, required: ['customer_name', 'date_jalali'] },
   record_supplier_payment: { fields: { supplier_name: 'quote', amount: 'money', date_jalali: 'quote', method: EXPENSE_METHODS, note: 'text' }, required: ['supplier_name', 'amount'] },
@@ -46,8 +46,9 @@ function actionPrompt(categories) {
     `- آماده کردن متن پیام برای یک مشتری (فقط متن آماده می‌شود و فرستاده نمی‌شود): ${shape('prepare_customer_message')}`,
     'مبلغ، تاریخ، ساعت، نام مشتری و نام کالا را عین کلمه‌های خود کاربر بنویس (مبلغ همراه واحد پولش، ساعت همراه کلمه «ساعت»)؛ حساب و تبدیل نکن. چیزی که نگفته null بماند و حدس نزن.',
     'customer_name، party_name و supplier_name فقط نام است، بدون «به»، «از» و «برای».',
-    'direction: چکی که از کسی گرفته incoming، چک پرداختی یا چکی که به کسی داده outgoing. due_date در چک همان سررسید است. sayad_id فقط شناسه ۱۶ رقمی صیاد.',
-    'items: هر کالا یک عضو، به همان ترتیب. name بدون تعداد و قیمت. qty و unit_price و total عین عبارت کاربر؛ unit_price قیمت یک واحد و total جمع همان ردیف است. discount تخفیف کل فاکتور.',
+    'direction: چکی که از کسی گرفته incoming، چک پرداختی یا چکی که به کسی داده outgoing. due_date در چک همان سررسید است. sayad_id فقط شناسه ۱۶ رقمی صیاد. اگر کاربر کلمه «چک» یا «صیاد» را آورده، حتماً record_cheque برگردان، نه record_payment با کارت‌به‌کارت (حتی اگر نام بانک در جمله باشد).',
+    'items: هر کالا یک عضو، به همان ترتیب. name بدون تعداد و قیمت. qty و unit_price و total عین عبارت کاربر؛ unit_price قیمت یک واحد و total جمع همان ردیف است. discount تخفیف کل فاکتور. در create_invoice، اگر کاربر بخشی یا همه مبلغ را همان موقع گرفته (مثلاً «۲ میلیون نقد گرفته‌ام»)، آن را در initial_payment و روشش را در payment_method بگذار.',
+    'در create_todo، اگر کاربر مدت کار را گفته (مثل «۴۵ دقیقه» یا «یک ساعت و نیم»)، عدد دقیقه را در duration بگذار (مثلاً 45 یا 90).',
     'در خرید، qty تعداد، unit_price قیمت یک واحد («دونه»، «هر کدام») و total_amount جمع خرید است؛ هر کدام را نگفته null.',
     'initial_payment فقط پولی است که همان موقع فروش گرفته شده؛ اگر گفته همه را داده، بنویس «کامل».',
     `method در دریافت یکی از: ${RECEIPT_METHODS.join('، ')}. در هزینه و پرداخت به تأمین‌کننده یکی از: ${EXPENSE_METHODS.join('، ')}. اگر نگفته null.`,
@@ -146,6 +147,32 @@ function _parseSingleAction(data, text, { currency: main = 'تومان', categor
     const read = readItems(given.items, given.discount, text, main);
     Object.assign(fields, { items: read.items.length ? read.items : null, discount: read.discount || null });
     read.issues.forEach(code => issues.add(code));
+    const invoiceTotal = (read.items || []).reduce((s, r) => s + (r.qty || 1) * (r.unit_price || 0), 0) - (read.discount || 0);
+    let first = money.initial_payment;
+    if (first === 'all') {
+      first = invoiceTotal > 0 && /کامل|تمام|همه|تسویه|نقد/.test(normalize(text)) ? { value: Math.round(invoiceTotal), currency: main } : null;
+      if (!first) issues.add('unclear_initial_payment');
+    }
+    if (first && invoiceTotal > 0 && first.value > invoiceTotal) { issues.add('initial_over_total'); first = null; }
+    if ('initial_payment' in fields) fields.initial_payment = first ? first.value : null;
+    if (first?.rial) issues.add('rial_converted');
+    if (first?.guessed) issues.add('price_scaled');
+    if (!fields.payment_method && first) {
+      const normText = normalize(text);
+      if (/نقد|نقدی/.test(normText)) fields.payment_method = 'نقدی';
+      else if (/کارت.?خوان|پوز/.test(normText)) fields.payment_method = 'کارت‌خوان';
+      else if (/کارت.?به.?کارت|واریز|انتقال/.test(normText)) fields.payment_method = 'کارت‌به‌کارت';
+    }
+  }
+  if (data.action === 'create_todo') {
+    if (fields.duration == null) {
+      const normText = normalize(text);
+      const minMatch = normText.match(/(?:مدت|به\s*مدت|طول)?\s*(\d{1,4})\s*دقیقه/);
+      const hrMatch = !minMatch && normText.match(/(?:مدت|به\s*مدت|طول)\s*(\d+(?:\.\d+)?)\s*ساعت/);
+      if (minMatch) fields.duration = Number(minMatch[1]);
+      else if (hrMatch) fields.duration = Math.round(Number(hrMatch[1]) * 60);
+    }
+    if (fields.duration != null && (fields.duration < 5 || fields.duration > 1440)) fields.duration = null;
   }
   if (data.action === 'record_cheque' && !fields.direction) fields.direction = 'incoming';
   if (data.action === 'record_supplier_buy') {
@@ -180,6 +207,14 @@ function _parseSingleAction(data, text, { currency: main = 'تومان', categor
       if (part?.guessed) issues.add('price_scaled');
     }
     if (data.action === 'record_sale' && /هر ?(?:کدام|کدوم|عدد|یک|یکی|دونه|دانه)(?=\s)|(?:دونه|دانه) ?ای(?=\s)/.test(normalize(text))) issues.add('per_unit');
+    if (fields[mainKey] == null) {
+      const normText = normalize(text);
+      if (/(?:^|[\s،,])(?:-\s*\d+|منفی\s+(?:\d+|یک|دو|سه|چهار|پنج|شش|هفت|هشت|نه|ده|بیست|سی|چهل|پنجاه|صد|هزار|میلیون))/.test(normText)) {
+        issues.add('negative_amount');
+      } else if (/(?:^|[\s،,])(?:0|صفر)\s*(?:توم[اآ]ن|ریال|دلار|یورو|درهم|مبلغ)?(?=$|[\s،.!؟])/.test(normText) && /(?:مبلغ|به‌مبلغ|به مبلغ|توم[اآ]ن|ریال|دلار|دریافت|پرداخت|هزینه|فروش|چک)/.test(normText)) {
+        issues.add('zero_amount');
+      }
+    }
   }
   if (data.action === 'record_expense' && !fields.title) fields.title = clean(text, 200) || null;
   if (data.action === 'create_todo' && !fields.title) fields.title = clean(text, 200) || null;

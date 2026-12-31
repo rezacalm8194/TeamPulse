@@ -114,11 +114,14 @@ async function chequeFromImage(ai, user, body) {
   const { text } = await ai.run(user, {
     kind: 'image',
     feature: 'cheque_from_image',
+    json: true,
+    maxTokens: 4000,
+    effort: 'low',
     messages: [{
       role: 'user',
       content: [
         { type: 'text', text: IMAGE_PROMPT },
-        { type: 'image_url', image_url: { url: image } },
+        { type: 'image_url', image_url: { url: image, detail: 'high' } },
       ],
     }],
   });
