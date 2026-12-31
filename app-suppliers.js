@@ -2173,6 +2173,7 @@ async function _renderSuppliersCatalogTab(search) {
         ${typeof catalogTierPricesHtml === 'function' ? catalogTierPricesHtml(pt) : ''}
         ${typeof catalogTaxExemptionHtml === 'function' ? catalogTaxExemptionHtml(pt) : ''}
         ${typeof catalogExpiryTrackingHtml === 'function' ? catalogExpiryTrackingHtml(pt) : ''}
+        ${typeof catalogSerialTrackingHtml === 'function' ? catalogSerialTrackingHtml(pt) : ''}
         <div class="sup-cat-partner-wrap">
           <input class="form-input amount-input sup-cat-inline sup-cat-partner-price" type="text" data-num min="0" inputmode="numeric" placeholder="قیمت همکاری (اختیاری)" title="قیمت همکاری / عمده (اختیاری)" value="${_pkgTypePrice(pt.partner_price) || ''}" oninput="_tpSyncFieldWords(this)" onchange="saveServiceProductPartnerPrice(${pt.id}, this.value)">
           <span class="tp-money-words sup-cat-field-words"${_pkgTypePrice(pt.partner_price) && typeof _tpFormatMoneyWords === 'function' ? '' : ' hidden'}>${_pkgTypePrice(pt.partner_price) && typeof _tpFormatMoneyWords === 'function' ? escapeHtml(_tpFormatMoneyWords(pt.partner_price)) : ''}</span>
@@ -2474,6 +2475,10 @@ function _supplierPurchaseItemRowHtml(item, idx) {
       <label class="form-label">شماره سری / لات (اختیاری)</label>
       <input class="form-input sp-item-batch" maxlength="40" placeholder="مثلاً B-104" value="${escapeHtml(it.batch_no || '')}">
     </div>
+    <div class="form-group sp-item-serials-wrap" style="grid-column:1/-1"${(type?.track_serial === true || (it.serials && it.serials.length)) ? '' : ' hidden'}>
+      <label class="form-label">🔢 شماره سریال / IMEI (هر خط یا با کاما)</label>
+      <textarea class="form-input sp-item-serials" rows="2" dir="ltr" placeholder="مثلاً 354829104829101, 354829104829102">${escapeHtml(Array.isArray(it.serials) ? it.serials.join('\n') : '')}</textarea>
+    </div>
     <div class="form-group" style="display:flex;align-items:flex-end">
       <button type="button" class="btn btn-danger btn-sm" onclick="_removeSupplierPurchaseItemRow(${idx})">حذف ردیف</button>
     </div>
@@ -2493,12 +2498,15 @@ function _readSupplierPurchaseItems() {
     const batchRaw = row.querySelector('.sp-item-batch')?.value || '';
     const expiry_date = typeof normalizeExpiryDate === 'function' ? normalizeExpiryDate(expRaw) : String(expRaw).trim();
     const batch_no = typeof normalizeBatchNo === 'function' ? normalizeBatchNo(batchRaw) : String(batchRaw).trim();
+    const serialRaw = row.querySelector('.sp-item-serials')?.value || '';
+    const serials = typeof parseSerialList === 'function' ? parseSerialList(serialRaw) : [];
     return {
     ...(type ? { type_id: type.id } : {}),
     name: same ? row.dataset.name : type ? type.label : text,
     ...(unit ? { unit } : {}),
     ...(expiry_date ? { expiry_date } : {}),
     ...(batch_no ? { batch_no } : {}),
+    ...(serials.length ? { serials } : {}),
     qty: Number(row.querySelector('.sp-item-qty')?.value) || 0,
     unit_price: Number(row.querySelector('.sp-item-price')?.value) || 0,
     };
@@ -2522,6 +2530,8 @@ function _refreshSupplierPurchaseItems() {
     const batchWrap = row.querySelector('.sp-item-batch-wrap');
     if (expWrap) expWrap.hidden = !showExp;
     if (batchWrap) batchWrap.hidden = !showExp;
+    const serWrap = row.querySelector('.sp-item-serials-wrap');
+    if (serWrap) serWrap.hidden = !(type?.track_serial === true || !!String(row.querySelector('.sp-item-serials')?.value || '').trim());
     const add = row.querySelector('.sp-item-new');
     if (add) add.style.display = type || !input.value.trim() ? 'none' : '';
     const price = row.querySelector('.sp-item-price');
@@ -4477,6 +4487,8 @@ function openStockAdjustModal(typeId, mode) {
       <div class="form-group"><label class="form-label" for="stock-adj-batch">شماره سری / لات (اختیاری)</label>
         <input class="form-input" id="stock-adj-batch" maxlength="40" placeholder="مثلاً B-104"></div>
     </div>` : ''}
+    ${pt.track_serial === true ? `<div class="form-group"><label class="form-label" for="stock-adj-serials">🔢 شماره سریال / IMEI (اختیاری، هر خط یا با کاما)</label>
+      <textarea class="form-input" id="stock-adj-serials" rows="2" dir="ltr" placeholder="مثلاً 354829104829101"></textarea></div>` : ''}
     <div class="form-group"><label class="form-label" for="stock-adj-min">هشدار رو به اتمام (نقطه سفارش، اختیاری)</label>
       <input class="form-input" id="stock-adj-min" type="text" data-num step="any" min="0" inputmode="decimal" value="${pt.min_stock ? escapeHtml(String(pt.min_stock)) : ''}" placeholder="مثلاً ۵">
       <div id="stock-adj-min-hint"></div></div>
@@ -4539,11 +4551,13 @@ async function saveStockAdjust(typeId) {
       const batchRaw = document.getElementById('stock-adj-batch')?.value || '';
       const expiry_date = typeof normalizeExpiryDate === 'function' ? normalizeExpiryDate(expRaw) : '';
       const batch_no = typeof normalizeBatchNo === 'function' ? normalizeBatchNo(batchRaw) : '';
+      const serials = typeof parseSerialList === 'function' ? parseSerialList(document.getElementById('stock-adj-serials')?.value || '') : [];
       if (expRaw.trim() && !expiry_date) { showToast('تاریخ انقضا را به شکل ۱۴۰۶/۰۶/۳۰ وارد کنید', 'error'); return; }
       move = _recordStockMove(pt.id, delta, {
         warehouse_id, reason: mode === 'opening' ? 'opening' : 'adjust',
         ...(expiry_date ? { expiry_date } : {}),
         ...(batch_no ? { batch_no } : {}),
+        ...(serials.length ? { serials } : {}),
         note: note || (mode === 'count' ? 'انبارگردانی' : mode === 'out' ? 'کاهش / ضایعات' : ''),
       });
     }
@@ -4566,7 +4580,7 @@ function openStockKardexModal(typeId) {
       : m.ref_type === 'package' ? `فروش #${fa(m.ref_id)}` : '';
   const rows = moves.map(m => `<tr class="${m.delta < 0 ? 'is-out' : 'is-in'}">
       <td>${escapeHtml(typeof _invoiceDisplayDate === 'function' ? _invoiceDisplayDate(m.date_jalali) : (m.date_jalali || ''))}</td>
-      <td>${typeof activeWarehouses === 'function' && activeWarehouses().length > 1 ? `<small>${escapeHtml(warehouseName(m.warehouse_id))}</small>` : ''}${escapeHtml(STOCK_MOVE_REASON_LABELS[m.reason] || m.reason || '')}${refLabel(m) ? `<small>${escapeHtml(refLabel(m))}</small>` : ''}${m.expiry_date ? `<small>📅 انقضا ${escapeHtml(typeof _invoiceDisplayDate === 'function' ? _invoiceDisplayDate(m.expiry_date) : m.expiry_date)}${m.batch_no ? ` · سری ${escapeHtml(m.batch_no)}` : ''}</small>` : ''}${m.note ? `<small>${escapeHtml(m.note)}</small>` : ''}</td>
+      <td>${typeof activeWarehouses === 'function' && activeWarehouses().length > 1 ? `<small>${escapeHtml(warehouseName(m.warehouse_id))}</small>` : ''}${escapeHtml(STOCK_MOVE_REASON_LABELS[m.reason] || m.reason || '')}${refLabel(m) ? `<small>${escapeHtml(refLabel(m))}</small>` : ''}${m.expiry_date ? `<small>📅 انقضا ${escapeHtml(typeof _invoiceDisplayDate === 'function' ? _invoiceDisplayDate(m.expiry_date) : m.expiry_date)}${m.batch_no ? ` · سری ${escapeHtml(m.batch_no)}` : ''}</small>` : ''}${Array.isArray(m.serials) && m.serials.length ? `<small dir="ltr">🔢 ${escapeHtml(m.serials.join('، '))}</small>` : ''}${m.note ? `<small>${escapeHtml(m.note)}</small>` : ''}</td>
       <td class="stock-kardex-delta" dir="ltr">${m.delta > 0 ? '+' : ''}${fa(m.delta)}</td>
       <td class="stock-kardex-after" dir="ltr">${fa(m.qty_after)}</td>
     </tr>`).join('');
@@ -4681,8 +4695,12 @@ async function _renderSuppliersStockTab(search) {
         : lot.daysLeft != null ? `${fa(lot.daysLeft)} روز مانده` : '';
       return `<span class="expiry-chip is-${lot.status}">📅 ${escapeHtml(disp)}${lot.batch_no ? ` · سری ${escapeHtml(lot.batch_no)}` : ''} · <b>${fa(lot.qty)} ${unit}</b>${badge ? ` · ${badge}` : ''}</span>`;
     }).join('')}</div>` : '';
+    const serInv = pt.track_serial === true && typeof computeSerialInventory === 'function'
+      ? computeSerialInventory(_db.stock_moves || [], pt.id, { warehouseId: warehouse }) : null;
+    const serHtml = serInv?.available?.length ? `<div class="expiry-lots-list">${serInv.available.slice(0, 12).map(s => `<span class="expiry-chip is-ok" dir="ltr">🔢 ${escapeHtml(s.serial)}</span>`).join('')}${serInv.available.length > 12 ? `<span class="expiry-chip">+${fa(serInv.available.length - 12)} سریال دیگر</span>` : ''}</div>` : '';
     return `<div class="sup-cat-facts">${facts}</div>
       ${expLotsHtml}
+      ${serHtml}
       ${notes.length ? `<div class="sup-cat-notes">${notes.map(note => `<span>${note}</span>`).join('')}</div>` : ''}
       <div class="sup-cat-view-actions">
         ${showBuy ? `<button type="button" class="btn btn-ghost btn-sm" onclick="_quickBuyForCatalogItem(${pt.id}, ${Number(prodSupMap.get(id)?.defaultSupplierId || 0)})">+ ثبت خرید</button>` : ''}
@@ -4735,6 +4753,7 @@ async function _renderSuppliersStockTab(search) {
           ${window._tpMinStockUndo?.workspace === window._activeDBKey ? '<button type="button" class="btn btn-ghost btn-sm" onclick="undoMinStocks()">↩️ برگرداندن نقطه سفارش‌ها</button>' : ''}
           ${_canLogLostDemand() ? '<button type="button" class="btn btn-ghost btn-sm" onclick="openLostDemandModal()">🙋 مشتری خواست، نداشتیم</button>' : ''}
           ${summary.tracked > 0 ? '<button type="button" class="btn btn-ghost btn-sm" onclick="openBulkStocktakeModal()">📋 انبارگردانی سریع</button>' : ''}
+          ${tracked.some(pt => pt.track_serial === true) ? '<button type="button" class="btn btn-ghost btn-sm" onclick="openSerialLookupModal()">🔍 جستجوی سریال / گارانتی</button>' : ''}
           ${_lastStocktakeUndo?.workspace === window._activeDBKey ? '<button type="button" class="btn btn-ghost btn-sm" onclick="undoLastStocktake()">↩️ بازگردانی آخرین انبارگردانی</button>' : ''}
         </div>
       </div>
@@ -8037,4 +8056,56 @@ async function undoSupplierPrices() {
   } catch (error) {
     _priceMessage(error.message);
   }
+}
+
+function openSerialLookupModal(initialQuery = '') {
+  const body = `<div class="serial-lookup-wrap">
+    <div class="form-group">
+      <label class="form-label" for="serial-lookup-input">شماره سریال یا IMEI را بنویسید یا اسکن کنید</label>
+      <input class="form-input" id="serial-lookup-input" dir="ltr" placeholder="مثلاً 354829104829101" value="${escapeHtml(initialQuery)}" oninput="_renderSerialLookupResults(this.value)">
+    </div>
+    <div id="serial-lookup-results" class="serial-lookup-results"></div>
+  </div>`;
+  openModal('🔍 جستجوی شماره سریال (IMEI) و گارانتی', body, [
+    { label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+  setTimeout(() => {
+    const inp = document.getElementById('serial-lookup-input');
+    if (inp) { inp.focus(); if (initialQuery) _renderSerialLookupResults(initialQuery); }
+  }, 30);
+}
+
+function _renderSerialLookupResults(query) {
+  const box = document.getElementById('serial-lookup-results');
+  if (!box) return;
+  const q = String(query || '').trim();
+  if (!q) {
+    box.innerHTML = '<div class="tp-field-hint">حداقل چند رقم از شماره سریال یا IMEI را وارد کنید تا وضعیت انبار، خریدار و تاریخ گارانتی نمایش داده شود.</div>';
+    return;
+  }
+  const rows = typeof searchSerialHistory === 'function' ? searchSerialHistory(q, _db) : [];
+  if (!rows.length) {
+    box.innerHTML = '<div class="empty" style="padding:16px">سریالی با این مشخصات پیدا نشد.</div>';
+    return;
+  }
+  const todayDay = typeof _jalaliDayNum === 'function' && typeof _stockToday === 'function' ? _jalaliDayNum(_stockToday()) : null;
+  box.innerHTML = rows.slice(0, 30).map(r => {
+    const stLabel = r.status === 'sold' ? 'فروخته شده' : r.status === 'removed' ? 'خروج / ضایعات' : 'موجود در انبار';
+    const stCls = r.status === 'sold' ? 'is-soon' : r.status === 'removed' ? 'is-expired' : 'is-ok';
+    const wDay = r.warranty_until && typeof _jalaliDayNum === 'function' ? _jalaliDayNum(r.warranty_until) : null;
+    const wStatus = wDay != null && todayDay != null ? (wDay >= todayDay ? 'فعال ✓' : 'منقضی') : '';
+    const disp = d => (d && typeof _invoiceDisplayDate === 'function' ? _invoiceDisplayDate(d) : d);
+    return `<div class="serial-lookup-card">
+      <div class="serial-lookup-head">
+        <strong dir="ltr">${escapeHtml(r.serial)}</strong>
+        <span class="expiry-chip ${stCls}">${stLabel}</span>
+      </div>
+      <div class="serial-lookup-meta">
+        <span>📦 ${escapeHtml(r.product_label || '—')}</span>
+        ${r.customer_name ? `<span>👤 خریدار: <b>${escapeHtml(r.customer_name)}</b>${r.sale_date ? ` (${escapeHtml(disp(r.sale_date))})` : ''}${r.invoice_number ? ` · فاکتور #${fa(r.invoice_number)}` : ''}</span>` : ''}
+        ${r.warranty_until ? `<span>🛡 گارانتی (${fa(r.warranty_months)} ماهه) تا <b>${escapeHtml(disp(r.warranty_until))}</b>${wStatus ? ` · ${wStatus}` : ''}</span>` : ''}
+        ${r.supplier_name ? `<span>🏭 تأمین‌کننده: ${escapeHtml(r.supplier_name)}${r.purchase_date ? ` (${escapeHtml(disp(r.purchase_date))})` : ''}</span>` : ''}
+      </div>
+    </div>`;
+  }).join('');
 }

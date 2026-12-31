@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp0f1934ea31';
+const TP_ASSET_V = 'tp3d3840c1e0';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpcd1d8bab4f','app-allocations.js':'tp53514495fa','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tpc430f4d96d','app-finance.js':'tp004a137c0a','app-guide.js':'tp44ad259bab','app-ltr.css':'tp3bdfd48c7e','app-partners.js':'tp5a5431a25b','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp0d0cae0788','app-suppliers.js':'tp1b47464695','app-todos.js':'tp49d49b21d7','app.css':'tp0547d5fae3','i18n-en.js':'tp7ad3a315e7','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpcd1d8bab4f','app-allocations.js':'tpc2d5bc99e1','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tpc430f4d96d','app-finance.js':'tpacbd733eb9','app-guide.js':'tp5a5e3e9a08','app-ltr.css':'tp3bdfd48c7e','app-partners.js':'tp5a5431a25b','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp0d0cae0788','app-suppliers.js':'tp3f446ebaa6','app-todos.js':'tp49d49b21d7','app.css':'tp49a02aa77d','i18n-en.js':'tp7ad3a315e7','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -2136,6 +2136,7 @@ function _recordStockMove(typeId, delta, opts = {}) {
   const hasRef = !!opts.ref_type && opts.ref_id != null && opts.ref_id !== '';
   const expiry_date = opts.expiry_date && typeof normalizeExpiryDate === 'function' ? normalizeExpiryDate(opts.expiry_date) : '';
   const batch_no = opts.batch_no && typeof normalizeBatchNo === 'function' ? normalizeBatchNo(opts.batch_no) : '';
+  const serials = opts.serials && typeof parseSerialList === 'function' ? parseSerialList(opts.serials) : [];
   if (hasRef && !opts.allowRepeat && d.stock_moves.some(m => m && m.ref_type === String(opts.ref_type)
       && String(m.ref_id) === String(opts.ref_id) && String(m.type_id) === String(pt.id) && m.reason === reason
       && (m.expiry_date || '') === expiry_date && (m.batch_no || '') === batch_no)) {
@@ -2155,6 +2156,7 @@ function _recordStockMove(typeId, delta, opts = {}) {
     ...(opts.warehouse_id ? { warehouse_id: opts.warehouse_id } : {}),
     ...(expiry_date ? { expiry_date } : {}),
     ...(batch_no ? { batch_no } : {}),
+    ...(serials.length ? { serials } : {}),
     reason,
     ref_type: hasRef ? String(opts.ref_type) : '',
     ref_id: hasRef ? opts.ref_id : null,
@@ -2167,7 +2169,7 @@ function _recordStockMove(typeId, delta, opts = {}) {
 }
 
 // موجودی یک سند (خرید، فروش، فاکتور) را به مقدار خواسته‌شده می‌رساند.
-// lines: [{type_id, qty, expiry_date?, batch_no?}] با علامت (+ خرید، − فروش). آرایه خالی یعنی حذف/ابطال.
+// lines: [{type_id, qty, expiry_date?, batch_no?, serials?}] با علامت (+ خرید، − فروش). آرایه خالی یعنی حذف/ابطال.
 // دوباره صدا زدن با همان lines هیچ ردیف تازه‌ای نمی‌سازد.
 function _syncStockForRef(refType, refId, lines, opts = {}) {
   const d = opts.db || (typeof _db !== 'undefined' ? _db : null);
@@ -2175,6 +2177,7 @@ function _syncStockForRef(refType, refId, lines, opts = {}) {
   if (!d.package_types.some(t => t && t.track_stock === true)) return [];
   const normExp = v => (v && typeof normalizeExpiryDate === 'function' ? normalizeExpiryDate(v) : '');
   const normBatch = v => (v && typeof normalizeBatchNo === 'function' ? normalizeBatchNo(v) : '');
+  const normSerials = v => (v && typeof parseSerialList === 'function' ? parseSerialList(v) : []);
   const slotKey = (id, exp, batch) => `${id}\x00${exp}\x00${batch}`;
   const wanted = new Map();
   const meta = new Map();
@@ -2185,7 +2188,9 @@ function _syncStockForRef(refType, refId, lines, opts = {}) {
     const batch = normBatch(line.batch_no);
     const key = slotKey(id, exp, batch);
     wanted.set(key, _stockQty((wanted.get(key) || 0) + (Number(line.qty) || 0)));
-    if (!meta.has(key)) meta.set(key, { id, exp, batch });
+    const prev = meta.get(key) || { id, exp, batch, serials: [] };
+    const mergedSerials = normSerials([...prev.serials, ...normSerials(line.serials)]);
+    meta.set(key, { id, exp, batch, serials: mergedSerials });
   }
   const existing = new Map();
   for (const m of d.stock_moves || []) {
@@ -2195,13 +2200,13 @@ function _syncStockForRef(refType, refId, lines, opts = {}) {
     const batch = normBatch(m.batch_no);
     const key = slotKey(id, exp, batch);
     existing.set(key, _stockQty((existing.get(key) || 0) + (Number(m.delta) || 0)));
-    if (!meta.has(key)) meta.set(key, { id, exp, batch });
+    if (!meta.has(key)) meta.set(key, { id, exp, batch, serials: normSerials(m.serials) });
   }
   const refTime = opts.refCreatedAt ? Date.parse(opts.refCreatedAt) : NaN;
   const previous = (d.stock_moves || []).find(m => m.ref_type === refType && String(m.ref_id) === String(refId));
   const moves = [];
   for (const key of new Set([...wanted.keys(), ...existing.keys()])) {
-    const { id, exp, batch } = meta.get(key);
+    const { id, exp, batch, serials } = meta.get(key);
     const pt = d.package_types.find(t => String(t.id) === id);
     if (!pt || pt.track_stock !== true) continue;
     const had = existing.has(key);
@@ -2216,6 +2221,7 @@ function _syncStockForRef(refType, refId, lines, opts = {}) {
       warehouse_id: previous ? previous.warehouse_id : opts.warehouse_id,
       ...(exp ? { expiry_date: exp } : {}),
       ...(batch ? { batch_no: batch } : {}),
+      ...(serials?.length ? { serials } : {}),
       db: d, reason, ref_type: refType, ref_id: refId, date_jalali: opts.date_jalali,
       note: opts.note || (had && target ? 'ویرایش سند' : ''), allowRepeat: had,
     });
@@ -2249,19 +2255,20 @@ function _stockLinesFromPurchase(row) {
     qty: Number(it.qty) || 0,
     ...(it.expiry_date ? { expiry_date: it.expiry_date } : {}),
     ...(it.batch_no ? { batch_no: it.batch_no } : {}),
+    ...(Array.isArray(it.serials) && it.serials.length ? { serials: it.serials } : {}),
   }));
 }
 
 function _stockLinesFromPackage(row) {
   if (!row || row.invoice_id || row.sale_return || row.type_id == null || row.type_id === '') return [];
   const qty = Number(row.quantity);
-  return [{ type_id: row.type_id, qty: -(qty > 0 ? qty : 1) }];
+  return [{ type_id: row.type_id, qty: -(qty > 0 ? qty : 1), ...(Array.isArray(row.serials) && row.serials.length ? { serials: row.serials } : {}) }];
 }
 
 function _stockLinesFromInvoice(invoice) {
   if (!invoice || invoice.status !== 'final') return [];
   return (invoice.lines || []).filter(l => l && l.type_id != null && l.type_id !== '')
-    .map(l => ({ type_id: l.type_id, qty: -(Number(l.quantity) || 0) }));
+    .map(l => ({ type_id: l.type_id, qty: -(Number(l.quantity) || 0), ...(Array.isArray(l.serials) && l.serials.length ? { serials: l.serials } : {}) }));
 }
 
 // برنامه فقط روی دستگاه صاحب حساب موجودی ثبت می‌کند؛ فروش همکار را سرور ثبت می‌کند (stockLedger.js).
@@ -2392,6 +2399,48 @@ function _expirySaleBlockError(lines, warehouseId) {
     }
   }
   return '';
+}
+
+function _serialSaleBlockError(lines, warehouseId) {
+  if (typeof validateSerialSaleSelection !== 'function' || !Array.isArray(lines) || !lines.length) return '';
+  const moves = _db?.stock_moves || [];
+  for (const row of lines) {
+    const pt = (_db?.package_types || []).find(t => String(t.id) === String(row?.type_id ?? ''));
+    if (!pt || pt.track_serial !== true) continue;
+    const qty = _stockParseQty(row?.quantity ?? row?.qty ?? 1);
+    const res = validateSerialSaleSelection(pt, moves, qty, row?.serials || [], { warehouseId: warehouseId || '' });
+    if (res && !res.ok) return res.error;
+  }
+  return '';
+}
+
+function _serialPickerChipsHtml(pt, warehouseId, inputClass) {
+  if (!pt || pt.track_serial !== true || typeof computeSerialInventory !== 'function') return '';
+  const inv = computeSerialInventory(_db?.stock_moves || [], pt.id, { warehouseId: warehouseId || '' });
+  if (!inv.available.length) return '';
+  return `<div class="serial-chips-bar">${inv.available.slice(0, 12).map(s => `<button type="button" class="chip serial-pick-chip" dir="ltr" onclick="_pickSerialIntoRow(this,'${escapeHtml(s.serial)}','${inputClass}')">+ ${escapeHtml(s.serial)}</button>`).join('')}</div>`;
+}
+
+function _pickSerialIntoRow(btn, serial, inputClass) {
+  const wrap = btn?.closest?.('.np-svc-row, fieldset');
+  const inp = wrap?.querySelector?.('.' + inputClass);
+  if (!inp) return;
+  const list = typeof parseSerialList === 'function' ? parseSerialList(inp.value) : [];
+  const exists = list.some(x => x.toLowerCase() === String(serial).toLowerCase());
+  const next = exists ? list.filter(x => x.toLowerCase() !== String(serial).toLowerCase()) : [...list, serial];
+  inp.value = next.join(', ');
+  inp.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+function _serialLineMetaText(item) {
+  const parts = [];
+  const serials = typeof parseSerialList === 'function' ? parseSerialList(item?.serials) : [];
+  if (serials.length) parts.push('سریال: ' + serials.join('، '));
+  if (item?.warranty_until) {
+    const disp = typeof _invoiceDisplayDate === 'function' ? _invoiceDisplayDate(item.warranty_until) : item.warranty_until;
+    parts.push('گارانتی تا ' + disp);
+  }
+  return parts.join(' · ');
 }
 
 async function logShortage(typeId, qty) {
@@ -7075,6 +7124,8 @@ window.api = {
         if (p.tier_prices) next.tier_prices = { ...p.tier_prices };
         if (p.tax_exempt === true) next.tax_exempt = true;
         if (p.track_expiry === true) { next.track_expiry = true; if (next.track_stock !== true) _applyPkgTypeStockPatch(next, { track_stock: true }); }
+        if (p.track_serial === true) { next.track_serial = true; if (next.track_stock !== true) _applyPkgTypeStockPatch(next, { track_stock: true }); }
+        if (Number(p.warranty_months) > 0) next.warranty_months = Math.min(120, Math.round(Number(p.warranty_months)));
         _applyPkgTypeBarcode(next,p);
         _db.package_types.push(next);
         return next;
@@ -7204,7 +7255,7 @@ window.api = {
       if(added||updated){_forceNextServerSync();_save(true,{urgent:true});}
       return _P({ok:true,added,updated,skipped,ids});
     },
-    update: (p)=>{ const pt=_db.package_types.find(x=>String(x.id)===String(p.id));let merge={merged:0,reassigned:0};if(pt){if(p.tier_prices)pt.tier_prices={...p.tier_prices};if(typeof p.tax_exempt==='boolean')pt.tax_exempt=p.tax_exempt;if(typeof p.track_expiry==='boolean'){pt.track_expiry=p.track_expiry;if(p.track_expiry&&pt.track_stock!==true)_applyPkgTypeStockPatch(pt,{track_stock:true});}if(p.label!=null)pt.label=String(p.label||'').trim();if(p.color!=null)pt.color=p.color;if(Object.prototype.hasOwnProperty.call(p,'price')){const prevP=_pkgTypePrice(pt.price);const nextP=_pkgTypePrice(p.price);if(prevP!==nextP&&typeof _recordPkgPriceHistory==='function')_recordPkgPriceHistory(pt,prevP,nextP,p.price_source||'ویرایش تکی');pt.price=nextP;}if(Object.prototype.hasOwnProperty.call(p,'partner_price')){const nextPP=_pkgTypePrice(p.partner_price);if(nextPP>0)pt.partner_price=nextPP;else delete pt.partner_price;}Object.assign(pt,_pkgTypeUnitPatch(p),typeof _pkgTypeItemKindPatch==='function'?_pkgTypeItemKindPatch(p):{},typeof _pkgTypeSkuPatch==='function'?_pkgTypeSkuPatch(p):{});_applyPkgTypeStockPatch(pt,p);_applyPkgTypeBarcode(pt,p);_applyPkgTypePack(pt,p);const catPatch=typeof _pkgTypeCategoryPatch==='function'?_pkgTypeCategoryPatch(p):{};if(Object.prototype.hasOwnProperty.call(catPatch,'category')){if(catPatch.category)pt.category=catPatch.category;else delete pt.category;}const imgPatch=typeof _pkgTypeImagePatch==='function'?_pkgTypeImagePatch(p):{};if(Object.prototype.hasOwnProperty.call(imgPatch,'image')){if(imgPatch.image)pt.image=imgPatch.image;else delete pt.image;}pt.updated_at=new Date().toISOString();merge=_mergeDuplicatePackageTypes(_db);delete _db._serviceCatalogMergeNeedsSave;if(merge.merged)_forceNextServerSync();_save(true,{urgent:true});} return _P({ok:true,...merge}); },
+    update: (p)=>{ const pt=_db.package_types.find(x=>String(x.id)===String(p.id));let merge={merged:0,reassigned:0};if(pt){if(p.tier_prices)pt.tier_prices={...p.tier_prices};if(typeof p.tax_exempt==='boolean')pt.tax_exempt=p.tax_exempt;if(typeof p.track_expiry==='boolean'){pt.track_expiry=p.track_expiry;if(p.track_expiry&&pt.track_stock!==true)_applyPkgTypeStockPatch(pt,{track_stock:true});}if(typeof p.track_serial==='boolean'){pt.track_serial=p.track_serial;if(p.track_serial&&pt.track_stock!==true)_applyPkgTypeStockPatch(pt,{track_stock:true});}if(Object.prototype.hasOwnProperty.call(p,'warranty_months')){const wm=Math.round(Number(p.warranty_months)||0);if(wm>0&&wm<=120)pt.warranty_months=wm;else delete pt.warranty_months;}if(p.label!=null)pt.label=String(p.label||'').trim();if(p.color!=null)pt.color=p.color;if(Object.prototype.hasOwnProperty.call(p,'price')){const prevP=_pkgTypePrice(pt.price);const nextP=_pkgTypePrice(p.price);if(prevP!==nextP&&typeof _recordPkgPriceHistory==='function')_recordPkgPriceHistory(pt,prevP,nextP,p.price_source||'ویرایش تکی');pt.price=nextP;}if(Object.prototype.hasOwnProperty.call(p,'partner_price')){const nextPP=_pkgTypePrice(p.partner_price);if(nextPP>0)pt.partner_price=nextPP;else delete pt.partner_price;}Object.assign(pt,_pkgTypeUnitPatch(p),typeof _pkgTypeItemKindPatch==='function'?_pkgTypeItemKindPatch(p):{},typeof _pkgTypeSkuPatch==='function'?_pkgTypeSkuPatch(p):{});_applyPkgTypeStockPatch(pt,p);_applyPkgTypeBarcode(pt,p);_applyPkgTypePack(pt,p);const catPatch=typeof _pkgTypeCategoryPatch==='function'?_pkgTypeCategoryPatch(p):{};if(Object.prototype.hasOwnProperty.call(catPatch,'category')){if(catPatch.category)pt.category=catPatch.category;else delete pt.category;}const imgPatch=typeof _pkgTypeImagePatch==='function'?_pkgTypeImagePatch(p):{};if(Object.prototype.hasOwnProperty.call(imgPatch,'image')){if(imgPatch.image)pt.image=imgPatch.image;else delete pt.image;}pt.updated_at=new Date().toISOString();merge=_mergeDuplicatePackageTypes(_db);delete _db._serviceCatalogMergeNeedsSave;if(merge.merged)_forceNextServerSync();_save(true,{urgent:true});} return _P({ok:true,...merge}); },
     // کدگذاری گروهی: فقط مورد بدون کد کد می‌گیرد و کد تکراری ثبت نمی‌شود؛ یک ذخیره برای همه.
     assignMissingSkus: (p)=>{
       const byId=new Map(_db.package_types.map(t=>[String(t.id),t]));
@@ -7479,6 +7530,13 @@ window.api = {
       const qty=_packageQtyPersist(p);
       const newPackage={id:pkgId,student_id:p.student_id,type_id:_coercePackageTypeId(p.type_id),staff_id:p.staff_id||null,total_amount:qty.total_amount,initial_cost:p.initial_cost||0,quantity:qty.quantity,unit_price:qty.unit_price,currency:qty.currency,repeat_months:p.repeat_months||0,start_date:startDate,payment_due_date:_packagePaymentDueDate(p),note:p.note||'',public_note:String(p.public_note||'').trim(),created_at:new Date().toISOString(),...(p.installments?{installments:p.installments}:{}),...(p.sale_group_id?{sale_group_id:String(p.sale_group_id)}:{}),...(p.credit_override?{credit_override:p.credit_override}:{}),..._packageDeferPersist(p)};
       if (p.warehouse_id) newPackage.warehouse_id = p.warehouse_id;
+      const pkgSerials = typeof parseSerialList === 'function' ? parseSerialList(p.serials) : [];
+      if (pkgSerials.length) newPackage.serials = pkgSerials;
+      const pkgWm = Math.round(Number(p.warranty_months) || 0);
+      if (pkgWm > 0 && pkgWm <= 120) {
+        newPackage.warranty_months = pkgWm;
+        if (typeof addJalaliMonths === 'function') newPackage.warranty_until = addJalaliMonths(startDate, pkgWm);
+      }
       const duplicate=_db.packages.find(existing=>{
         const age=Date.now()-(Date.parse(existing.created_at||'')||0);
         return age>=0&&age<=15000&&_packageExactKey(existing)===_packageExactKey(newPackage);
@@ -19137,6 +19195,13 @@ function _npServiceRowHtml(pt, preset = {}, selectedId = '') {
       </div>
       <select class="form-select np-svc-currency" title="واحد پول" aria-label="واحد پول" onfocus="onNewPurchaseServiceField(this)" onchange="onNewPurchaseServiceField(this)">${currencyOptions(on && preset.currency ? preset.currency : _mainCurrency())}</select>
       ${_packQty(pt) ? `<button type="button" class="np-pack-btn" onclick="_addNewPurchasePack(this)">+ بسته ${fa(_packQty(pt))}تایی</button>` : ''}
+      ${pt.track_serial === true ? `<div class="np-svc-serial-box">
+        <div class="np-svc-serial-fields">
+          <input class="form-input np-svc-serials" dir="ltr" placeholder="🔢 شماره سریال / IMEI (با کاما)" value="${escapeHtml(Array.isArray(preset.serials) ? preset.serials.join(', ') : '')}" oninput="onNewPurchaseServiceField(this)">
+          <input class="form-input np-svc-warranty" type="text" data-num inputmode="numeric" maxlength="3" placeholder="گارانتی (ماه)" title="مدت گارانتی به ماه" value="${Number(preset.warranty_months || pt.warranty_months) > 0 ? Number(preset.warranty_months || pt.warranty_months) : ''}" oninput="onNewPurchaseServiceField(this)">
+        </div>
+        ${_serialPickerChipsHtml(pt, document.getElementById('np-warehouse')?.value || '', 'np-svc-serials')}
+      </div>` : ''}
     </div>`;
 }
 
@@ -19315,6 +19380,8 @@ function collectNewPurchaseServices() {
       const rawAmt = row.querySelector('.np-svc-amount')?.value || '';
       const unit_price = Number(enDigits(String(rawAmt)).replace(/[^\d.]/g, '')) || 0;
       const currency = _moneyCurrency(row.querySelector('.np-svc-currency')?.value);
+      const serials = typeof parseSerialList === 'function' ? parseSerialList(row.querySelector('.np-svc-serials')?.value || '') : [];
+      const warranty_months = Math.round(Number(enDigits(String(row.querySelector('.np-svc-warranty')?.value || ''))) || 0);
       return {
         type_id: +row.dataset.typeId,
         quantity,
@@ -19323,6 +19390,8 @@ function collectNewPurchaseServices() {
         total_amount: quantity * unit_price,
         label: row.dataset.label || '',
         kind: row.dataset.kind || '',
+        ...(serials.length ? { serials } : {}),
+        ...(warranty_months > 0 ? { warranty_months } : {}),
       };
     });
 }
@@ -20430,6 +20499,8 @@ async function saveNewPurchase(studentId, reminderId = 0, openChequeAfter = fals
   if (typeof _npRoundOffRows === 'function') services = _npRoundOffRows(services);
   const expiryBlockErr = typeof _expirySaleBlockError === 'function' ? _expirySaleBlockError(services, typeof warehouseSelection === 'function' ? warehouseSelection('np').warehouse_id : '') : '';
   if (expiryBlockErr) { showToast(expiryBlockErr, 'error'); return; }
+  const serialBlockErr = typeof _serialSaleBlockError === 'function' ? _serialSaleBlockError(services, typeof warehouseSelection === 'function' ? warehouseSelection('np').warehouse_id : '') : '';
+  if (serialBlockErr) { showToast(serialBlockErr, 'error'); return; }
   if (!services.length) {
     showToast('حداقل یک خدمت را تیک بزنید', 'error');
     return;
@@ -20536,6 +20607,8 @@ async function saveNewPurchase(studentId, reminderId = 0, openChequeAfter = fals
       initial_cost: i === initialIdx ? initial : 0,
       current_payment: payments[i] || 0,
       ...(typeof warehouseSelection === 'function' ? warehouseSelection('np') : {}),
+      ...(svc.serials?.length ? { serials: svc.serials } : {}),
+      ...(svc.warranty_months > 0 ? { warranty_months: svc.warranty_months } : {}),
       ...(installments ? { installments } : {}),
       ...(payMethod ? { payment_method: payMethod, payment_account_id: _pickDefaultFinancialAccountId(payMethod, _moneyCurrency(svc.currency)) || null } : {}),
       repeat_months,
@@ -50414,6 +50487,13 @@ function addInvoiceLine(line = {}) {
       <span>${t('معاف', 'Exempt')}</span>
     </label>
     <div class="invoice-line-stock" aria-live="polite" hidden></div>
+    <div class="invoice-line-serial"${(_db.package_types?.find(pt => String(pt.id) === String(line.type_id))?.track_serial === true || line.serials?.length) ? '' : ' hidden'}>
+      <div class="np-svc-serial-fields">
+        <input class="form-input invoice-line-serials" dir="ltr" placeholder="🔢 شماره سریال / IMEI (با کاما)" value="${escapeHtml(Array.isArray(line.serials) ? line.serials.join(', ') : '')}" oninput="refreshInvoiceTotals()">
+        <input class="form-input invoice-line-warranty" type="text" data-num inputmode="numeric" maxlength="3" placeholder="گارانتی (ماه)" value="${Number(line.warranty_months || _db.package_types?.find(pt => String(pt.id) === String(line.type_id))?.warranty_months) > 0 ? Number(line.warranty_months || _db.package_types?.find(pt => String(pt.id) === String(line.type_id))?.warranty_months) : ''}" oninput="refreshInvoiceTotals()">
+      </div>
+      <div class="invoice-line-serial-chips"></div>
+    </div>
     <div class="tp-money-words invoice-line-words" hidden></div>`;
   container.appendChild(item);
   // ردیف پیش‌نویسی که کالایش هنوز از فهرست انتخاب نشده، نامش را از دست ندهد.
@@ -50518,9 +50598,13 @@ function _readInvoiceForm() {
     const unit = type?.unit || 'count';
     const gross = typeof invoiceLineGross === 'function' ? invoiceLineGross(quantity, unitPrice, unit) : NaN;
     const discount = typeof _invoiceLineDiscountAmount === 'function' ? _invoiceLineDiscountAmount(item, gross) : _invoiceInteger(value('discount'));
+    const serials = typeof parseSerialList === 'function' ? parseSerialList(item.querySelector('.invoice-line-serials')?.value || '') : [];
+    const warranty_months = Math.round(Number(enDigits(String(item.querySelector('.invoice-line-warranty')?.value || ''))) || 0);
     return { type_id: typeId, name: type?.label || item.querySelector('[data-invoice-line="type_id"]').value.trim().slice(0, 120), unit_label: type?.unit_label || '', unit,
       ...(typeof _invoiceTaxRate === 'function' && _invoiceTaxRate() > 0
         ? { tax_exempt: item.querySelector('.invoice-line-exempt input')?.checked ?? type?.tax_exempt === true } : {}),
+      ...(serials.length ? { serials } : {}),
+      ...(warranty_months > 0 ? { warranty_months } : {}),
       quantity, unit_price: unitPrice, discount };
   });
   const cheque = typeof _readInvoiceDraftCheque === 'function' ? _readInvoiceDraftCheque() : undefined;
@@ -50743,6 +50827,21 @@ function _renderInvoiceStockHints(draft, fieldsets) {
       + (typeof _invoiceLineFloorHintHtml === 'function' ? _invoiceLineFloorHintHtml(type, row, draft) : '');
     if (slot.innerHTML !== html) slot.innerHTML = html;
     slot.hidden = !html;
+    const serBox = fieldsets?.[i]?.querySelector?.('.invoice-line-serial');
+    if (serBox) {
+      const showSer = type?.track_serial === true || (row.serials && row.serials.length > 0);
+      serBox.hidden = !showSer;
+      if (showSer) {
+        const wInp = serBox.querySelector('.invoice-line-warranty');
+        if (wInp && !wInp.value && Number(type?.warranty_months) > 0 && wInp.dataset.autoType !== String(type.id)) {
+          wInp.value = String(type.warranty_months);
+          wInp.dataset.autoType = String(type.id);
+        }
+        const chipsEl = serBox.querySelector('.invoice-line-serial-chips');
+        const chipsHtml = _serialPickerChipsHtml(type, draft.warehouse_id, 'invoice-line-serials');
+        if (chipsEl && chipsEl.innerHTML !== chipsHtml) chipsEl.innerHTML = chipsHtml;
+      }
+    }
   });
 }
 
@@ -51707,6 +51806,8 @@ async function saveInvoiceForm(action) {
   if (action === 'final') {
     const expiryBlockErr = typeof _expirySaleBlockError === 'function' ? _expirySaleBlockError(draft.lines, draft.warehouse_id) : '';
     if (expiryBlockErr) return _invoiceFormError(expiryBlockErr);
+    const serialBlockErr = typeof _serialSaleBlockError === 'function' ? _serialSaleBlockError(draft.lines, draft.warehouse_id) : '';
+    if (serialBlockErr) return _invoiceFormError(serialBlockErr);
   }
   const unchecked = action === 'draft' ? null : items.find(item => item.classList.contains('invoice-photo-check'));
   if (unchecked) {
@@ -52034,6 +52135,7 @@ async function openInvoiceDetail(id) {
     <p>${escapeHtml(invoice.customer_name || '')} · ${invoice.quote_closed_at ? t('پیش‌فاکتور بسته‌شده', 'Closed quote') : _invoiceStatus(invoice.status)}${openQuote ? _quoteAgeHtml(invoice) : ''}${invoice.profile_label ? ` · <span class="invoice-profile-tag">${escapeHtml(invoice.profile_label)}</span>` : ''}</p>
     <p>${_invoiceDisplayDate(invoice.date_jalali) || '—'}${invoice.due_date_jalali ? ` · ${t('سررسید', 'Due date')} ${_invoiceDisplayDate(invoice.due_date_jalali)}` : ''}</p>
     ${(invoice.lines || []).map((row, i) => `<div class="detail-row"><span>${escapeHtml(row.name || '')} × ${_invoiceQuantityLabel(row)}
+      ${typeof _serialLineMetaText === 'function' && _serialLineMetaText(row) ? `<small style="display:block">${escapeHtml(_serialLineMetaText(row))}</small>` : ''}
       ${returnState[i]?.returned ? `<small class="inv-return-mark">↩ ${t('مرجوع‌شده', 'Returned')} ${_invoiceQuantityLabel({ ...row, quantity: returnState[i].returned })}</small>` : ''}
       ${invoice.tax_rate || invoice.tax_exempt ? `<small style="display:block">${invoice.tax_exempt || row.tax_exempt ? t('معاف', 'Exempt') : _invoiceTaxLabel(invoice.tax_rate) + ' ' + _moneyLabel(row.tax || 0, invoice.currency)}</small>` : ''}
       ${row.discount ? `<small style="display:block">${t('تخفیف ردیف', 'Line discount')} ${_moneyLabel(row.discount, invoice.currency)}</small>` : ''}</span>
@@ -53220,7 +53322,7 @@ function _invoicePublicView(invoice, coverage, logo = '') {
     labels: { name: t('قلم', 'Item'), quantity: t('تعداد', 'Quantity'), price: t('قیمت واحد', 'Unit price'),
       discount: t('تخفیف ردیف', 'Line discount'), net: t('خالص', 'Net') },
     hasDiscount: (invoice.lines || []).some(row => Number(row.discount) > 0),
-    lines: (invoice.lines || []).map(row => ({ name: (row.name || '') + (invoice.tax_rate
+    lines: (invoice.lines || []).map(row => ({ name: (row.name || '') + (typeof _serialLineMetaText === 'function' && _serialLineMetaText(row) ? ' · ' + _serialLineMetaText(row) : '') + (invoice.tax_rate
       ? ' · ' + (row.tax_exempt ? t('معاف', 'Exempt') : t('مالیات', 'VAT') + ' ' + fmt(row.tax || 0))
         + (row.invoice_discount ? ' · ' + t('سهم تخفیف کل', 'Invoice discount share') + ' ' + fmt(row.invoice_discount) : '')
       : invoice.tax_exempt ? ' · ' + t('معاف', 'Exempt') : ''), quantity: _invoiceQuantityLabel(row, false),
@@ -53500,6 +53602,7 @@ function _thermalReceiptHtml(data, paper = '80') {
     const lineTotal = Number(item.total_amount ?? (qty * unit));
     return `<div class="rc-item">
       <div class="rc-item-name">${fa(idx + 1)}. ${e(item.name || item.label || '')}</div>
+      ${typeof _serialLineMetaText === 'function' && _serialLineMetaText(item) ? `<div style="font-size:.86em">${e(_serialLineMetaText(item))}</div>` : ''}
       ${item.tax != null ? `<div>${item.tax_exempt ? 'معاف' : 'مالیات ' + e(money(item.tax))}</div>` : ''}
       <div class="rc-item-nums"><span>${fa(qty)} × ${fmt(unit)}</span><strong>${fmt(lineTotal)}</strong></div>
     </div>`;
@@ -53574,7 +53677,7 @@ function _thermalReceiptPlainText(data) {
     data.date ? `تاریخ: ${data.date}${data.time ? ' ' + data.time : ''}` : '',
     data.customer ? `مشتری: ${data.customer}` : '',
     '──────────',
-    ...(data.lines || []).map(i => `• ${i.name || i.label}${i.tax == null ? '' : i.tax_exempt ? ' · معاف' : ' · مالیات ' + fmt(i.tax)} (${fa(i.quantity || 1)} × ${fmt(i.unit_price || 0)}) = ${fmt(i.total_amount ?? ((i.quantity || 1) * (i.unit_price || 0)))} ${cur}`),
+    ...(data.lines || []).map(i => `• ${i.name || i.label}${typeof _serialLineMetaText === 'function' && _serialLineMetaText(i) ? ' (' + _serialLineMetaText(i) + ')' : ''}${i.tax == null ? '' : i.tax_exempt ? ' · معاف' : ' · مالیات ' + fmt(i.tax)} (${fa(i.quantity || 1)} × ${fmt(i.unit_price || 0)}) = ${fmt(i.total_amount ?? ((i.quantity || 1) * (i.unit_price || 0)))} ${cur}`),
     '──────────',
     data.tax != null ? `${data.taxLabel || 'مالیات بر ارزش افزوده'}: ${fmt(data.tax)} ${cur}` : '',
     data.returned ? `مرجوعی: − ${fmt(data.returned)} ${cur}` : '',

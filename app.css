@@ -13944,3 +13944,23 @@ html[dir="ltr"] .finance-nav-more.is-prev::before { content: '‹'; }
 .expiry-chip.is-ok { border-color: rgba(62,207,142,.35); background: rgba(62,207,142,.08); color: var(--green); }
 .expiry-adjust-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 @media (max-width: 480px) { .expiry-adjust-fields { grid-template-columns: 1fr; } }
+
+/* ── پیگیری شماره سریال (IMEI) و گارانتی ── */
+.serial-catalog-ctrl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.serial-warranty-inline { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--text2); }
+.serial-warranty-inp { inline-size: 64px; padding-block: 3px; padding-inline: 6px; font-size: 12px; text-align: center; }
+.np-svc-serial-box { grid-column: 1 / -1; display: none; flex-direction: column; gap: 6px; padding-block-start: 6px; }
+.np-svc-row.is-on .np-svc-serial-box { display: flex; }
+.np-svc-serial-fields { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.np-svc-serial-fields .np-svc-serials,
+.np-svc-serial-fields .invoice-line-serials { flex: 1 1 180px; font-size: 12px; }
+.np-svc-serial-fields .np-svc-warranty,
+.np-svc-serial-fields .invoice-line-warranty { inline-size: 92px; font-size: 12px; text-align: center; }
+.invoice-line-serial { display: flex; flex-direction: column; gap: 6px; margin-block-start: 6px; }
+.invoice-line-serial[hidden] { display: none; }
+.serial-chips-bar { display: flex; flex-wrap: wrap; gap: 5px; }
+.serial-pick-chip { font-size: 11px; padding-block: 2px; padding-inline: 7px; }
+.serial-lookup-results { display: flex; flex-direction: column; gap: 8px; margin-block-start: 10px; max-block-size: 55vh; overflow-y: auto; }
+.serial-lookup-card { border: 1px solid var(--border); border-radius: 10px; padding-block: 10px; padding-inline: 12px; background: var(--bg2); display: flex; flex-direction: column; gap: 6px; }
+.serial-lookup-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.serial-lookup-meta { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--text2); }

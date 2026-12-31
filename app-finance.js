@@ -1308,6 +1308,29 @@ async function saveServiceExpiryTracking(id, track_expiry) {
   if (currentPage === 'suppliers' && typeof renderSuppliers === 'function') await renderSuppliers(currentSuppliersSearch());
 }
 
+function catalogSerialTrackingHtml(pt) {
+  if (!pt || pt.item_kind === 'service') return '';
+  const on = pt.track_serial === true;
+  return `<div class="serial-catalog-ctrl"><label class="service-tax-exempt"><input type="checkbox" ${on ? 'checked' : ''}
+    onchange="saveServiceSerialTracking(${pt.id}, this.checked)">🔢 پیگیری شماره سریال (IMEI) و گارانتی</label>${on ? `<label class="serial-warranty-inline">گارانتی (ماه)
+    <input class="form-input serial-warranty-inp" type="text" data-num inputmode="numeric" maxlength="3" placeholder="مثلاً 18" value="${Number(pt.warranty_months) > 0 ? Number(pt.warranty_months) : ''}" onchange="saveServiceWarrantyMonths(${pt.id}, this.value)">
+  </label>` : ''}</div>`;
+}
+
+async function saveServiceSerialTracking(id, track_serial) {
+  await window.api.packageTypes.update({ id, track_serial: !!track_serial });
+  PKG_TYPES = await window.api.packageTypes.getAll();
+  if (typeof showToast === 'function') showToast(track_serial ? 'پیگیری شماره سریال و گارانتی روشن شد ✓' : 'پیگیری شماره سریال خاموش شد', 'info');
+  if (currentPage === 'suppliers' && typeof renderSuppliers === 'function') await renderSuppliers(currentSuppliersSearch());
+}
+
+async function saveServiceWarrantyMonths(id, raw) {
+  const n = Math.round(Number(typeof enDigits === 'function' ? enDigits(String(raw || '')) : raw) || 0);
+  const warranty_months = n > 0 && n <= 120 ? n : 0;
+  await window.api.packageTypes.update({ id, warranty_months });
+  PKG_TYPES = await window.api.packageTypes.getAll();
+}
+
 async function openServiceProductsCatalog() {
   if (typeof _loadInvoiceProfiles === 'function' && _moduleEnabled('invoices')) await _loadInvoiceProfiles();
   const canFinance = typeof _canViewFinanceMargin === 'function' ? _canViewFinanceMargin() : !_teamAccessSession();
@@ -1367,6 +1390,7 @@ async function openServiceProductsCatalog() {
       ${typeof catalogTierPricesHtml === 'function' ? catalogTierPricesHtml(pt) : ''}
       ${typeof catalogTaxExemptionHtml === 'function' ? catalogTaxExemptionHtml(pt) : ''}
       ${typeof catalogExpiryTrackingHtml === 'function' ? catalogExpiryTrackingHtml(pt) : ''}
+      ${typeof catalogSerialTrackingHtml === 'function' ? catalogSerialTrackingHtml(pt) : ''}
       ${marginState.html}
       ${slowChip}
     </div>`;
