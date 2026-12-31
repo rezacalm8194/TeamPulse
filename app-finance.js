@@ -9184,6 +9184,127 @@ function _leaveMigrationWizard() {
   closeModal();
 }
 
+async function _migOpenSupplierPrices() {
+  try { await _tpEnsureChunk('app-suppliers.js'); } catch (_) {}
+  if (typeof openSupplierPrices === 'function') openSupplierPrices();
+}
+
+async function _migOpenAddSupplier() {
+  try { await _tpEnsureChunk('app-suppliers.js'); } catch (_) {}
+  if (typeof openSupplierForm === 'function') openSupplierForm();
+}
+
+function _migrationReadinessReport(sum, done, canFinance = true) {
+  const types = (_db.package_types || []).filter(pt => pt && !pt.deleted_at && !pt.archived);
+  const products = types.filter(pt => pt.item_kind !== 'service');
+  const tracked = products.filter(pt => pt.track_stock === true);
+  const unpricedStockCount = tracked.filter(pt => {
+    const buy = Number(pt.buy_price ?? pt.purchase_price ?? pt.cost_price ?? 0) || 0;
+    const rep = Number(pt.replacement_cost ?? 0) || 0;
+    return !(Math.max(buy, rep) > 0);
+  }).length;
+  const noSalePriceCount = products.filter(pt => !(Number(pt.price || 0) > 0)).length;
+  const noSupplierCount = products.filter(pt => pt.supplier_id == null || pt.supplier_id === '').length;
+
+  const accounts = _db.financial_accounts || [];
+  const cashTotal = accounts.reduce((s, a) => s + (typeof _financialAccountBalance === 'function' ? Number(_financialAccountBalance(a) || 0) : Number(a.opening_balance || 0)), 0);
+
+  let receivablesTotal = 0;
+  for (const st of (_db.students || [])) {
+    if (!st || st.archived) continue;
+    const info = typeof _studentListSummary === 'function' ? _studentListSummary(st) : st;
+    const bal = Number(info?.balance || 0);
+    if (bal > 0) receivablesTotal += bal;
+  }
+
+  let supplierDebtsTotal = 0;
+  const supPurchases = (_db.purchases || []).filter(p => p && !p.deleted_at && (!p.currency || _isTomanCurrency(p.currency)));
+  const supPayments = (_db.expenses || []).filter(e => e && !e.deleted_at && e.source === 'supplier_payment' && (!e.currency || _isTomanCurrency(e.currency)) && !(e.cheque && Number(e.cheque.status) === 2));
+  const supBalMap = new Map();
+  for (const p of supPurchases) {
+    const sid = String(p.supplier_id || '');
+    if (!sid) continue;
+    supBalMap.set(sid, (supBalMap.get(sid) || 0) + (Number(p.total_amount || 0)));
+  }
+  for (const e of supPayments) {
+    const sid = String(e.supplier_id || '');
+    if (!sid) continue;
+    supBalMap.set(sid, (supBalMap.get(sid) || 0) - (Number(e.amount || 0)));
+  }
+  for (const v of supBalMap.values()) if (v > 0) supplierDebtsTotal += v;
+
+  const inventoryValue = Number(sum?.value || 0);
+  const netOpeningCapital = cashTotal + inventoryValue + receivablesTotal - supplierDebtsTotal;
+
+  const stepKeys = ['catalog', 'parties', ...(_canImportFinance() ? ['cheques'] : []), 'accounts'];
+  const completedSteps = stepKeys.filter(k => done[k]).length;
+  const totalSteps = stepKeys.length;
+  const progressPct = totalSteps ? Math.round((completedSteps / totalSteps) * 100) : 0;
+  const estMinutesLeft = Math.max(0, (totalSteps - completedSteps) * 2);
+
+  const policy = typeof _belowCostPolicy === 'function' ? _belowCostPolicy() : { mode: 'warn', validityDays: 14 };
+  const checks = [];
+  if (unpricedStockCount > 0) {
+    checks.push({ ok: false, text: `${fa(unpricedStockCount)} کالای موجودی‌پذیر بدون قیمت خرید/جایگزینی است (ارزش انبار و سپر فروش روی آن‌ها محاسبه نمی‌شود).`, actionLabel: 'آپدیت لیست قیمت', action: '_migOpenSupplierPrices()' });
+  } else if (tracked.length > 0) {
+    checks.push({ ok: true, text: 'همه کالاهای انبار دارای قیمت خرید/جایگزینی هستند.' });
+  }
+  if (noSalePriceCount > 0) {
+    checks.push({ ok: false, text: `${fa(noSalePriceCount)} کالا هنوز قیمت فروش ندارد.`, actionLabel: 'رفتن به کالاها', action: '_leaveMigrationWizard();_homeNavigate(\'suppliers\')' });
+  } else if (products.length > 0) {
+    checks.push({ ok: true, text: 'همه کالاها قیمت فروش دارند.' });
+  }
+  if (products.length > 0 && noSupplierCount > 0) {
+    checks.push({ ok: false, text: `${fa(noSupplierCount)} کالا هنوز به تأمین‌کننده اصلی وصل نشده است.`, actionLabel: 'اتصال با لیست قیمت', action: '_migOpenSupplierPrices()' });
+  }
+  if (!accounts.length) {
+    checks.push({ ok: false, text: 'هنوز حساب بانکی یا صندوقی ثبت نشده است.', actionLabel: 'ثبت حساب‌ها', action: 'openFinancialAccounts()' });
+  } else {
+    checks.push({ ok: true, text: `${fa(accounts.length)} حساب مالی فعال با موجودی اولیه ثبت شده است.` });
+  }
+  checks.push({
+    ok: policy.mode !== 'off',
+    text: policy.mode === 'off'
+      ? 'سپر فروش زیر قیمت جایگزینی خاموش است (توصیه می‌شود روشن باشد).'
+      : `سپر فروش زیر قیمت فعال است · بازه اعتبار لیست قیمت: ${fa(policy.validityDays)} روز.`,
+    actionLabel: 'سیاست مالی',
+    action: 'openFinancePolicySettings()',
+  });
+
+  const cur = _curLabel();
+  const reportText = [
+    `📊 گزارش تراز و آمادگی راه‌اندازی فروشگاه (${META?.appTitle || 'تیم‌پالس'})`,
+    `• پیشرفت راه‌اندازی: ${fa(completedSteps)} از ${fa(totalSteps)} مرحله (${fa(progressPct)}٪)`,
+    `• کالا و خدمت: ${fa(sum.items)} (موجودی‌پذیر: ${fa(sum.tracked)})`,
+    `• مشتری: ${fa(sum.clients)} | تأمین‌کننده: ${fa(sum.suppliers)} | حساب مالی: ${fa(sum.accounts)}`,
+    ...(canFinance ? [
+      `— تراز اول‌دوره (${cur}) —`,
+      `• نقدینگی بانک و صندوق: ${fmt(cashTotal)}`,
+      `• ارزش موجودی انبار: ${fmt(inventoryValue)}`,
+      `• مطالبات از مشتریان: ${fmt(receivablesTotal)}`,
+      `• بدهی به تأمین‌کنندگان: ${fmt(supplierDebtsTotal)}`,
+      `• خالص سرمایه عملیاتی اول‌دوره: ${fmt(netOpeningCapital)} ${cur}`,
+    ] : []),
+    `— کنترل خطاها —`,
+    ...checks.map(c => `${c.ok ? '✓' : '⚠️'} ${c.text}`),
+  ].join('\n');
+
+  return {
+    cashTotal, inventoryValue, receivablesTotal, supplierDebtsTotal, netOpeningCapital,
+    unpricedStockCount, noSalePriceCount, noSupplierCount,
+    completedSteps, totalSteps, progressPct, estMinutesLeft,
+    checks, reportText,
+  };
+}
+
+function _copyMigrationReconciliationReport() {
+  const txt = window._tpLastMigReportText || '';
+  if (!txt) return;
+  if (navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(txt).then(() => showToast('گزارش تراز اول‌دوره کپی شد ✓', 'success')).catch(() => showToast('کپی انجام نشد', 'error'));
+  }
+}
+
 async function openMigrationWizardModal() {
   window._tpMigWizardOpen = true;
   try { if (typeof _ensureDocumentParts === 'function') await _ensureDocumentParts(['package_types', 'stock_moves', 'financial_accounts']); } catch (e) { /* offline */ }
@@ -9191,6 +9312,8 @@ async function openMigrationWizardModal() {
   const done = _migrationSteps();
   const sum = _migrationSummary();
   const canFinance = typeof _canViewFinanceMargin === 'function' ? _canViewFinanceMargin() : !_teamAccessSession();
+  const readiness = _migrationReadinessReport(sum, done, canFinance);
+  window._tpLastMigReportText = readiness.reportText;
   const optional = [
     _canImportFinance() ? '<button type="button" class="btn btn-ghost btn-sm" onclick="openFinanceImportModal(\'expenses\', true)">📥 درآمد و هزینه‌های گذشته</button>' : '',
     !_teamAccessSession() && sum.tracked ? '<button type="button" class="btn btn-ghost btn-sm" onclick="openSalesHistoryImport()">📅 فروش سال گذشته، برای خرید فصلی</button>' : '',
@@ -9205,8 +9328,33 @@ async function openMigrationWizardModal() {
   if (_migApps().cur === '2') ['catalog', 'parties'].forEach(k => { done[k] = _migSlotUsed('2', k); });
   const canAdd = (_migSlotUsed('1') || _migSlotUsed('2')) && !_migSlotUsed('2') && _migApps().cur !== '2';
   const addMore = key => (done[key] && canAdd ? '<button type="button" class="btn btn-ghost btn-sm" onclick="_migAddSecondApp()">➕ افزودن از یک نرم‌افزار دیگر</button>' : '');
+  const progressCard = `<div class="mig-progress-card">
+    <div class="mig-progress-top">
+      <div><strong>🚀 راه‌اندازی سریع فروشگاه در ۱۰ دقیقه</strong><small>${readiness.completedSteps === readiness.totalSteps ? 'همه مراحل اصلی آماده است — فقط تراز پایین را چک کن!' : `${fa(readiness.completedSteps)} از ${fa(readiness.totalSteps)} مرحله انجام شده · حدود ${fa(readiness.estMinutesLeft)} دقیقه باقی‌مانده`}</small></div>
+      <span class="mig-progress-pct">${fa(readiness.progressPct)}٪</span>
+    </div>
+    <div class="mig-progress-track" aria-hidden="true"><div class="mig-progress-fill" style="inline-size:${readiness.progressPct}%"></div></div>
+  </div>`;
+  const reconcileHtml = `<div class="mig-reconcile-box">
+    ${canFinance ? `<div class="mig-reconcile-head"><span>⚖️ تراز اول‌دوره (برای تطبیق با نرم‌افزار قبلی)</span><button type="button" class="btn btn-ghost btn-sm" onclick="_copyMigrationReconciliationReport()">📋 کپی گزارش تراز</button></div>
+    <div class="mig-reconcile-grid">
+      <div><span>نقدینگی بانک و صندوق</span><strong>${fmt(readiness.cashTotal)}</strong></div>
+      <div><span>ارزش موجودی انبار</span><strong>${fmt(readiness.inventoryValue)}</strong></div>
+      <div><span>مطالبات مشتریان</span><strong style="color:var(--green)">${fmt(readiness.receivablesTotal)}</strong></div>
+      <div><span>بدهی به تأمین‌کنندگان</span><strong style="color:var(--red)">${fmt(readiness.supplierDebtsTotal)}</strong></div>
+      <div class="is-net"><span>خالص سرمایه عملیاتی اول‌دوره (${escapeHtml(_curLabel())})</span><strong>${fmt(readiness.netOpeningCapital)}</strong></div>
+    </div>` : ''}
+    <div class="mig-checks-title">کنترل خودکار خطاها و آمادگی</div>
+    <ul class="mig-checks-list">
+      ${readiness.checks.map(c => `<li class="mig-check-item ${c.ok ? 'is-ok' : 'is-warn'}">
+        <span>${c.ok ? '✓' : '⚠️'} ${escapeHtml(c.text)}</span>
+        ${!c.ok && c.action ? `<button type="button" class="btn btn-ghost btn-sm" onclick="${c.action}">${escapeHtml(c.actionLabel || 'اصلاح')}</button>` : ''}
+      </li>`).join('')}
+    </ul>
+  </div>`;
   const body = `<div class="mig-wizard">
-    <p class="mig-intro">وضعیت امروز کسب‌وکارت را با فایل اکسل بیاور. هر ورود پیش‌نمایش دارد و تا ۳ روز، روی همین دستگاه، قابل برگرداندن است. نرم‌افزار قبلی را برای دیدن سابقه نگه دار.</p>
+    ${progressCard}
+    <p class="mig-intro">وضعیت امروز کسب‌وکارت را با فایل اکسل یا لیست قیمت تأمین‌کنندگان بیاور. هر ورود پیش‌نمایش دارد و تا ۳ روز، روی همین دستگاه، قابل برگرداندن است. نرم‌افزار قبلی را برای دیدن سابقه نگه دار.</p>
     ${picker}
     ${_migApps().guide ? `<p class="mig-intro">${guide.note}</p>` : ''}
     ${_migrationUndoBannerHtml(true)}
@@ -9215,12 +9363,14 @@ async function openMigrationWizardModal() {
         ${guide.catalog}
         <div class="mig-actions">
           <button type="button" class="btn btn-primary btn-sm" onclick="openServicesBulkImport({updateMode:true,fromWizard:true})">📥 ورود اکسل کالاها</button>
+          ${!_teamAccessSession() ? '<button type="button" class="btn btn-ghost btn-sm" onclick="_migOpenSupplierPrices()">📄 ورود لیست قیمت تأمین‌کننده (PDF / واتساپ)</button>' : ''}
           <button type="button" class="btn btn-ghost btn-sm" onclick="downloadServicesTemplate()">⬇ فایل نمونه استاندارد</button>${addMore('catalog')}
         </div>`)}
       ${step(2, 'parties', '👥 مشتریان، تأمین‌کنندگان و مانده اول دوره', `
         ${guide.parties}
         <div class="mig-actions">
           <button type="button" class="btn btn-primary btn-sm" onclick="openPartyImportModal()">📥 ورود اکسل اشخاص</button>
+          ${!_teamAccessSession() ? '<button type="button" class="btn btn-ghost btn-sm" onclick="_migOpenAddSupplier()">🏭 افزودن سریع تأمین‌کننده</button>' : ''}
           <button type="button" class="btn btn-ghost btn-sm" onclick="downloadPartyTemplate()">⬇ فایل نمونه اشخاص</button>${addMore('parties')}
         </div>`)}
       ${_canImportFinance() ? step(3, 'cheques', '🧾 چک‌های وصول‌نشده', `
@@ -9237,7 +9387,7 @@ async function openMigrationWizardModal() {
           <div class="mig-actions">${optional}</div></div></li>` : ''}
       <li class="mig-step is-summary">
         <span class="mig-step-num" aria-hidden="true">${fa(_canImportFinance() ? 5 : 4)}</span>
-        <div class="mig-step-body"><div class="mig-step-title">🚀 بررسی نهایی و شروع کار <small>(اختیاری)</small></div>
+        <div class="mig-step-body"><div class="mig-step-title">🚀 بررسی نهایی، تراز اول‌دوره و شروع کار</div>
           <div class="mig-summary">
             <div><strong>${fa(sum.items)}</strong><span>کالا و خدمت</span></div>
             <div><strong>${fa(sum.tracked)}</strong><span>کالا با موجودی</span></div>
@@ -9247,11 +9397,12 @@ async function openMigrationWizardModal() {
             ${canFinance && sum.cheques ? `<div><strong>${fa(sum.cheques)}</strong><span>چک باز</span></div>` : ''}
             <div><strong>${fa(sum.accounts)}</strong><span>حساب مالی</span></div>
           </div>
+          ${reconcileHtml}
         </div>
       </li>
     </ol>
   </div>`;
-  openModal('🚀 انتقال از نرم‌افزار قبلی', body, [
+  openModal('🚀 انتقال از نرم‌افزار قبلی (راه‌اندازی ۱۰ دقیقه‌ای)', body, [
     { label: 'شروع کار', cls: 'btn-primary', action: '_leaveMigrationWizard();renderPage()' },
     { label: 'بستن', cls: 'btn-ghost', action: '_leaveMigrationWizard()' },
   ], { isWizard: true });
