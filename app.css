@@ -7130,6 +7130,7 @@ body { top: 0 !important; }
 .tp-dialog-menu .tp-dialog-actions{flex-direction:column;align-items:stretch;gap:6px;margin-top:8px}
 .tp-dialog-menu .tp-dialog-actions .btn{width:100%;flex:none;justify-content:flex-start;padding:11px 14px;font-size:13.5px}
 .tp-dialog-menu .tp-dialog-actions .btn-ghost:last-child{justify-content:center;margin-top:4px}
+.tp-dialog-menu .tp-dialog-actions .tp-dialog-faint{background:none;border-color:transparent;color:var(--text3);font-size:12px;font-weight:400}
 @keyframes tpDialogFade{from{opacity:0}to{opacity:1}}
 @keyframes tpDialogPop{from{opacity:0;transform:translateY(6px) scale(.98)}to{opacity:1;transform:none}}
 @media(max-width:768px){.tp-dialog-overlay{align-items:flex-end;padding:0}.tp-dialog{width:100%;border-radius:16px 16px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom,0px))}.tp-dialog-actions .btn{flex:1}}
@@ -8644,6 +8645,11 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
 .invoice-initial-chips { display: flex; flex-wrap: wrap; gap: 4px; flex: 0 0 auto; }
 .invoice-initial-chips .btn { padding-block: 4px; padding-inline: 10px; font-size: 11.5px; min-height: 34px; }
 .invoice-form-modal .invoice-line-words,
+.round-off { margin-block-start: 6px; font-size: 12px; }
+/* مبلغ به حروف زیر همین ردیف هم هست؛ داخل ردیف، خانه مبلغ را در گوشی ناخوانا می‌کرد */
+.np-pay-now-row .amount-hint { display: none; }
+.round-off .btn { color: var(--green); border-style: dashed; white-space: normal; text-align: start; }
+.round-off-done { color: var(--green); font-weight: 600; }
 .invoice-form-modal #invoice-initial-words { display: none !important; }
 @media (max-width: 640px) {
   .invoice-pay-grid > #invoice-method-group,
@@ -8747,6 +8753,10 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
 .sales-sums { display: flex; flex-wrap: wrap; gap: 4px 20px; flex: 1 1 100%; font-size: 12px; color: var(--text2); }
 .invoice-state { display: inline-block; padding: 2px 8px; border: 1px solid currentColor; border-radius: 999px; font-size: 11px; white-space: nowrap; color: var(--text3); }
 .invoice-state-settled, .invoice-state-covered { color: var(--green); }
+.invoice-state-returned, .invoice-state-quoteclosed { color: var(--text3); }
+.quote-age { display: inline-block; padding-block: 1px; padding-inline: 7px; border: 1px dashed var(--amber); border-radius: 999px; color: var(--amber); font-size: 11px; white-space: nowrap; }
+.quote-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-block-start: 6px; }
+@media (max-width: 640px) { .quote-actions .btn { flex: 1 1 auto; min-block-size: 40px; justify-content: center; } }
 .invoice-state-overdue { color: var(--red); }
 .invoice-state-partial, .invoice-state-unpaid { color: var(--amber); }
 .invoice-state-cheque, .invoice-state-quote { color: var(--blue); }
@@ -11044,6 +11054,8 @@ button.cheque-kpi-card:hover { border-color: var(--accent2); background: var(--b
 .dreg-mix-bar { block-size: 6px; border-radius: 999px; background: var(--bg3); overflow: hidden; }
 .dreg-mix-bar i { display: block; block-size: 100%; border-radius: 999px; background: var(--accent); }
 .dreg-open { border-color: var(--amber); }
+.dreg-walkin { margin-block-end: .85rem; }
+.dreg-walkin-clear { margin-block-end: .85rem; padding-block: .5rem; padding-inline: .8rem; border: 1px solid var(--green); border-radius: 10px; color: var(--green); font-size: .82rem; font-weight: 600; }
 .dreg-open-sum { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; font-size: .8rem; color: var(--text2); }
 .dreg-open-sum strong { color: var(--amber); font-size: .95rem; }
 .dreg-open-row { padding-block: .6rem; border-block-start: 1px solid var(--border); }

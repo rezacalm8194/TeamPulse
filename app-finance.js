@@ -4436,10 +4436,55 @@ function _dailyRegisterOpenSales(scope) {
     if (state) rows.push(state);
   }
   rows.sort((a, b) => !!a.due - !!b.due || b.need - a.need);
+  return _openSalesSummary(rows);
+}
+
+function _openSalesSummary(rows) {
   const totals = new Map();
   rows.forEach(row => totals.set(row.currency, (totals.get(row.currency) || 0) + row.need));
   return { rows, undecided: rows.filter(row => !row.due).length,
     total: [...totals].sort(([a], [b]) => (b === _mainCurrency()) - (a === _mainCurrency())).map(([currency, sum]) => _moneyLabel(sum, currency)).join(' + ') };
+}
+
+// ── مشتری گذری در بستن صندوق: این مانده‌ها صاحب ندارند و باید همان شب بسته شوند ──
+function _splitWalkInOpenSales(open) {
+  const anonymous = new Set((_db.students || []).filter(row => _isAnonymousStudent(row)).map(row => String(row.id)));
+  const mine = row => anonymous.has(String(row.student_id));
+  return { used: anonymous.size > 0, walkIn: _openSalesSummary(open.rows.filter(mine)), others: _openSalesSummary(open.rows.filter(row => !mine(row))) };
+}
+
+function _dailyRegisterWalkInHtml({ used, walkIn }, range = 'today') {
+  const when = { today: 'امروز', yesterday: 'دیروز', week: '۷ روز اخیر', month: 'این ماه' }[range] || 'این بازه';
+  if (!walkIn.rows.length) return used ? `<div class="dreg-walkin-clear" id="dreg-walkin" role="status">✓ حساب مشتری گذری ${when} صفر است</div>` : '';
+  const first = walkIn.rows.slice(0, 3);
+  const more = walkIn.rows.slice(3);
+  return `<div class="detail-section dreg-open dreg-walkin" id="dreg-walkin" role="alert">
+    <h3>🚶 ${fa(walkIn.rows.length)} فروش مشتری گذری ${when} باز مانده</h3>
+    <div class="dreg-open-sum"><span>این مانده‌ها صاحب ندارند؛ همین امشب تعیین تکلیف کن.</span><span>جمع مانده <strong>${walkIn.total}</strong></span></div>
+    ${first.map(row => _openSaleRowHtml(row, true)).join('')}
+    ${more.length ? `<details class="dreg-open-more"><summary>نمایش ${fa(more.length)} مورد دیگر</summary>${more.map(row => _openSaleRowHtml(row, true)).join('')}</details>` : ''}
+  </div>`;
+}
+
+// خود سند را باز می‌کند و دکمه بازگشت به صندوق می‌گذارد.
+async function openOpenSale(key) {
+  if (!_canSettleOpenSales()) return;
+  const state = _openSaleState(key);
+  if (!state) return _refreshAfterOpenSale('register');
+  const saleId = state.invoiceId ? null : await _pickOpenSaleItem(state, 'کدام قلم را باز کنم؟');
+  if (!state.invoiceId && !saleId) return;
+  const range = _dailyRegisterRange;
+  window._tpPendingModalBack = { label: 'بازگشت به بستن صندوق', fn: () => openDailyRegisterModal(range) };
+  if (state.invoiceId) await openInvoiceDetail(state.invoiceId);
+  else await openEditPackage(saleId);
+}
+
+async function _pickOpenSaleItem(state, title) {
+  if (state.members.length < 2) return state.members[0].id;
+  const choice = await _tpDialog({ title, extraClass: 'tp-dialog-menu', buttons: [
+    ...state.members.map(row => ({ label: `${_openSaleItemName(row)} × ${fa(_packageQuantity(row))}`, value: String(row.id) })),
+    { label: 'انصراف', value: 'cancel' }] });
+  return !choice || choice === 'cancel' ? null : Number(choice);
 }
 
 function _openSaleCustomer(state) {
@@ -4457,7 +4502,7 @@ function _openSaleTitle(state) {
   return state.invoiceId ? `${_invoiceNumber(state.invoice?.number ?? state.members[0].invoice_number)} · ${items}` : items;
 }
 
-function _openSaleRowHtml(state) {
+function _openSaleRowHtml(state, openButton = false) {
   const invoicesOn = !state.invoiceId || _moduleEnabled('invoices');
   const preferred = typeof _preferredReceiptMethod === 'function' ? _preferredReceiptMethod() : '';
   const ordered = preferred && _OPEN_SALE_METHODS.includes(preferred)
@@ -4475,6 +4520,7 @@ function _openSaleRowHtml(state) {
     <div class="dreg-open-actions">
       <span class="dreg-open-group" role="group" aria-label="تسویه کامل مانده">${settle}</span>
       ${!state.due && invoicesOn ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openOpenSaleDue('${state.key}')">نسیه است</button>` : ''}
+      ${openButton === true && invoicesOn ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openOpenSale('${state.key}')">${state.invoiceId ? '🧾 باز کردن فاکتور' : '✏️ باز کردن و ویرایش'}</button>` : ''}
       ${invoicesOn ? `<button type="button" class="btn btn-ghost btn-sm" onclick="returnOpenSale('${state.key}')">↩ مرجوع / ابطال</button>` : ''}
     </div>
   </div>`;
@@ -4653,14 +4699,8 @@ async function returnOpenSale(key) {
   if (!_canSettleOpenSales()) return;
   const state = _openSaleState(key);
   if (!state) return _refreshAfterOpenSale('register');
-  let saleId = state.members[0].id;
-  if (!state.invoiceId && state.members.length > 1) {
-    const choice = await _tpDialog({ title: 'کدام قلم مرجوع شده؟', extraClass: 'tp-dialog-menu', buttons: [
-      ...state.members.map(row => ({ label: `${_openSaleItemName(row)} × ${fa(_packageQuantity(row))}`, value: String(row.id) })),
-      { label: 'انصراف', value: 'cancel' }] });
-    if (!choice || choice === 'cancel') return;
-    saleId = Number(choice);
-  }
+  const saleId = state.invoiceId ? null : await _pickOpenSaleItem(state, 'کدام قلم مرجوع شده؟');
+  if (!state.invoiceId && !saleId) return;
   const range = _dailyRegisterRange;
   window._tpPendingModalBack = { label: 'بازگشت به بستن صندوق', fn: () => openDailyRegisterModal(range) };
   if (state.invoiceId) await openInvoiceDetail(state.invoiceId);
@@ -4677,7 +4717,9 @@ async function openDailyRegisterModal(range = 'today') {
   const canSettle = typeof _teamPerm !== 'function' || _teamPerm('payments');
   await _ensureCompleteBusinessParts(['packages', 'payments', 'expenses', 'invoices', 'purchases', ...(canSettle ? ['students'] : [])]);
   const r = _computeDailyRegisterReport(_dailyRegisterRange);
-  const openSalesHtml = canSettle ? _dailyRegisterOpenHtml(_dailyRegisterOpenSales(_dailyRegisterDatePredicate(_dailyRegisterRange))) : '';
+  const openSales = canSettle ? _splitWalkInOpenSales(_dailyRegisterOpenSales(_dailyRegisterDatePredicate(_dailyRegisterRange))) : null;
+  const openSalesHtml = canSettle ? _dailyRegisterOpenHtml(openSales.others) : '';
+  const walkInHtml = canSettle ? _dailyRegisterWalkInHtml(openSales, _dailyRegisterRange) : '';
   _dailyRegisterLastReport = r;
   const canSeeProfit = typeof _canViewFinanceMargin === 'function' ? _canViewFinanceMargin() : (typeof _teamCanSeeFinanceAmounts !== 'function' || _teamCanSeeFinanceAmounts());
   const profitCardHtml = canSeeProfit && r.hasProfitData
@@ -4712,6 +4754,7 @@ async function openDailyRegisterModal(range = 'today') {
       <div class="chip-bar" role="group" aria-label="بازه گزارش صندوق">${chips}</div>
       <span class="dreg-date-badge">${escapeHtml(r.dateSub)}</span>
     </div>
+    ${walkInHtml}
     <div class="dreg-kpi-grid">
       <div class="dreg-kpi"><span>فروش کل</span><strong>${fmt(r.salesTotal)} <small>${escapeHtml(r.cur)}</small></strong><em>${fa(r.salesCount)} سفارش${r.returnsTotal > 0 ? ` · پس از کسر ${fmt(r.returnsTotal)} مرجوعی` : ''}</em></div>
       <div class="dreg-kpi is-green"><span>وصولی نقد و کارت</span><strong>${fmt(r.receivedTotal)} <small>${escapeHtml(r.cur)}</small></strong><em>دریافتی قطعی${r.handoffChequeTotal > 0 ? ` · چک واگذارشده (غیرنقدی): ${fmt(r.handoffChequeTotal)}` : ''}</em></div>
@@ -5188,7 +5231,7 @@ function _invoiceListRows(invoices, payments, todayKey) {
   return invoices.filter(row => /^[\w-]+$/.test(row.id)).map(invoice => {
     if (invoice.status !== 'final') {
       const converted = invoice.status === 'quote' && invoice.converted_invoice_id;
-      return { invoice, state: converted ? 'converted' : invoice.status, remaining: 0 };
+      return { invoice, state: converted ? 'converted' : invoice.status === 'quote' && invoice.quote_closed_at ? 'quoteclosed' : invoice.status, remaining: 0 };
     }
     const receipts = new Set([
       ...(invoice.package_ids || []).flatMap(id => byPackage.get(String(id)) || []),
@@ -5197,7 +5240,7 @@ function _invoiceListRows(invoices, payments, todayKey) {
     const coverage = _invoiceCoverage(invoice, receipts);
     const remaining = Math.max(0, Number(invoice.total_amount || 0) - coverage.settled - (coverage.returned || 0));
     const due = jalaliKey(invoice.due_date_jalali);
-    const state = !remaining ? 'settled'
+    const state = !remaining ? invoiceFullyReturned(invoice) ? 'returned' : 'settled'
       : !coverage.uncovered ? 'cheque'
       : due && due < todayKey ? 'overdue'
       : coverage.settled ? 'partial' : 'unpaid';
@@ -5209,15 +5252,17 @@ function _invoiceListRows(invoices, payments, todayKey) {
 function _invoiceStateLabel(state) {
   const t = _invoiceText;
   return { settled: t('تسویه', 'Paid'), cheque: t('چک در جریان', 'Cheque pending'), overdue: t('سررسید گذشته', 'Overdue'),
-    covered: t('پوشیده با اعتبار', 'Covered by credit'), partial: t('بخشی پرداخت‌شده', 'Partly paid'), unpaid: t('پرداخت‌نشده', 'Unpaid'), converted: t('تبدیل‌شده به فاکتور', 'Converted') }[state] || _invoiceStatus(state);
+    covered: t('پوشیده با اعتبار', 'Covered by credit'), partial: t('بخشی پرداخت‌شده', 'Partly paid'), unpaid: t('پرداخت‌نشده', 'Unpaid'), converted: t('تبدیل‌شده به فاکتور', 'Converted'),
+    returned: t('کامل برگشت‌خورده', 'Fully returned'), quoteclosed: t('پیش‌فاکتور بسته‌شده', 'Closed quote') }[state] || _invoiceStatus(state);
 }
 
 const _invoiceListFilters = {
   all: () => true,
   open: row => row.remaining > 0 && row.state !== 'covered',
   overdue: row => row.state === 'overdue',
-  settled: row => row.state === 'settled',
   quote: row => row.state === 'quote',
+  settled: row => row.state === 'settled' || row.state === 'returned',
+  quoteclosed: row => row.state === 'quoteclosed',
   draft: row => row.state === 'draft',
   void: row => row.state === 'void',
 };
@@ -5226,6 +5271,13 @@ function _setInvoiceListFilter(filter) {
   window._invoiceListFilter = filter;
   _paymentsListShown.invoices = 0;
   return renderPayments(currentStudentAccountSearch());
+}
+
+function _openQuoteActionsHtml(invoice) {
+  const t = _invoiceText;
+  return `<div class="quote-actions">
+    <button type="button" class="btn btn-primary btn-sm" onclick="event.stopPropagation();openInvoiceForm('${invoice.id}',true,true)">${t('تبدیل به فاکتور قطعی', 'Convert to final invoice')}</button>
+    <button type="button" class="btn btn-ghost btn-sm" onclick="event.stopPropagation();setQuoteClosed('${invoice.id}',true)">${t('بستن / انصراف مشتری', 'Close / customer declined')}</button></div>`;
 }
 
 function _invoiceListSum(rows) {
@@ -5243,7 +5295,9 @@ function _invoiceListMenuHtml({ invoice, remaining }) {
   const canDelete = _teamPerm('payments') && (invoice.status === 'draft' || !_teamAccessSession());
   const items = invoice.status === 'draft' ? [[t('ویرایش', 'Edit'), `openInvoiceForm('${id}')`]] : [
     ...(remaining > 0 ? [[t('ثبت دریافت', 'Record receipt'), `openInvoiceReceipt('${id}')`]] : []),
-    ...(invoice.status === 'quote' && !invoice.converted_invoice_id ? [[t('تبدیل به فاکتور قطعی', 'Convert to final invoice'), `openInvoiceForm('${id}',true,true)`]] : []),
+    ...(_isOpenQuote(invoice) ? [[t('تبدیل به فاکتور قطعی', 'Convert to final invoice'), `openInvoiceForm('${id}',true,true)`],
+      [t('بستن / انصراف مشتری', 'Close / customer declined'), `setQuoteClosed('${id}',true)`]] : []),
+    ...(_teamPerm('payments') && invoice.status === 'quote' && invoice.quote_closed_at ? [[t('باز کردن دوباره پیش‌فاکتور', 'Reopen quote'), `setQuoteClosed('${id}',false)`]] : []),
     [t('چاپ و اشتراک', 'Print and share'), `openInvoiceExport('${id}')`],
     [t('🧾 چاپ فیش حرارتی', '🧾 Thermal receipt'), `printInvoiceThermalReceipt('${id}')`],
     [t('پیش‌نویس از روی این فاکتور', 'Copy to draft'), `openInvoiceForm('${id}',true)`],
@@ -5308,7 +5362,7 @@ function invoiceListHtml(search = '', packages = []) {
   const shown = rows.filter(_invoiceListFilters[filter]);
   const slice = _visiblePaymentsSlice('invoices', shown);
   const labels = { all: t('همه', 'All'), open: t('تسویه‌نشده', 'Open'), overdue: t('سررسید گذشته', 'Overdue'), settled: t('تسویه', 'Paid'),
-    quote: _invoiceStatus('quote'), draft: _invoiceStatus('draft'), void: _invoiceStatus('void') };
+    quote: t('پیش‌فاکتورهای باز', 'Open quotes'), quoteclosed: t('پیش‌فاکتورهای بسته‌شده', 'Closed quotes'), draft: _invoiceStatus('draft'), void: _invoiceStatus('void') };
   const date = value => _invoiceDisplayDate(value) || '—';
   const customer = invoice => escapeHtml(invoice.customer_name || t('بدون مشتری', 'No customer'));
   const state = row => `<span class="invoice-state invoice-state-${row.state}">${_invoiceStateLabel(row.state)}</span>`;
@@ -5322,10 +5376,11 @@ function invoiceListHtml(search = '', packages = []) {
         <div class="mpay-top"><div class="mpay-name-amount"><div class="mpay-name">${customer(row.invoice)}</div>
           <span class="mpay-amount">${_moneyLabel(row.invoice.total_amount, row.invoice.currency)}</span></div>
           ${canEdit ? _invoiceListMenuHtml(row) : ''}</div>
-        <div class="mpay-meta">${open(row.invoice)} ${['quote', 'draft'].includes(row.state) ? '' : state(row)}
+        <div class="mpay-meta">${open(row.invoice)} ${['quote', 'draft'].includes(row.state) ? '' : state(row)}${row.state === 'quote' ? _quoteAgeHtml(row.invoice) : ''}
           <span>${date(row.invoice.date_jalali)}</span>
           ${row.remaining ? `<span>${t('مانده', 'Balance')} ${_moneyLabel(row.remaining, row.invoice.currency)}${creditNote(row)}</span>` : ''}
           ${row.remaining && row.invoice.due_date_jalali ? `<span>${t('سررسید', 'Due')} ${date(row.invoice.due_date_jalali)}</span>` : ''}</div>
+        ${canEdit && row.state === 'quote' ? _openQuoteActionsHtml(row.invoice) : ''}
       </div>`).join('')
     : `<table><thead><tr><th>${t('مشتری', 'Customer')}</th><th>${t('شماره', 'Number')}</th><th>${t('تاریخ', 'Date')}</th><th>${t('سررسید', 'Due date')}</th>
         <th>${t('مبلغ', 'Amount')}</th><th>${t('مانده', 'Balance')}</th><th>${t('وضعیت', 'Status')}</th>${canEdit ? `<th>${t('عملیات', 'Actions')}</th>` : ''}</tr></thead>
@@ -5334,13 +5389,15 @@ function invoiceListHtml(search = '', packages = []) {
           <td>${date(row.invoice.date_jalali)}</td><td>${date(row.invoice.due_date_jalali)}</td>
           <td>${_moneyLabel(row.invoice.total_amount, row.invoice.currency)}</td>
           <td>${row.invoice.status === 'final' ? _moneyLabel(row.remaining, row.invoice.currency) + creditNote(row) : '—'}</td>
-          <td>${state(row)}</td>${canEdit ? `<td>${_invoiceListMenuHtml(row)}</td>` : ''}</tr>`).join('')}</tbody></table>`;
+          <td>${state(row)}${row.state === 'quote' ? _quoteAgeHtml(row.invoice) + (canEdit ? _openQuoteActionsHtml(row.invoice) : '') : ''}</td>${canEdit ? `<td>${_invoiceListMenuHtml(row)}</td>` : ''}</tr>`).join('')}</tbody></table>`;
   const sum = (label, matching, cls = '') => matching.length ? `<span>${label} <strong class="${cls}">${_invoiceListSum(matching)}</strong></span>` : '';
   const header = salesHeaderHtml('invoices', { search,
     tools: canEdit ? `<button type="button" class="btn btn-primary btn-sm invoice-add" onclick="openInvoiceForm()">+ ${t('فاکتور جدید', 'New invoice')}</button>` : '',
     filters: `${profileSelectHtml}<div class="chip-bar">${Object.keys(_invoiceListFilters).filter(key => key === 'all' || key === filter || counts[key]).map(key =>
       `<button type="button" class="chip ${key === filter ? 'active' : ''}" aria-pressed="${key === filter}" onclick="_setInvoiceListFilter('${key}')">${labels[key]} ${fmt(counts[key])}</button>`).join('')}</div>`,
-    sums: (words.length || activeProfile !== 'all' ? '' : salesTotalHtml(packages, range)) +
+    // در گوشی فیلترها جمع شده‌اند؛ پیش‌فاکتورهای باز باید بدون باز کردنشان هم یک لمس فاصله داشته باشد.
+    sums: (compact && (counts.quote || filter === 'quote') ? `<button type="button" class="chip quote-quick ${filter === 'quote' ? 'active' : ''}" aria-pressed="${filter === 'quote'}" onclick="_setInvoiceListFilter('${filter === 'quote' ? 'all' : 'quote'}')">📄 ${labels.quote} ${fmt(counts.quote)}${filter === 'quote' ? ' ×' : ''}</button>` : '') +
+      (words.length || activeProfile !== 'all' ? '' : salesTotalHtml(packages, range)) +
       (activeProfile !== 'all' ? sum(t('جمع این پروفایل', 'Profile total'), rows.filter(r => r.invoice.status === 'final')) : '') +
       sum(t('مانده تسویه‌نشده', 'Open balance'), rows.filter(_invoiceListFilters.open)) +
       sum(t('سررسید گذشته', 'Overdue'), rows.filter(_invoiceListFilters.overdue), 'amount-debt') });

@@ -1,6 +1,6 @@
 'use strict';
 
-const { paymentAllocationParts, paymentInvoiceShare, detachPaymentInvoice, invoiceReturnState, invoiceReturnAmount,
+const { paymentAllocationParts, paymentInvoiceShare, detachPaymentInvoice, invoiceReturnState, invoiceReturnSplit, invoiceReturnAmount,
   warehouseList, invoiceReturnTax, invoiceReturnedCredit, invoiceLineAmounts, normalizeInvoiceTaxRate, customerTaxIds,
   buildInstallmentSchedule, sanitizeFinancePolicy, customerCreditPosition, evaluateCreditLimit } = require('../../app-allocations');
 const { randomUUID, createHash } = require('node:crypto');
@@ -359,9 +359,9 @@ function returnInvoiceLines(db, storageKey, data, invoice, input, actorId, now) 
   if (!['deduct', 'credit', 'refund'].includes(settlement)) invalid('invalid_invoice_return_settlement');
   const { uncovered } = invoiceBalance(data, invoice, main);
   if (settlement === 'deduct' && amount && !uncovered) invalid('invoice_return_no_balance', 409);
-  const deducted = settlement === 'deduct' ? Math.min(amount, Math.floor(uncovered)) : 0;
+  const { deducted, credited, refunded } = invoiceReturnSplit(state, lines, amount, uncovered, settlement);
   const entry = { ...(invoice.warehouse_id ? { warehouse_id: invoice.warehouse_id } : {}), id: input.return_id, number: invoice.returns.length + 1, date_jalali, reason, settlement, amount, ...(tax_amount ? { tax_amount } : {}), deducted,
-    credited: settlement === 'refund' ? 0 : amount - deducted, refunded: settlement === 'refund' ? amount : 0,
+    credited, refunded,
     lines, created_by: actorId, created_at: now };
 
   data.payments ||= [];
@@ -672,7 +672,7 @@ function resolveInvoiceProfileBranding(db, storageKey, profileId) {
   return { branding: snap, profile_id: 'default', profile_label: String(root.profile_label || '') };
 }
 
-const MONEY_ACTIONS = new Set(['quote', 'final', 'void', 'return', 'cancel-return', 'set-due', 'delete']);
+const MONEY_ACTIONS = new Set(['quote', 'final', 'void', 'return', 'cancel-return', 'set-due', 'close-quote', 'reopen-quote', 'delete']);
 
 function transactInvoice(db, storageKey, actorId, action, input, { recordStock = false, canRefund = true, isStaff = false } = {}) {
   ensureInvoiceSchema(db);
@@ -793,6 +793,19 @@ function transactInvoice(db, storageKey, actorId, action, input, { recordStock =
       const { etag } = writeWorkspaceDocument(db, storageKey, data);
       return { invoice: existing, etag, nextIds: data._nextId };
     }
+    // «انصراف مشتری»: پیش‌فاکتور با شماره و تاریخچه می‌ماند و فقط از فهرست باز بیرون می‌رود؛ انبار، بدهی و دریافت دست نمی‌خورند.
+    if (action === 'close-quote' || action === 'reopen-quote') {
+      if (existing?.status !== 'quote') invalid('invoice_not_quote', 409);
+      if (existing.converted_invoice_id) invalid('invoice_quote_already_converted', 409);
+      const closing = action === 'close-quote';
+      if (!!existing.quote_closed_at === closing) return { invoice: existing };
+      if (closing) Object.assign(existing, { quote_closed_at: now, quote_closed_by: actorId });
+      else { delete existing.quote_closed_at; delete existing.quote_closed_by; }
+      existing.updated_at = now;
+      upsertRows(db, storageKey, 'invoices', [existing], { authoritative: true });
+      const { etag } = writeWorkspaceDocument(db, storageKey, data);
+      return { invoice: existing, etag };
+    }
     if (action === 'delete') {
       if (!existing) return { deleted: true, id: input.id };
       const options = { authoritative: true };
@@ -842,6 +855,7 @@ function transactInvoice(db, storageKey, actorId, action, input, { recordStock =
       if (!converted) invalid('invoice_quote_already_converted', 409);
       return { invoice: converted, source_quote: source };
     }
+    if (source?.quote_closed_at) invalid('invoice_quote_closed', 409);
     const customer = (data.students || []).find(row => sameId(row.id, input.student_id) && !row.archived && row.is_client !== false);
     if (!customer) invalid('invalid_invoice_customer');
     const currency = typeof input.currency === 'string' ? input.currency.trim() : '';
