@@ -2,7 +2,7 @@
 
 const { paymentAllocationParts, paymentInvoiceShare, detachPaymentInvoice, invoiceReturnState, invoiceReturnSplit, invoiceReturnAmount,
   warehouseList, invoiceReturnTax, invoiceReturnedCredit, invoiceLineAmounts, normalizeInvoiceTaxRate, customerTaxIds,
-  buildInstallmentSchedule, sanitizeFinancePolicy, customerCreditPosition, evaluateCreditLimit } = require('../../app-allocations');
+  buildInstallmentSchedule, sanitizeFinancePolicy, customerCreditPosition, evaluateCreditLimit, parseSerialList, addJalaliMonths } = require('../../app-allocations');
 const { randomUUID, createHash } = require('node:crypto');
 const { loadWorkspaceDocument, writeWorkspaceDocument } = require('./documentStore');
 const { upsertRows, deleteRows } = require('./businessStore');
@@ -867,8 +867,14 @@ function transactInvoice(db, storageKey, actorId, action, input, { recordStock =
       const type = (data.package_types || []).find(type => sameId(type.id, line?.type_id));
       if (!type) invalid('invalid_invoice_product');
       const tax_exempt = typeof line.tax_exempt === 'boolean' ? line.tax_exempt : type.tax_exempt === true;
+      const serials = parseSerialList(line.serials);
+      const rawW = line.warranty_months != null ? Math.round(Number(line.warranty_months) || 0) : (type.track_serial === true ? Math.round(Number(type.warranty_months) || 0) : 0);
+      const warranty_months = rawW > 0 && rawW <= 120 ? rawW : 0;
+      const warranty_until = warranty_months && date_jalali ? addJalaliMonths(date_jalali, warranty_months) : '';
       return { ...line, tax_exempt, type_id: type.id, unit: type.unit || 'count', unit_label: type.unit_label || '',
-        name: type.label || type.name || '' };
+        name: type.label || type.name || '',
+        ...(serials.length ? { serials } : {}),
+        ...(warranty_months ? { warranty_months, warranty_until } : {}) };
     });
     // نرخ از تنظیم حساب می‌آید. اگر فرم کاربر نرخ دیگری نشان داده یا از روشن شدن مالیات خبر نداشته، مبلغی که دیده درست نیست.
     const taxRate = workspaceTaxRate(invoiceBranding(db, storageKey));
@@ -876,7 +882,11 @@ function transactInvoice(db, storageKey, actorId, action, input, { recordStock =
     const exempt = taxRate > 0 && !shownRate && input.tax_exempt === true;
     if (shownRate !== taxRate && !exempt) invalid('invoice_tax_changed', 409);
     const totals = calculateInvoice(lines, input.discount, shownRate);
-    totals.lines.forEach((row, i) => Object.assign(row, { unit: lines[i].unit, unit_label: lines[i].unit_label, name: lines[i].name }));
+    totals.lines.forEach((row, i) => Object.assign(row, {
+      unit: lines[i].unit, unit_label: lines[i].unit_label, name: lines[i].name,
+      ...(lines[i].serials?.length ? { serials: lines[i].serials } : {}),
+      ...(lines[i].warranty_months ? { warranty_months: lines[i].warranty_months, warranty_until: lines[i].warranty_until } : {}),
+    }));
     const payment = integer(input.initial_payment ?? 0);
     if (payment > totals.total_amount || (payment && action !== 'final')) invalid('invalid_invoice_payment');
     const account = (data.financial_accounts || []).find(row => sameId(row.id, input.account_id));
@@ -937,7 +947,10 @@ function transactInvoice(db, storageKey, actorId, action, input, { recordStock =
         data.packages.push({ id, invoice_id: invoice.id, invoice_number: number, student_id: customer.id,
           ...(warehouse_id ? { warehouse_id } : {}),
           type_id: row.type_id, type_label: row.name, unit: row.unit, unit_label: row.unit_label, quantity: row.quantity, defer_until_due: false,
-          unit_price: row.unit_price, total_amount: due, ...(row.tax_exempt ? { tax_exempt: true } : {}), ...(row.tax ? { tax_amount: row.tax } : {}), currency, start_date: date_jalali,
+          unit_price: row.unit_price, total_amount: due, ...(row.tax_exempt ? { tax_exempt: true } : {}), ...(row.tax ? { tax_amount: row.tax } : {}),
+          ...(row.serials?.length ? { serials: row.serials } : {}),
+          ...(row.warranty_months ? { warranty_months: row.warranty_months, warranty_until: row.warranty_until } : {}),
+          currency, start_date: date_jalali,
           payment_due_date: due_date_jalali, updated_at: now, created_at: now });
         const amount = Math.min(due, unallocated);
         if (amount > 0) {

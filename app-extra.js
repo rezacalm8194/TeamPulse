@@ -529,7 +529,7 @@ function openDashboardCommitments() {
 }
 
 function _dashboardAlertActionLabel(item) {
-  if (item?.kind === 'stock') return 'انبار';
+  if (item?.kind === 'stock' || item?.kind === 'expiry') return 'انبار';
   if (item?.kind === 'cheque') return 'چک‌ها';
   if (item?.kind === 'budget') return 'بودجه';
   if (item?.kind === 'commitment') return 'جزئیات';
@@ -537,11 +537,23 @@ function _dashboardAlertActionLabel(item) {
   return item?.kind === 'expense' ? 'جزئیات' : 'پرداخت';
 }
 
-async function _openDashboardStockAlert() {
+async function _openDashboardStockAlert(filter = 'alert') {
   try { if (typeof _tpEnsureChunk === 'function') await _tpEnsureChunk('app-suppliers.js'); } catch (e) { /* offline */ }
-  if (typeof openStockTab === 'function') return openStockTab('alert');
+  if (typeof openStockTab === 'function') return openStockTab(filter);
   currentPage = 'suppliers';
   return renderPage();
+}
+
+function _dashboardExpiryAlert() {
+  if (typeof expiryAlertsSummary !== 'function' || typeof _jalaliDayNum !== 'function' || typeof _formatJalali !== 'function' || typeof _todayJalali !== 'function') return null;
+  const todayDay = _jalaliDayNum(_formatJalali(..._todayJalali()));
+  const summary = expiryAlertsSummary(_db?.package_types || [], _db?.stock_moves || [], { todayDay, dayOf: _jalaliDayNum });
+  if (!summary.alertItems.length) return null;
+  const expCount = summary.expiredItems.length;
+  const soonCount = summary.urgentItems.length + summary.soonItems.length;
+  const parts = [expCount ? `${fa(expCount)} منقضی` : '', soonCount ? `${fa(soonCount)} نزدیک انقضا` : ''].filter(Boolean).join(' · ');
+  const names = summary.alertItems.slice(0, 3).map(x => x.pt?.label).filter(Boolean).join('، ');
+  return { kind: 'expiry', title: '📅 انقضای کالاها', detail: `${parts}${names ? ` · ${names}` : ''}`, urgent: expCount > 0 || summary.urgentItems.length > 0 };
 }
 
 // هشدار انبار: کالاهایی که به نقطه سفارش رسیده‌اند یا ناموجودند.
@@ -569,7 +581,8 @@ function _dashboardQuoteAlert() {
 function runDashboardAlertAction(index) {
   const item = (window._dashboardFinanceAlerts || [])[index];
   if (!item) return;
-  if (item.kind === 'stock') { if (typeof closeModal === 'function') closeModal(); return _openDashboardStockAlert(); }
+  if (item.kind === 'stock') { if (typeof closeModal === 'function') closeModal(); return _openDashboardStockAlert('alert'); }
+  if (item.kind === 'expiry') { if (typeof closeModal === 'function') closeModal(); return _openDashboardStockAlert('expiry'); }
   if (item.kind === 'quotes') return openOpenQuotes();
   if (item.kind === 'cheque') {
     if (!_teamCan('payments')) return openCashForecast(30);
@@ -5219,7 +5232,7 @@ async function _paintDashboard(syncing) {
     ...(staffPaymentAlerts||[]).map(item=>({kind:'staff',title:`حقوق ${item.name} ${item.lname}`,detail:`${dueLabel(item.dueIn)} · ${fmt(item.amount)} ${_curLabel()}`,id:item.staffId,name:`${item.name||''} ${item.lname||''}`.trim(),urgent:item.dueIn<=0})),
     ...(forecast ? [] : expenseDueAlerts||[]).map(item=>({kind:'expense-reminder',title:`هزینه ${item.category}`,detail:`${dueLabel(item.dueIn)} · ${fmt(item.amount)} ${_curLabel()}${item.description?` · ${item.description}`:''}`,id:item.expenseId,urgent:item.dueIn<=0})),
     ...(previousMonthExpenses>0&&expenseChangePercent>=20?[{kind:'expense',title:'افزایش هزینه ماهانه',detail:`هزینه‌ها ${fa(expenseChangePercent)}٪ بیشتر از ماه قبل شده‌اند`,urgent:true}]:[]),
-    ...[_dashboardQuoteAlert(), _dashboardStockAlert()].filter(Boolean)
+    ...[_dashboardQuoteAlert(), _dashboardStockAlert(), _dashboardExpiryAlert()].filter(Boolean)
   ];
   window._dashboardFinanceAlerts = financialAlerts;
   const urgentAlerts = financialAlerts.filter(item => item.urgent);
