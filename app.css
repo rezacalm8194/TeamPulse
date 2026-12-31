@@ -13674,3 +13674,107 @@ body.light-theme .stu-table-wrap::-webkit-scrollbar-track {
   background: rgba(251, 191, 36, .11);
   color: var(--amber);
 }
+
+/* ── At-Risk Products 1-Click Fix & Mobile Polish for New Features ── */
+.tp-at-risk-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-block: 10px;
+  padding-inline: 14px;
+  margin-block-end: 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(248, 113, 113, .45);
+  background: rgba(248, 113, 113, .1);
+}
+.tp-at-risk-banner.is-danger .tp-stale-price-info strong { color: var(--red); }
+.tp-at-risk-banner.is-warn {
+  border-color: rgba(251, 191, 36, .45);
+  background: rgba(251, 191, 36, .09);
+}
+.tp-at-risk-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-block-size: 52dvh;
+  overflow-y: auto;
+}
+.tp-at-risk-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-block: 9px;
+  padding-inline: 10px;
+  border-radius: 10px;
+  background: var(--bg3);
+  border: 1px solid var(--border);
+}
+.tp-at-risk-row.is-danger { border-inline-start: 3px solid var(--red); }
+.tp-at-risk-row.is-warn { border-inline-start: 3px solid var(--amber); }
+.tp-at-risk-check { display: flex; align-items: center; cursor: pointer; flex-shrink: 0; }
+.tp-at-risk-check input { inline-size: 17px; block-size: 17px; accent-color: var(--accent); }
+.tp-at-risk-info { flex: 1 1 0; min-inline-size: 0; }
+.tp-at-risk-name { font-size: 13px; font-weight: 700; color: var(--text); }
+.tp-at-risk-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 11px;
+  color: var(--text2);
+  margin-block-start: 3px;
+}
+.tp-at-risk-meta .is-loss { color: var(--red); font-weight: 700; }
+.tp-at-risk-meta .is-low { color: var(--amber); font-weight: 700; }
+.tp-at-risk-new { flex: 0 0 135px; }
+.tp-at-risk-new .form-input { padding-block: 5px; padding-inline: 8px; font-size: 12.5px; text-align: end; }
+
+@media (max-width: 640px) {
+  .finance-nav-main {
+    grid-auto-columns: minmax(82px, auto);
+    gap: 4px;
+  }
+  .finance-nav-btn {
+    min-block-size: 44px;
+    padding-inline: 8px;
+    font-size: 11.5px;
+    white-space: nowrap;
+  }
+  .tp-stale-price-banner,
+  .tp-at-risk-banner {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding-block: 10px;
+    padding-inline: 12px;
+  }
+  .tp-stale-price-actions {
+    inline-size: 100%;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 6px;
+  }
+  .tp-stale-price-actions .btn { min-block-size: 38px; justify-content: center; }
+  .price-source-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    inline-size: 100%;
+  }
+  .price-source-tab {
+    min-block-size: 38px;
+    padding-inline: 6px;
+    font-size: 11.5px;
+    text-align: center;
+  }
+  .mig-reconcile-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mig-check-item { flex-direction: column; align-items: flex-start; }
+  .mig-check-item .btn { align-self: flex-end; }
+  .tp-at-risk-row { flex-wrap: wrap; align-items: flex-start; }
+  .tp-at-risk-new { flex: 1 1 100%; padding-inline-start: 27px; }
+  .tp-floor-alert,
+  .invoice-margin-replacement {
+    font-size: 11.5px;
+    word-break: break-word;
+  }
+}

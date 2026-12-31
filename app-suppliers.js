@@ -2281,6 +2281,7 @@ async function _renderSuppliersCatalogTab(search) {
             <div class="sup-tools-popover" role="menu" hidden>
               <div class="sup-tools-group-label">ورود و قیمت‌گذاری</div>
               ${priceSuppliers.length ? '<button type="button" class="sup-tools-item" role="menuitem" onclick="openSupplierPrices()">📄 ورود و آپدیت از لیست قیمت تأمین‌کننده</button>' : ''}
+              ${canFinance && !_teamAccessSession() ? '<button type="button" class="sup-tools-item" role="menuitem" onclick="openAtRiskPricesModal()">🛡 کالاهای در خطر ضرر</button>' : ''}
               <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openServicesBulkImport({updateMode:true})">📥 آپدیت / ورود اکسل</button>
               ${canFinance ? '<button type="button" class="sup-tools-item sup-ai-advisor-btn" role="menuitem" onclick="_closeSupCatToolsMenu();openCatalogAiAdvisor()">✨ مشاور قیمت‌گذاری AI</button>' : ''}
               ${!_teamAccessSession() ? '<button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openPriceTiers()">تیپ‌های قیمتی</button>' : ''}
@@ -2395,6 +2396,10 @@ async function renderSuppliers(search) {
   else if (tab === 'debts') html = _renderSuppliersDebtsTab(search);
   else html = await _renderSuppliersCatalogTab(search);
 
+  if (tab === 'catalog' && typeof _atRiskPricesBannerHtml === 'function') {
+    const riskBanner = _atRiskPricesBannerHtml();
+    if (riskBanner) html = riskBanner + html;
+  }
   if ((tab === 'catalog' || tab === 'suppliers') && typeof _stalePriceBannerHtml === 'function') {
     const staleBanner = _stalePriceBannerHtml(false);
     if (staleBanner) html = staleBanner + html;
@@ -7009,6 +7014,167 @@ async function _applyPurchaseSalePriceSuggestions() {
   if (!updated) return;
   _save(true, { urgent: true });
   await _stockAfterChange(`قیمت فروش ${fa(updated)} کالا به‌روز شد ✓`);
+}
+
+function _findAtRiskCatalogItems(types, policy, students) {
+  const list = Array.isArray(types) ? types : (_db?.package_types || []);
+  const pol = policy || (typeof _belowCostPolicy === 'function' ? _belowCostPolicy() : { minMarginPct: 0 });
+  const minPct = Math.max(0, Math.min(90, Number(pol.minMarginPct) || 0));
+  const supList = Array.isArray(students) ? students : (_db?.students || []);
+  const supById = new Map(supList.map(s => [String(s?.id), s]));
+  const out = [];
+  for (const pt of list) {
+    if (!pt || pt.archived || pt.deleted_at || pt.item_kind === 'service') continue;
+    const price = Math.max(0, Number(pt.price || 0) || 0);
+    const buy = Math.max(0, Number(pt.buy_price ?? pt.purchase_price ?? pt.cost_price ?? 0) || 0);
+    const rep = Math.max(0, Number(pt.replacement_cost ?? 0) || 0);
+    const baseCost = Math.max(buy, rep);
+    if (!(baseCost > 0) || !(price > 0)) continue;
+    const floorPrice = minPct > 0 ? Math.round(baseCost * (1 + minPct / 100)) : baseCost;
+    const isBelowCost = price < baseCost;
+    const isLowMargin = !isBelowCost && minPct > 0 && price < floorPrice;
+    if (!isBelowCost && !isLowMargin) continue;
+    const sup = pt.supplier_id != null ? supById.get(String(pt.supplier_id)) : null;
+    const rule = typeof _supplierMarginRule === 'function' ? _supplierMarginRule(sup) : { pct: 0, round: 1000 };
+    const targetPct = rule.pct > 0 ? Math.max(rule.pct, minPct) : Math.max(minPct, 15);
+    const step = [1000, 5000, 10000].includes(Number(rule.round)) ? Number(rule.round) : 1000;
+    const rawTarget = baseCost * (1 + targetPct / 100);
+    const suggestedPrice = Math.max(price, Math.ceil(rawTarget / step) * step);
+    const marginPct = Math.round(((price - baseCost) / baseCost) * 1000) / 10;
+    out.push({
+      id: pt.id,
+      label: String(pt.label || 'کالا'),
+      sku: String(pt.sku || ''),
+      price,
+      baseCost,
+      floorPrice,
+      isBelowCost,
+      isLowMargin,
+      marginPct,
+      targetPct,
+      suggestedPrice,
+      lossPerUnit: isBelowCost ? Math.round(baseCost - price) : 0,
+    });
+  }
+  out.sort((a, b) => (Number(b.isBelowCost) - Number(a.isBelowCost)) || (a.marginPct - b.marginPct));
+  return out;
+}
+
+function _atRiskPricesBannerHtml() {
+  if (_teamAccessSession() || !_canViewFinanceMargin()) return '';
+  const items = _findAtRiskCatalogItems();
+  if (!items.length) return '';
+  const belowCount = items.filter(x => x.isBelowCost).length;
+  const lowCount = items.length - belowCount;
+  const detail = [
+    belowCount ? `${fa(belowCount)} کالا زیر قیمت جایگزینی (زیان مستقیم)` : '',
+    lowCount ? `${fa(lowCount)} کالا زیر حداقل سود مجاز` : '',
+  ].filter(Boolean).join(' · ');
+  return `<div class="tp-at-risk-banner${belowCount ? ' is-danger' : ' is-warn'}" role="status">
+    <div class="tp-stale-price-info">
+      <strong>🛡 ${fa(items.length)} کالا در خطر فروش با ضرر یا سود پایین است</strong>
+      <span>${detail}</span>
+    </div>
+    <div class="tp-stale-price-actions">
+      <button type="button" class="btn btn-primary btn-sm" onclick="openAtRiskPricesModal()">بررسی و اصلاح یک‌کلیکی</button>
+    </div>
+  </div>`;
+}
+
+function openAtRiskPricesModal() {
+  if (typeof _closeSupCatToolsMenu === 'function') _closeSupCatToolsMenu();
+  if (_teamAccessSession() || !_canViewFinanceMargin()) return;
+  const items = _findAtRiskCatalogItems();
+  if (!items.length) {
+    showToast('همه کالاها در حاشیه سود امن هستند ✓', 'success');
+    return;
+  }
+  const cur = _curShort();
+  const rowsHtml = items.map(it => `
+    <div class="tp-at-risk-row${it.isBelowCost ? ' is-danger' : ' is-warn'}" data-risk-id="${Number(it.id)}">
+      <label class="tp-at-risk-check"><input type="checkbox" class="tp-risk-cb" value="${Number(it.id)}" checked></label>
+      <div class="tp-at-risk-info">
+        <div class="tp-at-risk-name">${escapeHtml(it.label)}${it.sku ? ` <small class="st-rev-sku">(${escapeHtml(it.sku)})</small>` : ''}</div>
+        <div class="tp-at-risk-meta">
+          <span>قیمت جایگزینی: <b>${fmt(it.baseCost)}</b> ${cur}</span>
+          <span>فروش فعلی: <b>${fmt(it.price)}</b> ${cur}</span>
+          <span class="${it.isBelowCost ? 'is-loss' : 'is-low'}">${it.isBelowCost ? `زیان ${fmt(it.lossPerUnit)} ${cur}` : `سود ${fa(it.marginPct)}٪`}</span>
+        </div>
+      </div>
+      <div class="tp-at-risk-new">
+        <label class="form-label" style="font-size:10.5px;margin-bottom:2px">قیمت پیشنهادی (+${fa(it.targetPct)}٪)</label>
+        <input type="text" inputmode="numeric" class="form-input tp-risk-price" data-risk-id="${Number(it.id)}" value="${fmt(it.suggestedPrice)}" dir="ltr">
+      </div>
+    </div>`).join('');
+  openModal('🛡 کالاهای در خطر ضرر — اصلاح یک‌کلیکی قیمت فروش', `
+    <div class="tp-at-risk-modal">
+      <p style="font-size:12px;color:var(--text2);margin-bottom:10px;line-height:1.7">این کالاها نسبت به <strong>قیمت جایگزینی امروز</strong> در خطر زیان یا کمتر از حداقل سود مجاز هستند. قیمت پیشنهادی با گرد کردن رو به بالا محاسبه شده و قبل از اعمال قابل ویرایش است.</p>
+      <div class="tp-at-risk-list">${rowsHtml}</div>
+    </div>
+  `, [
+    { label: `✓ اعمال قیمت‌های انتخاب‌شده (${fa(items.length)})`, cls: 'btn-primary', action: '_applyAtRiskPrices()' },
+    { label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+}
+
+async function _applyAtRiskPrices() {
+  if (_teamAccessSession() || !_canViewFinanceMargin()) return;
+  const rows = [...document.querySelectorAll('.tp-at-risk-row')];
+  const changes = [];
+  for (const row of rows) {
+    const cb = row.querySelector('.tp-risk-cb');
+    if (!cb || !cb.checked) continue;
+    const id = Number(row.dataset.riskId);
+    const raw = enDigits(String(row.querySelector('.tp-risk-price')?.value || '').replace(/[,٬،\s]/g, ''));
+    const nextPrice = Number(raw);
+    if (!Number.isSafeInteger(nextPrice) || nextPrice <= 0) {
+      showToast('یکی از قیمت‌های پیشنهادی نامعتبر است', 'error');
+      row.querySelector('.tp-risk-price')?.focus();
+      return;
+    }
+    const pt = (_db.package_types || []).find(x => Number(x.id) === id);
+    if (!pt) continue;
+    if (Number(pt.price) !== nextPrice) changes.push({ pt, prevPrice: Number(pt.price) || 0, nextPrice });
+  }
+  if (!changes.length) {
+    closeModal();
+    showToast('تغییری برای اعمال انتخاب نشد', 'info');
+    return;
+  }
+  const nowIso = new Date().toISOString();
+  const undoSnap = changes.map(c => ({ id: c.pt.id, prevPrice: c.prevPrice }));
+  for (const c of changes) {
+    if (typeof _recordPkgPriceHistory === 'function') _recordPkgPriceHistory(c.pt, c.prevPrice, c.nextPrice, 'اصلاح کالاهای در خطر ضرر');
+    c.pt.price = c.nextPrice;
+    c.pt.updated_at = nowIso;
+  }
+  window._tpAtRiskUndo = { workspace: window._activeDBKey, items: undoSnap };
+  _save(true, { urgent: true });
+  try { if (typeof _syncToServer === 'function') await _syncToServer(); } catch (_) {}
+  closeModal();
+  if (currentPage === 'suppliers') await renderSuppliers(currentSuppliersSearch());
+  if (typeof _tpShowActionToast === 'function') {
+    _tpShowActionToast(`قیمت فروش ${fa(changes.length)} کالا به حاشیه سود امن به‌روز شد ✓`, 'بازگردانی', () => _undoAtRiskPrices(), 12000);
+  } else {
+    showToast(`قیمت فروش ${fa(changes.length)} کالا به‌روز شد ✓`, 'success');
+  }
+}
+
+async function _undoAtRiskPrices() {
+  const u = window._tpAtRiskUndo;
+  if (!u || u.workspace !== window._activeDBKey || !Array.isArray(u.items)) return;
+  const nowIso = new Date().toISOString();
+  for (const item of u.items) {
+    const pt = (_db.package_types || []).find(x => Number(x.id) === Number(item.id));
+    if (!pt) continue;
+    pt.price = item.prevPrice;
+    pt.updated_at = nowIso;
+  }
+  window._tpAtRiskUndo = null;
+  _save(true, { urgent: true });
+  try { if (typeof _syncToServer === 'function') await _syncToServer(); } catch (_) {}
+  showToast('قیمت‌های قبلی بازگردانده شد ✓', 'info');
+  if (currentPage === 'suppliers') await renderSuppliers(currentSuppliersSearch());
 }
 
 function _supplierPriceListAgeInfo(s, todayJalali = null) {

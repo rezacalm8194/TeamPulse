@@ -174,3 +174,40 @@ test('Retest fixes: price_validity_days is whitelisted in students.update & _new
   assert.match(appJs, /price_validity_days:Number\(p\.price_validity_days\)/);
   assert.match(appJs, /const info = pt && typeof _catalogReplacementInfo === 'function' \? _catalogReplacementInfo\(pt\) : null;/);
 });
+
+test('At-risk catalog report finds below-cost and low-margin items and rounds suggested prices UP to protect margin', () => {
+  const vm = require('node:vm');
+  const start = appSuppliers.indexOf('function _findAtRiskCatalogItems(');
+  assert.ok(start > 0, '_findAtRiskCatalogItems should exist in app-suppliers.js');
+  const end = appSuppliers.indexOf('\n}', start);
+  const fnSrc = appSuppliers.slice(start, end + 2);
+  const ctx = {
+    _supplierMarginRule: s => (s && s.default_margin_pct ? { pct: s.default_margin_pct, round: s.default_margin_round || 5000 } : { pct: 0, round: 1000 }),
+  };
+  vm.createContext(ctx);
+  vm.runInContext(fnSrc, ctx);
+
+  const types = [
+    { id: 1, label: 'الکترود', item_kind: 'product', buy_price: 140000, replacement_cost: 210000, price: 205000, supplier_id: 10 },
+    { id: 2, label: 'صفحه برش', item_kind: 'product', buy_price: 85000, replacement_cost: 85000, price: 90000, supplier_id: 10 },
+    { id: 3, label: 'دریل', item_kind: 'product', buy_price: 2000000, replacement_cost: 2000000, price: 2600000, supplier_id: 10 },
+    { id: 4, label: 'سرویس', item_kind: 'service', buy_price: 0, price: 500000 },
+  ];
+  const students = [{ id: 10, default_margin_pct: 25, default_margin_round: 5000 }];
+  const risk = ctx._findAtRiskCatalogItems(types, { minMarginPct: 10 }, students);
+
+  assert.equal(risk.length, 2);
+  // First item is below replacement cost (205k < 210k), suggested = ceil(210k * 1.25 / 5000) * 5000 = 265,000
+  assert.equal(risk[0].id, 1);
+  assert.equal(risk[0].isBelowCost, true);
+  assert.equal(risk[0].lossPerUnit, 5000);
+  assert.equal(risk[0].suggestedPrice, 265000);
+  // Second item is low margin (90k < 85k * 1.10 = 93,500), suggested = ceil(85k * 1.25 / 5000) * 5000 = 110,000 (not 105,000!)
+  assert.equal(risk[1].id, 2);
+  assert.equal(risk[1].isLowMargin, true);
+  assert.equal(risk[1].suggestedPrice, 110000);
+
+  assert.match(appSuppliers, /function openAtRiskPricesModal\(/);
+  assert.match(appSuppliers, /function _applyAtRiskPrices\(/);
+  assert.match(appSuppliers, /function _undoAtRiskPrices\(/);
+});
