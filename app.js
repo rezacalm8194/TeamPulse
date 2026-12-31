@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp92d9cd9024';
+const TP_ASSET_V = 'tp10e6be8b65';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
 const TP_FILE_V = {'app-ai.js':'tp16a9e08fcd','app-allocations.js':'tp11daad0592','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp127c0a5ee9','app-finance.js':'tpf36fc5fba9','app-guide.js':'tp842e2b3ac1','app-ltr.css':'tp32ec67eff1','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tpef7a4a9e92','app-suppliers.js':'tpa12b9e3f97','app-todos.js':'tp290128f15d','app.css':'tp6deffd6d50','i18n-en.js':'tp3a1f0e688d','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
@@ -47801,7 +47801,7 @@ const _TP_SHORTCUT_DEFS = [
   { id: 'inventory', group: 'فروش و انبار', label: '🏬 رفتن به کالاها و انبار', desc: 'باز کردن بخش کالا و خدمات / انبار', combo: { alt: true, code: 'KeyS' } },
   { id: 'todo', group: 'کارها و مشتریان', label: '✅ ثبت کار جدید', desc: 'باز کردن پنجره ثبت کار سریع', combo: { alt: true, code: 'KeyT' } },
   { id: 'customer', group: 'کارها و مشتریان', label: '👤 ثبت مشتری جدید', desc: 'باز کردن فرم افزودن مشتری', combo: { alt: true, code: 'KeyC' } },
-  { id: 'save_session', group: 'کارها و مشتریان', label: '💾 ذخیره جلسه', desc: 'در پنجره ثبت یا ویرایش جلسه، جلسه را فوری ذخیره می‌کند', combo: { ctrl: true, code: 'KeyS' } },
+  { id: 'save_session', group: 'کارها و مشتریان', label: '💾 ذخیره جلسه', desc: 'در پنجره ثبت یا ویرایش جلسه، جلسه را فوری ذخیره می‌کند (Ctrl+Enter هم همیشه کار می‌کند)', combo: { ctrl: true, code: 'KeyS' } },
   { id: 'search', group: 'عمومی', label: '🔍 جستجوی سراسری', desc: 'جستجو در مشتریان، کالاها، فاکتورها و کارها', combo: { ctrl: true, code: 'KeyK' }, fixed: true },
   { id: 'help', group: 'عمومی', label: '⌨️ راهنمای کلیدهای میانبر', desc: 'نمایش و تغییر کلیدهای میانبر (یا کلید ? بیرون از کادر متن)', combo: { alt: true, code: 'Slash' }, fixed: true },
 ];
@@ -47839,7 +47839,9 @@ function _shortcutIsReservedBrowserCombo(combo) {
 
 function _shortcutComboMatches(combo, e) {
   if (!combo || !e || !e.code) return false;
-  if (String(e.code) !== String(combo.code)) return false;
+  const evCode = String(e.code) === 'NumpadEnter' ? 'Enter' : String(e.code);
+  const wantCode = String(combo.code) === 'NumpadEnter' ? 'Enter' : String(combo.code);
+  if (evCode !== wantCode) return false;
   return !!(e.ctrlKey || e.metaKey) === !!combo.ctrl
     && !!e.altKey === !!combo.alt
     && !!e.shiftKey === !!combo.shift;
@@ -48083,6 +48085,16 @@ function openShortcutsModal() {
       if (!hasMod && !isFn) return;
       if (isFn && _tpSearchEditableTarget(e.target) && e.code !== 'F2') return;
 
+      // در پنجره ثبت یا ویرایش جلسه، Ctrl+Enter هم همیشه جلسه را ذخیره می‌کند (علاوه بر کلید تنظیم‌شده)
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.code === 'Enter' || e.code === 'NumpadEnter')) {
+        if (document.querySelector('.session-editor-modal')) {
+          e.preventDefault();
+          e.stopPropagation();
+          void _runShortcutAction('save_session');
+          return;
+        }
+      }
+
       for (const def of _TP_SHORTCUT_DEFS) {
         if (def.id === 'search') continue;
         const combo = _effectiveShortcutCombo(def.id);
@@ -48092,7 +48104,7 @@ function openShortcutsModal() {
           return;
         }
       }
-    });
+    }, true);
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });
   else init();
