@@ -1,4 +1,5 @@
 const { mergeIncomingStudent, clampFieldTimes } = require('./studentMerge');
+const { mergePartnerJob } = require('../../app-allocations');
 
 function mergeLoanRows(previous, incoming) {
   const latest = Date.parse(incoming.updated_at) >= Date.parse(previous.updated_at) ? incoming : previous;
@@ -74,6 +75,8 @@ function applyCollectionChange(previousItems, change = {}, collection = '') {
     const index = next.findIndex(row => String(row?.id) === id);
     if (collection === 'loans' && index >= 0) {
       next[index] = mergeLoanRows(next[index], item);
+    } else if (collection === 'partner_jobs' && index >= 0) {
+      next[index] = mergePartnerJob(next[index], item);
     } else if (collection === 'students') {
       if (index >= 0) next[index] = mergeIncomingStudent(next[index], item);
       else next.push(clampFieldTimes(item));

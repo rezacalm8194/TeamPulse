@@ -5845,6 +5845,7 @@ function _undoTodoTick(t) {
       if (typeof _dropStaleTodoTickPersists === 'function') _dropStaleTodoTickPersists([t.id, template.id]);
       if (typeof _rememberDeletedTodos === 'function') _rememberDeletedTodos([t.id]);
       _db.todos = (_db.todos || []).filter(row => String(row.id) !== String(t.id));
+      if (typeof _partnerAfterTodoReopen === 'function') void _partnerAfterTodoReopen(null, t.id);
       renderTodoList({ skipMaintenance: true });
       try {
         _save(true, { scheduleServerSync: false, quiet: true });
@@ -5871,6 +5872,7 @@ function _undoTodoTick(t) {
     }
     t.updated_at = new Date().toISOString();
     _todoAddHistory(t, 'unchecked', true, false);
+    if (typeof _partnerAfterTodoReopen === 'function') void _partnerAfterTodoReopen(t);
     if (typeof _dropStaleTodoTickPersists === 'function') _dropStaleTodoTickPersists([t.id]);
     renderTodoList({ skipMaintenance: true });
     try {
@@ -6236,6 +6238,7 @@ function _approveTodoCompletion(id, inModal = false) {
   t.updated_at = now;
   _todoAddHistory(t, _isTeamGuest() ? 'reviewed' : 'approved', from, t.status);
   showToast(t.status === 'pending_approval' ? 'تأیید شد و برای تأیید نهایی به مدیر رفت ✓' : 'انجام کار تأیید شد ✓', 'success');
+  if (typeof _partnerAfterTodoDone === 'function') void _partnerAfterTodoDone(t);
   void _todoReviewSync(t, 'edit');
 }
 
@@ -6262,6 +6265,7 @@ async function _returnTodoForFix(id, inModal = false) {
   _todoAddHistory(t, 'returned', from, reason);
   _todoAddHistory(t, 'unchecked', true, false);
   t.history[t.history.length - 1].created_at = now;
+  if (typeof _partnerAfterTodoReopen === 'function') void _partnerAfterTodoReopen(t);
   showToast('کار برای اصلاح برگشت ✓', 'success');
   void _todoReviewSync(t, _isTeamGuest() ? 'edit' : 'reopen');
 }
@@ -6873,6 +6877,7 @@ function _completeTodoWithReport(t, report) {
     }
     // کارهای غیر تکراری: در renderTodoList روز بعد archive میشن
   }
+  if (typeof _partnerAfterTodoDone === 'function') void (intendedOp === 'complete' ? _partnerAfterTodoDone(extraTodos[0] || t) : _partnerAfterTodoReopen(t));
   // ابتدا نتیجه کلیک را فوراً نشان بده. ذخیره localStorage نباید پشت setTimeout
   // بماند؛ در اندروید با رفتن برنامه به پس‌زمینه آن تایمر اجرا نمی‌شود و تیک برمی‌گردد.
   const stillOpenToday = !t.done && _todoRemainsOpenToday(t);
@@ -6921,6 +6926,7 @@ async function _resolveOverdueTodo(id, action) {
       _todoAddHistory(t, 'completed', false, true);
       t.updated_at = completedAt;
       showToast(`نوبت ${DateService.disp(scheduledDate)} تکمیل شد.`, 'success');
+      if (typeof _partnerAfterTodoDone === 'function') void _partnerAfterTodoDone(snapshot);
       if (!_todoRemainsOpenToday(t) && _paintTodoCheckedFast(t.id)) {
         _queueTodoTickPersist(t, 'complete', [snapshot]);
         return;
@@ -6937,6 +6943,7 @@ async function _resolveOverdueTodo(id, action) {
     _todoClearReviewResult(t);
     t.updated_at = t.done_at;
     _todoAddHistory(t, 'completed', false, true);
+    if (typeof _partnerAfterTodoDone === 'function') void _partnerAfterTodoDone(t);
     if (!_paintTodoCheckedFast(t.id)) renderTodoList();
     _queueTodoTickPersist(t, 'complete');
     return;
@@ -9373,11 +9380,14 @@ function openAddTodo(dateStr, presetAssigneeId = '', presetMainTodayRank = 0, pr
   const defaultCategory = window._tpQuickCat || ((isStaffTodo || isForOwnerGuest || window._tpCustomerPick.id != null) ? 'clients' : 'personal');
   const defaultPriority = isStaffTodo ? 'urgent' : 'high';
   const staffRows = (_db.staff || []).filter(s => staffIsPersonnel(s) && (!isGuest || canChooseAssignee || String(s.id) === selectedAssigneeId));
+  const staffIndex = typeof _partnerIndex === 'function' ? _partnerIndex() : null;
+  const staffPick = staffIndex ? _staffRowsForPick(staffRows, staffIndex) : staffRows;
+  const staffPickText = s => escapeHtml(staffIndex ? _staffOptionText(s, staffIndex) : _todoStaffName(s));
   const assigneeOptions = isGuest
     ? (canChooseAssignee ? `<option value="__owner__" ${selectedAssigneeId === '__owner__' ? 'selected' : ''}>${escapeHtml(_todoOwnerOptionLabel())}</option>` : '') +
-      staffRows.map(s=>`<option value="${s.id}" ${String(s.id)===selectedAssigneeId?'selected':''}>${escapeHtml(_todoStaffName(s))}</option>`).join('')
+      staffPick.map(s=>`<option value="${s.id}" ${String(s.id)===selectedAssigneeId?'selected':''}>${staffPickText(s)}</option>`).join('')
     : `<option value="" ${selectedAssigneeId ? '' : 'selected'}>کار شخصی من</option>` +
-      staffRows.map(s=>`<option value="${s.id}" ${String(s.id)===selectedAssigneeId?'selected':''}>${escapeHtml(_todoStaffName(s))}</option>`).join('');
+      staffPick.map(s=>`<option value="${s.id}" ${String(s.id)===selectedAssigneeId?'selected':''}>${staffPickText(s)}</option>`).join('');
   const weekDays = [
     {key:'sat', label:'ش'}, {key:'sun', label:'ی'}, {key:'mon', label:'د'},
     {key:'tue', label:'س'}, {key:'wed', label:'چ'}, {key:'thu', label:'پ'}, {key:'fri', label:'ج'}
@@ -9476,6 +9486,7 @@ function openAddTodo(dateStr, presetAssigneeId = '', presetMainTodayRank = 0, pr
           <select class="form-input" id="todo-visibility"><option value="private" ${defaultVisibility === 'private' ? 'selected' : ''}>فقط من</option><option value="assignee" ${defaultVisibility === 'assignee' ? 'selected' : ''}>فقط مسئول انجام</option><option value="selected" ${defaultVisibility === 'selected' ? 'selected' : ''}>افراد انتخاب‌شده</option><option value="team" ${defaultVisibility === 'team' ? 'selected' : ''}>اعضای مجاز تیم</option></select>
           </div>
           ${_todoReviewerFieldHtml(null, selectedAssigneeId)}
+          ${typeof _partnerShareFieldHtml === 'function' ? _partnerShareFieldHtml('todo') : ''}
         </div>
       </details>
       <details class="todo-edit-accordion todo-compact-section">
@@ -9844,6 +9855,7 @@ function _applyTodoMainTodayRank(newTodo) {
 }
 
 async function _commitNewTodos(created, relatedRankChanged) {
+  const partnerShare = typeof _partnerReadShare === 'function' ? _partnerReadShare() : null;
   created.forEach(newTodo => {
     if (newTodo.remind_min > 0 && newTodo.time && newTodo.date_jalali) {
       _scheduleTodoNotification(newTodo.id, newTodo.title, newTodo.date_jalali, newTodo.time, newTodo.remind_min);
@@ -9864,6 +9876,7 @@ async function _commitNewTodos(created, relatedRankChanged) {
   repaint();
   await new Promise(resolve => requestAnimationFrame(() => resolve()));
   _save(true, { scheduleServerSync: false });
+  if (typeof _partnerSaveTodos === 'function') void _partnerSaveTodos(created, partnerShare);
   window._todoSaveInProgress = false;
   const syncPromise = relatedRankChanged
     ? _syncToServer()
@@ -10113,7 +10126,7 @@ function openEditTodo(id) {
         <div class="todo-edit-grid-2">
           <div class="form-group">
             <label class="form-label">مسئول انجام</label>
-            <select class="form-input" id="todo-assignee" onchange="_suggestTodoVisibilityForAssignee()" ${(_isTeamGuest() && !_teamPerm('todo_edit_manager') && !_teamPerm('todo_manage_staff')) ? 'disabled' : ''}>${_isTeamGuest() ? `<option value="__owner__" ${(!t.assignee_id && !t.staff_id && !t.assignee_email) ? 'selected' : ''}>${escapeHtml(_todoOwnerOptionLabel())}</option>` : `<option value="" ${(!t.assignee_id && !t.staff_id && !t.assignee_email) ? 'selected' : ''}>کار شخصی من</option>`}${(_db.staff||[]).filter(staffIsPersonnel).map(s=>`<option value="${s.id}" ${String(t.assignee_id||t.staff_id||'')===String(s.id)?'selected':''}>${escapeHtml(_todoStaffName(s))}</option>`).join('')}</select>
+            <select class="form-input" id="todo-assignee" onchange="_suggestTodoVisibilityForAssignee()" ${(_isTeamGuest() && !_teamPerm('todo_edit_manager') && !_teamPerm('todo_manage_staff')) ? 'disabled' : ''}>${_isTeamGuest() ? `<option value="__owner__" ${(!t.assignee_id && !t.staff_id && !t.assignee_email) ? 'selected' : ''}>${escapeHtml(_todoOwnerOptionLabel())}</option>` : `<option value="" ${(!t.assignee_id && !t.staff_id && !t.assignee_email) ? 'selected' : ''}>کار شخصی من</option>`}${_staffRowsForPick((_db.staff||[]).filter(staffIsPersonnel)).map(s=>`<option value="${s.id}" ${String(t.assignee_id||t.staff_id||'')===String(s.id)?'selected':''}>${escapeHtml(_staffOptionText(s))}</option>`).join('')}</select>
           </div>
           <div class="form-group">
             <label class="form-label">سطح دسترسی</label>
@@ -10121,6 +10134,7 @@ function openEditTodo(id) {
           </div>
         </div>
         ${_todoReviewerFieldHtml(t, t.assignee_id || t.staff_id)}
+        ${typeof _partnerShareFieldHtml === 'function' ? _partnerShareFieldHtml('todo', `pj-t-${t.id}`) : ''}
         </div>
       </details>
       <details class="todo-edit-accordion todo-compact-section">
@@ -10600,6 +10614,7 @@ async function updateTodo(id) {
       _advanceRecurringTodoOccurrence(t, originalScheduledDate);
       try { _gcal.onOccurrenceDetached(t, originalScheduledDate); } catch (e) {}
       _save();
+      if (typeof _partnerSaveTodos === 'function') void _partnerSaveTodos([occurrence], _partnerReadShare());
       if (remindMin > 0 && time && dateJalali) _scheduleTodoNotification(occurrence.id, title, dateJalali, time, remindMin);
       if (syncGcalWanted && dateJalali) _gcal.upsertEvent(occurrence);
       closeModal();
@@ -10632,6 +10647,7 @@ async function updateTodo(id) {
   _tpCustomerPickApply(t);
   _todoFormApply(t, _todoFormCollect());
   _save(true, { scheduleServerSync: false });
+  if (typeof _partnerSaveTodos === 'function') void _partnerSaveTodos([t], _partnerReadShare());
 
   if (remindMin > 0 && time && dateJalali) {
     _scheduleTodoNotification(t.id, title, dateJalali, time, remindMin);
@@ -13331,7 +13347,7 @@ function _tpQuickInviteBoxHtml() {
     <div class="tp-share-contacts">${teamStaff.map(s => {
       const on = activeStaffId === String(s.id);
       const fullName = `${s.name || ''} ${s.lname || ''}`.trim() || s.email || 'همکار';
-      return `<button type="button" class="tp-share-contact${on ? ' is-picked' : ''}" onclick="_tpQuickAssignStaff('${escapeHtml(String(s.id))}')"><span class="tp-share-avatar">${escapeHtml(fullName.charAt(0))}</span><span>${escapeHtml(fullName)}</span><b>${on ? '✓' : '+'}</b></button>`;
+      return `<button type="button" class="tp-share-contact${on ? ' is-picked' : ''}" onclick="_tpQuickAssignStaff('${escapeHtml(String(s.id))}')"><span class="tp-share-avatar">${escapeHtml(fullName.charAt(0))}</span><span>${escapeHtml(staffIsPartner(s) ? _staffOptionText(s) : fullName)}</span><b>${on ? '✓' : '+'}</b></button>`;
     }).join('')}</div>
   </div>` : '';
   const hasPartner = !!activeStaffId || picked.length > 0;

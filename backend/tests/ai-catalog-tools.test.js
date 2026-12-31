@@ -104,6 +104,7 @@ test('catalogAdvisor blocks PII, validates item codes, and returns actionable pr
 
 test('frontend _buildCatalogAdvisorPayload strips PII and wires both AI tools cleanly', () => {
   const ctx = vm.createContext({
+    profitOnCostPct: require('../../app-allocations').profitOnCostPct,
     PKG_TYPES: [
       { id: 1, label: 'قهوه 09121112233 test@mail.com', price: 1100000, item_kind: 'product' },
     ],

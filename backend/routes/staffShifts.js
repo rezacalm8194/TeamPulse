@@ -66,10 +66,11 @@ module.exports = (router, { db, auth, resolveWorkspace, canAccessWorkspace, getT
       const meta = await loadWorkspaceMetaAsync(db,space);
       if (!meta) return res.sendStatus(409);
       const data = meta.layout === 'parts' ? (await loadDocumentPartsAsync(db,space,['staff'])).data : JSON.parse(meta.serialized);
-      const person = data.staff?.find(p => String(p.id) === sid && (p.person_type || 'personnel') === 'personnel');
+      const person = data.staff?.find(p => String(p.id) === sid && ['personnel', 'partner'].includes(p.person_type || 'personnel'));
       if (!person || (!owner && [false,0].includes(person.is_active))) return deny();
       // Read from the owner's stored document: teammates cannot write staff rows, so nobody can exempt themselves.
-      const workMode = ['remote','project'].includes(person.work_mode) ? person.work_mode : 'onsite';
+      // همکار پروژه‌ای ساعت ثبت نمی‌کند؛ فقط عکس پروفایل و سابقه قبلی‌اش اینجاست.
+      const workMode = person.person_type === 'partner' ? 'project' : ['remote','project'].includes(person.work_mode) ? person.work_mode : 'onsite';
       const now = new Date().toISOString();
       const ok = result => result.changes ? res.json({ok:true}) : res.sendStatus(409);
       if (owner && action === 'portrait') {

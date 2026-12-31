@@ -18,6 +18,145 @@ function paymentAllocationParts(payment) {
   return { shares, unallocated };
 }
 
+function _reminderDateKey(value) {
+  const parts = _fpNormalizeDigits(value).split('/').map(Number);
+  return parts.length === 3 && parts.every(Number.isFinite) ? parts[0] * 10000 + parts[1] * 100 + parts[2] : 0;
+}
+
+// مانده واقعی پشت هر یادآوری پرداخت؛ جدول یادآوری‌ها، خانه، بُرد جلسات، متن پیگیری و اعلان گوشی همه از همین می‌خوانند.
+// قدم اول: دریافت و مرجوعیِ وصل به همان فاکتور یا فروش. قدم دوم (وقتی مشتری‌ها داده شود): دریافت‌های کلی، اعتبار و
+// اضافه‌پرداخت هم مثل مانده پرونده از قدیمی‌ترین سررسید کم می‌شود. تجدید دوره، مبلغ دوره بعد است و کم نمی‌شود.
+function reminderBalances(reminders, packages, payments, { students = null, mainCurrency = '', today = '' } = {}) {
+  const same = value => String(value || '').trim() || mainCurrency;
+  const sales = new Map(packages.map(row => [String(row.id), row]));
+  const invoices = new Map(reminders.filter(row => row.invoice_id).map(row => [String(row.invoice_id), row]));
+  const received = new Map();
+  const book = (key, payment, amount) => {
+    const sum = received.get(key) || { settled: 0, pending: 0 };
+    received.set(key, sum);
+    if (!payment.cheque || Number(payment.cheque.status) === 1) sum.settled += amount(true);
+    else if (Number(payment.cheque.status) === 0) sum.pending += amount(false);
+  };
+  for (const payment of payments) {
+    if (!payment || payment.deleted_at) continue;
+    const sale = sales.get(String(payment.package_id));
+    if (!payment.package_id && payment.allocations?.length) {
+      for (const share of paymentAllocationParts(payment).shares) {
+        const target = invoices.get(String(share.invoice_id));
+        if (target && String(target.student_id) === String(payment.student_id) && same(target.currency) === same(payment.currency)) {
+          book('i' + share.invoice_id, payment, () => share.amount);
+        }
+      }
+    }
+    if (!sale || same(payment.currency) !== same(sale.currency)) continue;
+    book(sale.invoice_id ? 'i' + sale.invoice_id : 'p' + sale.id, payment,
+      cleared => Number(cleared ? payment.amount : payment.cheque.amount) || 0);
+  }
+  for (const row of packages) {
+    if (!row.sale_return || !(Number(row.invoice_credit) > 0)) continue;
+    book('i' + row.invoice_id, {}, () => Number(row.invoice_credit));
+  }
+
+  const people = new Map((students || []).map(row => [String(row.id), row]));
+  const wanted = new Set(reminders.filter(row => !row.done && people.has(String(row.student_id))).map(row => String(row.student_id)));
+  const owned = new Map();
+  const group = (map, rows) => { for (const row of rows) if (row && wanted.has(String(row.student_id))) {
+    const key = String(row.student_id); if (!map.has(key)) map.set(key, []); map.get(key).push(row); } return map; };
+  const salesOf = wanted.size ? group(new Map(), packages) : new Map();
+  const paymentsOf = wanted.size ? group(new Map(), payments) : new Map();
+  const todayKey = _reminderDateKey(today);
+  const account = (sid, currency) => {
+    const key = sid + '|' + currency;
+    if (!owned.has(key)) owned.set(key, _openSalesAccount(people.get(sid), salesOf.get(sid) || [], paymentsOf.get(sid) || [], currency, mainCurrency, todayKey));
+    return owned.get(key);
+  };
+
+  const result = new Map();
+  const left = new Map();
+  for (const reminder of [...reminders].sort((a, b) => _reminderDateKey(a.due_date_jalali) - _reminderDateKey(b.due_date_jalali))) {
+    const amount = Number(reminder.amount) || 0;
+    const sale = sales.get(String(reminder.package_id));
+    const balance = { amount, remaining: amount, pending: 0, currency: same(reminder.currency || sale?.currency) };
+    const repeats = Number(reminder.repeat_months) > 0 || Number(sale?.repeat_months) > 0;
+    const renewal = repeats || reminder.source === 'auto_repeat' || /^(تجدید|تمدید)/.test(String(reminder.title || '').trim());
+    const ownDue = sale && !reminder.invoice_id && !repeats && _reminderDateKey(sale.payment_due_date) &&
+      _reminderDateKey(sale.payment_due_date) === _reminderDateKey(reminder.due_date_jalali) && same(sale.currency) === balance.currency;
+    const key = reminder.invoice_id ? 'i' + reminder.invoice_id : ownDue ? 'p' + sale.id : '';
+    const sid = String(reminder.student_id);
+    const book = !reminder.done && reminder.source !== 'cheque_due' && people.has(sid) ? account(sid, balance.currency) : null;
+    if (key && !reminder.done) {
+      const sum = received.get(key) || { settled: 0, pending: 0 };
+      if (!left.has(key)) {
+        const own = Math.max(0, (reminder.invoice_id ? amount
+          : (Number(sale.total_amount) || 0) + (Number(sale.initial_cost) || 0)) - sum.settled);
+        left.set(key, book?.sales.has(key) ? Math.min(own, book.sales.get(key)) : own);
+      }
+      balance.remaining = Math.min(amount, left.get(key));
+      balance.pending = Math.min(balance.remaining, sum.pending);
+      left.set(key, left.get(key) - balance.remaining);
+    } else if (book && !renewal && amount > 0) {
+      const due = _reminderDateKey(reminder.due_date_jalali);
+      if (sale && book.sales.has('p' + sale.id)) balance.remaining = Math.min(amount, book.sales.get('p' + sale.id));
+      else {
+        // یادآوری دستی و قرار پرداخت: آنچه بعد از ثبتش رسیده کم می‌شود و از بدهی باز مشتری بیشتر خواسته نمی‌شود.
+        const promise = reminder.source === 'payment_promise';
+        const since = String((promise && reminder.promised_at) || reminder.updated_at || reminder.created_at || '');
+        const paid = since ? book.receipts.reduce((sum, row) => row.at > since && (promise || !row.linked) ? sum + row.amount : sum, 0) : 0;
+        const asked = Math.max(0, amount - paid);
+        balance.remaining = book.known && (book.open > 0 || (due && due <= todayKey)) ? Math.min(asked, book.open) : asked;
+      }
+    }
+    result.set(String(reminder.id), balance);
+  }
+  return result;
+}
+
+// بدهی باز یک مشتری در یک ارز به تفکیک فروش و فاکتور؛ همان قاعده _saleBalances در app.js.
+function _openSalesAccount(customer, packages, payments, currency, mainCurrency, todayKey) {
+  const same = row => (String(row.currency || '').trim() || mainCurrency) === currency;
+  const deferred = row => [true, 1, '1'].includes(row.defer_until_due);
+  const dueOf = row => row.payment_due_date || row.first_payment_due_date || row.due_date_jalali;
+  const dateOf = row => _reminderDateKey((deferred(row) && row.charge_date) || dueOf(row));
+  const billed = packages.filter(row => same(row) && (!deferred(row) || (dateOf(row) && dateOf(row) <= todayKey)));
+  const credit = new Map();
+  let pool = currency === mainCurrency ? Number(customer.wallet) || 0 : 0;
+  const keyOf = row => row.invoice_id ? 'i' + row.invoice_id : 'p' + row.id;
+  const add = (key, amount) => credit.set(key, (credit.get(key) || 0) + amount);
+  const rows = billed.filter(row => !row.sale_return)
+    .map(row => ({ id: Number(row.id), key: keyOf(row), due: dateOf(row) || _reminderDateKey(row.start_date || row.date_jalali),
+      left: (Number(row.total_amount) || 0) + (Number(row.initial_cost) || 0) }))
+    .sort((a, b) => a.due - b.due || a.id - b.id);
+  const byId = new Map(billed.filter(row => !row.sale_return).map(row => [String(row.id), row]));
+  for (const row of billed.filter(item => item.sale_return)) {
+    const own = row.invoice_id ? Number(row.invoice_credit) || 0 : 0;
+    if (own) add('i' + row.invoice_id, own);
+    pool += -(Number(row.total_amount) || 0) - own;
+  }
+  const receipts = [];
+  for (const payment of payments) {
+    if (payment.deleted_at || !same(payment)) continue;
+    const amount = Number(payment.amount) || 0;
+    const linked = byId.get(String(payment.package_id ?? ''));
+    if (amount > 0) receipts.push({ at: String(payment.created_at || ''), amount, linked: !!linked || !!payment.allocations?.length });
+    if (linked) { add(keyOf(linked), amount); continue; }
+    let rest = amount;
+    if (amount > 0) for (const share of paymentAllocationParts(payment).shares) {
+      const used = Math.min(rest, share.amount);
+      add('i' + share.invoice_id, used);
+      rest -= used;
+    }
+    pool += rest;
+  }
+  const take = (row, amount) => { const used = Math.max(0, Math.min(row.left, amount)); row.left -= used; return used; };
+  for (const row of rows) credit.set(row.key, (credit.get(row.key) || 0) - take(row, credit.get(row.key) || 0));
+  credit.forEach(rest => { pool += rest; });
+  for (const row of rows) pool -= take(row, pool);
+  const sales = new Map();
+  let open = 0;
+  for (const row of rows) { sales.set(row.key, (sales.get(row.key) || 0) + row.left); open += row.left; }
+  return { sales, open, receipts, known: rows.length > 0 };
+}
+
 function paymentInvoiceShare(payment, invoice) {
   if (payment.package_id != null && payment.package_id !== '') {
     return (invoice.package_ids || []).some(id => String(id) === String(payment.package_id))
@@ -353,7 +492,7 @@ function explainProductProfit({ lines = [], book = null, profit } = {}) {
     soldQty, soldAmount, soldUnit: soldQty > 0 ? soldAmount / soldQty : null,
     returnedQty: tidy(-sum(back, 'qty')), returnedAmount: Math.round(-sum(back, 'sale')),
     qty, netSale, cost, unitCost: qty > 0 && cost >= 0 ? cost / qty : null,
-    profit: gain, marginPct: netSale > 0 ? (gain / netSale) * 100 : null,
+    profit: gain, marginPct: netSale > 0 ? profitOnCostPct(netSale, cost) : null,
     buys: book ? book.buysOf(lines.map(row => row.unit)) : [],
     base: lines.some(row => row.unit?.base), later: lines.filter(row => row.unit?.later).length,
   };
@@ -471,6 +610,16 @@ function parseFinancePolicyInput(fields = {}) {
   return { ok: true, value: Object.keys(out).length ? out : undefined };
 }
 
+// درصد سود در کل برنامه فقط همین است: «سود روی خرید» = (فروش − خرید یا جایگزینی) ÷ خرید یا جایگزینی.
+// سود روی فروش عدد دیگری است (۳۵٪ روی خرید = ۲۵٫۹٪ از فروش) و نباید کنار حداقل سود نشان داده شود.
+function profitOnCostPct(sale, cost) {
+  const base = Number(cost), price = Number(sale);
+  return base > 0 && Number.isFinite(price) ? ((price - base) / base) * 100 : null;
+}
+function priceForProfitPct(cost, pct) {
+  return (Number(cost) || 0) * (100 + (Number(pct) || 0)) / 100;
+}
+
 function evaluateReplacementFloor({
   unitPrice = 0,
   quantity = 1,
@@ -495,12 +644,12 @@ function evaluateReplacementFloor({
   const totalBaseCost = baseCost * qty;
   const effectiveUnitPrice = net / qty;
   const minPct = Math.max(0, Math.min(90, Number(minMarginPct) || 0));
-  const floorPrice = minPct > 0 ? Math.round(baseCost * (1 + minPct / 100)) : baseCost;
-  const totalFloor = minPct > 0 ? totalBaseCost * (1 + minPct / 100) : totalBaseCost;
+  const floorPrice = minPct > 0 ? Math.round(priceForProfitPct(baseCost, minPct)) : baseCost;
+  const totalFloor = priceForProfitPct(totalBaseCost, minPct);
   const belowCost = net + 0.01 < totalBaseCost;
   const belowMargin = !belowCost && minPct > 0 && net + 0.01 < totalFloor;
   const lossTotal = belowCost ? Math.max(1, Math.round(totalBaseCost - net)) : 0;
-  const marginPct = Math.round(((effectiveUnitPrice - baseCost) / baseCost) * 1000) / 10;
+  const marginPct = Math.round(profitOnCostPct(effectiveUnitPrice, baseCost) * 10) / 10;
   return {
     active: true,
     baseCost,
@@ -762,9 +911,8 @@ function calculateProductMargin({ unitCost, sellingPrice = 0, minMarginPct, curr
   const price = Number(sellingPrice);
   const validPrice = Number.isFinite(price) && price > 0 ? price : 0;
   const hasMinMargin = typeof minMarginPct === 'number' && Number.isFinite(minMarginPct) && minMarginPct >= 0 && minMarginPct < 100;
-  const margin = validPrice > 0 ? (validPrice - cost) / validPrice : null;
-  const marginPct = margin != null ? margin * 100 : null;
-  const rawSuggestedPrice = hasMinMargin ? cost / (1 - minMarginPct / 100) : null;
+  const marginPct = validPrice > 0 ? profitOnCostPct(validPrice, cost) : null;
+  const rawSuggestedPrice = hasMinMargin ? priceForProfitPct(cost, minMarginPct) : null;
   const step = creditRoundStep(currency);
   const suggestedPrice = rawSuggestedPrice != null ? roundUpToStep(rawSuggestedPrice, step) : null;
   const belowCost = validPrice > 0 && validPrice < cost;
@@ -773,7 +921,6 @@ function calculateProductMargin({ unitCost, sellingPrice = 0, minMarginPct, curr
   return {
     unitCost: cost,
     sellingPrice: validPrice,
-    margin,
     marginPct,
     hasMinMargin,
     minMarginPct: hasMinMargin ? minMarginPct : undefined,
@@ -840,10 +987,10 @@ function calculateInvoiceProfit({ lines = [], invoiceDiscount = 0, minMarginPct,
     }
     const cost = Math.round(row.qty * row.unitCost);
     const profit = netRevenue - cost;
+    // نسبت سود به فروش فقط برای محاسبه «چقدر بیشتر بفروشی» است؛ درصد نمایشی marginPct است.
     const margin = netRevenue > 0 ? profit / netRevenue : (cost > 0 ? -Infinity : null);
-    const marginPct = netRevenue > 0 ? margin * 100 : null;
+    const marginPct = netRevenue > 0 ? profitOnCostPct(netRevenue, cost) : null;
     const prevMargin = row.gross > 0 ? (row.gross - cost) / row.gross : null;
-    const prevMarginPct = prevMargin != null ? prevMargin * 100 : null;
     const lineTotalDiscount = row.gross - netRevenue;
     const extraSalesPct = lineTotalDiscount > 0 ? calculateDiscountExtraSalesPct(prevMargin, margin) : null;
     const status = profit < 0
@@ -866,7 +1013,6 @@ function calculateInvoiceProfit({ lines = [], invoiceDiscount = 0, minMarginPct,
       margin,
       marginPct,
       prevMargin,
-      prevMarginPct,
       extraSalesPct,
       status,
     };
@@ -876,7 +1022,7 @@ function calculateInvoiceProfit({ lines = [], invoiceDiscount = 0, minMarginPct,
   const totalMargin = pricedLineCount > 0
     ? (pricedRevenue > 0 ? totalProfit / pricedRevenue : (pricedCost > 0 ? -Infinity : null))
     : null;
-  const totalMarginPct = pricedLineCount > 0 && pricedRevenue > 0 ? totalMargin * 100 : null;
+  const totalMarginPct = pricedLineCount > 0 && pricedRevenue > 0 ? profitOnCostPct(pricedRevenue, pricedCost) : null;
   const totalPrevMargin = pricedLineCount > 0 && pricedGrossRevenue > 0
     ? (pricedGrossRevenue - pricedCost) / pricedGrossRevenue
     : null;
@@ -1480,7 +1626,7 @@ function planBudgetPurchase({
     const stock = tracked ? Number(product.stock_qty) || 0 : null;
     const minStock = tracked ? Math.max(0, Number(product.min_stock) || 0) : 0;
     const sellPrice = sold?.pricedQty > 0 ? sold.amount / sold.pricedQty : Number(product.price) || 0;
-    const marginPct = price > 0 && sellPrice > 0 ? ((sellPrice - price) / sellPrice) * 100 : null;
+    const marginPct = sellPrice > 0 ? profitOnCostPct(sellPrice, price) : null;
     const past = history.get(id) || [];
     const lastSale = Math.max(sold?.lastDay ?? -Infinity, ...past.map(row => row.end));
     const first = Math.min(buy.firstDay ?? today, sold?.firstDay ?? today, unmet.get(id)?.firstDay ?? today, ...past.map(row => row.start));
@@ -1679,7 +1825,7 @@ function buildWeeklyFinanceSummary({
     }
   }
 
-  // قدم ۳: آخرین قیمت خرید و بررسی حاشیه سود کالاهای فهرست
+  // قدم ۳: آخرین قیمت خرید و بررسی سود روی خرید کالاهای فهرست
   const validPurchases = (Array.isArray(purchases) ? purchases : [])
     .filter(p => p && p.status !== 'cancelled' && (String(p.currency || '').trim() || currency) === currency)
     .map((p, idx) => ({ row: p, day: dayOf(p.date_jalali), idx }))
@@ -1841,7 +1987,7 @@ function buildWeeklyFinanceSummary({
   // بخش سیاست مالی و فروش مدت‌دار
   const policyParts = [];
   if (cleanPolicy.money_cost_monthly_pct != null) policyParts.push(`هزینه ماهانه پول ${_formatSummaryPct(cleanPolicy.money_cost_monthly_pct)} درصد`);
-  if (cleanPolicy.min_margin_pct != null) policyParts.push(`حداقل سود هدف ${_formatSummaryPct(cleanPolicy.min_margin_pct)} درصد`);
+  if (cleanPolicy.min_margin_pct != null) policyParts.push(`حداقل سود روی خرید هدف ${_formatSummaryPct(cleanPolicy.min_margin_pct)} درصد`);
   if (includeFixedCost && cleanPolicy.fixed_monthly_cost != null) policyParts.push(`هزینه ثابت ماهانه ${_formatSummaryNum(cleanPolicy.fixed_monthly_cost)} ${currency}`);
   if (policyParts.length) {
     lines.push(`۱. سیاست مالی: ${policyParts.join('، ')}.`);
@@ -1853,17 +1999,17 @@ function buildWeeklyFinanceSummary({
     lines.push(`- نرخ فروش مدت‌دار محاسبه‌شده: ${benchText}.`);
   }
 
-  // بخش حاشیه سود کالاها
-  lines.push(`۲. حاشیه سود کالاها: ${lossProducts.length} کالای زیان‌ده (فروش زیر قیمت خرید)، ${lowMarginProducts.length} کالای زیر حداقل سود.`);
+  // بخش سود روی خرید کالاها
+  lines.push(`۲. سود روی خرید کالاها: ${lossProducts.length} کالای زیان‌ده (فروش زیر قیمت خرید)، ${lowMarginProducts.length} کالای زیر حداقل سود.`);
   lossProducts.slice(0, 5).forEach(item => {
     const pCode = codeForProduct(item.productId, item.productName);
     const sug = item.suggestedPrice != null ? `، قیمت پیشنهادی ${_formatSummaryNum(item.suggestedPrice)} ${currency}` : '';
-    lines.push(`- ${pCode}: زیان‌ده، قیمت فروش ${_formatSummaryNum(item.sellingPrice)}، خرید ${_formatSummaryNum(item.unitCost)} ${currency} (حاشیه ${_formatSummaryPct(item.marginPct)} درصد${sug}).`);
+    lines.push(`- ${pCode}: زیان‌ده، قیمت فروش ${_formatSummaryNum(item.sellingPrice)}، خرید ${_formatSummaryNum(item.unitCost)} ${currency} (سود روی خرید ${_formatSummaryPct(item.marginPct)} درصد${sug}).`);
   });
   lowMarginProducts.slice(0, 5).forEach(item => {
     const pCode = codeForProduct(item.productId, item.productName);
     const sug = item.suggestedPrice != null ? `، قیمت پیشنهادی ${_formatSummaryNum(item.suggestedPrice)} ${currency}` : '';
-    lines.push(`- ${pCode}: کم‌سود، حاشیه ${_formatSummaryPct(item.marginPct)} درصد (فروش ${_formatSummaryNum(item.sellingPrice)}، خرید ${_formatSummaryNum(item.unitCost)} ${currency}${sug}).`);
+    lines.push(`- ${pCode}: کم‌سود، سود روی خرید ${_formatSummaryPct(item.marginPct)} درصد (فروش ${_formatSummaryNum(item.sellingPrice)}، خرید ${_formatSummaryNum(item.unitCost)} ${currency}${sug}).`);
   });
 
   // بخش مشتریان و اعتبار
@@ -2032,8 +2178,282 @@ function financeEditLocked(collection, before, after, lockKey) {
   return (wasIn && !waiting(before)) || (isIn && !waiting(after));
 }
 
+/* ── همکار پروژه‌ای: کار، سهم، امتیاز، تسویه ──
+   هر کار یک ردیف partner_jobs است، جدا از خود کار یا فروش؛ چون کار برای همکار فرستاده می‌شود و سهم و امتیاز محرمانه است.
+   شناسه ردیف از شناسه کار ساخته می‌شود تا دو دستگاه آفلاین یک ردیف بسازند، نه دو تا. */
+const PARTNER_CRITERIA = [['quality', 'کیفیت'], ['precision', 'دقت'], ['speed', 'سرعت / خوش‌قولی'], ['satisfaction', 'رضایت مشتری']];
+const PARTNER_PRIVATE_FIELDS = ['partner_note', 'settle_type', 'settle_value', 'availability', 'availability_note', 'skills', 'type_history'];
+// هر گروه زمان خودش را دارد: سهمی که روی یک دستگاه و امتیازی که روی دستگاه دیگر ثبت شده، هر دو می‌مانند.
+const PARTNER_JOB_GROUPS = {
+  work_at: ['staff_id', 'source', 'ref_id', 'root_id', 'package_id', 'title', 'customer_id', 'customer_name', 'date_jalali', 'done_date', 'status', 'on_time', 'template', 'void'],
+  share_at: ['share', 'share_auto', 'share_type', 'share_value', 'share_base', 'share_set', 'share_set_returned', 'share_returned'],
+  review_at: ['ratings', 'review_note'],
+};
+const _pjTime = value => Date.parse(value || '') || 0;
+const _pjSame = (a, b) => String(a ?? '') === String(b ?? '');
+
+function mergePartnerJob(previous, incoming) {
+  if (!previous) return incoming;
+  if (!incoming) return previous;
+  const out = { ...previous, ...incoming };
+  for (const [stamp, fields] of Object.entries(PARTNER_JOB_GROUPS)) {
+    const from = _pjTime(incoming[stamp]) >= _pjTime(previous[stamp]) ? incoming : previous;
+    for (const key of [stamp, ...fields]) {
+      if (from[key] === undefined) delete out[key];
+      else out[key] = from[key];
+    }
+  }
+  out.created_at = [previous.created_at, incoming.created_at].filter(Boolean).sort()[0] || '';
+  out.updated_at = _pjTime(incoming.updated_at) >= _pjTime(previous.updated_at) ? incoming.updated_at : previous.updated_at;
+  return out;
+}
+
+// تیک خورده ولی منتظر تأیید: هنوز انجام‌شده و قابل تسویه نیست.
+function partnerTodoDone(todo) {
+  return !!todo?.done && !['pending_review', 'pending_approval', 'skipped'].includes(todo.status);
+}
+function partnerJobFromTodo(todo, ctx = {}) {
+  const done = partnerTodoDone(todo);
+  const due = todo.scheduled_date || todo.date_jalali || '';
+  const doneDate = done ? ctx.doneDate || due : '';
+  const template = !!todo.repeat && todo.repeat !== 'none' && !todo._snapshot && !todo._occurrence;
+  const dueKey = financeDateKey(due), doneKey = financeDateKey(doneDate);
+  return {
+    id: `pj-t-${todo.id}`, source: 'todo', ref_id: todo.id, root_id: todo.recurrence_parent_id ?? null,
+    package_id: todo.form_package_id ?? null, staff_id: todo.assignee_id ?? todo.staff_id ?? null,
+    title: String(todo.title || '').slice(0, 200), customer_id: todo.student_id ?? null, customer_name: ctx.customerName || '',
+    date_jalali: due, done_date: doneDate, status: done ? 'done' : 'open',
+    on_time: !done ? null : todo.status === 'late_completed' ? false : dueKey && doneKey ? doneKey <= dueKey : null,
+    template, void: todo.status === 'skipped',
+  };
+}
+function partnerJobFromPackage(pkg, ctx = {}) {
+  return {
+    id: `pj-p-${pkg.id}`, source: 'package', ref_id: pkg.id, root_id: null, package_id: pkg.id, staff_id: pkg.staff_id ?? null,
+    title: String(ctx.title || '').slice(0, 200), customer_id: pkg.student_id ?? null, customer_name: ctx.customerName || '',
+    date_jalali: pkg.start_date || '', done_date: pkg.start_date || '', status: 'done', on_time: null, template: false, void: false,
+  };
+}
+// ردیف بعدی، یا null یعنی چیزی برای ذخیره نیست. نسخه قدیمی‌ترِ یک کار هرگز ردیف تازه‌تر را عقب نمی‌برد،
+// وگرنه دو دستگاه بی‌وقفه نوشته هم را برمی‌گرداندند.
+function partnerSyncRow(previous, built, stamp, now = new Date().toISOString()) {
+  if (!built) {
+    if (!previous || previous.void) return null;
+    return { ...previous, void: true, work_at: now, updated_at: now };
+  }
+  const at = stamp || now;
+  if (!previous) return built.void ? null : { ...built, created_at: at, work_at: at, updated_at: at };
+  if (PARTNER_JOB_GROUPS.work_at.every(key => _pjSame(previous[key], built[key]))) return null;
+  const newer = _pjTime(at) > _pjTime(previous.work_at);
+  if (!newer && !(previous.void && !built.void)) return null;
+  const workAt = newer ? at : now;
+  return { ...previous, ...built, created_at: previous.created_at, work_at: workAt,
+    updated_at: _pjTime(workAt) > _pjTime(previous.updated_at) ? workAt : previous.updated_at };
+}
+
+// فروش و کاری که به همان فروش وصل است یک کارند؛ سهمش یک بار حساب می‌شود.
+// فروشی که با لغو مرجوعی کامل برگشته شماره تازه دارد؛ سهم و امتیاز ردیف قبلی‌اش را نگه می‌دارد.
+function partnerRestoredRow(pkg, old) {
+  if (!old || String(old.staff_id ?? '') !== String(pkg.staff_id ?? '')) return null;
+  return { ...old, id: `pj-p-${pkg.id}`, ref_id: pkg.id, package_id: pkg.id, void: true };
+}
+// مبلغ مرجوع‌شده هر فروش: فروش تکی از سند مرجوعی، قلم فاکتور از ردیف‌های مرجوعی همان فاکتور و کالا.
+function partnerReturnedAmounts(packages, saleReturns) {
+  const out = new Map();
+  for (const row of saleReturns || []) {
+    if (!row || row.full || row.cancelled_at) continue;
+    const key = String(row.package_id);
+    out.set(key, (out.get(key) || 0) + (Number(row.amount) || 0));
+  }
+  const back = new Map();
+  for (const row of packages || []) if (row?.sale_return && row.invoice_id) {
+    const key = row.invoice_id + '|' + row.type_id;
+    back.set(key, (back.get(key) || 0) - (Number(row.total_amount) || 0));
+  }
+  if (back.size) for (const row of packages) {
+    if (!row || row.sale_return || !row.invoice_id) continue;
+    const key = row.invoice_id + '|' + row.type_id;
+    const used = Math.min(back.get(key) || 0, Number(row.total_amount) || 0);
+    if (used > 0) { out.set(String(row.id), used); back.set(key, back.get(key) - used); }
+  }
+  return out;
+}
+// سهم = سهمی که گذاشته شده × (فروشِ مانده ÷ فروشِ مانده در لحظه گذاشتن سهم). با هر بار اجرا همان نتیجه می‌آید.
+function partnerSharesAfterReturns(jobs, packages, saleReturns, now = new Date().toISOString()) {
+  const returned = partnerReturnedAmounts(packages, saleReturns);
+  const sales = new Map((packages || []).filter(row => row && !row.sale_return).map(row => [String(row.id), row]));
+  const out = [];
+  for (const row of jobs || []) {
+    if (!row || row.void || row.source !== 'package' || row.share == null) continue;
+    const sale = sales.get(String(row.ref_id));
+    const back = returned.get(String(row.ref_id)) || 0;
+    if (!sale || back === (Number(row.share_returned) || 0)) continue;
+    // فروش تکی خودش کم شده است؛ مبلغ قلم فاکتور همان می‌ماند.
+    const total = (Number(sale.total_amount) || 0) + (sale.invoice_id ? 0 : back);
+    const setAt = Number(row.share_set_returned) || 0;
+    if (!(total - setAt > 0)) continue;
+    const base = Number(row.share_set ?? row.share) || 0;
+    out.push({ ...row, share: Math.round(base * Math.max(0, total - back) / (total - setAt)), share_set: base, share_set_returned: setAt, share_returned: back, share_at: now, updated_at: now });
+  }
+  return out;
+}
+
+function partnerActiveJobs(jobs, staffId) {
+  const rows = (jobs || []).filter(row => row && !row.void && !row.template && _pjSame(row.staff_id, staffId));
+  const bySale = new Map();
+  rows.forEach(row => { if (row.source === 'todo' && row.package_id != null && !bySale.has(String(row.package_id))) bySale.set(String(row.package_id), row); });
+  const filled = new Map();
+  const out = rows.filter(row => {
+    const task = row.source === 'package' ? bySale.get(String(row.ref_id)) : null;
+    if (!task) return true;
+    const siblings = rows.filter(item => item.source === 'todo' && _pjSame(item.package_id, row.ref_id));
+    const extra = filled.get(task.id) || {};
+    if (row.share != null && !siblings.some(item => item.share != null)) Object.assign(extra, { share: row.share, share_type: row.share_type, share_value: row.share_value, share_base: row.share_base, share_auto: row.share_auto });
+    if (row.ratings && !siblings.some(item => item.ratings)) Object.assign(extra, { ratings: row.ratings, review_note: row.review_note });
+    filled.set(task.id, extra);
+    return false;
+  });
+  return out.map(row => (filled.has(row.id) ? { ...row, ...filled.get(row.id) } : row));
+}
+
+function partnerRowScore(row) {
+  const marks = PARTNER_CRITERIA.map(([key]) => Number(row?.ratings?.[key])).filter(n => n >= 1 && n <= 5);
+  return marks.length ? marks.reduce((sum, n) => sum + n, 0) / marks.length : null;
+}
+// امتیاز کل = میانگین چهار معیار (هر معیار فقط از کارهایی که به آن امتیاز داده شده).
+function partnerScore(rows) {
+  const out = { overall: null, count: 0 };
+  for (const [key] of PARTNER_CRITERIA) {
+    const marks = (rows || []).map(row => Number(row?.ratings?.[key])).filter(n => n >= 1 && n <= 5);
+    out[key] = marks.length ? marks.reduce((sum, n) => sum + n, 0) / marks.length : null;
+  }
+  const averages = PARTNER_CRITERIA.map(([key]) => out[key]).filter(n => n != null);
+  out.overall = averages.length ? averages.reduce((sum, n) => sum + n, 0) / averages.length : null;
+  out.count = (rows || []).filter(row => partnerRowScore(row) != null).length;
+  return out;
+}
+const partnerPayments = (payments, staffId) => (payments || []).filter(row => row && row.purpose === 'partner' && _pjSame(row.staff_id, staffId));
+
+// سهم کار باز هنوز بدهی نیست؛ جدا گزارش می‌شود.
+function partnerLedger(rows, payments, staffId) {
+  const done = (rows || []).filter(row => row.status === 'done');
+  const sum = (list, key) => list.reduce((total, row) => total + (Number(row[key]) || 0), 0);
+  const earned = sum(done, 'share');
+  const paid = sum(partnerPayments(payments, staffId), 'amount');
+  return { earned, paid, balance: earned - paid, pending: sum((rows || []).filter(row => row.status !== 'done'), 'share'),
+    missing: done.filter(row => row.share == null).length };
+}
+// پرداخت‌ها از قدیمی‌ترین کار پر می‌شوند تا معلوم باشد هر کار تسویه شده یا نه.
+function partnerSettlement(rows, payments, staffId) {
+  let left = partnerLedger(rows, payments, staffId).paid;
+  const out = new Map();
+  (rows || []).slice().sort((a, b) => financeDateKey(a.done_date) - financeDateKey(b.done_date) || String(a.id).localeCompare(String(b.id))).forEach(row => {
+    if (row.status !== 'done') return out.set(row.id, 'open');
+    if (row.share == null) return out.set(row.id, 'unset');
+    const share = Number(row.share) || 0;
+    const covered = Math.min(left, share);
+    left -= covered;
+    return out.set(row.id, covered >= share ? 'paid' : covered > 0 ? 'partial' : 'unpaid');
+  });
+  return out;
+}
+// visits: همه فروش‌های کسب‌وکار؛ مشتری «برگشته» است اگر بعد از اولین کارش با این همکار، روز دیگری هم آمده باشد.
+function partnerStats(rows, visits = null) {
+  const done = (rows || []).filter(row => row.status === 'done');
+  const timed = done.filter(row => row.on_time === true || row.on_time === false);
+  const onTime = timed.filter(row => row.on_time).length;
+  const linked = new Set(done.map(row => String(row.package_id ?? '')).filter(Boolean));
+  const first = new Map();
+  const days = done.filter(row => row.customer_id != null && financeDateKey(row.done_date || row.date_jalali))
+    .map(row => ({ customer: String(row.customer_id), day: financeDateKey(row.done_date || row.date_jalali) }));
+  days.forEach(({ customer, day }) => { if (!first.has(customer) || day < first.get(customer)) first.set(customer, day); });
+  const back = new Set(days.filter(({ customer, day }) => day > first.get(customer)).map(row => row.customer));
+  (visits || []).forEach(visit => {
+    const customer = String(visit.customer_id ?? '');
+    if (first.has(customer) && !linked.has(String(visit.id ?? '')) && financeDateKey(visit.date) > first.get(customer)) back.add(customer);
+  });
+  return { done: done.length, timed: timed.length, onTime, onTimeRate: timed.length ? onTime / timed.length : null,
+    customers: first.size, returned: back.size, returnRate: first.size ? back.size / first.size : null };
+}
+
+function partnerShareSuggestion(staff, base) {
+  const type = staff?.settle_type;
+  const value = Number(staff?.settle_value) || 0;
+  if (!(value > 0) || !['percent', 'fixed'].includes(type)) return null;
+  if (type === 'fixed') return { type, value, base: null, amount: Math.round(value) };
+  const total = Number(base) || 0;
+  return { type, value: Math.min(100, value), base: total || null, amount: total > 0 ? Math.round(total * Math.min(100, value) / 100) : null };
+}
+// سهم یک فروش چندقلمی به نسبت مبلغ قلم‌ها پخش می‌شود و جمعش همان سهم می‌ماند.
+function splitPartnerShare(share, amounts) {
+  const list = (amounts || []).map(n => Math.max(0, Number(n) || 0));
+  const total = list.reduce((sum, n) => sum + n, 0);
+  let left = Math.round(Number(share) || 0);
+  return list.map((n, i) => {
+    const part = i === list.length - 1 ? left : Math.min(left, Math.round((Number(share) || 0) * (total ? n / total : 1 / list.length)));
+    left -= part;
+    return part;
+  });
+}
+
+const PARTNER_SORTS = {
+  score: row => row.score?.overall,
+  satisfaction: row => row.score?.satisfaction,
+  punctual: row => row.stats?.onTimeRate ?? (row.score?.speed != null ? row.score.speed / 5 : null),
+  free: row => -(Number(row.openToday) || 0),
+  balance: row => row.ledger?.balance,
+};
+function rankPartners(rows, sort = 'score') {
+  const value = PARTNER_SORTS[sort] || PARTNER_SORTS.score;
+  const order = (a, b) => (a == null ? (b == null ? 0 : 1) : b == null ? -1 : b - a);
+  return (rows || []).slice().sort((a, b) => order(value(a), value(b)) || order(a.score?.overall, b.score?.overall)
+    || (b.score?.count || 0) - (a.score?.count || 0) || (b.stats?.done || 0) - (a.stats?.done || 0)
+    || String(a.name || '').localeCompare(String(b.name || ''), 'fa'));
+}
+
+// تبدیل نوع همکاری فقط روی خود ردیف پرسنل می‌نشیند؛ هیچ کار، پرداخت یا امتیازی دست نمی‌خورد.
+function convertStaffRow(staff, to, options = {}, now = new Date().toISOString()) {
+  const from = staff.person_type || 'personnel';
+  if (!['personnel', 'partner'].includes(to) || from === to) return null;
+  const next = { ...staff, person_type: to, updated_at: now, type_history: [...(Array.isArray(staff.type_history) ? staff.type_history : []), { from, to, at: now }].slice(-20) };
+  if (to === 'partner') {
+    next.personnel_work_mode = staff.work_mode || 'onsite';
+    next.work_mode = 'project';
+  } else {
+    next.work_mode = ['onsite', 'remote', 'project'].includes(options.work_mode) ? options.work_mode : staff.personnel_work_mode || 'onsite';
+    if (Number.isFinite(options.salary) && options.salary >= 0) next.salary = options.salary;
+  }
+  return next;
+}
+
+// ── سمت سرور ──
+// همکار، حتی با دسترسی «پرسنل»، یادداشت و قرارداد و امتیاز خودش را نمی‌گیرد؛ کسی که این دسترسی را ندارد مال هیچ‌کس را.
+function hidePartnerFields(staff, { ownIds, canSee }) {
+  if (canSee && !ownIds.has(String(staff?.id))) return staff;
+  if (!staff || !PARTNER_PRIVATE_FIELDS.some(key => key in staff)) return staff;
+  const out = { ...staff };
+  PARTNER_PRIVATE_FIELDS.forEach(key => delete out[key]);
+  return out;
+}
+// ذخیره هم‌تیمی: ردیفی که مال خودش است یا به نام خودش می‌زند به نسخه ثبت‌شده برمی‌گردد و هیچ ردیفی حذف نمی‌شود.
+function guardTeamPartnerJobs(previousRows, incomingRows, ownIds) {
+  const own = row => ownIds.has(String(row?.staff_id));
+  const rows = new Map((previousRows || []).filter(row => row?.id != null).map(row => [String(row.id), row]));
+  (incomingRows || []).forEach(row => {
+    if (row?.id == null) return;
+    const old = rows.get(String(row.id));
+    if (own(row) || (old && own(old))) return;
+    rows.set(String(row.id), old ? mergePartnerJob(old, row) : row);
+  });
+  return [...rows.values()];
+}
+
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
+    PARTNER_CRITERIA, PARTNER_PRIVATE_FIELDS, mergePartnerJob, partnerTodoDone, partnerJobFromTodo, partnerJobFromPackage, partnerSyncRow,
+    partnerRestoredRow, partnerReturnedAmounts, partnerSharesAfterReturns,
+    partnerActiveJobs, partnerRowScore, partnerScore, partnerPayments, partnerLedger, partnerSettlement, partnerStats, partnerShareSuggestion,
+    splitPartnerShare, rankPartners, convertStaffRow, hidePartnerFields, guardTeamPartnerJobs,
     FINANCE_LOCK_DATE_FIELD,
     financeDateKey,
     financeFieldValue,
@@ -2048,6 +2468,7 @@ if (typeof module !== 'undefined' && module.exports) {
     invoiceTaxAmount, invoiceLineAmounts,
     customerTaxIds,
     invoiceReturnedCredit,
+    reminderBalances,
     detachPaymentInvoice,
     createCostBook,
     explainProductProfit,
@@ -2062,6 +2483,8 @@ if (typeof module !== 'undefined' && module.exports) {
     calculateInstallmentPlan, buildInstallmentSchedule, installmentLedger, installmentDocuments,
     formatInstallmentPlanText,
     calculateDiscountExtraSalesPct,
+    profitOnCostPct,
+    priceForProfitPct,
     calculateProductMargin,
     calculateInvoiceProfit,
     evaluateCustomerCreditTerms,

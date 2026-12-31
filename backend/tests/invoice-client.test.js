@@ -332,7 +332,6 @@ test('receipt sums keep cleared money apart from pending and bounced cheques', (
 
 test('reminder balances follow the invoice or its own sale and leave renewals and repeats alone', () => {
   const context = setup(app, ['enDigits', 'parseJalali', 'jalaliKey'], { _moneyCurrency: value => value || 'TMN' });
-  vm.runInContext(functionText(finance, 'reminderBalances'), context);
   const sales = [{ id: 1, total_amount: 300, payment_due_date: '1405/10/10' },
     { id: 2, invoice_id: 'inv', total_amount: 400 }, { id: 3, invoice_id: 'inv', total_amount: 250 },
     { id: 4, total_amount: 100, payment_due_date: '1405/10/10', repeat_months: 1 }];

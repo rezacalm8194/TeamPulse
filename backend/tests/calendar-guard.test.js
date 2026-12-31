@@ -13,7 +13,7 @@ const path = require('node:path');
 
 const ROOT = path.join(__dirname, '../..');
 const FILES = ['app.js', 'app-todos.js', 'app-extra.js', 'app-finance.js', 'app-sessions.js',
-  'app-suppliers.js', 'app-partylinks.js', 'reminders.js', 'jalali.js'];
+  'app-suppliers.js', 'app-partylinks.js', 'app-partners.js', 'reminders.js', 'jalali.js'];
 
 const ALLOWED = {
   JMONTHS: 'تعریف خود آرایه',
