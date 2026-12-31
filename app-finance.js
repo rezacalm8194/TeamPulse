@@ -1985,11 +1985,12 @@ const _SVC_IMPORT_COLORS = ['#7c6af7', '#22c55e', '#f59e0b', '#ef4444', '#06b6d4
 
 function _svcImportNumber(v) {
   if (typeof v === 'number') return Number.isFinite(v) && v > 0 ? Math.round(v) : 0;
-  const s = String(v == null ? '' : v)
+  const raw = String(v == null ? '' : v)
     .replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))
     .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))
-    .replace(/[٫]/g, '.')
-    .replace(/[^0-9.]/g, '');
+    .trim();
+  if (/^[-−–]\s*\d/.test(raw) || /^\(\s*\d[\d,٬،.\s]*\)$/.test(raw)) return 0;
+  const s = raw.replace(/[٫]/g, '.').replace(/[^0-9.]/g, '');
   const n = Number(s);
   return s && Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
 }
@@ -2143,6 +2144,12 @@ function _svcImportFromRows(rows, mapOverride, rial = false, catMode = 'sub') {
   return body.map((r, i) => {
     const label = String(at(r, map.name) ?? '').replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/\s+/g, ' ').trim().slice(0, 120);
     const rawPrice = at(r, map.price);
+    const _isNegCell = val => {
+      if (typeof val === 'number') return Number.isFinite(val) && val < 0;
+      const t = String(val == null ? '' : val).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).trim();
+      return /^[-−–]\s*\d/.test(t) || /^\(\s*\d[\d,٬،.\s]*\)$/.test(t);
+    };
+    const hasNegativePrice = _isNegCell(rawPrice) || (map.buy_price >= 0 && _isNegCell(at(r, map.buy_price)));
     const moneyDiv = typeof rial === 'number' && rial > 0 ? rial : (rial ? 10 : 1);
     const money = v => { const n = _svcImportNumber(v); return moneyDiv === 1 ? n : Math.round(n / moneyDiv); };
     const price = money(rawPrice);
@@ -2179,7 +2186,7 @@ function _svcImportFromRows(rows, mapOverride, rial = false, catMode = 'sub') {
     const badPack = packable && !pack_qty && ![0, 1].includes(_stockParseQty(rawPack)) ? String(rawPack ?? '').trim().slice(0, 30) : '';
     const dedupeKey = ex ? ('id:' + ex.id) : (skuKey ? ('sku:' + skuKey) : (barcode ? ('bar:' + barcode.toLowerCase()) : (nameKey ? ('name:' + nameKey) : '')));
     let status = 'new';
-    if (!label && !ex) status = 'invalid';
+    if ((!label && !ex) || hasNegativePrice) status = 'invalid';
     else if (dedupeKey && seen.has(dedupeKey)) status = 'dup';
     else if (ex) status = 'exists';
     if (dedupeKey) seen.add(dedupeKey);
@@ -9307,8 +9314,9 @@ function _copyMigrationReconciliationReport() {
 
 async function openMigrationWizardModal() {
   window._tpMigWizardOpen = true;
-  try { if (typeof _ensureDocumentParts === 'function') await _ensureDocumentParts(['package_types', 'stock_moves', 'financial_accounts']); } catch (e) { /* offline */ }
-  try { if (typeof _ensureCompleteBusinessParts === 'function') await _ensureCompleteBusinessParts(['students', 'packages', 'purchases', 'payments', 'expenses']); } catch (e) { /* offline */ }
+  try { if (typeof _tpEnsureExtra === 'function') await _tpEnsureExtra(); } catch (e) { /* offline */ }
+  try { if (typeof _ensureDocumentParts === 'function') await _ensureDocumentParts(['package_types', 'stock_moves', 'financial_accounts', 'account_transfers', 'loans']); } catch (e) { /* offline */ }
+  try { if (typeof _ensureCompleteBusinessParts === 'function') await _ensureCompleteBusinessParts(['students', 'packages', 'purchases', 'payments', 'expenses', 'staff_payments']); } catch (e) { /* offline */ }
   const done = _migrationSteps();
   const sum = _migrationSummary();
   const canFinance = typeof _canViewFinanceMargin === 'function' ? _canViewFinanceMargin() : !_teamAccessSession();
@@ -9335,8 +9343,9 @@ async function openMigrationWizardModal() {
     </div>
     <div class="mig-progress-track" aria-hidden="true"><div class="mig-progress-fill" style="inline-size:${readiness.progressPct}%"></div></div>
   </div>`;
+  const asOfDate = typeof _todayJalaliStr === 'function' && typeof DateService !== 'undefined' ? DateService.disp(_todayJalaliStr()) : '';
   const reconcileHtml = `<div class="mig-reconcile-box">
-    ${canFinance ? `<div class="mig-reconcile-head"><span>⚖️ تراز اول‌دوره (برای تطبیق با نرم‌افزار قبلی)</span><button type="button" class="btn btn-ghost btn-sm" onclick="_copyMigrationReconciliationReport()">📋 کپی گزارش تراز</button></div>
+    ${canFinance ? `<div class="mig-reconcile-head"><span>⚖️ تراز جاری حساب‌ها${asOfDate ? ` (تا ${escapeHtml(asOfDate)})` : ''} — برای تطبیق با نرم‌افزار قبلی</span><button type="button" class="btn btn-ghost btn-sm" onclick="_copyMigrationReconciliationReport()">📋 کپی گزارش تراز</button></div>
     <div class="mig-reconcile-grid">
       <div><span>نقدینگی بانک و صندوق</span><strong>${fmt(readiness.cashTotal)}</strong></div>
       <div><span>ارزش موجودی انبار</span><strong>${fmt(readiness.inventoryValue)}</strong></div>

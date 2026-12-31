@@ -68,9 +68,18 @@ test('_migrationReadinessReport computes opening balance capital and catches mis
 
 test('openMigrationWizardModal includes 10-minute progress bar, supplier price-list shortcut, and reconciliation box', () => {
   assert.match(appFinance, /راه‌اندازی سریع فروشگاه در ۱۰ دقیقه/);
+  assert.match(appFinance, /await _tpEnsureExtra\(\)/);
   assert.match(appFinance, /_migOpenSupplierPrices\(\)/);
   assert.match(appFinance, /_migOpenAddSupplier\(\)/);
   assert.match(appFinance, /_copyMigrationReconciliationReport\(\)/);
   assert.match(appCss, /\.mig-progress-card/);
   assert.match(appCss, /\.mig-reconcile-box/);
+});
+
+test('Retest fixes: Excel product import rejects negative prices and cheque select-all skips duplicates', () => {
+  assert.match(appFinance, /const _isNegCell = val =>/);
+  assert.match(appFinance, /if \(\(!label && !ex\) \|\| hasNegativePrice\) status = 'invalid';/);
+  const appExtra = fs.readFileSync(path.join(root, 'app-extra.js'), 'utf8');
+  assert.match(appExtra, /action === 'all' && item\.valid && !item\.duplicate/);
+  assert.match(appExtra, /visible\.filter\(item => item\.valid && !item\.duplicate && selected\.has\(item\.index\)\)/);
 });

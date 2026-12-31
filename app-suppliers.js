@@ -7099,13 +7099,15 @@ function _priceAmount(value, from, to) {
   return Number.isSafeInteger(result) && result > 0 && result <= 1e13 ? result : 0;
 }
 
-function _parseSupplierPriceText(rawText) {
+function _parseSupplierPriceText(rawText, targetCurrency = '') {
   const lines = String(rawText || '')
     .split(/\r?\n|(?:\s+\/\s+)/)
     .map(l => l.trim())
     .filter(Boolean);
   const out = [];
-  const amtRe = /(\d[\d,٬،.\u066B]*)\s*(میلیون|ملیون|هزار)?\s*(تومان|تومن|ریال|ت)?\s*$/;
+  const rejected = [];
+  const nonProductRe = /^(?:شماره\s*(?:پیگیری|رهگیری|کارت|حساب|تماس|تلفن|موبایل)|کد\s*(?:پیگیری|رهگیری)|تلفن|موبایل|تماس|تاریخ|ساعت|آدرس|شبا)(?:\s|[:：\-–=]|$)/u;
+  const amtRe = /([-−–])?\s*(\d[\d,٬،.\u066B]*)\s*(میلیون|ملیون|هزار)?\s*(تومان|تومن|ریال|ت)?\s*$/;
   for (const rawLine of lines) {
     let line = rawLine
       .replace(/[۰-۹٠-٩]/g, d => String(d.charCodeAt(0) & 15))
@@ -7113,17 +7115,49 @@ function _parseSupplierPriceText(rawText) {
       .replace(/^\d{1,3}\s*[).\-–]\s+/, '')
       .trim();
     if (!line) continue;
+    if (nonProductRe.test(line)) {
+      rejected.push({ line: rawLine, reason: 'متن غیرکالایی' });
+      continue;
+    }
     const m = amtRe.exec(line);
-    if (!m) continue;
-    const numStr = m[1].replace(/[,٬،]/g, '').replace(/\u066B/g, '.');
+    if (!m) {
+      rejected.push({ line: rawLine, reason: 'بدون مبلغ معتبر' });
+      continue;
+    }
+    const signBefore = m[1] || '';
+    const charBeforeSign = m.index > 0 ? line[m.index - 1] : '';
+    const isNegative = signBefore && (m.index === 0 || /[\s:：=،,]/.test(charBeforeSign)) && !/\s[-–]\s+\d/.test(line.slice(Math.max(0, m.index - 1), m.index + m[0].length));
+    if (isNegative) {
+      rejected.push({ line: rawLine, reason: 'مبلغ منفی نامعتبر است' });
+      continue;
+    }
+    const numStr = m[2].replace(/[,٬،]/g, '').replace(/\u066B/g, '.');
     const baseNum = Number(numStr);
-    if (!Number.isFinite(baseNum) || baseNum <= 0) continue;
-    const scaleWord = m[2] || '';
+    if (!Number.isFinite(baseNum) || baseNum <= 0) {
+      rejected.push({ line: rawLine, reason: 'مبلغ باید بیشتر از صفر باشد' });
+      continue;
+    }
+    const scaleWord = m[3] || '';
+    const curWord = m[4] || '';
+    const explicitCurrency = curWord === 'ریال' ? 'rial' : (/^(?:تومان|تومن|ت)$/.test(curWord) ? 'toman' : '');
     const mult = /میلیون|ملیون/.test(scaleWord) ? 1e6 : /هزار/.test(scaleWord) ? 1e3 : 1;
-    const price = Math.round(baseNum * mult);
-    if (!Number.isSafeInteger(price) || price <= 0 || price > 1e13) continue;
+    let price = Math.round(baseNum * mult);
+    let note = '';
+    if (explicitCurrency && targetCurrency && explicitCurrency !== targetCurrency) {
+      if (explicitCurrency === 'rial' && targetCurrency === 'toman') {
+        price = Math.round(price / 10);
+        note = 'تبدیل خودکار از ریال به تومان';
+      } else if (explicitCurrency === 'toman' && targetCurrency === 'rial') {
+        price = price * 10;
+        note = 'تبدیل خودکار از تومان به ریال';
+      }
+    }
+    if (!Number.isSafeInteger(price) || price <= 0 || price > 1e13) {
+      rejected.push({ line: rawLine, reason: 'مبلغ خارج از محدوده مجاز' });
+      continue;
+    }
     let rest = line.slice(0, m.index)
-      .replace(/(?:قیمت|فی|شد|شده|جدید|نرخ)\s*[:：\-–—=]*\s*$/u, '')
+      .replace(/(?:^|\s)(?:قیمت|فی|شد|شده|جدید|نرخ)\s*[:：\-–—=]*\s*$/u, '')
       .replace(/[:：\-–—=،,]+\s*$/u, '')
       .trim();
     let sku = '';
@@ -7132,7 +7166,7 @@ function _parseSupplierPriceText(rawText) {
       sku = skuPrefix[1].trim();
       rest = skuPrefix[2].trim();
     } else {
-      const skuTag = rest.match(/(?:کد\s*[:：]?\s*)([A-Za-z0-9][A-Za-z0-9\-_]{1,20})/);
+      const skuTag = rest.match(/(?:^|\s)کد\s*[:：]?\s*([A-Za-z0-9][A-Za-z0-9\-_]{1,20})/);
       if (skuTag && /\d/.test(skuTag[1])) {
         sku = skuTag[1].trim();
         rest = rest.replace(skuTag[0], '').replace(/\s{2,}/g, ' ').trim();
@@ -7144,9 +7178,13 @@ function _parseSupplierPriceText(rawText) {
       }
     }
     const name = rest.replace(/^[:：\-–—=\s]+|[:：\-–—=\s]+$/g, '').trim();
-    if (!name && !sku) continue;
-    out.push({ sku, name: name || sku, price: String(price), unit: '' });
+    if (!name && !sku) {
+      rejected.push({ line: rawLine, reason: 'نام کالا مشخص نیست' });
+      continue;
+    }
+    out.push({ sku, name: name || sku, price: String(price), unit: '', ...(explicitCurrency ? { explicitCurrency } : {}), ...(note ? { note } : {}) });
   }
+  out.rejected = rejected;
   return out;
 }
 
@@ -7423,14 +7461,20 @@ async function openSupplierPrices(presetSupplierId = null) {
     controls.forEach(el => { el.disabled = true; });
     try {
       const items = isText
-        ? _parseSupplierPriceText(rawPaste)
+        ? _parseSupplierPriceText(rawPaste, currency)
         : (session.sheets ? _priceSheetRows(session) : await _priceImages(session, button));
       if (!_priceActive(session)) return;
-      if (!items.length) throw Error('ردیفی برای بررسی پیدا نشد');
+      if (!items.length) throw Error('ردیف معتبری برای بررسی پیدا نشد');
       if (items.length > 2000) throw Error('حداکثر ۲۰۰۰ ردیف در هر نوبت. فایل را به چند بخش تقسیم کن');
       session.snapshot = JSON.stringify(_db.package_types);
       session.rows = _pricePrepare(items, _db.package_types, session.options);
       _pricePreview(session, list);
+      if (isText && Array.isArray(items.rejected) && items.rejected.length) {
+        const warn = document.createElement('div');
+        warn.className = 'tp-floor-alert is-warn';
+        warn.textContent = `⚠️ ${fa(items.rejected.length)} خط نامعتبر یا بدون قیمت نادیده گرفته شد (${items.rejected.slice(0, 3).map(r => r.reason).join('، ')})`;
+        list.prepend(warn);
+      }
     } catch (error) {
       _priceMessage(error.importText || error.message || 'خواندن فایل ممکن نشد');
     } finally {
