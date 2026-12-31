@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp97ab9b7116';
+const TP_ASSET_V = 'tpde91dbe744';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
 const TP_FILE_V = {'app-ai.js':'tpcd1d8bab4f','app-allocations.js':'tpc2d5bc99e1','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tpf683cce035','app-finance.js':'tp72cbbbbb8b','app-guide.js':'tp5a5e3e9a08','app-ltr.css':'tp3bdfd48c7e','app-partners.js':'tp5a5431a25b','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp0d0cae0788','app-suppliers.js':'tp31d8ff4e77','app-todos.js':'tpcc7bf106bc','app.css':'tp49a02aa77d','i18n-en.js':'tp98237321c5','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
@@ -18473,6 +18473,7 @@ async function saveStudentPinnedNote(id, remove = false) {
 }
 
 async function openStudentDetail(id) {
+  window._openStudentDetailId = Number(id) || null;
   // Detail content is finance-dependent. Hydrate it on demand instead of
   // delaying the customer-list first paint.
   await _ensureCompleteBusinessParts(['packages', 'payments', 'families']);
@@ -38760,6 +38761,28 @@ function _tpRenderPagePreservingScroll() {
   });
 }
 
+function _refreshOpenStudentDetailIfVisible() {
+  const sid = Number(window._openStudentDetailId || 0);
+  if (!(sid > 0) || typeof openStudentDetail !== 'function') return false;
+  const overlay = document.querySelector('.modal-overlay.open.stu-detail-modal');
+  if (!overlay) { window._openStudentDetailId = null; return false; }
+  const tag = document.activeElement?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || document.activeElement?.isContentEditable || window._mobileKeyboardOpen) return false;
+  if (window._tpRefreshingStudentDetail) return false;
+  const scrollTop = overlay.querySelector('.modal')?.scrollTop || 0;
+  window._tpRefreshingStudentDetail = true;
+  Promise.resolve(openStudentDetail(sid)).finally(() => {
+    window._tpRefreshingStudentDetail = false;
+    if (scrollTop > 0) {
+      requestAnimationFrame(() => {
+        const nextModal = document.querySelector('.modal-overlay.open.stu-detail-modal .modal');
+        if (nextModal) nextModal.scrollTop = scrollTop;
+      });
+    }
+  });
+  return true;
+}
+
 function _refreshUiAfterServerLoad(updated, opts = {}) {
   const force = opts.force === true;
   // Fresh data arrived but the UI gate (modal/focus/scroll) is closed: remember
@@ -38768,6 +38791,7 @@ function _refreshUiAfterServerLoad(updated, opts = {}) {
   if (updated) {
     window._pendingServerUiRefresh = true;
     if (typeof _checkOpenTodoDraftConflict === 'function') _checkOpenTodoDraftConflict();
+    if (typeof _refreshOpenStudentDetailIfVisible === 'function') _refreshOpenStudentDetailIfVisible();
   }
   if (updated && (['payments', 'transactions', 'dashboard', 'home', 'reports'].includes(currentPage) || currentPage === 'expenses' || currentPage === 'assets')) {
     if (!_tpHasActiveUserInput()) {
