@@ -191,3 +191,11 @@ test('two identical sales from two tills both survive the merge; an old double s
   const old = { packages: [sale(4, 0), sale(5, 2000)] };
   assert.equal(c._dedupeExactPackages(old), 1);
 });
+
+test('reconnect after long outage: _captureOfflineChanges uses parallel bounded fetches and online resets sync backoff', () => {
+  assert.match(app, /Promise\.all\(_OFFLINE_REPORT_KEYS\.map/);
+  assert.match(app, /timeoutMs:\s*4500/);
+  assert.match(app, /Promise\.race\(\[run\.then\(\(\)\s*=>\s*'done'\),\s*ceiling\]\)/);
+  assert.match(app, /window\._serverSyncRetryAttempt = 0;\s*window\._serverSyncConflictBackoffUntil = 0;/);
+  assert.match(app, /const recovered = !opts\.skipAuthRecover && await _tpHandleUnauthorized\(\);/);
+});
