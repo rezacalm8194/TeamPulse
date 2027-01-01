@@ -20,6 +20,7 @@ const TOMBSTONE_COLLECTIONS = [
   // shared account and silently change the totals.
   'loans',
   'assets',
+  'register_closings',
   'expenses',
   'families',
   // Knowledge-center parts are synced as whole arrays (not 200-row pages).
@@ -40,7 +41,7 @@ const KNOWLEDGE_DELETE_COLLECTIONS = [
 ];
 
 // مجموعه‌های کوچکی که حذفشان باید نام برده شود: حذف نام‌برده همیشه پذیرفته می‌شود و خالی شدن بی‌نام رد.
-const EXPLICIT_DELETE_COLLECTIONS = [...KNOWLEDGE_DELETE_COLLECTIONS, 'assets', 'partner_jobs'];
+const EXPLICIT_DELETE_COLLECTIONS = [...KNOWLEDGE_DELETE_COLLECTIONS, 'assets', 'partner_jobs', 'register_closings'];
 
 // These collections are served in pages of 200. A client that only loaded the
 // first page still sends a shorter array; missing ids are not user deletions.
@@ -55,6 +56,7 @@ const PAGINATED_COLLECTIONS = [
   'reminders',
   'loans',
   'assets',
+  'register_closings',
   'expenses',
   'wallet_tx',
   // Staff is loaded as a workspace part, not a 200-row page. Treat it the same
@@ -218,7 +220,7 @@ function mergeAndApplyDeletedItems(previousData, nextData, {
 const DESTRUCTIVE_COUNT_KEYS = [
   'students', 'packages', 'payments', 'sessions', 'expenses', 'families',
   'todos', 'staff', 'instructions', 'team_members', 'goals', 'habits',
-  'reminders', 'wallet_tx', 'purchases', 'habit_logs', 'goal_achievements', 'assets', 'partner_jobs',
+  'reminders', 'wallet_tx', 'purchases', 'habit_logs', 'goal_achievements', 'assets', 'partner_jobs', 'register_closings',
 ];
 // مجموعه‌های کوچک شخصی: ۱۱ عادت و ۲۴۶ تیک (۱۴۰۵/۰۹/۱۱) با یک سند خالی پاک شد چون
 // آستانه‌ی «۱۰ ردیف» برای عادت‌ها بالا بود و تیک‌ها اصلاً محافظت نداشتند.

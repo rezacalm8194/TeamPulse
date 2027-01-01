@@ -146,7 +146,7 @@ test('finance tools: live status refuses a device copy with missing rows and ask
     const slot = { small: null, querySelector() { return this.small; }, appendChild(el) { this.small = el; } };
     const overlay = { isConnected: true, querySelectorAll: () => [{ dataset: { tool: 'بودجه‌بندی' }, querySelector: () => slot }] };
     const c = vm.createContext({ window: { _activeDBKey: 'w' }, DB_KEY: 'w', setTimeout, BUSINESS_PAGINATED_KEYS: ['expenses'], fa: String, asked: 0, fresh: false,
-      localStorage: { getItem: () => JSON.stringify({ expenses: marked }) }, document: { createElement: () => ({}) },
+      localStorage: { getItem: () => JSON.stringify({ expenses: marked, '@expenses': Date.now() }) }, document: { createElement: () => ({}) },
       _db: { financial_budgets: [{}], expenses: Array(have).fill({ amount: 1 }) }, _teamPerm: () => false, _teamCan: () => true, _tpEnsureChunk: async () => {},
       _businessPartCompleteAndFresh: () => c.fresh,
       _ensureCompleteBusinessParts: async () => { c.asked++; if (server === null) throw new Error('offline'); c._db.expenses = Array(server).fill({ amount: 1 }); c.fresh = true; },

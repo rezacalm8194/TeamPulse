@@ -31,6 +31,7 @@ const DATA_ARRAY_KEYS = [
   'habits',
   'assets',
   'partner_jobs',
+  'register_closings',
 ];
 
 const LEGACY_RELATIONAL_TABLES = [

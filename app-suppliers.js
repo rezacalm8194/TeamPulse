@@ -8109,7 +8109,7 @@ function _renderSerialLookupResults(query) {
       </div>
       <div class="serial-lookup-meta">
         <span>📦 ${escapeHtml(r.product_label || '—')}</span>
-        ${r.customer_name ? `<span>👤 خریدار: <b>${escapeHtml(r.customer_name)}</b>${r.sale_date ? ` (${escapeHtml(disp(r.sale_date))})` : ''}${r.invoice_number ? ` · فاکتور #${fa(r.invoice_number)}` : ''}</span>` : ''}
+        ${r.customer_name ? `<span>👤 ${r.returned ? 'خریدار قبلی (مرجوع شده)' : 'خریدار'}: <b>${escapeHtml(r.customer_name)}</b>${r.sale_date ? ` (${escapeHtml(disp(r.sale_date))})` : ''}${r.invoice_number ? ` · فاکتور #${fa(r.invoice_number)}` : ''}</span>` : ''}
         ${r.warranty_until ? `<span>🛡 گارانتی (${fa(r.warranty_months)} ماهه) تا <b>${escapeHtml(disp(r.warranty_until))}</b>${wStatus ? ` · ${wStatus}` : ''}</span>` : ''}
         ${r.supplier_name ? `<span>🏭 تأمین‌کننده: ${escapeHtml(r.supplier_name)}${r.purchase_date ? ` (${escapeHtml(disp(r.purchase_date))})` : ''}</span>` : ''}
       </div>

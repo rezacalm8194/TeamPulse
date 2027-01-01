@@ -313,7 +313,7 @@ test('the return window names the goods, their count, and what the balance becom
   const ctx = vm.createContext({ Map, Set, _db: { invoices: [invoice], payments: [], package_types: [{ id: 1, track_stock: true }, { id: 3 }] }, _mainCurrency: () => 'تومان', _invoiceText: v => v, escapeHtml: String, enDigits: String,
     _moneyLabel: (a, c) => `${a} ${c}`, _getAppLanguage: () => 'en', invoiceCredit: 0,
     document: { getElementById: id => id === 'inv-ret-preview' ? box : {}, querySelector: () => ({ value: 'deduct' }), querySelectorAll: q => q === '[data-return-line]' ? inputs : [] } });
-  vm.runInContext(allocations + ['invoiceQuantityThousandths', '_settledInvoiceShare', '_invoiceCoverage', '_invoiceQuantityLabel', '_invoiceReturnPlan', '_invoiceReturnGoodsHtml', '_syncInvoiceReturn'].map(n => fn(app, n)).join(''), ctx);
+  vm.runInContext(allocations + ['invoiceQuantityThousandths', '_settledInvoiceShare', '_invoiceCoverage', '_invoiceQuantityLabel', '_pickedReturnSerials', '_invoiceReturnPlan', '_invoiceReturnGoodsHtml', '_syncInvoiceReturn'].map(n => fn(app, n)).join(''), ctx);
   ctx._syncInvoiceReturn('inv-1');
   assert.match(box.innerHTML, /📦 به موجودی انبار برمی‌گردد: <strong>دستکش آبی × 3 عدد<\/strong>/);
   assert.match(box.innerHTML, /موجودی‌اش پیگیری نمی‌شود\): <strong>نصب × 1 عدد/);

@@ -7174,7 +7174,7 @@ body { top: 0 !important; }
 @keyframes tpDialogPop{from{opacity:0;transform:translateY(6px) scale(.98)}to{opacity:1;transform:none}}
 @media(max-width:768px){.tp-dialog-overlay{align-items:flex-end;padding:0}.tp-dialog{width:100%;border-radius:16px 16px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom,0px))}.tp-dialog-actions .btn{flex:1}}
 /* ── Undo after delete (tp422) ───────────────────────────── */
-#tp-undo-root{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:9000;display:flex;flex-direction:column;gap:8px;align-items:center;pointer-events:none;width:min(440px,calc(100vw - 24px))}
+#tp-undo-root{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:9998;display:flex;flex-direction:column;gap:8px;align-items:center;pointer-events:none;width:min(440px,calc(100vw - 24px))}
 .tp-undo-toast{position:relative;overflow:hidden;display:flex;align-items:center;gap:12px;width:100%;padding:10px 12px 12px 14px;border:1px solid var(--border2);border-radius:12px;background:var(--bg2);color:var(--text);box-shadow:0 10px 34px rgba(0,0,0,.38);font-family:var(--font);font-size:13px;direction:rtl;pointer-events:auto;animation:tpUndoIn .18s ease-out}
 .tp-undo-toast.tp-undo-out{opacity:0;transform:translateY(8px);transition:opacity .18s,transform .18s}
 .tp-undo-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -7183,6 +7183,7 @@ body { top: 0 !important; }
 .tp-undo-bar{position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--accent);transform-origin:right;animation:tpUndoBar linear forwards}
 @keyframes tpUndoIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 @keyframes tpUndoBar{from{transform:scaleX(1)}to{transform:scaleX(0)}}
+.tp-undo-long .tp-undo-text{white-space:normal;overflow:visible;line-height:1.7}
 @media(max-width:768px){#tp-undo-root{bottom:calc(84px + env(safe-area-inset-bottom,0px))}}
 @media(prefers-reduced-motion:reduce){.tp-undo-toast{animation:none}.tp-undo-bar{animation:none;display:none}}
 
@@ -11057,6 +11058,18 @@ button.cheque-kpi-card:hover { border-color: var(--accent2); background: var(--b
 .inv-ret-name small { font-size: .73rem; color: var(--text2); }
 .inv-ret-amount { grid-column: 1 / -1; font-size: .76rem; color: var(--green); }
 .inv-ret-amount:empty { display: none; }
+.sale-conflict { display: flex; flex-direction: column; align-items: flex-start; gap: .45rem; padding: .8rem; margin-block-end: .7rem; border: 1px solid var(--border); border-radius: 12px; background: var(--bg2); }
+.sale-conflict h3 { margin: 0; font-size: .92rem; }
+.sale-conflict-head { margin: 0; font-size: .82rem; color: var(--red); }
+.sale-conflict-sale { inline-size: 100%; display: flex; align-items: center; justify-content: space-between; gap: .6rem; padding-block: .45rem; border-block-start: 1px solid var(--border); }
+.sale-conflict-sale b, .sale-conflict-sale small { display: block; overflow-wrap: anywhere; }
+.sale-conflict-sale small { font-size: .74rem; color: var(--text2); }
+.sale-conflict-sale .btn { flex: 0 0 auto; }
+.sale-conflict-mark { padding-block: 3px; padding-inline: 9px; border: 1px solid var(--red); border-radius: 14px; background: none; color: var(--red); font: inherit; font-size: 11px; white-space: nowrap; cursor: pointer; }
+.ret-serials { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
+.ret-serials > small { flex-basis: 100%; font-size: .73rem; color: var(--text2); }
+.ret-serial { display: inline-flex; align-items: center; gap: .35rem; min-block-size: 36px; padding-inline: .6rem; border: 1px solid var(--border2); border-radius: 18px; background: var(--bg3); font-size: .76rem; cursor: pointer; }
+.ret-serial input { accent-color: var(--accent); }
 .inv-return-mark { display: block; color: var(--amber); }
 .inv-return-entry { padding-block-end: .4rem; }
 .inv-return-entry > small { display: block; font-size: .74rem; color: var(--text2); line-height: 1.8; }
@@ -11093,6 +11106,22 @@ button.cheque-kpi-card:hover { border-color: var(--accent2); background: var(--b
 .dreg-mix-bar { block-size: 6px; border-radius: 999px; background: var(--bg3); overflow: hidden; }
 .dreg-mix-bar i { display: block; block-size: 100%; border-radius: 999px; background: var(--accent); }
 .dreg-open { border-color: var(--amber); }
+.dreg-close { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .7rem; margin-block-end: .85rem; padding-block: .7rem; padding-inline: .85rem; border: 1px solid var(--border2); border-radius: 12px; background: var(--bg3); }
+.dreg-close.is-closed { border-color: var(--green); }
+.dreg-close > div:first-child { display: flex; flex-direction: column; gap: .2rem; flex: 1 1 200px; min-inline-size: 0; font-size: .82rem; }
+.dreg-close strong { font-size: .86rem; }
+.dreg-close small, .dreg-hist small { font-size: .74rem; color: var(--text2); overflow-wrap: anywhere; }
+.dreg-close-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
+.dreg-close .dreg-close-warn, .dreg-hist .dreg-close-warn, .dreg-close-warn { color: var(--amber); font-size: .78rem; line-height: 1.8; }
+.dreg-close-sum { margin-block: .6rem; }
+.dreg-gap.is-ok { color: var(--green); }
+.dreg-gap.is-short { color: var(--red); }
+.dreg-gap.is-over { color: var(--amber); }
+.dreg-hist-row { display: flex; align-items: flex-start; justify-content: space-between; gap: .7rem; padding-block: .6rem; border-block-start: 1px solid var(--border); font-size: .82rem; }
+.dreg-hist-row:first-child { border-block-start: 0; }
+.dreg-hist-row > div { display: flex; flex-direction: column; gap: .2rem; min-inline-size: 0; }
+.dreg-hist-row > div:last-child { align-items: flex-end; flex-shrink: 0; }
+.dreg-hist-row.is-old { padding-inline-start: 1rem; opacity: .7; }
 .dreg-walkin { margin-block-end: .85rem; }
 .dreg-walkin-clear { margin-block-end: .85rem; padding-block: .5rem; padding-inline: .8rem; border: 1px solid var(--green); border-radius: 10px; color: var(--green); font-size: .82rem; font-weight: 600; }
 .dreg-open-sum { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; font-size: .8rem; color: var(--text2); }

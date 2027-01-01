@@ -242,22 +242,27 @@ test('staff sales change stock once; owner edits and voids stay correct', async 
     const { receipt_revision } = (await act('owner', 'preview', { id: 'invoice-request-0001' })).body;
     const voided = await act('owner', 'void', { id: 'invoice-request-0001', reason: 'آزمایش', receipt_revision });
     assert.equal(voided.status, 200, JSON.stringify(voided.body));
-    assert.equal(voided.body.stock_moves.length, 3);
+    // فروش دو قلم، مرجوعی یکی، و برگشت هر سه با ابطال: همه را سرور ثبت کرده و به برنامه می‌دهد.
+    assert.equal(voided.body.stock_moves.length, 6);
+    assert.deepEqual(stock(), [7, 10]);
     const noop = async () => {};
     const client = clientFunctions([...STOCK, '_businessRowTimestamp', '_mergeIdList', '_stockWritable', '_stockSyncRef', '_undoInvoiceReturnStock', '_dropCancelledReturnRows', '_acceptInvoiceAction'], {
-      _db: old, _reloadBusinessFirstPagesFromServer: noop, _save: noop, _refreshInvoiceList: noop, _stockNegativeWarning() {}, detachPaymentInvoice() {},
+      ...require('../../app-allocations'), _db: old, _reloadBusinessFirstPagesFromServer: noop, _save: noop, _refreshInvoiceList: noop, _stockNegativeWarning() {}, detachPaymentInvoice() {},
       _todayJalali: () => [1405, 10, 2], _formatJalali: (...parts) => parts.join('/'),
     });
     await client._acceptInvoiceAction(voided.body);
     assert.deepEqual(old.package_types.slice(0, 2).map(type => type.stock_qty), [7, 10]);
+    assert.equal(old.stock_moves.length, read().stock_moves.length); // برنامه حرکت دومی نمی‌سازد
 
     const own = await act('owner', 'final', input('invoice-request-0002'));
-    assert.deepEqual(own.body.stock_moves, []);
-    assert.deepEqual(stock(), [6, 9]); // فاکتور خود مدیر را برنامه‌ی او ثبت می‌کند، نه سرور
-    // ولی مرجوعی مدیر را سرور ثبت می‌کند و حرکتش را به برنامه می‌دهد تا دوباره ثبت نکند.
+    // فاکتور مدیر را هم سرور در همان تراکنش کم می‌کند؛ حرکتش به برنامه می‌رسد و آنجا دوباره ثبت نمی‌شود.
+    assert.deepEqual(own.body.stock_moves.map(row => [row.type_id, row.delta, row.reason]), [[1, -2, 'sale'], [2, -1, 'sale']]);
+    assert.deepEqual(stock(), [5, 9]);
+    await client._acceptInvoiceAction(own.body);
+    assert.deepEqual(old.package_types.slice(0, 2).map(type => type.stock_qty), [5, 9]);
     const mine = await act('owner', 'return', { ...giveBack('return-request-0003', 2), id: 'invoice-request-0002' });
-    assert.deepEqual(mine.body.stock_moves.map(row => [row.ref_type, row.delta]), [['invoice_return', 2]]);
-    assert.deepEqual(stock(), [8, 9]);
+    assert.deepEqual(mine.body.stock_moves.map(row => [row.ref_type, row.delta]), [['invoice', -2], ['invoice', -1], ['invoice_return', 2]]);
+    assert.deepEqual(stock(), [7, 9]);
 
     // عودت وجه و لغو آن فقط با مدیر؛ همکار مرجوعی بدون پول را می‌تواند لغو کند.
     await act('owner', 'final', { ...input('invoice-request-0003'), initial_payment: 250, payment_method: 'نقدی' });

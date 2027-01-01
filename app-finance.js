@@ -4378,6 +4378,7 @@ function _dailyRegisterPlainText(r) {
     r.refundTotal > 0 ? `استرداد مرجوعی: ${fmt(r.refundTotal)} ${r.cur}` : '',
     r.expenseTotal > 0 ? `هزینه‌های بازه (${fa(r.expenseCount)} مورد): ${fmt(r.expenseTotal)} ${r.cur}` : '',
     `خالص دخل صندوق: ${fmt(r.netRegister)} ${r.cur}`,
+    ...(r.closing || []).map(([label, value]) => `${label}: ${value}`),
     r.hasProfitData ? `سود تقریبی فروش: ${fmt(r.grossProfit)} ${r.cur} (سود روی خرید ${fa(r.profitMarginPct)}٪)` : '',
     r.methods.length ? '──────────\nتفکیک دریافتی‌ها:\n' + r.methods.map(m => `• ${m.label}: ${fmt(m.amount)} ${r.cur} (${fa(m.pct)}٪)`).join('\n') : '',
     r.topItems.length ? '──────────\nپرفروش‌ترین‌ها:\n' + r.topItems.map((it, i) => `${fa(i + 1)}. ${it.name} (${fa(it.qty)} ${it.unit || 'عدد'}) — ${fmt(it.total)} ${r.cur}`).join('\n') : '',
@@ -4408,6 +4409,7 @@ h1{font-size:14px;text-align:center;margin:0 0 2px}.sub{text-align:center;font-s
   ${r.refundTotal > 0 ? `<div class="row"><span>استرداد مرجوعی:</span><span>−${fmt(r.refundTotal)} ${e(r.cur)}</span></div>` : ''}
   ${r.expenseTotal > 0 ? `<div class="row"><span>هزینه‌ها (${fa(r.expenseCount)}):</span><span>−${fmt(r.expenseTotal)} ${e(r.cur)}</span></div>` : ''}
   <div class="row is-bold"><span>خالص دخل صندوق:</span><span>${fmt(r.netRegister)} ${e(r.cur)}</span></div>
+  ${(r.closing || []).map(([label, value]) => `<div class="row"><span>${e(label)}:</span><strong>${e(value)}</strong></div>`).join('')}
 </div>
 ${r.methods.length ? `<div class="sec"><h2>تفکیک روش دریافت</h2>${r.methods.map(m => `<div class="row"><span>${e(m.label)} (${fa(m.pct)}٪)</span><strong>${fmt(m.amount)}</strong></div>`).join('')}</div>` : ''}
 ${r.topItems.length ? `<div class="sec"><h2>پرفروش‌ترین‌ها</h2>${r.topItems.map((it, i) => `<div class="row"><span>${fa(i + 1)}. ${e(it.name)} (${fa(it.qty)} ${e(it.unit || 'عدد')})</span><strong>${fmt(it.total)}</strong></div>`).join('')}</div>` : ''}
@@ -4589,7 +4591,7 @@ function _canSettleOpenSales() {
 // مانده باید از همه فروش‌ها و دریافت‌ها حساب شود تا پولی دو بار ثبت نشود؛ نسخه کامل روی دستگاه بدون اینترنت هم کافی است.
 async function _openSaleDataReady() {
   try { await _ensureCompleteBusinessParts(_OPEN_SALE_PARTS); } catch (e) {}
-  if (_OPEN_SALE_PARTS.every(key => _businessPartCompleteAndFresh(key)) || _tpLocalPartsWhole(_OPEN_SALE_PARTS)) return true;
+  if (_OPEN_SALE_PARTS.every(key => _businessPartCompleteAndFresh(key)) || _tpLocalPartsWhole(_OPEN_SALE_PARTS, { exact: true })) return true;
   await tpAlert('فروش‌ها و دریافت‌ها هنوز کامل بارگذاری نشده؛ اتصال را بررسی کن و دوباره امتحان کن.');
   return false;
 }
@@ -4748,6 +4750,247 @@ async function returnOpenSale(key) {
   else openSaleReturnModal(saleId);
 }
 
+// ── بستن صندوق: پول شمرده‌شده هر روز ──
+// هر بستن یک ردیف تازه است و ردیف قبلی عوض نمی‌شود؛ آخرین بستن هر روز معتبر است و قبلی‌ها در تاریخچه می‌مانند.
+// همکاری که «مدیریت مالی» ندارد هزینه‌ها و انتقال‌ها را نمی‌بیند؛ فقط می‌شمارد و کسری یا اضافه را مدیر می‌بیند.
+const _REGISTER_CLOSE_DOCS = ['financial_accounts', 'account_transfers', 'loans'];
+let _registerCloseBusy = false;
+function _canCloseRegister() { return _teamPerm('payments') && _tpPartLoaded('register_closings'); }
+function _canSeeRegisterGap() { return _teamCan('dashboard') && _teamCanSeeFinanceAmounts(); }
+function _registerDayKey(range) { return _jalaliKey(_dailyRegisterDatePredicate(range).sub); }
+// با داده ناقص، کسری ساختگی نشان داده نمی‌شود.
+function _registerCashReady() {
+  const parts = ['payments', 'expenses'];
+  return _canSeeRegisterGap() && _REGISTER_CLOSE_DOCS.every(_tpPartLoaded) &&
+    (parts.every(key => _businessPartCompleteAndFresh(key)) || _tpLocalPartsWhole(parts, { exact: true }));
+}
+
+// فقط پول نقد واقعی: حساب نوع «صندوق»، یا روش «نقدی» وقتی حسابی انتخاب نشده است.
+function _registerCashMoves(match) {
+  const main = _mainCurrency();
+  const accounts = new Map((_db.financial_accounts || []).map(a => [String(a.id), (a.type || 'other') === 'cash' && (a.currency || main) === main]));
+  const cash = (accountId, method) => (accounts.has(String(accountId ?? '')) ? accounts.get(String(accountId)) : /نقد|cash/i.test(String(method || '')));
+  const mine = (row, date, doc = row) => (row.currency || main) === main && match(date, doc);
+  const out = { received: 0, paid: 0, moved: 0 };
+  for (const p of _db.payments || []) {
+    if (!p || (p.cheque && (Number(p.cheque.status || 0) !== 1 || p.cheque.handed_off)) || !mine(p, p.date_jalali || p.date) || !cash(p.account_id, p.method)) continue;
+    const amount = Number(p.amount || 0);
+    if (amount > 0) out.received += amount; else out.paid -= amount;
+  }
+  for (const e of _db.expenses || []) {
+    if (!e || e.cheque_handoff || (e.cheque && Number(e.cheque.status || 0) !== 1) || !mine(e, e.date_jalali || e.date) || !cash(e.account_id, e.payment_method)) continue;
+    out.paid += Number(e.amount || 0);
+  }
+  for (const loan of _db.loans || []) for (const p of loan.payments || []) {
+    if (mine(loan, p.date_jalali, p) && accounts.get(String(p.account_id))) out.paid += Number(p.amount || 0);
+  }
+  for (const t of _db.account_transfers || []) {
+    if (!t || !match(t.date_jalali, t)) continue;
+    out.moved += (accounts.get(String(t.to_account_id)) ? 1 : 0) * Number(t.amount || 0) - (accounts.get(String(t.from_account_id)) ? 1 : 0) * Number(t.amount || 0);
+  }
+  Object.keys(out).forEach(key => { out[key] = Math.round(out[key] * 100) / 100; });
+  out.net = Math.round((out.received - out.paid + out.moved) * 100) / 100;
+  return out;
+}
+
+const _registerRows = () => (_db.register_closings || []).filter(row => row && row.id != null && _jalaliKey(row.date_jalali))
+  .sort((a, b) => _jalaliKey(b.date_jalali) - _jalaliKey(a.date_jalali) || String(b.closed_at).localeCompare(String(a.closed_at)));
+const _registerClosingsOf = dayKey => _registerRows().filter(row => _jalaliKey(row.date_jalali) === dayKey);
+
+// آنچه باید در صندوق باشد، با سندهای همین لحظه؛ changed یعنی بعد از بستن، سندی از آن روز عوض شده است.
+function _registerGap(row) {
+  const key = _jalaliKey(row.date_jalali);
+  const round = n => Math.round(n * 100) / 100;
+  const expected = round(Number(row.opening || 0) + _registerCashMoves(d => _jalaliKey(d) === key).net);
+  // شمارش همکار «باید باشد» ندارد؛ آنجا سندهایی که بعد از بستن ساخته شده‌اند حساب می‌شوند.
+  const changed = row.expected == null ? _registerCashMoves((d, doc) => _jalaliKey(d) === key && String(doc?.created_at || '') > String(row.closed_at || '')).net : round(expected - Number(row.expected));
+  return { expected, gap: round(Number(row.counted || 0) - expected), changed };
+}
+
+// نقد اول روز از آخرین شمارش پیش از آن روز. روزهای بسته‌نشده و سندهای بعد از بستن قبلی هم حساب می‌شوند.
+function _registerOpening(dayKey, ready = _registerCashReady()) {
+  const last = _registerRows().find(row => _jalaliKey(row.date_jalali) < dayKey);
+  if (!last) return { amount: null, last: null };
+  const lastKey = _jalaliKey(last.date_jalali);
+  if (ready) {
+    const between = _registerCashMoves(d => { const k = _jalaliKey(d); return k > lastKey && k < dayKey; }).net;
+    return { amount: Math.round((Number(last.counted || 0) + between + _registerGap(last).changed) * 100) / 100, last };
+  }
+  return { amount: _jalaliDayNum(String(dayKey).replace(/^(\d+)(\d\d)(\d\d)$/, '$1/$2/$3')) - _jalaliDayNum(last.date_jalali) === 1 ? Number(last.counted || 0) : null, last };
+}
+
+function _registerGapHtml(gap, cur) {
+  return gap === 0 ? '<strong class="dreg-gap is-ok">✓ برابر است</strong>'
+    : `<strong class="dreg-gap ${gap < 0 ? 'is-short' : 'is-over'}">${gap < 0 ? 'کسری' : 'اضافه'} ${fmt(Math.abs(gap))} ${escapeHtml(cur)}</strong>`;
+}
+function _registerWhen(row) {
+  const at = new Date(row.closed_at);
+  return Number.isNaN(at.getTime()) ? '' : at.toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' });
+}
+
+function _registerCloseHtml(range) {
+  if (range !== 'today' && range !== 'yesterday') return '';
+  if (!_teamPerm('payments') && !_canSeeRegisterGap()) return '';
+  if (!_tpPartLoaded('register_closings')) return '<p class="tp-field-hint" id="dreg-close">وضعیت بستن صندوق هنوز نرسیده؛ اینترنت را بررسی کن و «بروزرسانی» را بزن.</p>';
+  const rows = _registerClosingsOf(_registerDayKey(range));
+  const any = _registerRows().length;
+  const day = range === 'today' ? 'امروز' : 'دیروز';
+  const button = (label, cls) => (_canCloseRegister() ? `<button type="button" class="btn ${cls} btn-sm" onclick="openRegisterClose('${range}')">${label}</button>` : '');
+  const history = any ? '<button type="button" class="btn btn-ghost btn-sm" onclick="openRegisterClosings()">بستن‌های قبلی</button>' : '';
+  if (!rows.length) return `<div class="dreg-close" id="dreg-close"><div><strong>صندوق ${day} هنوز بسته نشده</strong><small>پول نقد را بشمار و ثبت کن.</small></div><div class="dreg-close-actions">${button('🔒 بستن صندوق', 'btn-primary')}${history}</div></div>`;
+  const row = rows[0];
+  const cur = _moneyCurrency(row.currency);
+  const state = _registerCashReady() ? _registerGap(row) : null;
+  return `<div class="dreg-close is-closed" id="dreg-close"><div><strong>🔒 صندوق ${day} بسته شد</strong>
+      <small>ساعت ${_registerWhen(row)}${row.closed_by ? ` · ${escapeHtml(row.closed_by)}` : ''}${rows.length > 1 ? ` · ${fa(rows.length)} بار بسته شده` : ''}</small>
+      <span>شمرده‌شده <b>${fmt(row.counted)} ${escapeHtml(cur)}</b>${state ? ` · ${_registerGapHtml(state.gap, cur)}` : ''}</span>
+      ${state?.changed ? `<small class="dreg-close-warn">⚠️ بعد از بستن، نقد این روز ${fmt(Math.abs(state.changed))} ${escapeHtml(cur)} ${state.changed > 0 ? 'بیشتر' : 'کمتر'} شده است. اگر لازم است دوباره بشمار.</small>` : ''}
+      ${row.note ? `<small>یادداشت: ${escapeHtml(row.note)}</small>` : ''}</div>
+    <div class="dreg-close-actions">${button('دوباره بستن', 'btn-ghost')}${history}</div></div>`;
+}
+
+function openRegisterClose(range = 'today') {
+  if (!_canCloseRegister() || !['today', 'yesterday'].includes(range)) return showToast('برای بستن صندوق، دسترسی دریافت و بارگیری کامل داده لازم است.', 'error');
+  const scope = _dailyRegisterDatePredicate(range);
+  const key = _jalaliKey(scope.sub);
+  const ready = _registerCashReady();
+  const previous = _registerClosingsOf(key)[0];
+  const auto = _registerOpening(key, ready);
+  const opening = previous ? Number(previous.opening || 0) : auto.amount;
+  const cur = _mainCurrency();
+  const open = _dailyRegisterOpenSales(scope).rows.length;
+  const moves = ready ? _registerCashMoves(scope.match) : null;
+  const money = (id, label, value, hint) => `<div class="form-group"><label class="form-label" for="${id}">${label} (${escapeHtml(cur)}) *</label>
+    <input class="form-input" id="${id}" inputmode="decimal" autocomplete="off" value="${value == null ? '' : fmt(value)}" placeholder="۰" oninput="_registerClosePreview()" onblur="_registerMoneyBlur(this)"><span class="tp-field-hint">${hint}</span></div>`;
+  openModal(`🔒 بستن صندوق ${range === 'today' ? 'امروز' : 'دیروز'} — ${escapeHtml(scope.sub)}`, `<div id="reg-close" data-day="${key}" data-range="${range}" data-net="${moves ? moves.net : ''}" data-auto="${auto.amount == null ? '' : auto.amount}">
+    ${open ? `<p class="dreg-close-warn">⚠️ ${fa(open)} فروش این روز هنوز باز است. اگر پولش نقد رسیده، اول همان را تسویه کن.</p>` : ''}
+    <div class="form-grid">
+      ${money('reg-opening', 'نقد اول روز در صندوق', opening, previous ? 'از بستن قبلی همین روز' : auto.last && auto.amount != null ? `از شمارش ${escapeHtml(auto.last.date_jalali)}؛ اگر فرق دارد اصلاح کن` : 'پولی که پیش از اولین فروش در صندوق بود')}
+      ${money('reg-counted', 'پول نقد شمرده‌شده', null, 'همه پول داخل صندوق، همراه نقد اول روز')}
+      <div class="form-group full"><label class="form-label" for="reg-note">یادداشت (اختیاری)</label><input class="form-input" id="reg-note" maxlength="300" autocomplete="off" placeholder="مثلاً علت کسری یا اضافه"></div>
+    </div>
+    ${moves ? `<div class="dreg-close-sum"><div class="detail-row"><span>دریافت نقدی</span><strong>${fmt(moves.received)}</strong></div>
+      <div class="detail-row"><span>پرداخت نقدی</span><strong>${fmt(moves.paid)}</strong></div>
+      ${moves.moved ? `<div class="detail-row"><span>انتقال ${moves.moved > 0 ? 'به' : 'از'} صندوق</span><strong>${fmt(Math.abs(moves.moved))}</strong></div>` : ''}
+      <div class="detail-row"><span>باید در صندوق باشد</span><strong id="reg-expected">—</strong></div>
+      <div class="detail-row"><span>نتیجه</span><span id="reg-gap" aria-live="polite">—</span></div></div>`
+    : `<p class="tp-field-hint">${_canSeeRegisterGap() ? 'داده‌های نقدی کامل نرسیده؛ کسری یا اضافه بعد از کامل شدن داده نشان داده می‌شود.' : 'فقط پول را بشمار و بنویس؛ کسری یا اضافه را مدیر می‌بیند.'}</p>`}
+    <p class="tp-field-hint">اگر پولی از صندوق برداشته‌ای، اول هزینه یا انتقالش را با حساب صندوق ثبت کن. بستن صندوق جلوی ثبت سند تازه را نمی‌گیرد.</p>
+  </div>`, [{ label: '🔒 ثبت و بستن صندوق', cls: 'btn-primary', action: 'saveRegisterClose()' }, { label: 'بازگشت', cls: 'btn-ghost', action: `openDailyRegisterModal('${range}')` }]);
+  _registerClosePreview();
+}
+function _registerMoneyBlur(input) { const n = _receiptAmountNumber(input.value); if (String(input.value).trim() && n >= 0) input.value = fmt(n); }
+function _registerMoneyValue(id) {
+  const raw = String(document.getElementById(id)?.value || '').trim();
+  const n = raw ? _receiptAmountNumber(raw) : NaN;
+  return n >= 0 && Number.isFinite(n) ? n : null;
+}
+function _registerClosePreview() {
+  const box = document.getElementById('reg-close');
+  const expectedEl = document.getElementById('reg-expected');
+  if (!box || !expectedEl) return;
+  const opening = _registerMoneyValue('reg-opening'), counted = _registerMoneyValue('reg-counted');
+  const cur = _mainCurrency();
+  const expected = opening == null ? null : Math.round((opening + Number(box.dataset.net)) * 100) / 100;
+  expectedEl.textContent = expected == null ? '—' : `${fmt(expected)} ${cur}`;
+  document.getElementById('reg-gap').innerHTML = expected == null || counted == null ? '—' : _registerGapHtml(Math.round((counted - expected) * 100) / 100, cur);
+}
+
+// ردیف تازه یا متن خطا. ساعت عقب دستگاه نباید بستن تازه را پشت بستن قبلی همان روز ببرد.
+function _registerCloseRow({ day, opening, counted, note, auto, expected }, now = new Date().toISOString()) {
+  if (opening == null) return 'نقد اول روز را بنویس؛ اگر صندوق خالی بود صفر بزن';
+  if (counted == null) return 'پول شمرده‌شده را بنویس؛ اگر صندوق خالی است صفر بزن';
+  const last = _registerClosingsOf(_jalaliKey(day))[0];
+  const at = last?.closed_at >= now ? new Date(Date.parse(last.closed_at) + 1).toISOString() : now;
+  return { id: 'rc' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8), date_jalali: day, opening, counted, expected, currency: _mainCurrency(),
+    ...(auto != null && auto !== opening ? { opening_auto: auto } : {}), note: String(note || '').trim().slice(0, 300),
+    closed_by: String(_sbUser?.name || _teamEmail() || _sbUser?.email || '').trim(), closed_at: at, created_at: at, updated_at: at };
+}
+async function saveRegisterClose() {
+  const box = document.getElementById('reg-close');
+  if (!box || _registerCloseBusy || !_canCloseRegister()) return;
+  _registerCloseBusy = true;
+  try {
+    const range = box.dataset.range;
+    // نیمه‌شب گذشته و پنجره باز مانده: «امروز»ِ پنجره، دیروز شده است.
+    const day = ['today', 'yesterday'].map(key => _dailyRegisterDatePredicate(key).sub).find(date => String(_jalaliKey(date)) === box.dataset.day);
+    if (!day) { showToast('روز عوض شده است؛ پنجره را دوباره باز کن', 'error'); return; }
+    const key = _jalaliKey(day);
+    const opening = _registerMoneyValue('reg-opening');
+    const expected = opening != null && _registerCashReady() ? Math.round((opening + _registerCashMoves(d => _jalaliKey(d) === key).net) * 100) / 100 : null;
+    const row = _registerCloseRow({ day, opening, counted: _registerMoneyValue('reg-counted'), note: document.getElementById('reg-note')?.value, auto: box.dataset.auto === '' ? null : Number(box.dataset.auto), expected });
+    if (typeof row === 'string') { showToast(row, 'error'); return; }
+    _db.register_closings = (_db.register_closings || []).concat(row);
+    _enqueueDurableBusinessDelta('register_closings', row, 'upsert');
+    _save(true, { urgent: true });
+    showToast('صندوق بسته شد ✓', 'success');
+    await openDailyRegisterModal(day === _dailyRegisterDatePredicate('today').sub ? 'today' : range === 'today' ? 'yesterday' : range);
+  } finally { _registerCloseBusy = false; }
+}
+
+function openRegisterClosings() {
+  if (!_teamPerm('payments') && !_canSeeRegisterGap()) return;
+  const days = new Map();
+  _registerRows().forEach(row => { const key = _jalaliKey(row.date_jalali); days.set(key, [...(days.get(key) || []), row]); });
+  const ready = _registerCashReady();
+  const owner = !_isTeamGuest();
+  const line = (row, old) => {
+    const cur = _moneyCurrency(row.currency);
+    const state = ready ? _registerGap(row) : null;
+    return `<div class="dreg-hist-row${old ? ' is-old' : ''}"><div><strong>${old ? 'بستن قبلی همین روز' : escapeHtml(row.date_jalali)}</strong><small>ساعت ${_registerWhen(row)}${row.closed_by ? ` · ${escapeHtml(row.closed_by)}` : ''}</small>
+      ${ready && row.opening_auto != null ? `<small class="dreg-close-warn">نقد اول روز دستی عوض شده: ${fmt(row.opening_auto)} ← ${fmt(row.opening)}</small>` : ''}${row.note ? `<small>${escapeHtml(row.note)}</small>` : ''}</div>
+      <div><span>${fmt(row.counted)} ${escapeHtml(cur)}</span>${state ? _registerGapHtml(state.gap, cur) : ''}${owner ? `<button type="button" class="btn btn-ghost btn-sm" aria-label="حذف بستن ${escapeAttr(row.date_jalali)}" onclick="deleteRegisterClose('${_tpOnclickStr(String(row.id))}')">حذف</button>` : ''}</div></div>`;
+  };
+  const list = [...days.values()].slice(0, 60);
+  openModal('🔒 بستن‌های صندوق', list.length ? `<div class="dreg-hist">${list.map(rows => line(rows[0]) + rows.slice(1).map(row => line(row, true)).join('')).join('')}</div>` : '<div class="empty">هنوز صندوقی بسته نشده است.</div>',
+    [{ label: 'بازگشت به صندوق', cls: 'btn-ghost', action: `openDailyRegisterModal('${_dailyRegisterRange}')` }]);
+}
+async function deleteRegisterClose(id) {
+  const row = (_db.register_closings || []).find(item => String(item?.id) === String(id));
+  if (!row || _isTeamGuest() || !_tpPartLoaded('register_closings') || !await tpConfirm(`بستن صندوق ${row.date_jalali} حذف شود؟ دریافت‌ها و هزینه‌ها عوض نمی‌شوند.`)) return;
+  return _tpUndoableDelete({ label: 'بستن صندوق حذف شد', collections: ['register_closings'], refresh: () => openRegisterClosings(), run() {
+    _recordDeletedItems('register_closings', id);
+    _db.register_closings = _db.register_closings.filter(item => String(item?.id) !== String(id));
+    _enqueueDurableBusinessDelta('register_closings', row, 'delete');
+    _save(true, { urgent: true });
+    openRegisterClosings();
+  } });
+}
+// همان لحظه‌ای که سندی نقد یک روز بسته‌شده را عوض کند. هر تغییر یک بار گفته می‌شود؛ آخرین عدد گفته‌شده روی همین دستگاه می‌ماند.
+// همکاری که کسری را نمی‌بیند فقط خبردار می‌شود، بدون مبلغ.
+async function _registerLateNotice() {
+  const sees = _canSeeRegisterGap();
+  if (sees) { try { await Promise.all([_ensureDocumentParts(_REGISTER_CLOSE_DOCS), _ensureCompleteBusinessParts(['payments', 'expenses'])]); } catch (e) { /* آفلاین */ } }
+  const ready = _registerCashReady();
+  for (const range of ['today', 'yesterday']) {
+    const key = _registerDayKey(range);
+    const row = _registerClosingsOf(key)[0];
+    if (!row) continue;
+    const changed = ready ? _registerGap(row).changed
+      : _registerCashMoves((d, doc) => _jalaliKey(d) === key && String(doc?.created_at || '') > String(row.closed_at || '')).net;
+    const store = `tp_register_late:${row.id}:${ready ? 'all' : 'seen'}`;
+    let told = 0;
+    try { told = Number(localStorage.getItem(store)) || 0; } catch (e) { /* فقط یادآوری تکراری */ }
+    if (changed === told) continue;
+    try { localStorage.setItem(store, String(changed)); } catch (e) { /* همان */ }
+    if (!changed) continue;
+    const day = range === 'today' ? 'امروز' : 'دیروز';
+    const text = sees && ready
+      ? `⚠️ نقد صندوق ${day} ${fmt(Math.abs(changed))} ${_moneyCurrency(row.currency)} ${changed > 0 ? 'بیشتر' : 'کمتر'} از زمان بستن است (ساعت ${_registerWhen(row)} بسته شد).`
+      : `⚠️ صندوق ${day} ساعت ${_registerWhen(row)} بسته شده و بعد از آن پول نقد ثبت شد. لازم است دوباره شمرده شود.`;
+    _tpShowActionToast(text, 'دیدن صندوق', () => openDailyRegisterModal(range), 9000)?.classList?.add('tp-undo-long');
+  }
+}
+// خط‌های بستن برای متن کپی و فیش چاپی
+function _registerCloseLines(range) {
+  const row = ['today', 'yesterday'].includes(range) ? _registerClosingsOf(_registerDayKey(range))[0] : null;
+  if (!row) return [];
+  const gap = _registerCashReady() ? _registerGap(row).gap : null;
+  return [['پول نقد شمرده‌شده', `${fmt(row.counted)} ${_moneyCurrency(row.currency)}`],
+    ...(gap == null ? [] : [[gap < 0 ? 'کسری صندوق' : gap > 0 ? 'اضافه صندوق' : 'نتیجه شمارش', gap ? `${fmt(Math.abs(gap))} ${_moneyCurrency(row.currency)}` : 'برابر است']]),
+    ['بسته شد', [_registerWhen(row), row.closed_by].filter(Boolean).join(' · ')]];
+}
+
 async function openDailyRegisterModal(range = 'today') {
   if (typeof _teamPerm === 'function' && !_teamPerm('payments') && !_teamPerm('dashboard')) {
     showToast('دسترسی گزارش صندوق ندارید', 'error');
@@ -4757,7 +5000,12 @@ async function openDailyRegisterModal(range = 'today') {
   await _ensureCostParts();
   const canSettle = typeof _teamPerm !== 'function' || _teamPerm('payments');
   await _ensureCompleteBusinessParts(['packages', 'payments', 'expenses', 'invoices', 'purchases', ...(canSettle ? ['students'] : [])]);
+  try {
+    await _ensureOptionalPart('register_closings');
+    if (_canSeeRegisterGap()) await _ensureDocumentParts(_REGISTER_CLOSE_DOCS);
+  } catch (e) { /* آفلاین: گزارش می‌آید و وضعیت بستن گفته می‌شود */ }
   const r = _computeDailyRegisterReport(_dailyRegisterRange);
+  r.closing = _registerCloseLines(_dailyRegisterRange);
   const openSales = canSettle ? _splitWalkInOpenSales(_dailyRegisterOpenSales(_dailyRegisterDatePredicate(_dailyRegisterRange))) : null;
   const openSalesHtml = canSettle ? _dailyRegisterOpenHtml(openSales.others) : '';
   const walkInHtml = canSettle ? _dailyRegisterWalkInHtml(openSales, _dailyRegisterRange) : '';
@@ -4795,6 +5043,7 @@ async function openDailyRegisterModal(range = 'today') {
       <div class="chip-bar" role="group" aria-label="بازه گزارش صندوق">${chips}</div>
       <span class="dreg-date-badge">${escapeHtml(r.dateSub)}</span>
     </div>
+    ${_registerCloseHtml(_dailyRegisterRange)}
     ${walkInHtml}
     <div class="dreg-kpi-grid">
       <div class="dreg-kpi"><span>فروش کل</span><strong>${fmt(r.salesTotal)} <small>${escapeHtml(r.cur)}</small></strong><em>${fa(r.salesCount)} سفارش${r.returnsTotal > 0 ? ` · پس از کسر ${fmt(r.returnsTotal)} مرجوعی` : ''}</em></div>
@@ -4986,12 +5235,16 @@ function _fillSaleStates() {
   const slots = [...document.querySelectorAll('#content [data-sale-state]')];
   if (!slots.length) return;
   const sales = new Map((_db.packages || []).map(row => [String(row.id), row]));
+  const conflicts = typeof _ownerSaleConflicts === 'function' ? _ownerSaleConflicts() : [];
+  const marked = new Set(conflicts.flatMap(row => row.sales.filter(sale => sale.kind === 'package').map(sale => String(sale.id))));
+  const mark = ids => (ids.some(id => marked.has(id))
+    ? '<button type="button" class="sale-conflict-mark" onclick="openSaleConflicts()">⚠️ نیاز به تعیین تکلیف</button>' : '');
   for (const slot of slots) {
     const groupIds = (slot.dataset.saleGroupIds || '').split(',').filter(Boolean);
     if (groupIds.length > 1) {
       const members = groupIds.map(id => sales.get(id)).filter(Boolean);
       const states = members.map(_saleLeft).filter(Boolean);
-      if (!states.length) { put(slot, ''); continue; }
+      if (!states.length) { put(slot, mark(groupIds)); continue; }
       const combined = {
         left: states.reduce((a, s) => a + (Number(s.left) || 0), 0),
         pending: states.reduce((a, s) => a + (Number(s.pending) || 0), 0),
@@ -4999,13 +5252,48 @@ function _fillSaleStates() {
         undecided: states.every(s => s.undecided),
       };
       const lead = members.find((_, idx) => states[idx]?.left > 0) || members[0];
-      put(slot, saleStateHtml(lead, combined));
+      put(slot, saleStateHtml(lead, combined) + mark(groupIds));
       continue;
     }
     const sale = sales.get(slot.dataset.saleState);
     const state = _saleLeft(sale);
-    put(slot, state ? saleStateHtml(sale, state) : '');
+    put(slot, (state ? saleStateHtml(sale, state) : '') + mark([slot.dataset.saleState]));
   }
+}
+
+function _saleConflictHtml(row) {
+  const person = id => {
+    const found = (_db.students || []).find(item => String(item.id) === String(id));
+    return found ? [found.name, found.lname].filter(Boolean).join(' ') : 'مشتری حذف‌شده';
+  };
+  const seller = id => (id == null || id === '' ? '' : (_db.staff || []).find(item => String(item.id) === String(id))?.name || '');
+  const time = iso => { const d = new Date(iso); return Number.isFinite(d.getTime()) ? faDigits(`${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`) : ''; };
+  const pt = (_db.package_types || []).find(item => String(item.id) === String(row.type_id));
+  const unit = typeof _stockUnitLabel === 'function' ? _stockUnitLabel(pt) : 'عدد';
+  const where = row.kind === 'stock' && activeWarehouses().length > 1 ? ` در ${escapeHtml(warehouseName(row.warehouse_id))}` : '';
+  const head = row.kind === 'serial'
+    ? `سریال <bdi dir="ltr">${escapeHtml(row.serial)}</bdi> به ${fa(row.sales.length)} مشتری فروخته شده`
+    : `${fa(row.short)} ${escapeHtml(unit)} بیش از موجودی فروخته شده${where}`;
+  const hint = row.kind === 'serial'
+    ? 'ببین دستگاه واقعاً دست کدام مشتری است و فروش دیگر را مرجوع کن. اگر سریال اشتباه وارد شده، همان فروش را مرجوع و با سریال درست دوباره ثبت کن.'
+    : 'اگر کالا واقعاً هست (مثلاً خریدش ثبت نشده)، موجودی را اصلاح کن؛ وگرنه فروشی را که تحویل نشده مرجوع کن.';
+  const sales = row.sales.map(sale => {
+    const meta = [sale.kind === 'invoice' ? `فاکتور ${fa(sale.number)}` : 'فروش تکی', _invoiceDisplayDate(sale.date), time(sale.at), escapeHtml(seller(sale.staff_id))].filter(Boolean).join(' · ');
+    const action = sale.kind === 'invoice'
+      ? (/^[\w-]+$/.test(sale.id) ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openInvoiceDetail('${sale.id}')">باز کردن فاکتور</button>` : '')
+      : `<button type="button" class="btn btn-ghost btn-sm" onclick="openSaleReturnModal(${Number(sale.id)})">↩ مرجوعی</button>`;
+    return `<div class="sale-conflict-sale"><div><b>${escapeHtml(person(sale.student_id))}</b><small>${meta}</small></div>${action}</div>`;
+  }).join('');
+  return `<section class="sale-conflict"><h3>${escapeHtml(row.label || 'کالا')}</h3><p class="sale-conflict-head">${head}</p>${sales}
+    <p class="tp-field-hint">${hint}</p>${row.kind === 'stock' ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openStockAdjustModal(${Number(row.type_id)})">📦 اصلاح موجودی</button>` : ''}</section>`;
+}
+
+async function openSaleConflicts() {
+  if (_teamAccessSession()) return showToast('تعیین تکلیف فروش‌ها فقط با مدیر است', 'error');
+  await Promise.all([_ensureCompleteBusinessParts(['packages', 'invoices', 'students']), _ensureDocumentParts(['package_types', 'stock_moves', 'staff'])]);
+  const rows = _ownerSaleConflicts();
+  openModal('⚠️ فروش‌های نیازمند تعیین تکلیف', rows.slice(0, 50).map(_saleConflictHtml).join('')
+    || '<p class="tp-field-hint">✓ فروش تکراری یا بیش از موجودی نیست.</p>', [{ label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' }]);
 }
 
 function openSaleReceipt(id) {
@@ -11030,7 +11318,7 @@ const SBI_FILE_KEYS = new Set(['attachments', 'receipts', 'report_attachments', 
 const SBI_TERMS = ['entitySingular', 'entityPlural', 'sessionSingular', 'sessionPlural'];
 const SBI_META = ['jobId', 'modules', 'automation', 'message_templates', 'voiceGlossary', 'archive_stale_days', 'customer_level_by', 'customer_table_columns', 'tx_columns', 'earner_custom', 'finance_policy'];
 const SBI_RECEIPT = ['store_name', 'phone', 'address', 'footer', 'account_name', 'card', 'iban', 'show_card', 'show_iban'];
-const SBI_NOT_MOVED = { topics: 'موضوع‌های پرونده', key_events: 'رویدادهای مهم', case_forms: 'فرم‌های پرونده', staff_payments: 'پرداخت‌های پرسنل', partner_jobs: 'سهم و امتیاز همکاران', staff_monthly: 'حقوق ماهانه',
+const SBI_NOT_MOVED = { topics: 'موضوع‌های پرونده', key_events: 'رویدادهای مهم', case_forms: 'فرم‌های پرونده', staff_payments: 'پرداخت‌های پرسنل', partner_jobs: 'سهم و امتیاز همکاران', register_closings: 'بستن‌های صندوق', staff_monthly: 'حقوق ماهانه',
   staff_adjustments: 'پاداش و جریمه', staff_reminders: 'یادآوری حقوق', loans: 'وام‌ها', account_transfers: 'انتقال بین حساب‌ها', financial_budgets: 'بودجه‌ها', team_members: 'دسترسی هم‌تیمی‌ها' };
 
 // نام مشتری در هر حساب همان واژه خود کاربر است (شاگرد، مراجع، …).
