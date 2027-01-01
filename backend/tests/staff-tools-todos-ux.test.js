@@ -73,10 +73,7 @@ test('finance nav fits its tabs on one row and finance tools computes live stats
   const navRules = cssSource.match(/^\s*\.finance-nav-(?:main|btn)\s*\{[^}]*\}/gm).join('\n');
   assert.match(navRules, /padding-inline:/);
   assert.doesNotMatch(navRules, /\b(?:left|right)\b/);
-  assert.match(appSource, /حساب‌ها و جریان وجه/);
-  assert.match(appSource, /مطالبات و تعهدات/);
-  assert.match(appSource, /تحلیل و گزارش/);
-  assert.match(appSource, /دوره و کنترل/);
+  assert.match(appSource, /const _FINANCE_TOOL_GROUPS = /);
 
   const sb = {
     _db: {

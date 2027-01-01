@@ -40,3 +40,20 @@ test('UX-02, UX-07, UX-09, UX-10, UX-15, UX-17, UX-22: P1/P2 UX improvements are
   // UX-22: staged team invite with collapsible granular permissions
   assert.match(app, /<details class="tp-settings-adv-perms">/);
 });
+
+test('browser password autofill cannot drop the account email into the settings search box', () => {
+  const app = read('app.js');
+  // کادر جست‌وجو فرم خودش را دارد، پس به هیچ کادر رمزی وصل نمی‌شود
+  assert.match(app, /<form class="tp-settings-search-wrap"[^>]*>\s*<input type="search" id="tp-settings-search"[\s\S]{0,500}?<\/form>/);
+  assert.match(app, /function _tpAutofillUserHtml\(\)[\s\S]{0,200}autocomplete="username"/);
+  // هر کادر «رمز فعلی» در تنظیمات داخل فرمی با کادر پنهان نام کاربری است
+  const re = /id="security-(?:current|phone)-password" type="password"/g;
+  let m, n = 0;
+  while ((m = re.exec(app))) {
+    n++;
+    const before = app.slice(0, m.index);
+    const form = before.slice(before.lastIndexOf('<form'));
+    assert.ok(!form.includes('</form>') && form.includes('${_tpAutofillUserHtml()}'));
+  }
+  assert.equal(n, 3);
+});

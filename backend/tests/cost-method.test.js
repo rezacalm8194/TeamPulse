@@ -90,7 +90,7 @@ test('policy: only «average» is stored, staff may read it, and an untouched ac
   assert.deepEqual(parseFinancePolicyInput({ cost_method: 'average' }), { ok: true, value: { cost_method: 'average' } });
   assert.deepEqual(parseFinancePolicyInput({ cost_method: 'last' }), { ok: true, value: undefined });
   assert.match(app, /id="set-fp-cost-method"[\s\S]{0,200}<option value="last"/);
-  assert.match(app, /cost_method: document\.getElementById\('set-fp-cost-method'\)/);
+  assert.match(app, /cost_method: 'set-fp-cost-method'/);
 });
 
 // ── همه گزارش‌ها با کد واقعی برنامه؛ هر ماه ۳۰ روز، امروز ۱۴۰۵/۱۰/۱۰ ──
