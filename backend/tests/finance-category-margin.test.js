@@ -103,3 +103,19 @@ test('paying suppliers is not a fixed cost but stays in the cash average', () =>
   assert.equal(r.fixed, 200);
   assert.equal(r.average, 3100);
 });
+
+test('one toman below the limit never reads as equal to it, and the shortfall is told', () => {
+  const at = (unitPrice, more) => A.evaluateReplacementFloor({ unitPrice, buyPrice: 230000, minMarginPct: 150, ...more });
+  const edge = at(574999);
+  assert.deepEqual([edge.belowMargin, edge.marginPct, edge.shortTotal], [true, 149.9, 1]);
+  assert.deepEqual([at(320000).marginPct, at(320000).shortTotal], [39.1, 255000]);
+  assert.deepEqual([at(575000).belowMargin, at(575000).marginPct, at(575000).shortTotal], [false, 150, 0]);
+  assert.equal(at(574999, { quantity: 3 }).shortTotal, 3);
+  assert.equal(at(575000, { quantity: 2, lineDiscount: 5000, invoiceDiscountShare: 1000 }).shortTotal, 6000);
+  assert.deepEqual([at(229999).belowCost, at(229999).lossTotal, at(229999).shortTotal], [true, 1, 0]);
+  const app = read('app.js');
+  const ctx = vm.createContext({ _getAppLanguage: () => 'en', faDigits: String });
+  vm.runInContext(fn(app, '_fmtMarginPct'), ctx);
+  assert.deepEqual([ctx._fmtMarginPct(149.9996, 150), ctx._fmtMarginPct(149.9996), ctx._fmtMarginPct(39.13, 150), ctx._fmtMarginPct(150, 150)], ['149.9', '150', '39.1', '150']);
+  assert.equal((app.match(/shortTotal\)\} [^`]*کم دارد/g) || []).length, 3);
+});
