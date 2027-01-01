@@ -26,7 +26,7 @@ function setup({ server = 'down', saved = {}, data = { students: [{ id: 1 }], me
     _apiFetch: async () => { log.push('refresh'); return c.server === 'ok' ? { ok: true, status: 200, body: { token: 'J2', refresh_token: 'T2', user: { id: 'u1' } } } : { ok: false, status: c.server === 'reject' ? 401 : 503 }; },
     _teamActiveDBKey: () => 'k', _teamAccessSession: () => null, _idbGetDatabaseSnapshot: async () => (data ? { data } : null), _isUsableDatabaseSnapshot: d => Array.isArray(d?.students),
     _deviceNeverHeldAccount: () => !baseline, _hasLocalRows: d => !!d?.students?.length, _authOnSuccess: async () => log.push('open'),
-    _tpBrowserOffline: () => false, _tpStopServerLoops() {}, _showAuthScreen: () => log.push('login'), _loadFromServer: async () => log.push('load'), _pollServerStatus: async () => {},
+    _tpBrowserOffline: () => false, _tpStopServerLoops() {}, _updateOfflineStatusBanner() {}, _watchOfflineBanner() {}, _showAuthScreen: () => log.push('login'), _loadFromServer: async () => log.push('load'), _pollServerStatus: async () => {},
     _startServerSyncLoops: () => log.push('loops'), _hasServerSyncPending: () => true, _localDataDivergedFromServerBaseline: () => false, _ensurePendingServerSync: () => log.push('send'), _canAutoRefresh: () => false,
   });
   c.window = c;

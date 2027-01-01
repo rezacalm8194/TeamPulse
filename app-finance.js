@@ -5560,6 +5560,7 @@ function _invoiceListRows(invoices, payments, todayKey) {
   }
   return invoices.filter(row => /^[\w-]+$/.test(row.id)).map(invoice => {
     if (invoice.status !== 'final') {
+      if (invoice.status === 'draft' && invoice.offline_pending_finalize === true) return { invoice, state: 'offlinepending', remaining: 0 };
       const converted = invoice.status === 'quote' && invoice.converted_invoice_id;
       return { invoice, state: converted ? 'converted' : invoice.status === 'quote' && invoice.quote_closed_at ? 'quoteclosed' : invoice.status, remaining: 0 };
     }
@@ -5583,6 +5584,7 @@ function _invoiceStateLabel(state) {
   const t = _invoiceText;
   return { settled: t('تسویه', 'Paid'), cheque: t('چک در جریان', 'Cheque pending'), overdue: t('سررسید گذشته', 'Overdue'),
     covered: t('پوشیده با اعتبار', 'Covered by credit'), partial: t('بخشی پرداخت‌شده', 'Partly paid'), unpaid: t('پرداخت‌نشده', 'Unpaid'), converted: t('تبدیل‌شده به فاکتور', 'Converted'),
+    offlinepending: t('📡 موقت آفلاین · در انتظار شماره رسمی', '📡 Offline · official number pending'),
     returned: t('کامل برگشت‌خورده', 'Fully returned'), quoteclosed: t('پیش‌فاکتور بسته‌شده', 'Closed quote') }[state] || _invoiceStatus(state);
 }
 
@@ -5593,6 +5595,7 @@ const _invoiceListFilters = {
   quote: row => row.state === 'quote',
   settled: row => row.state === 'settled' || row.state === 'returned',
   quoteclosed: row => row.state === 'quoteclosed',
+  offline: row => row.state === 'offlinepending',
   draft: row => row.state === 'draft',
   void: row => row.state === 'void',
 };
@@ -5623,7 +5626,12 @@ function _invoiceListMenuHtml({ invoice, remaining }) {
   const t = _invoiceText;
   const id = invoice.id;
   const canDelete = _teamPerm('payments') && (invoice.status === 'draft' || !_teamAccessSession());
-  const items = invoice.status === 'draft' ? [[t('ویرایش', 'Edit'), `openInvoiceForm('${id}')`]] : [
+  const provisional = invoice.status === 'draft' && invoice.offline_pending_finalize === true;
+  const items = invoice.status === 'draft' ? [
+    ...(provisional ? [[t('✅ قطعی‌سازی و گرفتن شماره رسمی', '✅ Finalize and get official number'), `finalizeOfflineInvoices('${id}')`]] : []),
+    [t('ویرایش', 'Edit'), `openInvoiceForm('${id}')`],
+    ...(provisional ? [[t('چاپ و اشتراک', 'Print and share'), `openInvoiceExport('${id}')`], [t('🧾 چاپ فیش حرارتی', '🧾 Thermal receipt'), `printInvoiceThermalReceipt('${id}')`]] : []),
+  ] : [
     ...(remaining > 0 ? [[t('ثبت دریافت', 'Record receipt'), `openInvoiceReceipt('${id}')`]] : []),
     ...(_isOpenQuote(invoice) ? [[t('تبدیل به فاکتور قطعی', 'Convert to final invoice'), `openInvoiceForm('${id}',true,true)`],
       [t('بستن / انصراف مشتری', 'Close / customer declined'), `setQuoteClosed('${id}',true)`]] : []),
@@ -5649,6 +5657,21 @@ function _setInvoiceListProfile(profileId) {
   return renderPayments(currentStudentAccountSearch());
 }
 
+// همه فاکتورهای موقت، بیرون از فیلتر و جستجوی فهرست؛ تا فیلتر ماه یا مشتری، فاکتور بی‌شماره را پنهان نکند.
+function _offlineInvoicesBarHtml() {
+  const waiting = _offlineProvisionalInvoices();
+  if (!waiting.length) return '';
+  const t = _invoiceText;
+  const offline = navigator.onLine === false;
+  const total = _invoiceListSum(waiting.map(invoice => ({ invoice, remaining: Number(invoice.total_amount) || 0 })));
+  return `<div class="invoice-offline-bar" role="status">
+    <span>📡 ${t(`${fa(waiting.length)} فاکتور موقت آفلاین · جمع`, `${waiting.length} offline invoice(s) · total`)} <strong>${total}</strong>
+      <small>${offline ? t('بعد از وصل شدن اینترنت، از همین‌جا شماره رسمی بگیر.', 'When you are back online, get official numbers here.')
+    : t('موجودی، بدهی و دریافت آن‌ها هنوز ثبت نشده است.', 'Their stock, debt and receipts are not recorded yet.')}</small></span>
+    ${offline ? '' : `<button type="button" class="btn btn-primary btn-sm" onclick="finalizeOfflineInvoices()">${t(`✅ قطعی‌سازی و شماره‌گذاری رسمی ${fa(waiting.length)} فاکتور آفلاین`, `✅ Finalize ${waiting.length} offline invoice(s)`)}</button>`}
+  </div>`;
+}
+
 function invoiceListHtml(search = '', packages = []) {
   const t = _invoiceText;
   const today = todayJalali();
@@ -5658,7 +5681,7 @@ function invoiceListHtml(search = '', packages = []) {
     .filter(({ invoice }) => {
       if (!_paymentsHistoryRangeMatch(invoice.date_jalali, range)) return false;
       if (!words.length) return true;
-      const text = _invoiceSearchKey([_invoiceDocumentLabel(invoice), invoice.customer_name, invoice.description, invoice.profile_label,
+      const text = _invoiceSearchKey([_invoiceDocumentLabel(invoice), invoice.offline_number, invoice.customer_name, invoice.description, invoice.profile_label,
         ...(invoice.lines || []).map(line => line.name)].join(' '));
       return words.every(word => text.includes(word));
     });
@@ -5692,7 +5715,7 @@ function invoiceListHtml(search = '', packages = []) {
   const shown = rows.filter(_invoiceListFilters[filter]);
   const slice = _visiblePaymentsSlice('invoices', shown);
   const labels = { all: t('همه', 'All'), open: t('تسویه‌نشده', 'Open'), overdue: t('سررسید گذشته', 'Overdue'), settled: t('تسویه', 'Paid'),
-    quote: t('پیش‌فاکتورهای باز', 'Open quotes'), quoteclosed: t('پیش‌فاکتورهای بسته‌شده', 'Closed quotes'), draft: _invoiceStatus('draft'), void: _invoiceStatus('void') };
+    quote: t('پیش‌فاکتورهای باز', 'Open quotes'), quoteclosed: t('پیش‌فاکتورهای بسته‌شده', 'Closed quotes'), offline: t('📡 موقت آفلاین', '📡 Offline'), draft: _invoiceStatus('draft'), void: _invoiceStatus('void') };
   const date = value => _invoiceDisplayDate(value) || '—';
   const customer = invoice => escapeHtml(invoice.customer_name || t('بدون مشتری', 'No customer'));
   const state = row => `<span class="invoice-state invoice-state-${row.state}">${_invoiceStateLabel(row.state)}</span>`;
@@ -5732,6 +5755,7 @@ function invoiceListHtml(search = '', packages = []) {
       sum(t('مانده تسویه‌نشده', 'Open balance'), rows.filter(_invoiceListFilters.open)) +
       sum(t('سررسید گذشته', 'Overdue'), rows.filter(_invoiceListFilters.overdue), 'amount-debt') });
   return `<div class="table-card tbl-responsive invoice-list-card">${header}
+    ${_offlineInvoicesBarHtml()}
     ${list}${_paymentsMoreButtonHtml('invoices', slice.remaining)}</div>`;
 }
 

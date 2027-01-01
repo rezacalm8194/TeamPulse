@@ -1099,9 +1099,12 @@ router.post('/:accountId/invoice-actions', auth, async (req, res) => {
   if (!workspace) return;
   if (!canAccessWorkspace(req, targetId, workspace.workspaceId)) return res.status(403).json({ error: 'forbidden' });
   const action = req.body?.action;
-  const isOwner = req.user.id === targetId;
+  // سرور محلی مغازه (lan-server.js) با نشست صاحب حساب می‌آید؛ وقتی کار از گوشی همکار بوده، همان محدودیت همکار اعمال می‌شود.
+  // این نشانه فقط دسترسی را کم می‌کند.
+  const asStaff = req.user.id === targetId && req.body?.as_staff === true;
+  const isOwner = req.user.id === targetId && !asStaff;
   if (!isOwner) {
-    const grant = getTeamGrant(req, targetId, workspace.workspaceId);
+    const grant = asStaff ? { permissions: ['payments'] } : getTeamGrant(req, targetId, workspace.workspaceId);
     if (!['quote', 'final', 'set-due', 'return', 'cancel-return', 'close-quote', 'reopen-quote', 'logo', 'profiles'].includes(action) || !grant || !teamWritableCollections(grant.permissions).includes('invoices')) {
       return res.status(403).json({ error: 'forbidden' });
     }
