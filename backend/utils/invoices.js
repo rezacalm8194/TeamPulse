@@ -1067,5 +1067,5 @@ function transactInvoice(db, storageKey, actorId, action, input, { recordStock =
   }).immediate();
 }
 
-module.exports = { calculateInvoice, protectInvoiceRows, restoreInvoiceRows, transactInvoice,
+module.exports = { jalaliDayNumber, calculateInvoice, protectInvoiceRows, restoreInvoiceRows, transactInvoice,
   readWorkspaceInvoiceTemplate, restoreWorkspaceInvoiceTemplate };

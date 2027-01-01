@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpb3ef623122';
+const TP_ASSET_V = 'tp3f9f593884';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp40f8d2bc08','app-allocations.js':'tpa5abad2582','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp31fab55d3e','app-finance.js':'tp0bbdf86339','app-guide.js':'tpc0e9b90d77','app-ltr.css':'tp3bdfd48c7e','app-partners.js':'tp5a5431a25b','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp0d0cae0788','app-suppliers.js':'tp90ecd2a1e1','app-todos.js':'tpcc7bf106bc','app.css':'tp5e3b9d7923','i18n-en.js':'tp282905962d','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp40f8d2bc08','app-allocations.js':'tpa5abad2582','app-banksms.js':'tp58309f06f0','app-extra.js':'tp45cbc576f1','app-finance.js':'tp0bbdf86339','app-guide.js':'tp46dcdc95cb','app-ltr.css':'tp3bdfd48c7e','app-partners.js':'tp5a5431a25b','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp0d0cae0788','app-suppliers.js':'tp90ecd2a1e1','app-todos.js':'tpcc7bf106bc','app.css':'tp6f207d98fd','i18n-en.js':'tp282905962d','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -90,7 +90,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   '_partyInboxBannerHtml', 'openReceivedStatements', 'openPartyDiscover'
 ].forEach(name => _tpLazyFor('app-partylinks.js', name));
 [
-  'openBankSms', '_tpOpenSharedBankSms'
+  'openBankSms', '_tpOpenSharedBankSms', 'openBankSmsInbox'
 ].forEach(name => _tpLazyFor('app-banksms.js', name));
 [
   'renderPartnerProfile', 'openPartnerForm', 'openPartnerQuickCard', 'openPartnerPayment', 'openStaffProfile', 'openStaffConvert', 'openStaffBulkConvert'
@@ -22034,6 +22034,7 @@ async function savePayment(studentId) {
       currency: payCur,
     });
   }
+  if (window._tpBankSmsTarget) window._bankSmsReceiptSaved?.({ studentId, amount, accountId: document.getElementById('f-pay-account')?.value || '' });
   const availableForReminder = allocations ? paymentAllocationParts({ amount, allocations }).unallocated : amount;
   const closedReminder = !installment && (!cheque || Number(cheque.status) === 1) && availableForReminder > 0
     ? _tpConsumeTargetReminderAfterPayment(studentId, availableForReminder) : null;
@@ -40730,7 +40731,7 @@ async function _tpOpenPendingBankSms() {
   for (let wait = 0; wait < 60 && window._initialServerLoadPending; wait += 1) {
     await new Promise(resolve => setTimeout(resolve, 500));
   }
-  try { await _tpOpenSharedBankSms(); } catch (e) { showToast('پنجره باز نشد؛ اتصال را بررسی کن', 'error'); }
+  try { await (window._tpBankSmsInbox ? openBankSmsInbox() : _tpOpenSharedBankSms()); } catch (e) { showToast('پنجره باز نشد؛ اتصال را بررسی کن', 'error'); }
 }
 
 // بعد از ورود: درخواست اتصال صورتحساب در انتظار، و صورتحساب‌های دریافتی تازه.
@@ -41463,7 +41464,10 @@ async function _initAuth() {
     localStorage.setItem(TEAM_PENDING_INVITE_KEY, teamInviteToken);
   }
   // لینک اتصال صورتحساب (app-partylinks.js): بعد از ورود پرسیده می‌شود.
-  if (urlParams.has('bank_sms')) window._tpBankSmsPending = true;
+  if (urlParams.has('bank_sms')) {
+    window._tpBankSmsPending = true;
+    window._tpBankSmsInbox = urlParams.get('bank_sms') === 'inbox'; // از اعلان برنامه اندروید
+  }
   const partyLinkToken = urlParams.get('party_link');
   if (partyLinkToken && /^[A-Za-z0-9_-]{20,64}$/.test(partyLinkToken)) {
     try { localStorage.setItem('tp_pending_party_link', partyLinkToken); } catch (e) {}
