@@ -139,6 +139,7 @@ test('team sales and invoice reversals stay in the original warehouse', () => {
 
 test('invoice transaction persists selected warehouse and returns to it', t => {
   const { db } = setup();
+  db.stock_moves.push({ id: 'shop', type_id: 1, reason: 'purchase', delta: 3, warehouse_id: 'wh_shop' });
   const sql = new Database(':memory:');
   t.after(() => sql.close());
   writeWorkspaceDocument(sql, 'k', { ...db, students: [{ id: 1, name: 'مشتری' }] }, { replaceAll: true });
@@ -146,9 +147,11 @@ test('invoice transaction persists selected warehouse and returns to it', t => {
     date_jalali: '1405/01/03', lines: [{ type_id: 1, quantity: 3, unit_price: 100 }] };
   const act = (action, data) => transactInvoice(sql, 'k', 'seller', action, data, { recordStock: true });
   assert.throws(() => act('final', { ...input, warehouse_id: 'wh_missing' }), /invalid_invoice_warehouse/);
+  // انبار اصلی ۱۰ عدد دارد، ولی فروش از انبار انتخاب‌شده سنجیده می‌شود.
+  assert.throws(() => act('final', { ...input, lines: [{ type_id: 1, quantity: 4, unit_price: 100 }] }), /invoice_stock_short/);
   assert.equal(act('final', input).invoice.warehouse_id, 'wh_shop');
   act('return', { id: input.id, return_id: 'warehouse-return-01', settlement: 'credit', date_jalali: '1405/01/04', lines: [{ line: 0, quantity: 1 }] });
   const saved = loadWorkspaceDocument(sql, 'k').data;
-  assert.equal(shared.warehouseBalance(saved, 1, 'wh_shop'), -2);
+  assert.equal(shared.warehouseBalance(saved, 1, 'wh_shop'), 1);
   assert.equal(shared.warehouseBalance(saved, 1, 'main'), 10);
 });

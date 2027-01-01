@@ -146,6 +146,8 @@ test('UI, backend invoice/stockLedger, guide, AI assistant, and logical CSS are 
   assert.match(supJs, /openSerialLookupModal/);
   assert.match(appJs, /_serialSaleBlockError/);
   assert.match(appJs, /_serialLineMetaText/);
+  assert.match(appJs, /\.\.\.\(row\.serials\?\.length \? \{ serials: row\.serials \} : \{\}\)/);
+  assert.match(appJs, /dataset\.serialError = '1'/);
   assert.match(invJs, /warranty_until/);
   assert.match(ledgerJs, /parseSerialList/);
   assert.match(guideJs, /id: 'serial-warranty'/);

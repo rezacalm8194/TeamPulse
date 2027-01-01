@@ -215,3 +215,28 @@ test('P2 & P3: session followup in CRM, staff net balance, supplier last purchas
   assert.ok(!saleHtml.includes('undefined'), 'sale menu aria-label must not contain undefined');
   assert.ok(!payHtml.includes('undefined'), 'payment menu aria-label must not contain undefined');
 });
+
+test('Live sync auto-refreshes an open read-only student detail modal without interrupting form inputs', () => {
+  const reopened = [];
+  const modalBox = { scrollTop: 120 };
+  const overlay = { querySelector: () => modalBox };
+  const ctx = vm.createContext({
+    window: { _openStudentDetailId: 55, _mobileKeyboardOpen: false },
+    document: {
+      querySelector: sel => (sel === '.modal-overlay.open.stu-detail-modal' ? overlay : null),
+      activeElement: { tagName: 'BODY', isContentEditable: false },
+    },
+    requestAnimationFrame: fn => fn(),
+    openStudentDetail: id => { reopened.push(id); return Promise.resolve(); },
+  });
+  vm.runInContext(extractFn(appJs, '_refreshOpenStudentDetailIfVisible'), ctx);
+
+  // Should refresh when read-only student detail modal is open
+  assert.equal(ctx._refreshOpenStudentDetailIfVisible(), true);
+  assert.deepEqual(reopened, [55]);
+
+  // Should NOT refresh if user is typing in an input
+  ctx.document.activeElement = { tagName: 'INPUT', isContentEditable: false };
+  assert.equal(ctx._refreshOpenStudentDetailIfVisible(), false);
+  assert.deepEqual(reopened, [55]);
+});

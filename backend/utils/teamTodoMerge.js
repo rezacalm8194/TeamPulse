@@ -242,6 +242,8 @@ const TEAM_COLLECTION_WRITE_PERMISSIONS = Object.freeze({
   lost_demand: ['payments', 'families', 'students', 'suppliers'],
   // سند مرجوعی فروش تکی: همان دسترسی ثبت مرجوعی.
   sale_returns: ['payments'],
+  // بستن صندوق: همکار فقط ردیف تازه می‌سازد؛ عوض کردن و حذف با صاحب حساب است (appendTeamRegisterClosings).
+  register_closings: ['payments'],
   // سهم و امتیاز همکاران پروژه‌ای: فقط با دسترسی «پرسنل و همکاران»، و هیچ‌کس ردیف خودش را (guardTeamPartnerJobs).
   partner_jobs: ['staff'],
 });
@@ -275,6 +277,7 @@ const TEAM_COLLECTION_READ_PERMISSIONS = Object.freeze({
   sales_history: CUSTOMER_FINANCE_READ,
   lost_demand: ['payments', 'families', 'students', 'suppliers', 'dashboard'],
   sale_returns: ['payments'],
+  register_closings: ['payments', 'dashboard'],
   partner_jobs: ['staff'],
   instructions: ['instructions'],
   goal_achievements: ['goals'],
@@ -406,7 +409,7 @@ function teamWritableCollections(permissions) {
 function teamDeletableCollections(permissions) {
   const list = Array.isArray(permissions) ? permissions : [];
   const canDeleteCustomers = list.includes('students') || list.includes('archive');
-  return teamWritableCollections(list).filter(key => key !== 'partner_jobs' && (key !== 'students' || canDeleteCustomers));
+  return teamWritableCollections(list).filter(key => key !== 'partner_jobs' && key !== 'register_closings' && (key !== 'students' || canDeleteCustomers));
 }
 
 function canWriteTeamArchiveSettings(permissions) {
@@ -867,6 +870,20 @@ function mergeAllowedTeamTodos(previousData, nextData, grant, operation = 'upser
   };
 }
 
+// پول شمرده‌شده را همکار بعداً نمی‌تواند عوض کند؛ فقط ردیف تازه پذیرفته می‌شود و «باید باشد» از او گرفته نمی‌شود مگر مدیریت مالی داشته باشد.
+function appendTeamRegisterClosings(previousRows, nextRows, permissions) {
+  const stored = Array.isArray(previousRows) ? previousRows : [];
+  const known = new Set(stored.map(row => String(row?.id)));
+  const seesGap = (permissions || []).includes('dashboard');
+  const fresh = [];
+  for (const row of Array.isArray(nextRows) ? nextRows : []) {
+    if (!row || row.id == null || known.has(String(row.id))) continue;
+    known.add(String(row.id));
+    fresh.push(seesGap ? row : { ...row, expected: null });
+  }
+  return stored.concat(fresh);
+}
+
 function mergeAllowedTeamDocument(previousData, nextData, grant) {
   const merged = mergeAllowedTeamTodos(previousData, nextData, grant);
   if (!grant || !previousData || !nextData) return merged;
@@ -879,6 +896,11 @@ function mergeAllowedTeamDocument(previousData, nextData, grant) {
       if (key !== 'students' && !Array.isArray(nextData[key]) && !deletedIdsFromTombstones(tombstones, key).length) return;
       if (key === 'partner_jobs') {
         merged[key] = guardTeamPartnerJobs(previousData[key], nextData[key], ownStaffIdsForGrant(previousData, grant));
+        return;
+      }
+      if (key === 'register_closings') {
+        const gone = previousData._deletedItems?.register_closings || {};
+        merged[key] = appendTeamRegisterClosings(previousData[key], (Array.isArray(nextData[key]) ? nextData[key] : []).filter(row => !gone[String(row?.id)]), grant.permissions);
         return;
       }
       merged[key] = mergeTeamIdCollection(

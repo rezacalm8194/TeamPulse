@@ -2,11 +2,13 @@
 
 const { paymentAllocationParts, paymentInvoiceShare, detachPaymentInvoice, invoiceReturnState, invoiceReturnSplit, invoiceReturnAmount,
   warehouseList, invoiceReturnTax, invoiceReturnedCredit, invoiceLineAmounts, normalizeInvoiceTaxRate, customerTaxIds,
-  buildInstallmentSchedule, sanitizeFinancePolicy, customerCreditPosition, evaluateCreditLimit, parseSerialList, addJalaliMonths } = require('../../app-allocations');
+  buildInstallmentSchedule, sanitizeFinancePolicy, customerCreditPosition, evaluateCreditLimit, parseSerialList, addJalaliMonths,
+  computeSerialInventory, invoiceReturnableSerials, pickReturnSerials } = require('../../app-allocations');
 const { randomUUID, createHash } = require('node:crypto');
 const { loadWorkspaceDocument, writeWorkspaceDocument } = require('./documentStore');
 const { upsertRows, deleteRows } = require('./businessStore');
-const { recordTeamInvoice, recordInvoiceReturn, undoInvoiceReturn } = require('./stockLedger');
+const { recordTeamInvoice, recordInvoiceReturn, undoInvoiceReturn, undoInvoiceStock, todayJalali } = require('./stockLedger');
+const { assertGoodsAvailable, assertStaffPriceFloor } = require('./saleGuard');
 const { ensureFinanceAuditSchema, snapshotInvoiceDocs, finishInvoiceAction } = require('./financeAudit');
 
 function invalid(code, status = 400) {
@@ -224,6 +226,15 @@ function gregorianToJalali(gy, gm, gd) {
   return [jy, jm, jd];
 }
 
+// شماره روز برای مقایسه تاریخ‌های شمسی (همان _jalaliDayNum برنامه).
+function jalaliDayNumber(value) {
+  const parts = String(value || '').split('/').map(Number);
+  if (parts.length !== 3 || parts.some(part => !part)) return null;
+  const [gy, gm, gd] = jalaliToGregorian(...parts);
+  const time = Date.UTC(gy, gm - 1, gd);
+  return Number.isFinite(time) ? Math.round(time / 86400000) : null;
+}
+
 function shiftJalaliDays(jalaliStr, deltaDays) {
   const parts = String(jalaliStr || '').split('/').map(Number);
   if (parts.length !== 3 || parts.some(Number.isNaN)) return '';
@@ -345,9 +356,12 @@ function returnInvoiceLines(db, storageKey, data, invoice, input, actorId, now) 
     const quantity = Number(thousandths) / 1000;
     if (quantity > state[row.line].remaining) invalid('invoice_return_too_many', 409);
     const tax = integer(invoiceReturnTax(line, state[row.line], quantity));
+    const serials = pickReturnSerials(invoiceReturnableSerials(invoice, row.line), quantity, row.serials);
+    if (!serials) throw Object.assign(new Error('invoice_return_serials_required'), { status: 409, detail: { label: line.name || '', requested: quantity } });
     return { line: row.line, type_id: line.type_id, name: line.name || '', unit: line.unit, unit_label: line.unit_label || '',
       ...(line.tax_exempt === true ? { tax_exempt: true } : {}),
-      quantity, amount: integer(invoiceReturnAmount(line, state[row.line], quantity)), ...(tax ? { tax } : {}) };
+      quantity, amount: integer(invoiceReturnAmount(line, state[row.line], quantity)), ...(tax ? { tax } : {}),
+      ...(serials.length ? { serials } : {}) };
   });
   if (!lines.length) invalid('invalid_invoice_return_line');
   const amount = integer(lines.reduce((sum, row) => sum + row.amount, 0));
@@ -416,6 +430,12 @@ function cancelInvoiceReturn(db, storageKey, data, invoice, input, actorId, now,
   if (!entry) invalid('invoice_return_not_found', 404);
   if (entry.cancelled_at) return { invoice, return: entry };
   if (entry.refunded && !canRefund) invalid('invoice_refund_owner_only', 403);
+  // دستگاهی که برگشته و دوباره فروخته شده، با لغو مرجوعی نمی‌تواند نزد خریدار اول هم باشد.
+  for (const row of entry.lines || []) {
+    const stock = row.serials?.length ? computeSerialInventory(data.stock_moves, row.type_id) : null;
+    const gone = stock && row.serials.find(serial => stock.bySerial.get(serial.toLowerCase())?.status === 'sold');
+    if (gone) throw Object.assign(new Error('invoice_return_resold'), { status: 409, detail: { label: row.name || '', serial: gone } });
+  }
   const mine = row => sameId(row.invoice_id, invoice.id) && row.invoice_return_id === entry.id;
   data._deletedItems ||= {};
   for (const key of ['packages', 'payments']) {
@@ -674,7 +694,7 @@ function resolveInvoiceProfileBranding(db, storageKey, profileId) {
 
 const MONEY_ACTIONS = new Set(['quote', 'final', 'void', 'return', 'cancel-return', 'set-due', 'close-quote', 'reopen-quote', 'delete']);
 
-function transactInvoice(db, storageKey, actorId, action, input, { recordStock = false, canRefund = true, isStaff = false } = {}) {
+function transactInvoice(db, storageKey, actorId, action, input, { recordStock = true, canRefund = true, isStaff = false } = {}) {
   ensureInvoiceSchema(db);
   ensureFinanceAuditSchema(db);
   const run = data => {
@@ -754,6 +774,7 @@ function transactInvoice(db, storageKey, actorId, action, input, { recordStock =
         if (sameId(row.invoice_id, existing.id)) Object.assign(row, { done: true, updated_at: now });
       }
       Object.assign(existing, { status: 'void', voided_at: now, updated_at: now, voided_by: actorId, void_reason: reason, detached_receipts: links });
+      if (recordStock) undoInvoiceStock(data, existing, 'ابطال فاکتور');
       const options = { authoritative: true };
       upsertRows(db, storageKey, 'payments', receipts, options);
       upsertRows(db, storageKey, 'reminders', (data.reminders || []).filter(row => sameId(row.invoice_id, existing.id)), options);
@@ -835,6 +856,7 @@ function transactInvoice(db, storageKey, actorId, action, input, { recordStock =
         for (const rid of remIds) data._deletedItems.reminders[String(rid)] = now;
         data.reminders = (data.reminders || []).filter(row => !sameId(row.invoice_id, existing.id));
         if (remIds.length) deleteRows(db, storageKey, 'reminders', remIds);
+        if (recordStock) undoInvoiceStock(data, existing, 'حذف فاکتور');
       }
       data.invoices = (data.invoices || []).filter(row => !sameId(row.id, existing.id));
       data._deletedItems.invoices[String(existing.id)] = now;
@@ -908,6 +930,13 @@ function transactInvoice(db, storageKey, actorId, action, input, { recordStock =
     const cheque = payment && method === 'چک'
       ? sanitizeInvoiceCheque(input.cheque, payment, date_jalali, data.payments)
       : null;
+    const warehouse_id = input.warehouse_id;
+    if (warehouse_id && !warehouseList(data.meta).some(row => row.id === warehouse_id)) invalid('invalid_invoice_warehouse');
+    if (action === 'final') {
+      assertGoodsAvailable(data, lines.map((line, i) => ({ ...line, quantity: totals.lines[i].quantity })),
+        { warehouseId: warehouse_id || '', dayOf: jalaliDayNumber, todayDay: jalaliDayNumber(todayJalali()) });
+      if (isStaff) assertStaffPriceFloor(data, totals.lines, { discount: totals.discount, currency });
+    }
     const creditOverride = action === 'final' ? invoiceCreditOverride(data, customer, { currency, isStaff, actorId, now,
       unpaid: totals.total_amount - (cheque && cheque.status !== 1 ? 0 : payment), input: input.credit_override }) : null;
 
@@ -917,8 +946,6 @@ function transactInvoice(db, storageKey, actorId, action, input, { recordStock =
     `).get(storageKey, action);
     const resolved = resolveInvoiceProfileBranding(db, storageKey, input.profile_id);
     const taxIds = customerTaxIds(customer);
-    const warehouse_id = input.warehouse_id;
-    if (warehouse_id && !warehouseList(data.meta).some(row => row.id === warehouse_id)) invalid('invalid_invoice_warehouse');
     const invoice = {
       ...(warehouse_id ? { warehouse_id } : {}),
       id: input.id, type: 'sale', status: action, number, student_id: customer.id,
@@ -1026,7 +1053,7 @@ function transactInvoice(db, storageKey, actorId, action, input, { recordStock =
     data.invoices.push(invoice);
     if (source) Object.assign(source, { converted_invoice_id: invoice.id, converted_at: now, updated_at: now });
     upsertRows(db, storageKey, 'invoices', source ? [invoice, source] : [invoice], { authoritative: true });
-    if (recordStock) recordTeamInvoice(data, invoice);
+    if (recordStock) recordTeamInvoice(data, invoice, { byOwner: !isStaff });
     const { etag } = writeWorkspaceDocument(db, storageKey, data);
     return { invoice, ...(source ? { source_quote: source } : {}), etag, nextIds: data._nextId };
   };

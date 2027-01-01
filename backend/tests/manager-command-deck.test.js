@@ -153,3 +153,13 @@ test('copy, print, guide, menu, lazy loader and responsive CSS', () => {
   assert.match(read('app.css'), /manager-deck-grid/);
   assert.match(finance, /کپی خلاصه گزارش/);
 });
+
+test('break-even takes the settings fixed cost only while recorded costs are lower', () => {
+  const db = fixed => ({ meta: { finance_policy: { fixed_monthly_cost: fixed } }, staff: [{ salary: 100 }], expenses: [expense],
+    package_types: [{ id: 1, buy_price: 80 }], invoices: [sale(ref, 100)], packages: [{ invoice_id: 1, start_date: ref, total_amount: 100 }] });
+  const more = card(db(500), 'breakeven'), less = card(db(50), 'breakeven');
+  assert.deepEqual([more.details.fixed, more.details.goal], [500, 2500]);
+  assert.match(more.explanation, /هزینه ثابت از تنظیمات: 500/);
+  assert.deepEqual([less.details.fixed, less.details.goal], [200, 1000]);
+  assert.doesNotMatch(less.explanation, /از تنظیمات/);
+});

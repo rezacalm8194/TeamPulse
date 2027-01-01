@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp2fb3c5ff6a';
+const TP_ASSET_V = 'tp8abc14fc40';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpcd1d8bab4f','app-allocations.js':'tpc2d5bc99e1','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tpf683cce035','app-finance.js':'tp72cbbbbb8b','app-guide.js':'tp5a5e3e9a08','app-ltr.css':'tp3bdfd48c7e','app-partners.js':'tp5a5431a25b','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp0d0cae0788','app-suppliers.js':'tp31d8ff4e77','app-todos.js':'tpcc7bf106bc','app.css':'tp49a02aa77d','i18n-en.js':'tp98237321c5','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp40f8d2bc08','app-allocations.js':'tp406eb3f8e0','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tpf683cce035','app-finance.js':'tp8f899eaf15','app-guide.js':'tp00345f28c8','app-ltr.css':'tp3bdfd48c7e','app-partners.js':'tp5a5431a25b','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp0d0cae0788','app-suppliers.js':'tp90ecd2a1e1','app-todos.js':'tpcc7bf106bc','app.css':'tp166a0c3b26','i18n-en.js':'tp3d8a1c4629','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -2220,6 +2220,8 @@ function _syncStockForRef(refType, refId, lines, opts = {}) {
     meta.set(key, { id, exp, batch, serials: mergedSerials });
   }
   const existing = new Map();
+  const docMoves = new Map();
+  const skipSerials = new Set((opts.skipSerials || []).map(s => s.toLowerCase()));
   for (const m of d.stock_moves || []) {
     if (!m || m.ref_type !== String(refType) || String(m.ref_id) !== String(refId)) continue;
     const id = String(m.type_id);
@@ -2227,13 +2229,14 @@ function _syncStockForRef(refType, refId, lines, opts = {}) {
     const batch = normBatch(m.batch_no);
     const key = slotKey(id, exp, batch);
     existing.set(key, _stockQty((existing.get(key) || 0) + (Number(m.delta) || 0)));
-    if (!meta.has(key)) meta.set(key, { id, exp, batch, serials: normSerials(m.serials) });
+    docMoves.set(key, [...(docMoves.get(key) || []), m]);
+    if (!meta.has(key)) meta.set(key, { id, exp, batch, serials: [] });
   }
   const refTime = opts.refCreatedAt ? Date.parse(opts.refCreatedAt) : NaN;
   const previous = (d.stock_moves || []).find(m => m.ref_type === refType && String(m.ref_id) === String(refId));
   const moves = [];
   for (const key of new Set([...wanted.keys(), ...existing.keys()])) {
-    const { id, exp, batch, serials } = meta.get(key);
+    const { id, exp, batch, serials: wantedSerials } = meta.get(key);
     const pt = d.package_types.find(t => String(t.id) === id);
     if (!pt || pt.track_stock !== true) continue;
     const had = existing.has(key);
@@ -2244,6 +2247,8 @@ function _syncStockForRef(refType, refId, lines, opts = {}) {
     const diff = _stockQty(target - (existing.get(key) || 0));
     if (!diff) continue;
     const reason = had && !target ? 'void_return' : (opts.reason || 'adjust');
+    const serials = (typeof docMoveSerials === 'function' ? docMoveSerials(docMoves.get(key), wantedSerials, diff) : wantedSerials)
+      .filter(s => !skipSerials.has(s.toLowerCase()));
     const move = _recordStockMove(id, diff, {
       warehouse_id: previous ? previous.warehouse_id : opts.warehouse_id,
       ...(exp ? { expiry_date: exp } : {}),
@@ -3882,7 +3887,7 @@ function _freshData() {
     sales_history:[],
     lost_demand:[],
     sale_returns:[],
-    families:[], students:[], packages:[], payments:[], purchases:[], invoices:[], sessions:[], expenses:[], expense_reminders:[], financial_accounts:[], loans:[],account_transfers:[], fiscal_year_closings:[], financial_budgets:[], assets:[],
+    families:[], students:[], packages:[], payments:[], purchases:[], invoices:[], sessions:[], expenses:[], expense_reminders:[], financial_accounts:[], loans:[],account_transfers:[], fiscal_year_closings:[], financial_budgets:[], assets:[], register_closings:[],
     wallet_tx:[], reminders:[], key_events:[], topics:[],
     staff_roles:[{id:1,label:'طراحی کاور'}],
     staff:[], staff_payments:[], staff_reminders:[], staff_adjustments:[], staff_monthly:[], partner_jobs:[],
@@ -3955,7 +3960,7 @@ function _migrate(d) {
   d._deletedItems = d._deletedItems && typeof d._deletedItems === 'object' ? d._deletedItems : {};
   ['families','students','packages','payments','purchases','invoices','sessions','expenses','expense_reminders','financial_accounts','loans','account_transfers','fiscal_year_closings','financial_budgets','wallet_tx','reminders','key_events','topics',
    'staff','staff_payments','staff_reminders','staff_adjustments','staff_monthly',
-   'instructions','guide_categories','guide_items','case_forms','todos','staff_role_entries','team_members','team_invites','lost_demand','sales_history','stock_moves','partner_jobs','assets','sale_returns'].forEach(k=>{if(!d[k])d[k]=[];});
+   'instructions','guide_categories','guide_items','case_forms','todos','staff_role_entries','team_members','team_invites','lost_demand','sales_history','stock_moves','partner_jobs','register_closings','assets','sale_returns'].forEach(k=>{if(!d[k])d[k]=[];});
   d.staff_roles = d.staff_roles?.length ? d.staff_roles : [{id:1,label:'طراحی کاور'}];
   if (!d.meta.staff_personnel_role_renamed_v1) {
     let renamed = false;
@@ -5067,7 +5072,7 @@ const _SYNC_ID_COLLECTION_KEYS = new Set([
   'key_events','topics','staff','staff_payments','staff_reminders','staff_adjustments',
   'staff_monthly','partner_jobs','instructions','guide_categories','guide_items','case_forms','todos',
   'staff_role_entries','team_members','team_invites','package_types','staff_roles','lost_demand','sales_history',
-  'assets','sale_returns','goals','goal_achievements','habits','habit_logs','todo_history','todo_calendar_events','stock_moves'
+  'assets','register_closings','sale_returns','goals','goal_achievements','habits','habit_logs','todo_history','todo_calendar_events','stock_moves'
 ]);
 
 function _isSyncIdCollection(key, value) {
@@ -7008,6 +7013,7 @@ function _packagesUpdateRow(p) {
     quantity: qty.quantity,
     unit_price: qty.unit_price,
     currency: qty.currency,
+    ...(Array.isArray(p.serials) ? { serials: p.serials } : {}),
     ...(p.credit_override ? { credit_override: p.credit_override } : {}),
     repeat_months: p.repeat_months ?? pkg.repeat_months,
     start_date: p.start_date ?? pkg.start_date,
@@ -7933,6 +7939,7 @@ window.api = {
       // دارایی‌ها دستی ثبت شده‌اند؛ اگر صفحه‌شان باز نشده باشد هم باید در فایل باشند.
       if (!_tpPartLoaded('assets')) await _ensureOptionalPart('assets');
       if (!_tpPartLoaded('partner_jobs')) await _ensureOptionalPart('partner_jobs');
+      if (!_tpPartLoaded('register_closings')) await _ensureOptionalPart('register_closings');
       // Build filename with date AND time
       const now = new Date();
       const [jy,jm,jd] = _todayJalali();
@@ -18473,6 +18480,7 @@ async function saveStudentPinnedNote(id, remove = false) {
 }
 
 async function openStudentDetail(id) {
+  window._openStudentDetailId = Number(id) || null;
   // Detail content is finance-dependent. Hydrate it on demand instead of
   // delaying the customer-list first paint.
   await _ensureCompleteBusinessParts(['packages', 'payments', 'families']);
@@ -19820,18 +19828,37 @@ function updateNewPurchaseSummary() {
   refreshNewPurchaseStaffOptions();
 }
 
+function _setExpirySubmitLock(buttons, err) {
+  for (const btn of buttons || []) {
+    if (!btn) continue;
+    if (err) {
+      btn.dataset.expiryBlocked = '1';
+      btn.disabled = true;
+      btn.title = err;
+    } else if (btn.dataset.expiryBlocked === '1') {
+      delete btn.dataset.expiryBlocked;
+      btn.disabled = false;
+      btn.removeAttribute('title');
+    }
+  }
+}
+
 function _refreshNewPurchaseStockHints() {
+  const selected = document.getElementById('np-warehouse')?.value;
+  const checkedLines = [];
   document.querySelectorAll('#np-svc-list .np-svc-row').forEach(row => {
     const slot = row.querySelector('.np-svc-stock');
     if (!slot) return;
     const pt = (_db?.package_types || []).find(t => String(t.id) === String(row.dataset.typeId));
     const checked = !!row.querySelector('.np-svc-cb')?.checked;
-    const selected = document.getElementById('np-warehouse')?.value;
     const reqQty = checked ? row.querySelector('.np-svc-qty')?.value : null;
+    if (checked && pt) checkedLines.push({ type_id: pt.id, quantity: reqQty || 1 });
     const html = _stockShortageHtml(selected ? warehouseStockType(pt, selected) : pt, reqQty)
       + (checked ? _expiryFefoHintHtml(pt, selected, reqQty) : '');
     if (slot.innerHTML !== html) slot.innerHTML = html;
   });
+  const blockedErr = typeof _expirySaleBlockError === 'function' ? _expirySaleBlockError(checkedLines, selected) : '';
+  if (typeof _setExpirySubmitLock === 'function') _setExpirySubmitLock(document.querySelectorAll('#modals .np-submit-btn, #modals .np-cheque-btn'), blockedErr);
 }
 
 function applyQuickPurchasesToList(items) {
@@ -20569,7 +20596,7 @@ async function saveNewPurchase(studentId, reminderId = 0, openChequeAfter = fals
     if (!isStaff && pol.mode === 'strict') {
       const detail = hit.belowCost
         ? `قیمت جایگزینی «${hit.label}» برابر ${fmt(hit.baseCost)} ${_curLabel()} است (زیان جایگزینی: ${fmt(hit.lossTotal)} ${_curLabel()}).`
-        : `سود روی خرید «${hit.label}» (${fa(hit.marginPct)}٪) کمتر از حداقل مجاز (${fa(pol.minMarginPct)}٪) است.`;
+        : `سود روی خرید «${hit.label}» (${fa(hit.marginPct)}٪) کمتر از حداقل مجاز (${fa(hit.policy.minMarginPct)}٪) است.`;
       const ok = await tpConfirm(`🛡 سپر فروش زیر قیمت\n\n${canSeeCost ? detail : 'این فروش زیر کف قیمت مجاز است.'}\n\nآیا مطمئنی می‌خواهی با این قیمت ثبت شود؟`);
       if (!ok) return;
     }
@@ -23360,13 +23387,8 @@ async function _clearAllAccountData() {
   }
 }
 
-async function saveLocaleSettings() {
-  META.timezone = document.getElementById('set-timezone')?.value || META.timezone;
-  META.calendarType = document.getElementById('set-calendar-type')?.value || 'jalali';
-  META.appLanguage = document.getElementById('set-app-language')?.value || 'fa';
-  META.language = META.appLanguage === 'en' ? 'en-US' : 'fa-IR';
-  META.numberLang = document.getElementById('set-number-lang')?.value || 'fa';
-  META.location = document.getElementById('set-location')?.value.trim() || '';
+// ارز اصلی با «ذخیره تغییرات» بخش فروش و مالی ذخیره می‌شود، نه با منطقه و تقویم.
+async function _applyMainCurrencyChoice() {
   // ۱۴۰۵/۰۹/۲۰: ارز اصلی حساب — مبلغ‌های قبلی تبدیل نمی‌شوند، پس عوض کردنش تأیید می‌خواهد
   const _newCur = document.getElementById('set-main-currency')?.value || '';
   const _oldCur = _mainCurrency();
@@ -23376,8 +23398,17 @@ async function saveLocaleSettings() {
       META.mainCurrency = _newCur;
     }
   }
+}
+
+async function saveLocaleSettings() {
+  META.timezone = document.getElementById('set-timezone')?.value || META.timezone;
+  META.calendarType = document.getElementById('set-calendar-type')?.value || 'jalali';
+  META.appLanguage = document.getElementById('set-app-language')?.value || 'fa';
+  META.language = META.appLanguage === 'en' ? 'en-US' : 'fa-IR';
+  META.numberLang = document.getElementById('set-number-lang')?.value || 'fa';
+  META.location = document.getElementById('set-location')?.value.trim() || '';
   const regional = {};
-  for (const key of ['timezone', 'calendarType', 'appLanguage', 'language', 'numberLang', 'location', 'mainCurrency']) {
+  for (const key of ['timezone', 'calendarType', 'appLanguage', 'language', 'numberLang', 'location']) {
     if (META[key] !== undefined) regional[key] = META[key];
   }
   _db.meta = { ..._db.meta, ...regional };
@@ -23424,7 +23455,8 @@ function _financePolicyErrorText(code) {
   const t = _invoiceText;
   return ({
     invalid_money_cost: t('هزینه ماهانه پول باید بین ۰ تا ۲۰ و حداکثر با یک رقم اعشار باشد.', 'Monthly cost of money must be between 0 and 20 with at most one decimal place.'),
-    invalid_min_margin: t('حداقل سود روی خرید باید بین ۰ تا ۹۰ درصد باشد.', 'Minimum acceptable margin must be between 0 and 90 percent.'),
+    invalid_min_margin: t('حداقل سود روی خرید باید بین ۰ تا ۱۰۰۰ درصد باشد.', 'Minimum profit on cost must be between 0 and 1000 percent.'),
+    invalid_category_margin: t('حداقل سود هر دسته باید بین ۰ تا ۱۰۰۰ درصد باشد.', 'Category minimum profit must be between 0 and 1000 percent.'),
     invalid_fixed_cost: t('هزینه ثابت ماهانه باید عدد صحیح صفر یا بیشتر باشد.', 'Fixed monthly cost must be a whole number of 0 or more.'),
     invalid_price_validity: t('بازه اعتبار قیمت تأمین‌کنندگان باید عدد صحیح بین ۱ تا ۳۶۵ روز باشد.', 'Supplier price validity must be a whole number between 1 and 365 days.'),
   })[code] || t('مقدار واردشده نامعتبر است.', 'Entered value is invalid.');
@@ -23432,10 +23464,13 @@ function _financePolicyErrorText(code) {
 
 function _belowCostPolicy() {
   const fp = typeof _financePolicy === 'function' ? (_financePolicy() || {}) : {};
-  const mode = ['off', 'warn', 'block_staff', 'strict'].includes(fp.below_cost_mode) ? fp.below_cost_mode : 'warn';
-  const minMarginPct = Math.max(0, Math.min(90, Number(fp.min_margin_pct) || 0));
+  // «block_staff» قدیمی همان قفل است: پرسنل نمی‌تواند ثبت کند و از مدیر تأیید گرفته می‌شود.
+  const mode = fp.below_cost_mode === 'block_staff' ? 'strict' : ['off', 'warn', 'strict'].includes(fp.below_cost_mode) ? fp.below_cost_mode : 'warn';
+  const clampMin = v => Math.max(0, Math.min(MIN_PROFIT_MAX_PCT, Number(v) || 0));
+  const minMarginPct = clampMin(fp.min_margin_pct);
+  const minMarginFor = pt => clampMin(policyMinMarginFor(fp, pt?.category));
   const validityDays = Number(fp.price_validity_days) >= 1 && Number(fp.price_validity_days) <= 365 ? Number(fp.price_validity_days) : 14;
-  return { mode, minMarginPct, validityDays };
+  return { mode, minMarginPct, minMarginFor, validityDays };
 }
 
 function _catalogReplacementInfo(pt) {
@@ -23473,7 +23508,8 @@ function _evaluateSaleLineFloor(type, { unitPrice = 0, quantity = 1, lineDiscoun
   if (!_isTomanCurrency(cur) && cur !== _mainCurrency()) return null;
   const info = _catalogReplacementInfo(type);
   if (!info || !(info.baseCost > 0)) return null;
-  const policy = _belowCostPolicy();
+  const base = _belowCostPolicy();
+  const policy = { ...base, minMarginPct: base.minMarginFor(type) };
   const res = typeof evaluateReplacementFloor === 'function'
     ? evaluateReplacementFloor({
       unitPrice,
@@ -23742,30 +23778,36 @@ async function _tpOpenPriceImportFor(supplierId) {
   if (typeof openSupplierPrices === 'function') openSupplierPrices(Number(supplierId));
 }
 
+const _FP_FIELD_IDS = {
+  money_cost_monthly_pct: 'set-fp-money-cost',
+  min_margin_pct: 'set-fp-min-margin',
+  fixed_monthly_cost: 'set-fp-fixed-cost',
+  cost_method: 'set-fp-cost-method',
+  credit_limit_mode: 'set-fp-credit-mode',
+  below_cost_mode: 'set-fp-below-cost-mode',
+  price_validity_days: 'set-fp-price-validity',
+};
+function _financePolicyFormFields() {
+  const fields = Object.fromEntries(Object.entries(_FP_FIELD_IDS).map(([key, id]) => [key, document.getElementById(id)?.value ?? '']));
+  const inputs = [...(document.querySelectorAll?.('[data-fp-category]') || [])];
+  fields.category_margins = Object.fromEntries(inputs.map(el => [el.dataset.fpCategory, el.value]));
+  return fields;
+}
+
+// فقط بررسی و نوشتن در داده؛ ذخیره نهایی با saveFinanceSettings است.
 function saveFinancePolicySettings() {
-  if (typeof _isTeamGuest === 'function' && _isTeamGuest()) return;
+  if (typeof _isTeamGuest === 'function' && _isTeamGuest()) return false;
   const errEl = document.getElementById('set-fp-error');
   if (errEl) errEl.textContent = '';
-  const fields = {
-    money_cost_monthly_pct: document.getElementById('set-fp-money-cost')?.value ?? '',
-    min_margin_pct: document.getElementById('set-fp-min-margin')?.value ?? '',
-    fixed_monthly_cost: document.getElementById('set-fp-fixed-cost')?.value ?? '',
-    cost_method: document.getElementById('set-fp-cost-method')?.value ?? '',
-    credit_limit_mode: document.getElementById('set-fp-credit-mode')?.value ?? '',
-    below_cost_mode: document.getElementById('set-fp-below-cost-mode')?.value ?? '',
-    price_validity_days: document.getElementById('set-fp-price-validity')?.value ?? '',
-  };
-  const parsed = parseFinancePolicyInput(fields);
+  const parsed = parseFinancePolicyInput(_financePolicyFormFields());
   if (!parsed.ok) {
     if (errEl) errEl.textContent = _financePolicyErrorText(parsed.error);
-    const idMap = {
-      money_cost_monthly_pct: 'set-fp-money-cost',
-      min_margin_pct: 'set-fp-min-margin',
-      fixed_monthly_cost: 'set-fp-fixed-cost',
-      price_validity_days: 'set-fp-price-validity',
-    };
-    document.getElementById(idMap[parsed.field])?.focus();
-    return;
+    if (parsed.field === 'category_margins') {
+      const box = document.getElementById('tp-fp-categories');
+      if (box) box.open = true;
+      [...document.querySelectorAll('[data-fp-category]')].find(el => el.dataset.fpCategory === parsed.category)?.focus();
+    } else document.getElementById(_FP_FIELD_IDS[parsed.field])?.focus();
+    return false;
   }
   const nextMeta = { ...(_db.meta || {}) };
   if (parsed.value) {
@@ -23776,16 +23818,150 @@ function saveFinancePolicySettings() {
     delete META.finance_policy;
   }
   _db.meta = nextMeta;
-  _save();
-  showToast(_invoiceText('سیاست مالی ذخیره شد ✓', 'Financial policy saved ✓'), 'success');
-  renderSettings();
+  return true;
+}
+
+// ۱۴۰۵/۱۰/۱۱: یک ذخیره برای کل «فروش و مالی»؛ دو دکمه جدا تغییرات کارت دیگر را بی‌خبر پاک می‌کرد.
+async function saveFinanceSettings() {
+  if (typeof _isTeamGuest === 'function' && _isTeamGuest()) return;
+  const btns = [...document.querySelectorAll('[data-finance-save]')];
+  if (btns.some(btn => btn.disabled)) return;
+  if (!saveFinancePolicySettings()) return;
+  btns.forEach(btn => { btn.disabled = true; });
+  try {
+    await _applyMainCurrencyChoice();
+    if (META.mainCurrency !== undefined) _db.meta = { ..._db.meta, mainCurrency: META.mainCurrency };
+    _save();
+    _settingsClearDirty();
+    applyMetaToUI();
+    showToast(_invoiceText('تنظیمات فروش و مالی ذخیره شد ✓', 'Sales & finance settings saved ✓'), 'success');
+    await renderSettings();
+  } finally {
+    btns.forEach(btn => { btn.disabled = false; });
+  }
+}
+
+// ── نمایش اثر سیاست مالی پیش از ذخیره (فقط می‌خواند) ──
+let _fpImpactRows = null, _fpPreviewTimer = null;
+function _fpCategoryMarginsHtml(fp) {
+  const t = _invoiceText, counts = new Map();
+  for (const pt of _db?.package_types || []) {
+    if (!pt || pt.archived || pt.deleted_at || pt.item_kind === 'service') continue;
+    const name = _fpCategoryKey(pt.category);
+    if (name) counts.set(name, (counts.get(name) || 0) + 1);
+  }
+  // دسته‌ای که الان کالایی ندارد ولی عدد دارد هم دیده می‌شود تا بتوان پاکش کرد.
+  const map = fp.category_margins || {};
+  for (const name of Object.keys(map)) if (!counts.has(name)) counts.set(name, 0);
+  if (!counts.size) return `<div class="tp-fp-impact-note">${t('برای گذاشتن حداقل سود جدا، اول کالاها را در «کالا و خدمات» دسته‌بندی کن.', 'To set separate limits, first add categories to your products.')}</div>`;
+  const names = [...counts.keys()].sort((a, b) => a.localeCompare(b, 'fa'));
+  const set = Object.keys(map).length;
+  return `<details class="tp-fp-categories" id="tp-fp-categories"${set ? ' open' : ''}>
+    <summary>${t('حداقل سود جدا برای هر دسته', 'Separate minimum per category')}${set ? ` (${fmt(set)})` : ''}</summary>
+    <div class="tp-fp-impact-note">${t('خالی یعنی همان عدد عمومی بالا.', 'Blank means the general number above.')}</div>
+    <div class="tp-fp-cat-list">${names.map(name => `<label><span>${escapeHtml(name)} <small>${fmt(counts.get(name))} ${t('کالا', 'products')}</small></span>
+      <input class="form-input" type="text" inputmode="decimal" data-fp-category="${escapeHtml(name)}" oninput="_fpPreviewSoon()" value="${escapeHtml(_fmtFinancePolicyField(Object.hasOwn(map, name) ? map[name] : '', false))}" placeholder="${t('عدد عمومی', 'General')}"></label>`).join('')}</div>
+  </details>`;
+}
+async function _refreshRecordedFixedCost() {
+  if (!document.getElementById('tp-fp-recorded-cost')) return;
+  try {
+    await Promise.all([_tpEnsureChunk('app-extra.js'), _tpEnsureChunk('app-finance.js')]);
+    await _ensureCompleteBusinessParts(['expenses', 'staff_payments']);
+  } catch (e) { return; }
+  const box = document.getElementById('tp-fp-recorded-cost');
+  if (!box || typeof _managerRecordedCosts !== 'function') return;
+  const amount = Math.round(_managerRecordedCosts().fixed), t = _invoiceText;
+  if (!(amount > 0)) { box.textContent = t('هنوز حقوق یا هزینه‌ای ثبت نشده؛ سربه‌سر با همین عدد حساب می‌شود.', 'No salary or expense recorded yet; break-even uses this number.'); return; }
+  box.innerHTML = `${t('حقوق و میانگین هزینه‌های ثبت‌شده:', 'Salaries and average recorded expenses:')} <b>${fmt(amount)}</b> ${escapeHtml(_curLabel())}
+    <button type="button" class="btn btn-ghost btn-sm" onclick="_useRecordedFixedCost(${amount})">${t('همین را بگذار', 'Use this')}</button>`;
+}
+function _useRecordedFixedCost(amount) {
+  const input = document.getElementById('set-fp-fixed-cost');
+  if (!input) return;
+  input.value = fmt(amount);
+  _settingsMarkDirty();
+}
+function _financeImpactRows() {
+  const buys = typeof _lastPurchasePrices === 'function' ? _lastPurchasePrices() : new Map();
+  return (_db?.package_types || []).filter(pt => pt && !pt.archived && !pt.deleted_at && pt.item_kind !== 'service').map(pt => ({
+    id: pt.id, label: String(pt.label || 'کالا'), category: _pkgTypeCategory(pt.category),
+    price: _pkgTypePrice(pt.price), cost: _catalogBaseCost(pt, buys.get(String(pt.id))),
+  }));
+}
+function _fpPreviewSoon() {
+  clearTimeout(_fpPreviewTimer);
+  _fpPreviewTimer = setTimeout(_updateFinancePolicyPreview, 200);
+}
+function _updateFinancePolicyPreview() {
+  const box = document.getElementById('tp-fp-impact');
+  if (!box || typeof financePolicyImpact !== 'function') return;
+  const t = _invoiceText, saved = _financePolicy() || {}, fields = _financePolicyFormFields();
+  const cur = escapeHtml(_curLabel());
+  const check = key => parseFinancePolicyInput({ [key]: fields[key] });
+  const margin = parseFinancePolicyInput({ min_margin_pct: fields.min_margin_pct, category_margins: fields.category_margins });
+  if (!margin.ok) box.textContent = _financePolicyErrorText(margin.error);
+  else {
+    if (!_fpImpactRows) _fpImpactRows = _financeImpactRows();
+    const now = financePolicyImpact(_fpImpactRows, margin.value || {}), before = financePolicyImpact(_fpImpactRows, saved);
+    const flagged = now.low + now.belowCost, was = before.low + before.belowCost;
+    const open = !!box.querySelector('details')?.open;
+    const note = text => `<div class="tp-fp-impact-note">${text}</div>`;
+    if (!now.total) box.textContent = t('هنوز کالایی با قیمت خرید و فروش نداری؛ بعد از ثبت قیمت خرید، اثر این عدد اینجا دیده می‌شود.', 'No product has both a cost and a sale price yet; the effect will appear here once costs are recorded.');
+    else {
+      box.innerHTML = `<div>${t('از', 'Of')} <b>${fmt(now.total)}</b> ${t('کالای دارای قیمت خرید و فروش:', 'products with cost and price:')}
+          <b class="${now.low ? 'is-warn' : ''}">${fmt(now.low)}</b> ${t('زیر حداقل سود', 'below the minimum profit')} · <b class="${now.belowCost ? 'is-bad' : ''}">${fmt(now.belowCost)}</b> ${t('زیر قیمت خرید یا جایگزینی', 'below cost')}</div>`
+        + (flagged !== was ? note(t(`با تنظیم ذخیره‌شده: ${fmt(was)} کالا. با ذخیره این عدد: ${fmt(flagged)} کالا.`, `Saved setting: ${fmt(was)}. After saving: ${fmt(flagged)}.`)) : '')
+        + (flagged > now.total / 2 ? note(t('⚠️ بیشتر کالاها زیر این حد هستند و هنگام فروش مدام هشدار می‌آید؛ شاید این عدد زیاد باشد.', '⚠️ Most products are below this limit, so warnings will be constant; the number may be too high.')) : '')
+        + (fields.below_cost_mode === 'off' && flagged ? note(t('سپر فروش خاموش است؛ هنگام فروش این کالاها هشداری نمی‌آید.', 'The shield is off, so no warning appears when selling these.')) : '')
+        + (flagged ? `<details${open ? ' open' : ''}><summary>${t('دیدن کالاها', 'Show products')}</summary><div class="tp-fp-impact-list">${now.items.slice(0, 30).map(row =>
+          `<div><span>${escapeHtml(row.label)}</span><span>${fmt(row.price)} ← <b>${fmt(row.floor)}</b> ${cur}</span></div>`).join('')}</div>${now.items.length > 30 ? note(t(`و ${fmt(now.items.length - 30)} کالای دیگر`, `and ${fmt(now.items.length - 30)} more`)) : ''}
+          ${note(t('عدد اول قیمت فروش فعلی و عدد دوم کمترین قیمت مجاز است. اینجا قیمتی عوض نمی‌شود.', 'First: current price. Second: lowest allowed price. Nothing is changed here.'))}</details>` : '');
+    }
+  }
+  const moneyBox = document.getElementById('tp-fp-money-example');
+  if (!moneyBox) return;
+  const money = check('money_cost_monthly_pct'), rate = money.value?.money_cost_monthly_pct;
+  if (!money.ok) moneyBox.textContent = _financePolicyErrorText(money.error);
+  else if (!(rate > 0)) moneyBox.textContent = t('با نوشتن هزینه ماهانه پول، قیمت فروش یک‌ماهه و سه‌ماهه اینجا حساب می‌شود.', 'Enter the monthly cost of money to see one- and three-month prices here.');
+  else {
+    const at = days => calculateDeferredSale({ principal: 10000000, monthlyRatePct: rate, days, currency: _mainCurrency() });
+    const one = at(30), three = at(90);
+    moneyBox.innerHTML = `${t('فروش نقدی', 'A cash sale of')} ${fmt(10000000)} ${cur} ← ${t('یک‌ماهه', 'one month')} <b>${fmt(one.suggestedTotal)}</b> · ${t('سه‌ماهه', 'three months')} <b>${fmt(three.suggestedTotal)}</b> (${_fmtMarginPct(three.markupPct)}${t('٪ بیشتر از نقد', '% above cash')})`;
+  }
+}
+async function _refreshSettingsVat(force = false) {
+  if (!document.getElementById('settings-vat-status')) return;
+  await _loadInvoiceProfiles(force);
+  const el = document.getElementById('settings-vat-status');
+  if (!el) return;
+  const rate = _invoiceTaxRate(), t = _invoiceText;
+  el.classList.toggle('is-on', rate > 0);
+  el.textContent = t('مالیات بر ارزش افزوده: ', 'VAT: ') + (rate === undefined ? t('نامشخص (اتصال به سرور لازم است)', 'unknown (needs a connection)') : rate > 0 ? _fmtPct2(rate) + t('٪', '%') : t('خاموش', 'off'));
+}
+function _fmtPct2(n) {
+  const s = String(Math.round(Number(n) * 100) / 100);
+  return _getAppLanguage() === 'en' ? s : faDigits(s.replace('.', '٫'));
+}
+// با باز شدن تب «فروش و مالی»
+async function _initFinanceSettingsPane() {
+  if (!document.getElementById('tp-fp-impact') && !document.getElementById('settings-vat-status')) return;
+  _fpImpactRows = null;
+  _updateFinancePolicyPreview();
+  void _refreshSettingsVat(true);
+  void _refreshRecordedFixedCost();
+  try {
+    if (_moduleEnabled('suppliers')) await _ensureCompleteBusinessParts(['purchases']);
+    _fpImpactRows = null;
+    _updateFinancePolicyPreview();
+  } catch (e) { /* آفلاین: با قیمت‌های روی خود کالا */ }
 }
 
 async function openFinancePolicySettings() {
   if (typeof _isTeamGuest === 'function' && _isTeamGuest()) return;
   closeModal();
-  _settingsActiveTab = 'business';
-  try { localStorage.setItem('tp_settings_tab', 'business'); } catch (e) {}
+  _settingsActiveTab = 'finance';
+  try { localStorage.setItem('tp_settings_tab', 'finance'); } catch (e) {}
   if (currentPage !== 'settings') {
     currentPage = 'settings';
     location.hash = 'settings';
@@ -23793,7 +23969,7 @@ async function openFinancePolicySettings() {
   } else {
     await renderSettings();
   }
-  switchSettingsTab('business', 'settings-finance-policy');
+  switchSettingsTab('finance', 'settings-finance-policy');
 }
 
 const SAMPLE_PKG_TYPES = [
@@ -23894,7 +24070,9 @@ const _TP_SETTINGS_SEARCH_INDEX = [
   { tab: 'workspace', section: 'settings-services', title: 'کالا و خدمات قابل ارائه', path: 'تنظیمات میزکار › هویت و امکانات', keys: 'خدمات کالا کاتالوگ پکیج تکراری' },
   { tab: 'finance', section: 'settings-invoice-card', title: 'اطلاعات و ظاهر فاکتور، لوگو، مالیات و شماره‌گذاری', path: 'تنظیمات میزکار › فروش و مالی', keys: 'فاکتور پیش فاکتور لوگو مهر مالیات ارزش افزوده شماره فاکتور قالب چاپ' },
   { tab: 'finance', section: 'settings-currency-tiers', title: 'ارز اصلی حساب و تیپ‌های قیمتی', path: 'تنظیمات میزکار › فروش و مالی', keys: 'ارز تومان ریال دلار درهم تیپ قیمتی همکاری عمده قیمت' },
-  { tab: 'finance', section: 'settings-finance-policy', title: 'سیاست مالی، سقف اعتبار نسیه، بهای تمام‌شده و حداقل سود', path: 'تنظیمات میزکار › فروش و مالی', keys: 'سیاست مالی نسیه سقف اعتبار قفل بهای تمام شده میانگین موزون آخرین خرید سود هزینه پول هزینه ثابت' },
+  { tab: 'finance', section: 'settings-fp-price', title: 'حداقل سود (عمومی و هر دسته)، بهای تمام‌شده، سپر فروش زیر قیمت و اعتبار لیست قیمت', path: 'تنظیمات میزکار › فروش و مالی › سود و قیمت', keys: 'سیاست مالی حداقل سود روی خرید دسته بندی بهای تمام شده میانگین موزون آخرین خرید سپر فروش زیر قیمت جایگزینی بازه اعتبار لیست قیمت تامین کنندگان استعلام تخفیف زیان' },
+  { tab: 'finance', section: 'settings-fp-credit', title: 'هزینه پول و سقف اعتبار نسیه', path: 'تنظیمات میزکار › فروش و مالی › نسیه و هزینه پول', keys: 'سیاست مالی نسیه سقف اعتبار قفل هزینه ماهانه پول قسط چک مدت دار تورم وام' },
+  { tab: 'finance', section: 'settings-fp-fixed', title: 'هزینه ثابت ماهانه', path: 'تنظیمات میزکار › فروش و مالی › هزینه‌های ماهانه', keys: 'سیاست مالی هزینه ثابت ماهانه اجاره حقوق سربه سر' },
   { tab: 'planning', section: 'settings-locale', title: 'منطقه زمانی، تقویم شمسی/میلادی، زبان و اعداد', path: 'تنظیمات میزکار › برنامه‌ریزی و تقویم', keys: 'منطقه زمانی تقویم شمسی جلالی میلادی زبان فارسی انگلیسی اعداد شهر timezone' },
   { tab: 'planning', section: 'settings-occasions', title: 'دسته‌های مناسبت‌ها و تولدها', path: 'تنظیمات میزکار › برنامه‌ریزی و تقویم', keys: 'مناسبت تعطیلات تولد سالگرد تقویم' },
   { tab: 'planning', section: 'settings-todo-forms', title: 'فرم‌های کار و الگوها', path: 'تنظیمات میزکار › برنامه‌ریزی و تقویم', keys: 'فرم کار الگو فیلد الزامی' },
@@ -23910,6 +24088,10 @@ function _settingsMarkDirty() {
   _settingsDirty = true;
   const bar = document.getElementById('tp-settings-dirty-bar');
   if (bar) bar.hidden = false;
+  const finance = _settingsActiveTab === 'finance' && !!document.getElementById('settings-finance-policy');
+  const save = document.getElementById('tp-settings-dirty-save'), text = document.getElementById('tp-settings-dirty-text');
+  if (save) save.style.display = finance ? '' : 'none';
+  if (text) text.textContent = finance ? '● تغییرات ذخیره‌نشده دارید.' : '● تغییرات ذخیره‌نشده دارید — برای ثبت، دکمه «ذخیره» همین بخش را بزنید.';
 }
 function _settingsClearDirty() {
   _settingsDirty = false;
@@ -23934,7 +24116,7 @@ function _tpSettingsSearch(rawQuery) {
   const box = document.getElementById('tp-settings-search-results');
   if (!box) return;
   const norm = s => String(s || '')
-    .replace(/[يى]/g, 'ی').replace(/ك/g, 'ک')
+    .replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').replace(/[أإ]/g, 'ا').replace(/[\u064B-\u0652\u0654]/g, '')
     .replace(/[\u200c\u200d]+/g, ' ')
     .replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
     .toLowerCase().trim();
@@ -24020,6 +24202,7 @@ let _settingsActiveTab = 'account';
 
 function switchSettingsTab(tab, sectionId) {
   const target = _resolveSettingsTabTarget(tab, sectionId);
+  const discarded = target.tab !== _settingsActiveTab && _settingsDirty;
   if (target.tab !== _settingsActiveTab && !_settingsConfirmLeave()) return;
   _settingsActiveTab = target.tab;
   try { localStorage.setItem('tp_settings_tab', _settingsActiveTab); } catch (e) {}
@@ -24028,6 +24211,9 @@ function switchSettingsTab(tab, sectionId) {
       history.replaceState(null, '', '#settings/' + _settingsActiveTab);
     }
   } catch (e) {}
+  // «بدون ذخیره خارج شوید» یعنی عدد ذخیره‌نشده نباید در صفحه بماند و با ذخیره بخش دیگری ثبت شود.
+  if (discarded) { void renderSettings().then(() => switchSettingsTab(tab, sectionId)); return; }
+  if (_settingsActiveTab === 'finance') void _initFinanceSettingsPane();
   document.querySelectorAll('.settings-tab, .tp-settings-nav-item').forEach(el => {
     const on = el.dataset.tab === _settingsActiveTab;
     el.classList.toggle('active', on);
@@ -25204,6 +25390,7 @@ async function renderSettings() {
         ${_moduleEnabled('invoices') && !_teamAccessSession() ? `<div class="detail-section settings-invoice-card" id="settings-invoice-card">
           <div class="settings-invoice-card-main">
             <div class="settings-card-title">🧾 ${_invoiceText('اطلاعات و ظاهر فاکتور', 'Invoice information & layout')}</div>
+            <div class="settings-vat-status" id="settings-vat-status" aria-live="polite">${_invoiceText('مالیات بر ارزش افزوده: …', 'VAT: …')}</div>
             <p class="tp-desc settings-invoice-card-desc">${_invoiceText('نام و لوگوی کسب‌وکار، مشخصات قانونی، اطلاعات بانکی (شماره حساب، کارت، شبا)، مالیات بر ارزش افزوده، متن پایین فاکتور، قالب چاپ و شماره‌گذاری.', 'Business identity & logo, legal IDs, bank details, VAT, footer terms, print layout and numbering.')}</p>
           </div>
           <button type="button" class="btn btn-primary btn-sm" onclick="openInvoiceBranding()">${_invoiceText('تنظیم اطلاعات فاکتور', 'Configure invoice')}</button>
@@ -25222,9 +25409,6 @@ async function renderSettings() {
               <div><button type="button" class="btn btn-ghost" onclick="openPriceTiers()">🏷 مدیریت تیپ‌های قیمتی</button></div>
             </div>
           </div>
-          <div class="modal-actions" style="justify-content:flex-start;margin-top:12px">
-            <button type="button" class="btn btn-primary" onclick="saveLocaleSettings()">ذخیره ارز اصلی</button>
-          </div>
         </div>
 
         ${!_isTeamGuest() ? (() => {
@@ -25232,23 +25416,25 @@ async function renderSettings() {
           const t = _invoiceText;
           return `<div class="detail-section" id="settings-finance-policy">
           <h3>💼 ${t('سیاست مالی', 'Financial policy')}</h3>
-          <p class="tp-desc" style="font-size:12.5px;color:var(--text2);margin-bottom:12px;line-height:1.8">${t('سه عدد اول برای سنجش فروش مدت‌دار و تحلیل مالی حساب به کار می‌روند. خالی گذاشتن هر فیلد یعنی «تنظیم نشده» (نه صفر).', 'The first three numbers are used for deferred-sale pricing and financial analysis. Leaving a field blank means unset, not zero.')}</p>
+          <p class="tp-desc" style="font-size:12.5px;color:var(--text2);margin-bottom:12px;line-height:1.8">${t('خالی گذاشتن هر عدد یعنی «تنظیم نشده» (نه صفر).', 'Leaving a number blank means unset, not zero.')}</p>
+          <div class="tp-fp-group" id="settings-fp-price">
+          <h4>${t('سود و قیمت', 'Profit & price')}</h4>
           <div class="form-grid">
             <div class="form-group">
-              <label class="form-label" for="set-fp-money-cost">${t('هزینه ماهانه پول (٪)', 'Monthly cost of money (%)')}</label>
-              <input class="form-input" id="set-fp-money-cost" type="text" inputmode="decimal" value="${escapeHtml(_fmtFinancePolicyField(fp.money_cost_monthly_pct, false))}" placeholder="${t('۰ تا ۲۰ (مثلاً ۴)', '0 to 20 (e.g. 4)')}">
-              <div class="tp-desc" style="font-size:12px;color:var(--text2);margin-top:5px;line-height:1.7">${t('اگر این پول یک ماه دستت نباشد، چند درصد ضرر می‌کنی؟ (سود وام یا تورم)', 'If you wait one month for this money, what percent do you lose? (loan interest or inflation)')}</div>
-            </div>
-            <div class="form-group">
               <label class="form-label" for="set-fp-min-margin">${t('حداقل سود روی خرید (٪)', 'Minimum profit on cost (%)')}</label>
-              <input class="form-input" id="set-fp-min-margin" type="text" inputmode="decimal" value="${escapeHtml(_fmtFinancePolicyField(fp.min_margin_pct, false))}" placeholder="${t('۰ تا ۹۰', '0 to 90')}">
+              <input class="form-input" id="set-fp-min-margin" type="text" inputmode="decimal" oninput="_fpPreviewSoon()" value="${escapeHtml(_fmtFinancePolicyField(fp.min_margin_pct, false))}" placeholder="${t('مثلاً ۳۵', 'e.g. 35')}">
               <div class="tp-desc" style="font-size:12px;color:var(--text2);margin-top:5px;line-height:1.7">${t('درصدی که روی قیمت خرید یا جایگزینی می‌کشی. مثلاً کالای ۲٬۰۰۰٬۰۰۰ با ۳۵٪ می‌شود ۲٬۷۰۰٬۰۰۰.', 'The percent added to the purchase or replacement cost. For example, 2,000,000 with 35% becomes 2,700,000.')}</div>
             </div>
             <div class="form-group">
-              <label class="form-label" for="set-fp-fixed-cost">${t('هزینه ثابت ماهانه', 'Fixed monthly cost')} (${escapeHtml(_curLabel())})</label>
-              <input class="form-input" id="set-fp-fixed-cost" type="text" inputmode="numeric" value="${escapeHtml(_fmtFinancePolicyField(fp.fixed_monthly_cost, true))}" placeholder="${t('عدد صحیح (مثلاً ۵۰٬۰۰۰٬۰۰۰)', 'Whole number (e.g. 50,000,000)')}">
-              <div class="tp-desc" style="font-size:12px;color:var(--text2);margin-top:5px;line-height:1.7">${t('فقط برای صاحب حساب نمایش داده می‌شود و پرسنل این عدد را نمی‌بینند.', 'Visible only to the account owner; staff cannot see this number.')}</div>
+              <label class="form-label" for="set-fp-below-cost-mode">🛡 ${t('سپر فروش زیر قیمت جایگزینی', 'Below replacement-cost shield')}</label>
+              <select class="form-select" id="set-fp-below-cost-mode" onchange="_updateFinancePolicyPreview()">
+                <option value="warn"${(fp.below_cost_mode || 'warn') === 'warn' ? ' selected' : ''}>${t('هشدار فوری نشان بده (پیش‌فرض)', 'Show instant warning (default)')}</option>
+                <option value="strict"${['block_staff', 'strict'].includes(fp.below_cost_mode) ? ' selected' : ''}>${t('برای پرسنل قفل کن؛ از مدیر تأیید بگیر', 'Block staff; ask the owner to confirm')}</option>
+                <option value="off"${fp.below_cost_mode === 'off' ? ' selected' : ''}>${t('خاموش', 'Off')}</option>
+              </select>
+              <div class="tp-desc" style="font-size:12px;color:var(--text2);margin-top:5px;line-height:1.7">${t('جلوی فروش زیر آخرین قیمت تأمین‌کننده (قیمت جایگزینی) یا زیر حداقل سود روی خرید را می‌گیرد تا با تخفیف دچار زیان نشوی.', 'Prevents selling below latest supplier replacement cost or minimum margin.')}</div>
             </div>
+            <div class="form-group full"><div class="tp-fp-impact" id="tp-fp-impact" aria-live="polite"></div></div>
             <div class="form-group">
               <label class="form-label" for="set-fp-cost-method">${t('روش محاسبه بهای تمام‌شده کالا', 'Product cost method')}</label>
               <select class="form-select" id="set-fp-cost-method">
@@ -25257,6 +25443,23 @@ async function renderSettings() {
               </select>
               <div class="tp-desc" style="font-size:12px;color:var(--text2);margin-top:5px;line-height:1.7">${t('اگر یک کالا را با چند قیمت می‌خری، «میانگین موزون» قیمت خریدهایی را که هنوز در انبار مانده به نسبت تعداد حساب می‌کند.', 'If you buy the same product at different prices, weighted average prices remaining stock in proportion to quantity.')}</div>
             </div>
+            <div class="form-group">
+              <label class="form-label" for="set-fp-price-validity">⏰ ${t('بازه اعتبار لیست قیمت تأمین‌کنندگان (روز)', 'Supplier price list validity (days)')}</label>
+              <input class="form-input" id="set-fp-price-validity" type="text" inputmode="numeric" value="${escapeHtml(fp.price_validity_days ? fa(fp.price_validity_days) : '')}" placeholder="${t('پیش‌فرض: ۱۴ روز (۱ تا ۳۶۵)', 'Default: 14 days (1 to 365)')}">
+              <div class="tp-desc" style="font-size:12px;color:var(--text2);margin-top:5px;line-height:1.7">${t('اگر از آخرین آپدیت قیمت تأمین‌کننده بیشتر از این مدت بگذرد، هشدار به‌روزرسانی قیمت نمایش داده می‌شود.', 'Alerts you to refresh supplier prices once they exceed this age.')}</div>
+            </div>
+          </div>
+          ${_fpCategoryMarginsHtml(fp)}
+          </div>
+          <div class="tp-fp-group" id="settings-fp-credit">
+          <h4>${t('نسیه و هزینه پول', 'Credit & cost of money')}</h4>
+          <div class="form-grid">
+            <div class="form-group">
+              <label class="form-label" for="set-fp-money-cost">${t('هزینه ماهانه پول (٪)', 'Monthly cost of money (%)')}</label>
+              <input class="form-input" id="set-fp-money-cost" type="text" inputmode="decimal" oninput="_fpPreviewSoon()" value="${escapeHtml(_fmtFinancePolicyField(fp.money_cost_monthly_pct, false))}" placeholder="${t('۰ تا ۲۰ (مثلاً ۴)', '0 to 20 (e.g. 4)')}">
+              <div class="tp-desc" style="font-size:12px;color:var(--text2);margin-top:5px;line-height:1.7">${t('اگر این پول یک ماه دستت نباشد، چند درصد ضرر می‌کنی؟ (سود وام یا تورم)', 'If you wait one month for this money, what percent do you lose? (loan interest or inflation)')}</div>
+            </div>
+            <div class="form-group full"><div class="tp-fp-impact" id="tp-fp-money-example" aria-live="polite"></div></div>
             <div class="form-group full">
               <label class="form-label" for="set-fp-credit-mode">${t('وقتی نسیه از سقف اعتبار مشتری رد شد', 'When a sale goes above the customer credit limit')}</label>
               <select class="form-select" id="set-fp-credit-mode" onchange="_updateFpCreditExample()">
@@ -25265,25 +25468,22 @@ async function renderSettings() {
               </select>
               <div id="tp-fp-credit-example" class="tp-fp-example"></div>
             </div>
+          </div>
+          </div>
+          <div class="tp-fp-group" id="settings-fp-fixed">
+          <h4>${t('هزینه‌های ماهانه', 'Monthly costs')}</h4>
+          <div class="form-grid">
             <div class="form-group">
-              <label class="form-label" for="set-fp-below-cost-mode">🛡 ${t('سپر فروش زیر قیمت جایگزینی', 'Below replacement-cost shield')}</label>
-              <select class="form-select" id="set-fp-below-cost-mode">
-                <option value="warn"${(fp.below_cost_mode || 'warn') === 'warn' ? ' selected' : ''}>${t('هشدار فوری نشان بده (پیش‌فرض)', 'Show instant warning (default)')}</option>
-                <option value="block_staff"${fp.below_cost_mode === 'block_staff' ? ' selected' : ''}>${t('برای پرسنل قفل کن؛ مدیر با هشدار ثبت کند', 'Block staff; warn owner')}</option>
-                <option value="strict"${fp.below_cost_mode === 'strict' ? ' selected' : ''}>${t('برای پرسنل قفل کن؛ مدیر با تأیید صریح ثبت کند', 'Block staff; require owner confirmation')}</option>
-                <option value="off"${fp.below_cost_mode === 'off' ? ' selected' : ''}>${t('خاموش', 'Off')}</option>
-              </select>
-              <div class="tp-desc" style="font-size:12px;color:var(--text2);margin-top:5px;line-height:1.7">${t('جلوی فروش زیر آخرین قیمت تأمین‌کننده (قیمت جایگزینی) یا زیر حداقل سود روی خرید را می‌گیرد تا با تخفیف دچار زیان نشوی.', 'Prevents selling below latest supplier replacement cost or minimum margin.')}</div>
+              <label class="form-label" for="set-fp-fixed-cost">${t('هزینه ثابت ماهانه', 'Fixed monthly cost')} (${escapeHtml(_curLabel())})</label>
+              <input class="form-input" id="set-fp-fixed-cost" type="text" inputmode="numeric" value="${escapeHtml(_fmtFinancePolicyField(fp.fixed_monthly_cost, true))}" placeholder="${t('عدد صحیح (مثلاً ۵۰٬۰۰۰٬۰۰۰)', 'Whole number (e.g. 50,000,000)')}">
+              <div class="tp-desc" style="font-size:12px;color:var(--text2);margin-top:5px;line-height:1.7">${t('جمع حقوق، اجاره، قبض‌ها و هزینه‌های هر ماه. «سربه‌سر» اتاق فرمان وقتی هزینه‌های ثبت‌شده از این عدد کمتر باشد، همین را به کار می‌برد. پرسنل این عدد را نمی‌بینند.', 'Total monthly salaries, rent, bills and expenses. The break-even card uses it when recorded costs are lower. Staff cannot see it.')}</div>
+              <div class="tp-fp-impact-note" id="tp-fp-recorded-cost" aria-live="polite"></div>
             </div>
-            <div class="form-group">
-              <label class="form-label" for="set-fp-price-validity">⏰ ${t('بازه اعتبار لیست قیمت تأمین‌کنندگان (روز)', 'Supplier price list validity (days)')}</label>
-              <input class="form-input" id="set-fp-price-validity" type="text" inputmode="numeric" value="${escapeHtml(fp.price_validity_days ? fa(fp.price_validity_days) : '')}" placeholder="${t('پیش‌فرض: ۱۴ روز (۱ تا ۳۶۵)', 'Default: 14 days (1 to 365)')}">
-              <div class="tp-desc" style="font-size:12px;color:var(--text2);margin-top:5px;line-height:1.7">${t('اگر از آخرین آپدیت قیمت تأمین‌کننده بیشتر از این مدت بگذرد، هشدار به‌روزرسانی قیمت نمایش داده می‌شود.', 'Alerts you to refresh supplier prices once they exceed this age.')}</div>
-            </div>
+          </div>
           </div>
           <p id="set-fp-error" class="tp-fp-error" role="alert"></p>
           <div class="modal-actions" style="justify-content:flex-start;margin-top:12px">
-            <button type="button" class="btn btn-primary" onclick="saveFinancePolicySettings()">${t('ذخیره سیاست مالی', 'Save financial policy')}</button>
+            <button type="button" class="btn btn-primary" data-finance-save onclick="saveFinanceSettings()">${t('ذخیره تغییرات', 'Save changes')}</button>
           </div>
         </div>`;
         })() : ''}
@@ -25520,8 +25720,11 @@ async function renderSettings() {
       </div>
 
       <div class="tp-settings-dirty-bar" id="tp-settings-dirty-bar" role="status" hidden>
-        <span>● تغییرات ذخیره‌نشده دارید — برای ثبت، دکمه «ذخیره» همین بخش را بزنید.</span>
-        <button type="button" class="btn btn-ghost btn-sm" onclick="_settingsDiscardChanges()">لغو تغییرات</button>
+        <span id="tp-settings-dirty-text"></span>
+        <span class="tp-settings-dirty-actions">
+          <button type="button" class="btn btn-primary btn-sm" id="tp-settings-dirty-save" data-finance-save style="display:none" onclick="saveFinanceSettings()">ذخیره تغییرات</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="_settingsDiscardChanges()">لغو تغییرات</button>
+        </span>
       </div>
     </div>
   </div>
@@ -25541,6 +25744,7 @@ async function renderSettings() {
     });
   }
   _updateFpCreditExample();
+  if (_settingsActiveTab === 'finance') void _initFinanceSettingsPane();
   loadVersionsList();
   loadStorageQuota();
   initPkgTypesDragDrop();
@@ -35719,7 +35923,7 @@ function _mergeLocalPendingChangesIntoOwnerData(localBeforeLoad, ownerData, opti
   if (!localBeforeLoad || !ownerData) return ownerData;
   const collections = [
     'students','packages','payments','sessions','expenses','expense_reminders','financial_accounts','loans','account_transfers','fiscal_year_closings','financial_budgets','families','wallet_tx','reminders','key_events','topics',
-    'assets','staff_roles','staff','staff_payments','staff_reminders','staff_adjustments','staff_monthly','partner_jobs',
+    'assets','register_closings','staff_roles','staff','staff_payments','staff_reminders','staff_adjustments','staff_monthly','partner_jobs',
     'instructions','guide_categories','guide_items','case_forms','todos','lost_demand','sales_history',
     'sale_returns','goals','goal_achievements','habits','habit_logs','stock_moves'
   ];
@@ -35750,6 +35954,7 @@ function _mergeLocalPendingChangesIntoOwnerData(localBeforeLoad, ownerData, opti
         !(key === 'instructions' && typeof _teamCan === 'function' && _teamCan('instructions')) &&
         !(key === 'assets' && typeof _teamCan === 'function' && _teamCan('assets')) &&
         !(key === 'partner_jobs' && _teamPerm('staff')) &&
+        !(key === 'register_closings' && _teamPerm('payments')) &&
         !( _teamCanWriteOwnerStudents() && _TEAM_STUDENT_PENDING_KEYS.includes(key))) return;
     if (!tombstones || typeof tombstones !== 'object') return;
     merged._deletedItems[key] = merged._deletedItems[key] && typeof merged._deletedItems[key] === 'object'
@@ -35793,7 +35998,8 @@ function _mergeLocalPendingChangesIntoOwnerData(localBeforeLoad, ownerData, opti
       (key === 'assets' && typeof _teamCan === 'function' && _teamCan('assets')) ||
       (key === 'lost_demand' && typeof _canLogLostDemand === 'function' && _canLogLostDemand()) ||
       (key === 'partner_jobs' && _teamPerm('staff')) ||
-      (key === 'sale_returns' && _teamPerm('payments'));
+      (key === 'sale_returns' && _teamPerm('payments')) ||
+      (key === 'register_closings' && _teamPerm('payments'));
     if (!allowLocal || !localArr.length) {
       merged[key] = serverArr;
       return;
@@ -38741,6 +38947,28 @@ function _tpRenderPagePreservingScroll() {
   });
 }
 
+function _refreshOpenStudentDetailIfVisible() {
+  const sid = Number(window._openStudentDetailId || 0);
+  if (!(sid > 0) || typeof openStudentDetail !== 'function') return false;
+  const overlay = document.querySelector('.modal-overlay.open.stu-detail-modal');
+  if (!overlay) { window._openStudentDetailId = null; return false; }
+  const tag = document.activeElement?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || document.activeElement?.isContentEditable || window._mobileKeyboardOpen) return false;
+  if (window._tpRefreshingStudentDetail) return false;
+  const scrollTop = overlay.querySelector('.modal')?.scrollTop || 0;
+  window._tpRefreshingStudentDetail = true;
+  Promise.resolve(openStudentDetail(sid)).finally(() => {
+    window._tpRefreshingStudentDetail = false;
+    if (scrollTop > 0) {
+      requestAnimationFrame(() => {
+        const nextModal = document.querySelector('.modal-overlay.open.stu-detail-modal .modal');
+        if (nextModal) nextModal.scrollTop = scrollTop;
+      });
+    }
+  });
+  return true;
+}
+
 function _refreshUiAfterServerLoad(updated, opts = {}) {
   const force = opts.force === true;
   // Fresh data arrived but the UI gate (modal/focus/scroll) is closed: remember
@@ -38749,6 +38977,7 @@ function _refreshUiAfterServerLoad(updated, opts = {}) {
   if (updated) {
     window._pendingServerUiRefresh = true;
     if (typeof _checkOpenTodoDraftConflict === 'function') _checkOpenTodoDraftConflict();
+    if (typeof _refreshOpenStudentDetailIfVisible === 'function') _refreshOpenStudentDetailIfVisible();
   }
   if (updated && (['payments', 'transactions', 'dashboard', 'home', 'reports'].includes(currentPage) || currentPage === 'expenses' || currentPage === 'assets')) {
     if (!_tpHasActiveUserInput()) {
@@ -50900,7 +51129,7 @@ function _invoiceLineFloorHintHtml(type, row, draft) {
       : `<div class="tp-floor-alert is-danger">🛡 قیمت این ردیف پایین‌تر از کف قیمت مجاز فروشگاه است${locked ? ' (ثبت برای پرسنل قفل شده)' : ''}</div>`;
   } else if (policy.mode !== 'off' && ev.belowMargin) {
     html += canSeeCost
-      ? `<div class="tp-floor-alert is-warn">⚠️ سود روی خرید این ردیف (${fa(ev.marginPct)}٪) کمتر از حداقل مجاز (${fa(policy.minMarginPct)}٪) است</div>`
+      ? `<div class="tp-floor-alert is-warn">⚠️ سود روی خرید این ردیف (${fa(ev.marginPct)}٪) کمتر از حداقل مجاز (${fa(ev.policy.minMarginPct)}٪) است</div>`
       : `<div class="tp-floor-alert is-warn">⚠️ تخفیف این ردیف بیشتر از حد مجاز فروشگاه است</div>`;
   }
   if (ev.isStale) {
@@ -50938,7 +51167,14 @@ function _renderInvoiceStockHints(draft, fieldsets) {
       }
     }
   });
+  const blockedErr = typeof _expirySaleBlockError === 'function' ? _expirySaleBlockError(draft?.lines || [], draft?.warehouse_id) : '';
+  const finalBtn = document.querySelector('#modals .modal-actions .btn-primary');
+  if (typeof _setExpirySubmitLock === 'function') _setExpirySubmitLock(finalBtn ? [finalBtn] : [], blockedErr);
   const errEl = document.getElementById('invoice-error');
+  if (errEl && !blockedErr && (errEl.dataset.expiryError === '1' || /موجودی سالم/.test(errEl.textContent || ''))) {
+    errEl.textContent = '';
+    delete errEl.dataset.expiryError;
+  }
   const serErr = typeof _serialSaleBlockError === 'function' ? _serialSaleBlockError(draft?.lines || [], draft?.warehouse_id) : '';
   if (errEl && !serErr && (errEl.dataset.serialError === '1' || /سریال/.test(errEl.textContent || ''))) {
     errEl.textContent = '';
@@ -50964,6 +51200,8 @@ function _renderInvoiceProfitSummary(draft, valid) {
   if (!lastBuys || !lastBuys.size) return hideAll();
   const policy = typeof _financePolicy === 'function' ? _financePolicy() : undefined;
   const minMarginPct = policy ? policy.min_margin_pct : undefined;
+  const categoryOf = new Map(policy?.category_margins ? (_db?.package_types || []).map(pt => [String(pt.id), pt.category]) : []);
+  const lineMin = row => policyMinMarginFor(policy, categoryOf.get(String(row.type_id || '')));
   const calcLines = (draft.lines || []).map(row => {
     const qtyTh = invoiceQuantityThousandths(row.quantity, row.unit);
     const qty = qtyTh !== null ? Number(qtyTh) / 1000 : 0;
@@ -50974,6 +51212,7 @@ function _renderInvoiceProfitSummary(draft, valid) {
       discount: Number.isSafeInteger(row.discount) ? row.discount : 0,
       quantity: qty,
       unitCost: buy && buy.price > 0 ? buy.price : null,
+      minMarginPct: lineMin(row),
     };
   });
   const result = calculateInvoiceProfit({
@@ -51007,7 +51246,7 @@ function _renderInvoiceProfitSummary(draft, valid) {
     if (line.status === 'loss') {
       warnHtml = ` · <span class="invoice-margin-warn">${t(`زیان ${fmt(Math.abs(line.profit))} ${currency}`, `Loss ${fmt(Math.abs(line.profit))} ${currency}`)}</span>`;
     } else if (line.status === 'low') {
-      warnHtml = ` · <span class="invoice-margin-warn">${t(`کمتر از حداقل سود (${_fmtMarginPct(minMarginPct)}٪)`, `Below min margin (${_fmtMarginPct(minMarginPct)}%)`)}</span>`;
+      warnHtml = ` · <span class="invoice-margin-warn">${t(`کمتر از حداقل سود (${_fmtMarginPct(line.minMarginPct)}٪)`, `Below min margin (${_fmtMarginPct(line.minMarginPct)}%)`)}</span>`;
     }
     const extraHtml = line.extraSalesPct != null
       ? `<div class="invoice-margin-extra">${t(
@@ -51043,7 +51282,7 @@ function _renderInvoiceProfitSummary(draft, valid) {
   if (result.status === 'loss') {
     statusHint = ` · <span class="invoice-margin-warn">${t('زیان کل فاکتور', 'Net loss on invoice')}</span>`;
   } else if (result.status === 'low') {
-    statusHint = ` · <span class="invoice-margin-warn">${t(`کمتر از حداقل سود (${_fmtMarginPct(minMarginPct)}٪)`, `Below min margin (${_fmtMarginPct(minMarginPct)}%)`)}</span>`;
+    statusHint = ` · <span class="invoice-margin-warn">${t(`کمتر از حداقل سود (${_fmtMarginPct(result.minMarginPct)}٪)`, `Below min margin (${_fmtMarginPct(result.minMarginPct)}%)`)}</span>`;
   }
   const extraTotalHtml = result.totalExtraSalesPct != null
     ? `<div class="invoice-margin-extra">${t(
@@ -51717,13 +51956,21 @@ async function _requestInvoiceAction(action, input) {
     if (!reason) throw new Error('invoice_credit_cancelled');
     return _requestInvoiceAction(action, { ...input, credit_override: { reason } });
   }
-  if (!response.ok) throw Object.assign(new Error(result.error), result.credit ? { credit: result.credit } : {});
+  if (!response.ok) throw Object.assign(new Error(result.error), result.credit ? { credit: result.credit } : {}, result.detail ? { detail: result.detail } : {});
   return result;
 }
 
 function _invoiceError(error) {
   const t = _invoiceText;
+  const d = error.detail || {};
+  const num = value => fmt(Math.max(0, Number(value) || 0));
   return ({
+    invoice_stock_short: t(`موجودی «${d.label}» کافی نیست (موجودی: ${num(d.available)}، درخواست: ${num(d.requested)}). شاید همین حالا روی دستگاه دیگری فروخته شده باشد.`, `Not enough stock of ${d.label} (in stock: ${num(d.available)}, requested: ${num(d.requested)}). It may have just been sold on another device.`),
+    invoice_stock_expired: t(`موجودی سالم «${d.label}» فقط ${num(d.available)} است (${num(d.expired)} منقضی قابل فروش نیست).`, `Only ${num(d.available)} of ${d.label} can be sold; ${num(d.expired)} expired.`),
+    invoice_serial_invalid: t(d.text || 'شماره سریال درست نیست.', `Check the serial numbers of ${d.label}: one is missing, repeated or already sold.`),
+    invoice_below_floor: t(`🛡 قیمت «${d.label}» پایین‌تر از کف قیمت مجاز فروشگاه است و ثبت آن برای پرسنل قفل شده است.`, `The price of ${d.label} is below the allowed floor; only the owner can finalize it.`),
+    invoice_return_serials_required: t(`سریال دستگاه‌های برگشتی «${d.label}» را به تعداد مرجوعی انتخاب کنید.`, `Select the serials of the returned ${d.label}.`),
+    invoice_return_resold: t(`دستگاه با سریال «${d.serial}» بعد از مرجوعی دوباره فروخته شده؛ این مرجوعی قابل لغو نیست.`, `Serial ${d.serial} was sold again after this return, so the return cannot be cancelled.`),
     offline: t('اتصال لازم است. می‌توانید پیش‌نویس را ذخیره کنید.', 'Connect to continue. You can save a draft.'),
     invoice_return_too_many: t('تعداد مرجوعی از تعداد باقی‌مانده این قلم بیشتر است. شاید روی دستگاه دیگری مرجوعی ثبت شده؛ فاکتور را دوباره باز کنید.', 'More than what is left to return on this line. Reopen the invoice.'),
     invalid_invoice_return_line: t('دست‌کم تعداد مرجوعی یک قلم را وارد کنید.', 'Enter a return quantity for at least one item.'),
@@ -51763,7 +52010,7 @@ function _invoiceError(error) {
 
 // با ابطال یا حذف فاکتور همه تعداد فروش به انبار برمی‌گردد؛ مرجوعی‌هایی که قبلاً برگشته بودند نباید دوباره حساب شوند.
 function _undoInvoiceReturnStock(invoice, note) {
-  return (invoice.returns || []).flatMap(row => _stockSyncRef('invoice_return', row.id, [], { reason: 'adjust', note: `${note} · برگشت مرجوعی قبلی`, warn: false }));
+  return (invoice.returns || []).flatMap(row => _stockSyncRef('invoice_return', row.id, [], { reason: 'adjust', note: `${note} · برگشت مرجوعی قبلی`, warn: false, skipSerials: invoiceReturnedSerials(invoice) }));
 }
 
 // ردیف‌های مرجوعیِ لغوشده از این دستگاه هم برداشته می‌شوند تا همگام‌سازی بعدی آن‌ها را برنگرداند.
@@ -51798,15 +52045,15 @@ async function _acceptInvoiceAction(result) {
     for (const row of _db.payments || []) detachPaymentInvoice(row, invoice);
   }
   _dropCancelledReturnRows(invoice);
-  // اگر همکار این فاکتور را قطعی کرده، حرکت‌هایش را سرور ثبت کرده و شاید هنوز به این دستگاه نرسیده باشد.
+  // حرکت انبار فاکتور (قطعی، ابطال، مرجوعی) را سرور در همان تراکنش ثبت کرده؛ اینجا فقط به کاردکس این دستگاه می‌رسد.
   if (_stockWritable() && result.stock_moves?.length) {
     _db.stock_moves = _mergeIdList(_db.stock_moves, result.stock_moves);
     _reconcileStockFromMoves(_db);
   }
-  // پیش‌فاکتور روی موجودی اثری ندارد؛ قطعی کم می‌کند و ابطال برمی‌گرداند.
+  // بعد از ادغام بالا این ثبت معمولاً چیزی اضافه نمی‌کند؛ فقط فاکتورهایی را جبران می‌کند که سرور حرکتشان را نداشته.
   const stockMoves = invoice.status === 'quote' ? [] : _stockSyncRef('invoice', invoice.id, _stockLinesFromInvoice(invoice), {
     warehouse_id: invoice.warehouse_id, reason: 'sale', date_jalali: invoice.date_jalali, refCreatedAt: invoice.finalized_at || invoice.created_at,
-    note: invoice.status === 'void' ? 'ابطال فاکتور' : '' });
+    note: invoice.status === 'void' ? 'ابطال فاکتور' : '', ...(invoice.status === 'void' && invoice.returns?.length ? { skipSerials: invoiceReturnedSerials(invoice) } : {}) });
   if (invoice.status === 'void') stockMoves.push(..._undoInvoiceReturnStock(invoice, 'ابطال فاکتور'));
   await _reloadBusinessFirstPagesFromServer(invoice.status === 'quote' ? ['invoices'] : ['invoices', 'packages', 'payments', 'reminders']);
   _save(false, { scheduleServerSync: false });
@@ -51906,7 +52153,10 @@ async function saveInvoiceForm(action) {
   }
   if (action === 'final') {
     const expiryBlockErr = typeof _expirySaleBlockError === 'function' ? _expirySaleBlockError(draft.lines, draft.warehouse_id) : '';
-    if (expiryBlockErr) return _invoiceFormError(expiryBlockErr);
+    if (expiryBlockErr) {
+      if (field('error')) field('error').dataset.expiryError = '1';
+      return _invoiceFormError(expiryBlockErr);
+    }
     const serialBlockErr = typeof _serialSaleBlockError === 'function' ? _serialSaleBlockError(draft.lines, draft.warehouse_id) : '';
     if (serialBlockErr) {
       if (field('error')) field('error').dataset.serialError = '1';
@@ -51962,7 +52212,7 @@ async function saveInvoiceForm(action) {
       if (!isStaff && pol.mode === 'strict') {
         const detail = hit.belowCost
           ? `قیمت جایگزینی «${hit.label}» برابر ${fmt(hit.baseCost)} ${draft.currency} است (زیان جایگزینی: ${fmt(hit.lossTotal)} ${draft.currency}).`
-          : `سود روی خرید «${hit.label}» (${fa(hit.marginPct)}٪) کمتر از حداقل مجاز (${fa(pol.minMarginPct)}٪) است.`;
+          : `سود روی خرید «${hit.label}» (${fa(hit.marginPct)}٪) کمتر از حداقل مجاز (${fa(hit.policy.minMarginPct)}٪) است.`;
         const ok = await tpConfirm(`🛡 سپر فروش زیر قیمت\n\n${canSeeCost ? detail : 'یکی از ردیف‌های فاکتور زیر کف قیمت مجاز است.'}\n\nآیا مطمئنی می‌خواهی فاکتور قطعی شود؟`);
         if (!ok) return;
       }
@@ -52338,7 +52588,7 @@ function _invoiceReturnsHtml(invoice) {
   return `<div class="detail-section inv-returns"><h3>↩ ${t('مرجوعی‌های این فاکتور', 'Returns on this invoice')}</h3>${invoice.returns.map(row => `
     <div class="inv-return-entry${row.cancelled_at ? ' is-cancelled' : ''}">
       <div class="detail-row"><span>${t('مرجوعی', 'Return')} ${fmt(row.number)} · ${_invoiceDisplayDate(row.date_jalali) || ''}${row.cancelled_at ? ` · <b>${t('لغو شد', 'Cancelled')} ${_invoiceDisplayDate(studentIsoJalali(row.cancelled_at)) || ''}</b>` : ''}</span><span>−${money(row.amount)}</span></div>
-      <small>${(row.lines || []).map(line => `${escapeHtml(line.name || '')} × ${_invoiceQuantityLabel(line)}`).join('، ')}</small>
+      <small>${(row.lines || []).map(line => `${escapeHtml(line.name || '')} × ${_invoiceQuantityLabel(line)}${line.serials?.length ? ` · ${t('سریال', 'Serial')} <bdi dir="ltr">${escapeHtml(line.serials.join(', '))}</bdi>` : ''}`).join('، ')}</small>
       <small>${parts(row)}${row.tax_amount > 0 ? ` · ${t('شامل مالیات', 'incl. VAT')} ${money(row.tax_amount)}` : ''}${row.reason ? ` · ${escapeHtml(row.reason)}` : ''}</small>
       ${canCancel(row) ? `<button type="button" class="btn btn-ghost btn-sm" onclick="cancelInvoiceReturn('${invoice.id}','${row.id}')">✕ ${t('لغو این مرجوعی', 'Cancel this return')}</button>` : ''}
     </div>`).join('')}</div>`;
@@ -52370,6 +52620,7 @@ function openInvoiceReturnModal(id) {
           <small>${codes.get(String(line.type_id)) ? `${t('کد', 'Code')} <bdi dir="ltr">${escapeHtml(codes.get(String(line.type_id)))}</bdi> · ` : ''}${t('قابل مرجوعی', 'Returnable')}: ${_invoiceQuantityLabel({ ...line, quantity: state[i].remaining })}${state[i].returned ? ` ${t('از', 'of')} ${_invoiceQuantityLabel(line)}` : ''}${tracked.has(String(line.type_id)) ? ` · 📦 ${t('به انبار برمی‌گردد', 'goes back to stock')}` : ''}</small></div>
         <input class="form-input" type="text" inputmode="decimal" data-num data-return-line="${i}" placeholder="۰" aria-label="${t('تعداد مرجوعی', 'Return quantity')} ${escapeHtml(line.name || '')}" oninput="_syncInvoiceReturn('${id}')">
         <button type="button" class="btn btn-ghost btn-sm" onclick="_fillInvoiceReturnLine('${id}',${i})">${t('همه', 'All')}</button>
+        ${_returnSerialsHtml(invoiceReturnableSerials(invoice, i), i, `_syncInvoiceReturn('${id}')`)}
         <small class="inv-ret-amount" data-return-amount="${i}"></small>
       </div>` : `<div class="inv-ret-line is-done"><div class="inv-ret-name"><strong>${escapeHtml(line.name || '')}</strong><small>✓ ${t('کامل مرجوع شده', 'Fully returned')}</small></div></div>`).join('')}</div>
     <div class="form-group"><label class="form-label" for="inv-ret-reason">${t('دلیل مرجوعی (اختیاری)', 'Reason (optional)')}</label>
@@ -52394,6 +52645,19 @@ function openInvoiceReturnModal(id) {
 }
 
 // اقلام و مبلغ مرجوعی از روی فرم؛ error وقتی تعدادی نامعتبر یا بیشتر از باقی‌مانده است.
+// انتخاب سریال دستگاه‌های برگشتی؛ فقط وقتی بیش از یک سریال نزد مشتری است، چون وگرنه معلوم است کدام برگشته.
+// key: شماره ردیف فاکتور یا 'sale' برای فروش تکی.
+function _returnSerialsHtml(serials, key, onchange) {
+  if (!(serials.length > 1)) return '';
+  return `<div class="ret-serials" role="group" aria-label="${_invoiceText('سریال دستگاه‌های برگشتی', 'Returned serials')}">
+    <small>🔢 ${_invoiceText('کدام دستگاه برگشته؟ (اگر همه برگشته، لازم نیست)', 'Which ones came back? (not needed if all did)')}</small>
+    ${serials.map(s => `<label class="ret-serial"><input type="checkbox" data-return-serial="${key}" value="${escapeHtml(s)}" onchange="${onchange}"><bdi dir="ltr">${escapeHtml(s)}</bdi></label>`).join('')}</div>`;
+}
+
+function _pickedReturnSerials(key) {
+  return [...document.querySelectorAll(`[data-return-serial="${key}"]`)].filter(el => el.checked).map(el => el.value);
+}
+
 function _invoiceReturnPlan(invoice) {
   const state = invoiceReturnState(invoice);
   const plan = { lines: [], amount: 0, error: '', errorLine: -1 };
@@ -52409,8 +52673,13 @@ function _invoiceReturnPlan(invoice) {
         : _invoiceText(`از «${line.name}» حداکثر ${_invoiceQuantityLabel({ ...line, quantity: state[i].remaining }, false)} قابل مرجوعی است`, `At most ${state[i].remaining} of ${line.name} can be returned`) });
       continue;
     }
+    const serials = pickReturnSerials(invoiceReturnableSerials(invoice, i), quantity, _pickedReturnSerials(i));
+    if (!serials) {
+      Object.assign(plan, { errorLine: i, error: _invoiceError({ message: 'invoice_return_serials_required', detail: { label: line.name } }) });
+      continue;
+    }
     const amount = invoiceReturnAmount(line, state[i], quantity);
-    plan.lines.push({ line: i, quantity, amount });
+    plan.lines.push({ line: i, quantity, amount, ...(serials.length ? { serials } : {}) });
     plan.amount += amount;
     const tax = invoiceReturnTax(line, state[i], quantity);
     if (tax) plan.tax = (plan.tax || 0) + tax;
@@ -52482,7 +52751,7 @@ async function saveInvoiceReturn(id) {
   if (plan.error || !plan.lines.length) return showToast(plan.error || t('تعداد مرجوعی دست‌کم یک قلم را بنویس', 'Enter a return quantity for at least one item'), 'error');
   const settlement = document.querySelector('input[name="inv-ret-mode"]:checked')?.value;
   const request = { id, return_id: _invoiceReturnId, settlement, date_jalali: formatJalali(...todayJalali()),
-    reason: document.getElementById('inv-ret-reason')?.value.trim() || '', lines: plan.lines.map(({ line, quantity }) => ({ line, quantity })),
+    reason: document.getElementById('inv-ret-reason')?.value.trim() || '', lines: plan.lines.map(({ line, quantity, serials }) => ({ line, quantity, ...(serials ? { serials } : {}) })),
     ...(settlement === 'refund' ? { method: document.getElementById('inv-ret-method')?.value, account_id: document.getElementById('inv-ret-account')?.value || null } : {}) };
   _invoiceSubmitting = true;
   const button = document.querySelector('#modals .modal-actions .btn-primary');
@@ -52623,7 +52892,7 @@ async function deleteInvoice(id) {
       }
       if (typeof _stockSyncRef === 'function') {
         stockMoves = _stockSyncRef('invoice', invoice.id, [], {
-          reason: 'sale', date_jalali: invoice.date_jalali, refCreatedAt: invoice.finalized_at || invoice.created_at, note: 'حذف فاکتور',
+          reason: 'sale', date_jalali: invoice.date_jalali, refCreatedAt: invoice.finalized_at || invoice.created_at, note: 'حذف فاکتور', skipSerials: invoiceReturnedSerials(invoice),
         });
         stockMoves.push(..._undoInvoiceReturnStock(invoice, 'حذف فاکتور'));
       }
@@ -53373,6 +53642,7 @@ async function saveInvoiceBranding() {
     }
     _invoiceBrandState = null;
     closeModal();
+    void _refreshSettingsVat();
     showToast(isNew ? t('پروفایل فاکتور ذخیره شد', 'Invoice profile saved') : t('اطلاعات فاکتور ذخیره شد', 'Invoice information saved'), 'success');
   } catch (error) {
     const messages = {
@@ -54335,6 +54605,7 @@ function openSaleReturnModal(pkgId) {
         <label class="form-label" for="ret-qty">تعداد مرجوعی (حداکثر ${fa(plan.oldQty)})</label>
         <input class="form-input" id="ret-qty" type="text" inputmode="decimal" data-num value="${plan.oldQty}" oninput="_onSaleReturnFormChange(${Number(pkgId)})">
       </div>
+      ${_returnSerialsHtml(parseSerialList(pkg.serials), 'sale', `_onSaleReturnFormChange(${Number(pkgId)})`)}
       <div class="form-group">
         <label class="form-label" for="ret-reason">دلیل مرجوعی (اختیاری)</label>
         <input class="form-input" id="ret-reason" placeholder="مثلاً: سایز نامناسب، تعویض مدل...">
@@ -54394,6 +54665,8 @@ async function saveSaleReturn(pkgId) {
   }
   const plan = _computeSaleReturnPlan(pkg, rawQtyVal, mode);
   if (!plan) { showToast('تعداد مرجوعی معتبر نیست', 'error'); return; }
+  const serials = pickReturnSerials(parseSerialList(pkg.serials), plan.returnQty, _pickedReturnSerials('sale'));
+  if (!serials) { showToast(`سریال ${fa(plan.returnQty)} دستگاه برگشتی را انتخاب کنید`, 'error'); return; }
   const reason = (document.getElementById('ret-reason')?.value || '').trim();
   const pt = (_db.package_types || []).find(t => Number(t.id) === Number(pkg.type_id));
   const itemName = pkg.type_name || pkg.type_label || pt?.label || 'کالا';
@@ -54406,7 +54679,7 @@ async function saveSaleReturn(pkgId) {
     // بدون سند مرجوعی، لغو ممکن نیست؛ دستگاه آفلاینی که این بخش را هرگز نگرفته، مثل قبل فقط مرجوعی را ثبت می‌کند.
     const canRecord = await _ensureOptionalPart('sale_returns');
     const record = { ...(pkg.warehouse_id ? { warehouse_id: pkg.warehouse_id } : {}), package_id: pkg.id, student_id: pkg.student_id, type_id: pkg.type_id, item: itemName, quantity: plan.returnQty, amount: plan.refundAmount,
-      currency: cur, mode: plan.mode, full: plan.fullReturn, reason, date_jalali: today, payment_id: null, note: '' };
+      currency: cur, mode: plan.mode, full: plan.fullReturn, reason, date_jalali: today, payment_id: null, note: '', ...(serials.length ? { serials } : {}) };
     if (plan.fullReturn) {
       Object.assign(record, { sale: _cloneData(pkg), reminders: _cloneData((_db.reminders || []).filter(row => String(row.package_id) === String(pkg.id))) });
       await window.api.packages.delete(pkg.id);
@@ -54419,6 +54692,7 @@ async function saveSaleReturn(pkgId) {
         unit_price: plan.unitPrice,
         total_amount: plan.remainingTotal,
         note: nextNote,
+        ...(serials.length ? { serials: parseSerialList(pkg.serials).filter(s => !serials.includes(s)) } : {}),
       });
     }
     if (plan.mode === 'refund' && plan.refundAmount > 0) {
@@ -54473,8 +54747,18 @@ function _canCancelSaleReturn(row) {
 }
 
 // متن مانع لغو، یا خالی. مرجوعی کامل، فروش را از سند برمی‌گرداند؛ مرجوعی بخشی به خود فروش نیاز دارد.
+// سریالی که الان نزد مشتری دیگری است (طبق کاردکس). همکاری که کاردکس را ندارد چیزی نمی‌بیند.
+function _resoldSerial(typeId, serials) {
+  const list = parseSerialList(serials);
+  if (!list.length) return '';
+  const { bySerial } = computeSerialInventory(_db.stock_moves || [], typeId);
+  return list.find(s => bySerial.get(s.toLowerCase())?.status === 'sold') || '';
+}
+
 function _saleReturnProblem(row) {
   if (!(_db.students || []).some(item => String(item.id) === String(row.student_id))) return 'مشتری این فروش حذف شده و مرجوعی قابل لغو نیست';
+  const resold = _resoldSerial(row.type_id, row.serials || row.sale?.serials);
+  if (resold) return `دستگاه با سریال «${resold}» بعد از مرجوعی دوباره فروخته شده؛ این مرجوعی قابل لغو نیست`;
   if (row.full) return '';
   const sale = (_db.packages || []).find(item => String(item.id) === String(row.package_id));
   if (!sale) return (_db.sale_returns || []).some(item => item.full && !item.cancelled_at && String(item.package_id) === String(row.package_id))
@@ -54536,6 +54820,7 @@ async function cancelSaleReturn(id) {
       const sale = _db.packages.find(item => String(item.id) === String(row.package_id));
       sale.cancelled_returns = [...(sale.cancelled_returns || []), row.id];
       await window.api.packages.update({ id: sale.id, quantity: _packageQuantity(sale) + row.quantity, unit_price: sale.unit_price,
+        ...(row.serials?.length ? { serials: parseSerialList([...(sale.serials || []), ...row.serials]) } : {}),
         total_amount: Number(sale.total_amount || 0) + row.amount, note: String(sale.note || '').replace(row.note, '').split(' · ').filter(Boolean).join(' · ') });
     }
     if (row.payment_id != null && (_db.payments || []).some(item => item.id === row.payment_id)) await window.api.payments.delete(row.payment_id);

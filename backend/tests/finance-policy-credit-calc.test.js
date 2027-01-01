@@ -217,7 +217,7 @@ test('finance policy validation in browser and server enforces ranges and treats
   assert.equal(parseFinancePolicyInput({ money_cost_monthly_pct: '20.1' }).ok, false);
   assert.equal(parseFinancePolicyInput({ money_cost_monthly_pct: '3.25' }).ok, false);
   assert.equal(parseFinancePolicyInput({ min_margin_pct: '-0.5' }).ok, false);
-  assert.equal(parseFinancePolicyInput({ min_margin_pct: '91' }).ok, false);
+  assert.equal(parseFinancePolicyInput({ min_margin_pct: '1001' }).ok, false);
   assert.equal(parseFinancePolicyInput({ fixed_monthly_cost: '-100' }).ok, false);
   assert.equal(parseFinancePolicyInput({ fixed_monthly_cost: '12.5' }).ok, false);
 
@@ -225,7 +225,7 @@ test('finance policy validation in browser and server enforces ranges and treats
   assert.deepEqual(
     sanitizeFinancePolicy({
       money_cost_monthly_pct: 4.5,
-      min_margin_pct: 120,
+      min_margin_pct: 1200,
       fixed_monthly_cost: 12.5,
       extra_key: 'hack',
     }),
@@ -240,7 +240,7 @@ test('finance policy validation in browser and server enforces ranges and treats
   const cleaned = dataCtx.sanitizeUserDataForStorage({
     meta: {
       mainCurrency: 'تومان',
-      finance_policy: { money_cost_monthly_pct: 3.5, min_margin_pct: 99, fixed_monthly_cost: 20000000 },
+      finance_policy: { money_cost_monthly_pct: 3.5, min_margin_pct: 1099, fixed_monthly_cost: 20000000 },
     },
   });
   assert.deepEqual(JSON.parse(JSON.stringify(cleaned.meta.finance_policy)), {
@@ -354,7 +354,7 @@ test('backup, restore and account hard delete handle meta.finance_policy cleanly
   // Inject an invalid field into backup and restore -> valid fields preserved, invalid stripped
   backup.workspaces[0].data.meta.finance_policy = {
     money_cost_monthly_pct: 4.5,
-    min_margin_pct: 150,
+    min_margin_pct: 1500,
     fixed_monthly_cost: 60000000,
   };
   restoreAccountAppBackup(db, 'acc-fp-1', backup);

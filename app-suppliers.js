@@ -372,6 +372,18 @@ function _renameCatalogCategory(source, merge = false) {
     ]);
 }
 
+// حداقل سود جدای دسته با تغییر نامش می‌آید؛ در ادغام، عدد دسته مقصد می‌ماند.
+function _moveCategoryMargin(source, next) {
+  if (typeof _db === 'undefined' || (typeof _isTeamGuest === 'function' && _isTeamGuest())) return;
+  const policy = _db?.meta?.finance_policy, map = policy?.category_margins;
+  const from = _fpCategoryKey(source), to = _fpCategoryKey(next);
+  if (!map || from === to || !Object.hasOwn(map, from)) return;
+  const { [from]: value, ...rest } = map;
+  const finance_policy = { ...policy, category_margins: Object.hasOwn(rest, to) ? rest : { ...rest, [to]: value } };
+  _db.meta = { ..._db.meta, finance_policy };
+  META.finance_policy = finance_policy;
+}
+
 async function _commitCatalogCategoryRename(source) {
   const raw = document.getElementById('sup-cat-mgr-target')?.value;
   const next = _svcImportResolveCategory(raw, '');
@@ -380,6 +392,7 @@ async function _commitCatalogCategoryRename(source) {
   const destination = _catalogCategoriesList().find(name => name !== source && _svcImportResolveCategory(name, '') === next);
   if (destination && !await tpConfirm(`همه کالاهای «${source}» به «${destination}» منتقل شوند؟`, { okText: 'ادغام' })) return;
   const ids = new Set(PKG_TYPES.filter(pt => [source, destination].includes(String(pt.category || '').trim())).map(pt => String(pt.id)));
+  _moveCategoryMargin(source, next);
   const { changed } = await _saveCatalogCategoryChange(pt => ids.has(String(pt.id)), next);
   if (_suppliersCatalogCategory === source) _suppliersCatalogCategory = next;
   _suppliersListRenderKey = '';
@@ -1883,7 +1896,7 @@ async function _renderSuppliersCatalogTab(search) {
     const price = _pkgTypePrice(pt.price);
     const buyInfo = lastBuys.get(String(pt.id));
     const marginState = canFinance && typeof _serviceCatalogMarginState === 'function'
-      ? _serviceCatalogMarginState(pt.id, price, buyInfo, minMarginPct, 0, pt)
+      ? _serviceCatalogMarginState(pt.id, price, buyInfo, policyMinMarginFor(policy, pt.category), 0, pt)
       : { rowClass: '', html: '' };
     const marginPct = canFinance && price > 0 ? profitOnCostPct(price, _catalogBaseCost(pt, buyInfo)) : null;
     const slowInfo = slowState.byId.get(String(pt.id));
@@ -1947,7 +1960,7 @@ async function _renderSuppliersCatalogTab(search) {
       </div>`).join('')}
   </div>` : '';
 
-  const unsetMarginBanner = canFinance && lastBuys.size > 0 && minMarginPct === undefined
+  const unsetMarginBanner = canFinance && lastBuys.size > 0 && minMarginPct === undefined && !policy?.category_margins
     ? `<div class="service-price-margin-banner">${_isTeamGuest()
         ? 'حداقل سود قابل قبول در تنظیمات وارد نشده است.'
         : `برای دیدن قیمت پیشنهادی کالاها، حداقل سود را <button type="button" class="invoice-credit-link" onclick="openFinancePolicySettings()">در تنظیمات وارد کن</button>.`
@@ -2205,7 +2218,7 @@ async function _renderSuppliersCatalogTab(search) {
       ...entry, price,
       kind: typeof _pkgTypeItemKind === 'function' ? _pkgTypeItemKind(entry.pt.item_kind) : '',
       marginState: canFinance && typeof _serviceCatalogMarginState === 'function'
-        ? _serviceCatalogMarginState(entry.pt.id, price, entry.buyInfo, minMarginPct, 0, entry.pt) : entry.marginState,
+        ? _serviceCatalogMarginState(entry.pt.id, price, entry.buyInfo, policyMinMarginFor(policy, entry.pt.category), 0, entry.pt) : entry.marginState,
     });
   };
   const rowsHtml = _supCatListCollapsed
@@ -7096,7 +7109,6 @@ async function _applyPurchaseSalePriceSuggestions() {
 function _findAtRiskCatalogItems(types, policy, students) {
   const list = Array.isArray(types) ? types : (_db?.package_types || []);
   const pol = policy || (typeof _belowCostPolicy === 'function' ? _belowCostPolicy() : { minMarginPct: 0 });
-  const minPct = Math.max(0, Math.min(90, Number(pol.minMarginPct) || 0));
   const supList = Array.isArray(students) ? students : (_db?.students || []);
   const supById = new Map(supList.map(s => [String(s?.id), s]));
   const out = [];
@@ -7107,6 +7119,7 @@ function _findAtRiskCatalogItems(types, policy, students) {
     const rep = Math.max(0, Number(pt.replacement_cost ?? 0) || 0);
     const baseCost = Math.max(buy, rep);
     if (!(baseCost > 0) || !(price > 0)) continue;
+    const minPct = Math.max(0, Math.min(MIN_PROFIT_MAX_PCT, Number(typeof pol.minMarginFor === 'function' ? pol.minMarginFor(pt) : pol.minMarginPct) || 0));
     const floorPrice = minPct > 0 ? Math.round(priceForProfitPct(baseCost, minPct)) : baseCost;
     const isBelowCost = price < baseCost;
     const isLowMargin = !isBelowCost && minPct > 0 && price < floorPrice;
@@ -8109,7 +8122,7 @@ function _renderSerialLookupResults(query) {
       </div>
       <div class="serial-lookup-meta">
         <span>📦 ${escapeHtml(r.product_label || '—')}</span>
-        ${r.customer_name ? `<span>👤 خریدار: <b>${escapeHtml(r.customer_name)}</b>${r.sale_date ? ` (${escapeHtml(disp(r.sale_date))})` : ''}${r.invoice_number ? ` · فاکتور #${fa(r.invoice_number)}` : ''}</span>` : ''}
+        ${r.customer_name ? `<span>👤 ${r.returned ? 'خریدار قبلی (مرجوع شده)' : 'خریدار'}: <b>${escapeHtml(r.customer_name)}</b>${r.sale_date ? ` (${escapeHtml(disp(r.sale_date))})` : ''}${r.invoice_number ? ` · فاکتور #${fa(r.invoice_number)}` : ''}</span>` : ''}
         ${r.warranty_until ? `<span>🛡 گارانتی (${fa(r.warranty_months)} ماهه) تا <b>${escapeHtml(disp(r.warranty_until))}</b>${wStatus ? ` · ${wStatus}` : ''}</span>` : ''}
         ${r.supplier_name ? `<span>🏭 تأمین‌کننده: ${escapeHtml(r.supplier_name)}${r.purchase_date ? ` (${escapeHtml(disp(r.purchase_date))})` : ''}</span>` : ''}
       </div>

@@ -92,4 +92,5 @@ test('backend debt uses the account main currency', () => {
 test('settings let the owner pick the main currency and confirm a change', () => {
   assert.match(app, /id="set-main-currency"/);
   assert.match(app, /META\.mainCurrency = _newCur/);
+  assert.doesNotMatch(app.slice(app.indexOf('async function saveLocaleSettings('), app.indexOf('async function saveLocaleSettings(') + 1500), /set-main-currency/);
 });
