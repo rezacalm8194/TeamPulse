@@ -724,7 +724,10 @@ function evaluateReplacementFloor({
   const belowCost = net + 0.01 < totalBaseCost;
   const belowMargin = !belowCost && minPct > 0 && net + 0.01 < totalFloor;
   const lossTotal = belowCost ? Math.max(1, Math.round(totalBaseCost - net)) : 0;
-  const marginPct = Math.round(profitOnCostPct(effectiveUnitPrice, baseCost) * 10) / 10;
+  // زیر حداقل، درصد رو به پایین گرد می‌شود تا «۱۵۰٪ کمتر از ۱۵۰٪» نوشته نشود.
+  const rawPct = profitOnCostPct(effectiveUnitPrice, baseCost) * 10;
+  const marginPct = (belowMargin ? Math.floor(rawPct + 1e-9) : Math.round(rawPct)) / 10;
+  const shortTotal = belowMargin ? Math.max(1, Math.ceil(totalFloor - net - 1e-6)) : 0;
   return {
     active: true,
     baseCost,
@@ -735,6 +738,7 @@ function evaluateReplacementFloor({
     belowCost,
     belowMargin,
     lossTotal,
+    shortTotal,
     marginPct,
   };
 }

@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp19a2d72d18';
+const TP_ASSET_V = 'tpb5cf37434b';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp40f8d2bc08','app-allocations.js':'tp6d2a4a1df0','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp31fab55d3e','app-finance.js':'tpe546d314dc','app-guide.js':'tpc0e9b90d77','app-ltr.css':'tp3bdfd48c7e','app-partners.js':'tp5a5431a25b','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp0d0cae0788','app-suppliers.js':'tp90ecd2a1e1','app-todos.js':'tpcc7bf106bc','app.css':'tp5e3b9d7923','i18n-en.js':'tp282905962d','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp40f8d2bc08','app-allocations.js':'tpa5abad2582','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp31fab55d3e','app-finance.js':'tp2221c02d3c','app-guide.js':'tpc0e9b90d77','app-ltr.css':'tp3bdfd48c7e','app-partners.js':'tp5a5431a25b','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp0d0cae0788','app-suppliers.js':'tp90ecd2a1e1','app-todos.js':'tpcc7bf106bc','app.css':'tp5e3b9d7923','i18n-en.js':'tp282905962d','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -20603,7 +20603,7 @@ async function saveNewPurchase(studentId, reminderId = 0, openChequeAfter = fals
     if (!isStaff && pol.mode === 'strict') {
       const detail = hit.belowCost
         ? `قیمت جایگزینی «${hit.label}» برابر ${fmt(hit.baseCost)} ${_curLabel()} است (زیان جایگزینی: ${fmt(hit.lossTotal)} ${_curLabel()}).`
-        : `سود روی خرید «${hit.label}» (${fa(hit.marginPct)}٪) کمتر از حداقل مجاز (${fa(hit.policy.minMarginPct)}٪) است.`;
+        : `سود روی خرید «${hit.label}» (${fa(hit.marginPct)}٪) کمتر از حداقل مجاز (${fa(hit.policy.minMarginPct)}٪) است؛ ${fmt(hit.shortTotal)} ${_curLabel()} کم دارد.`;
       const ok = await tpConfirm(`🛡 سپر فروش زیر قیمت\n\n${canSeeCost ? detail : 'این فروش زیر کف قیمت مجاز است.'}\n\nآیا مطمئنی می‌خواهی با این قیمت ثبت شود؟`);
       if (!ok) return;
     }
@@ -23440,9 +23440,11 @@ function _canViewFinanceMargin() {
   return _teamPerm('payments') || _teamPerm('families') || _teamPerm('dashboard');
 }
 
-function _fmtMarginPct(pct) {
-  const n = Number(pct);
+// limit: وقتی عدد کمتر از این حد است، گرد کردن آن را هم‌اندازه خود حد نشان ندهد.
+function _fmtMarginPct(pct, limit = null) {
+  let n = Number(pct);
   if (!Number.isFinite(n)) return '0';
+  if (limit != null && n < limit && Number(n.toFixed(1)) >= limit) n = Math.floor(n * 10) / 10;
   const sign = n < -0.005 ? '−' : '';
   const abs = Math.abs(n);
   const rounded = abs < 0.005 ? '0' : abs.toFixed(1).replace(/\.0$/, '');
@@ -51259,7 +51261,7 @@ function _invoiceLineFloorHintHtml(type, row, draft) {
       : `<div class="tp-floor-alert is-danger">🛡 قیمت این ردیف پایین‌تر از کف قیمت مجاز فروشگاه است${locked ? ' (ثبت برای پرسنل قفل شده)' : ''}</div>`;
   } else if (policy.mode !== 'off' && ev.belowMargin) {
     html += canSeeCost
-      ? `<div class="tp-floor-alert is-warn">⚠️ سود روی خرید این ردیف (${fa(ev.marginPct)}٪) کمتر از حداقل مجاز (${fa(ev.policy.minMarginPct)}٪) است</div>`
+      ? `<div class="tp-floor-alert is-warn">⚠️ سود روی خرید این ردیف (${fa(ev.marginPct)}٪) کمتر از حداقل مجاز (${fa(ev.policy.minMarginPct)}٪) است؛ ${fmt(ev.shortTotal)} ${escapeHtml(draft?.currency || _curLabel())} کم دارد</div>`
       : `<div class="tp-floor-alert is-warn">⚠️ تخفیف این ردیف بیشتر از حد مجاز فروشگاه است</div>`;
   }
   if (ev.isStale) {
@@ -51371,7 +51373,7 @@ function _renderInvoiceProfitSummary(draft, valid) {
     }
     el.hidden = false;
     el.className = 'invoice-line-margin is-' + line.status;
-    const pctText = line.marginPct != null ? `${_fmtMarginPct(line.marginPct)}${pctUnit}` : t('زیان کامل', 'Full loss');
+    const pctText = line.marginPct != null ? `${_fmtMarginPct(line.marginPct, line.status === 'low' ? line.minMarginPct : null)}${pctUnit}` : t('زیان کامل', 'Full loss');
     let warnHtml = '';
     if (line.status === 'loss') {
       warnHtml = ` · <span class="invoice-margin-warn">${t(`زیان ${fmt(Math.abs(line.profit))} ${currency}`, `Loss ${fmt(Math.abs(line.profit))} ${currency}`)}</span>`;
@@ -52343,7 +52345,7 @@ async function saveInvoiceForm(action) {
       if (!isStaff && pol.mode === 'strict') {
         const detail = hit.belowCost
           ? `قیمت جایگزینی «${hit.label}» برابر ${fmt(hit.baseCost)} ${draft.currency} است (زیان جایگزینی: ${fmt(hit.lossTotal)} ${draft.currency}).`
-          : `سود روی خرید «${hit.label}» (${fa(hit.marginPct)}٪) کمتر از حداقل مجاز (${fa(hit.policy.minMarginPct)}٪) است.`;
+          : `سود روی خرید «${hit.label}» (${fa(hit.marginPct)}٪) کمتر از حداقل مجاز (${fa(hit.policy.minMarginPct)}٪) است؛ ${fmt(hit.shortTotal)} ${draft.currency} کم دارد.`;
         const ok = await tpConfirm(`🛡 سپر فروش زیر قیمت\n\n${canSeeCost ? detail : 'یکی از ردیف‌های فاکتور زیر کف قیمت مجاز است.'}\n\nآیا مطمئنی می‌خواهی فاکتور قطعی شود؟`);
         if (!ok) return;
       }
