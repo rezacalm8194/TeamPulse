@@ -9,6 +9,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { isIP } = require('node:net');
 const { randomBytes } = require('node:crypto');
+const QRCode = require('qrcode');
 
 const DATA = path.resolve(process.env.TP_SHOP_DATA || path.join(os.homedir(), 'TeamPulse-Shop-Server'));
 const PORT = Number(process.env.TP_SHOP_PORT) || 3010;
@@ -120,12 +121,24 @@ function createShopServer() {
   // ── راه‌اندازی، فقط روی خود کامپیوتر مغازه ──
   const thisComputer = (req, res, next) => (isLoopback(req.socket.remoteAddress) ? next() : res.status(403).type('text/plain').send('این صفحه فقط روی خود کامپیوتر مغازه باز می‌شود.'));
   const page = name => (req, res) => {
-    res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'");
+    res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'");
     res.sendFile(path.join(__dirname, 'lan', 'public', name));
   };
   app.get('/shop', thisComputer, page('shop.html'));
   app.get('/shop.js', thisComputer, page('shop.js'));
   app.get('/shop-client.js', page('shop-client.js'));
+  app.get('/api/shop/qr', thisComputer, async (req, res) => {
+    const allowed = lanAddresses();
+    const addr = allowed.includes(req.query.addr) ? req.query.addr : allowed[0];
+    if (!addr) return res.status(404).type('text/plain').send('no_lan_address');
+    try {
+      const svg = await QRCode.toString(addr, { type: 'svg', margin: 1, width: 180, color: { dark: '#1c1d2b', light: '#ffffff' } });
+      res.setHeader('Cache-Control', 'no-store');
+      res.type('image/svg+xml').send(svg);
+    } catch (_) {
+      res.status(500).type('text/plain').send('qr_failed');
+    }
+  });
 
   const publicStatus = () => ({ shop_server: true, linked: !!link, ready: !!mirror?.ready(), phase: mirror?.status.phase || 'unlinked',
     last_sync_at: mirror?.status.lastSyncAt || 0, pending: mirror ? mirror.pendingCount() : 0 });

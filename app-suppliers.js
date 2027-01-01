@@ -7996,6 +7996,26 @@ async function _priceCrop(session, row, article) {
   }
 }
 
+function _priceChangedSaleIds(undo) {
+  if (!undo?.after) return [];
+  const ids = [];
+  for (const [id, pt] of undo.after) {
+    if (!pt || pt.item_kind === 'service') continue;
+    const prev = undo.before?.get(id);
+    const oldSale = Number(prev?.price || 0);
+    const newSale = Number(pt.price || 0);
+    if (newSale > 0 && (!prev || oldSale !== newSale)) ids.push(pt.id);
+  }
+  return ids;
+}
+
+function printLastUpdatedPriceLabels() {
+  const ids = Array.isArray(window._lastUpdatedPriceLabelIds) ? window._lastUpdatedPriceLabelIds : [];
+  closeModal();
+  if (!ids.length) { showToast('کالایی با قیمت فروش جدید برای چاپ اتیکت وجود ندارد', 'info'); return; }
+  openCatalogLabelModal(ids);
+}
+
 async function _priceCommit(session) {
   if (!_priceActive(session) || !session.rows) return;
   const count = session.rows.filter(row => row.checked).length;
@@ -8039,7 +8059,19 @@ async function _priceCommit(session) {
     }
     _priceSession = null;
     closeModal();
+    const changedSaleIds = _priceChangedSaleIds(undo);
+    window._lastUpdatedPriceLabelIds = changedSaleIds;
     await _stockAfterChange(`${fa(count)} کالا ثبت شد`);
+    if (changedSaleIds.length > 0 && typeof openModal === 'function') {
+      openModal(`✅ ${fa(count)} کالا ثبت شد`, `
+        <p style="font-size:13.5px;line-height:1.8;margin:0 0 8px">
+          قیمت فروش <strong>${fa(changedSaleIds.length)} کالا</strong> به‌روز شد. می‌توانید همین الان اتیکت قیمت قفسه آن‌ها را با قیمت جدید چاپ کنید تا قیمت قدیم روی قفسه نماند.
+        </p>
+      `, [
+        { label: `🏷️ چاپ اتیکت کالاهای تغییرقیمت‌کرده (${fa(changedSaleIds.length)})`, cls: 'btn-primary', action: 'printLastUpdatedPriceLabels()' },
+        { label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' },
+      ]);
+    }
   } catch (error) {
     _priceMessage(error.message);
   }

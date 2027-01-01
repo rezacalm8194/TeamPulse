@@ -360,4 +360,9 @@ test('the app talks only to the shop server when it is served from one', () => {
   assert.match(launcher, /node lan-server\.js/);
   const page = read('backend/lan/public/shop.html');
   assert.doesNotMatch(page, /\son\w+=|<script>/); // صفحه راه‌اندازی هم دستور درون‌خطی ندارد
+  assert.match(page, /اتصال سریع گوشی‌ها/);
+  const shopJs = read('backend/lan/public/shop.js');
+  assert.match(shopJs, /\/api\/shop\/qr\?addr=/);
+  const lanServer = read('backend/lan-server.js');
+  assert.match(lanServer, /app\.get\('\/api\/shop\/qr', thisComputer/);
 });
