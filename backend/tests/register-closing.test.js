@@ -43,7 +43,7 @@ function runtime({ perms = null, data = DATA(), ready = true, loaded = true, fie
   const calls = { queue: [], toasts: [], modals: [], saves: 0, opened: [] };
   const can = key => !perms || perms.includes(key);
   const key = s => Number(String(s || '').replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/\D/g, ''));
-  const c = vm.createContext({
+  const c = vm.createContext({ _appTimeZone: () => 'Asia/Tehran',
     console, _db: data, _sbUser: { name: 'رضا' }, _teamEmail: () => '', _mainCurrency: () => 'تومان', _moneyCurrency: v => v || 'تومان', fmt: String, fa: String, escapeHtml: String, escapeAttr: String, _tpOnclickStr: String,
     _jalaliKey: key, _jalaliDayNum: s => { const k = key(s); return Math.floor(k / 10000) * 365 + Math.floor(k / 100 % 100) * 30 + k % 100; },
     _dailyRegisterDatePredicate: range => { const sub = { today: DAY, yesterday: YDAY }[range]; return { sub, match: d => key(d) === key(sub) }; },
@@ -247,4 +247,16 @@ test('on a real server: staff adds but cannot change, delete or see the gap; a d
   await delta('owner', { delete: ['r1'] }, { _deletedItems: { register_closings: { r1: later.updated_at } } });
   restoreAccountAppBackup(db, 'owner', backup);
   assert.deepEqual(await seen('owner'), [['r1', 100, 120]]);
+});
+
+test('closing time is shown in the account time zone, not the browser one', () => {
+  const src = between(finance, 'function _registerWhen(row) {', 'function _registerCloseHtml(');
+  const at = (zone, closed_at) => {
+    const ctx = vm.createContext({ _appTimeZone: () => zone });
+    vm.runInContext(src, ctx);
+    return ctx._registerWhen({ closed_at });
+  };
+  assert.equal(at('Asia/Tehran', '2027-01-01T08:06:00.000Z'), '۱۱:۳۶');
+  assert.equal(at('Europe/Berlin', '2027-01-01T08:06:00.000Z'), '۰۹:۰۶');
+  assert.equal(at('Asia/Tehran', 'x'), '');
 });
