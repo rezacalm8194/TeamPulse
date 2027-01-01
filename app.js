@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpe494647bf5';
+const TP_ASSET_V = 'tp91b56e3abd';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
 const TP_FILE_V = {'app-ai.js':'tp40f8d2bc08','app-allocations.js':'tpa5abad2582','app-banksms.js':'tpe0f873f563','app-extra.js':'tp45cbc576f1','app-finance.js':'tp0bbdf86339','app-guide.js':'tpef920f3101','app-ltr.css':'tp3bdfd48c7e','app-partners.js':'tp5a5431a25b','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp0d0cae0788','app-suppliers.js':'tp90ecd2a1e1','app-todos.js':'tpcc7bf106bc','app.css':'tp0dc4c55717','i18n-en.js':'tpaa9fbdac7e','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
@@ -28621,6 +28621,12 @@ function openCustomerMessageModal(id, presetTemplateId = '', presetText = '', op
             renderDirectSmsInfo();
           }
           showToast(data.error || 'ارسال پیامک ناموفق بود', 'error');
+          if (data.code === 'uncertain') {
+            // شاید رفته باشد: پنجره بسته می‌شود تا با یک لمس دیگر دوباره فرستاده نشود.
+            if (typeof _refreshWalletBadge === 'function') _refreshWalletBadge();
+            window._crmConfirmSendActive = null;
+            closeModal();
+          }
           return;
         }
         maybeLogOnce('پیامک مستقیم', msg);

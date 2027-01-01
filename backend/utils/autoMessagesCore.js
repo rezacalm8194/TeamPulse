@@ -500,6 +500,34 @@ function _parseAmountForLookup(rawAmount) {
   return { num: num || '0', cur: cur || 'تومان' };
 }
 
+const UNCERTAIN_SMS = 'پاسخ کاملی از سرویس پیامک نرسید؛ شاید پیامک رفته باشد. هزینه برگشت نخورد.';
+// این خطاها یعنی اتصال اصلاً برقرار نشده و درخواست به سرویس نرسیده است.
+const NEVER_CONNECTED = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT']);
+
+// نتیجه سه حالت دارد: رفت، قطعاً نرفت (خطای معمولی)، نامعلوم (خطا با uncertain).
+// هر چه رد صریح سرویس نباشد نامعلوم است؛ هزینه‌اش برنمی‌گردد و دوباره فرستاده نمی‌شود.
+async function callKavenegar(url, init, { fetchImpl, timeoutMs, label }) {
+  const fn = fetchImpl || fetchImplRef || globalThis.fetch;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  const uncertain = () => Object.assign(new Error(UNCERTAIN_SMS), { uncertain: true });
+  try {
+    let res;
+    try { res = await fn(url, { ...init, signal: ctrl.signal }); }
+    catch (e) { throw NEVER_CONNECTED.has(e?.cause?.code || e?.code) ? new Error('اتصال به سرویس پیامک برقرار نشد') : uncertain(); }
+    let body = null;
+    try { body = await res.json(); } catch { /* پایین با وضعیت پاسخ تصمیم گرفته می‌شود */ }
+    const status = Number(body?.return?.status) || 0;
+    if (status === 200 && res.ok) return true;
+    if (status && status !== 200) throw new Error(body.return.message || `${label} (${status})`);
+    // بدنه خوانده نشد: کد ۴xx رد قطعی است؛ ۲۰۰ یا خطای ۵xx میانه راه چیزی را ثابت نمی‌کند.
+    if (res.status >= 400 && res.status < 500 && res.status !== 408) throw new Error(`${label} (${res.status})`);
+    throw uncertain();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // قالب‌های جدا در پنل کاوه‌نگار؛ وقتی خط اختصاصی نیست فقط متن تأییدشده همان قالب می‌رود.
 function appointmentLookupParams(phone, job, meta, names) {
   if (job.event_type === 'booking') {
@@ -540,21 +568,7 @@ async function sendKavenegarLookup(phone, job, { apiKey, fetchImpl, timeoutMs = 
     token20,
   });
   const url = `https://api.kavenegar.com/v1/${encodeURIComponent(key)}/verify/lookup.json?${params.toString()}`;
-  const fn = fetchImpl || fetchImplRef || globalThis.fetch;
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-  try {
-    const res = await fn(url, { method: 'GET', signal: ctrl.signal });
-    let body = null;
-    try { body = await res.json(); } catch {}
-    const status = body?.return?.status;
-    if (!res.ok || Number(status) !== 200) {
-      throw new Error(body?.return?.message || `خطای الگوی کاوه‌نگار (${status || res.status})`);
-    }
-    return true;
-  } finally {
-    clearTimeout(timer);
-  }
+  return callKavenegar(url, { method: 'GET' }, { fetchImpl, timeoutMs, label: 'خطای الگوی کاوه‌نگار' });
 }
 
 async function sendKavenegarSms(phone, message, { apiKey, sender, fetchImpl, timeoutMs = 8000 } = {}) {
@@ -564,26 +578,11 @@ async function sendKavenegarSms(phone, message, { apiKey, sender, fetchImpl, tim
   const senderLine = String(sender || process.env.KAVENEGAR_SENDER || '').trim();
   if (senderLine) params.set('sender', senderLine);
   const url = `https://api.kavenegar.com/v1/${encodeURIComponent(key)}/sms/send.json`;
-  const fn = fetchImpl || fetchImplRef || globalThis.fetch;
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-  try {
-    const res = await fn(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
-      body: params.toString(),
-      signal: ctrl.signal,
-    });
-    let body = null;
-    try { body = await res.json(); } catch {}
-    const status = body?.return?.status;
-    if (!res.ok || Number(status) !== 200) {
-      throw new Error(body?.return?.message || `خطای کاوه‌نگار (${status || res.status})`);
-    }
-    return true;
-  } finally {
-    clearTimeout(timer);
-  }
+  return callKavenegar(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+    body: params.toString(),
+  }, { fetchImpl, timeoutMs, label: 'خطای کاوه‌نگار' });
 }
 
 // هزینه پیش از ارسال و در یک دستور کم می‌شود؛ دو ارسال هم‌زمان نمی‌توانند یک اعتبار را دو بار خرج کنند.
@@ -729,6 +728,11 @@ async function sendDirectSms({
       balance_after: debit.balanceAfter,
     };
   } catch (e) {
+    if (e.uncertain) {
+      logger.warn('direct_sms_uncertain', { accountId: String(ownerAccountId) });
+      return { ok: false, status: 502, code: 'uncertain', error: e.message, refunded: false,
+        cost_toman: costToman, balance: debit.balanceAfter, balance_after: debit.balanceAfter };
+    }
     try { refundWalletForDirectSms(ownerAccountId, costToman, studentName, normPhone, targetDb); } catch {}
     logger.warn('direct_sms_send_error', { accountId: String(ownerAccountId), error: e.message });
     return {
@@ -808,8 +812,7 @@ async function deliverJob(job, options = {}) {
           });
         }
       } catch (e) {
-        // پاسخ نرسیدن در مهلت یعنی شاید پیامک رفته باشد؛ فقط خطای قطعی هزینه را برمی‌گرداند.
-        if (e?.name === 'AbortError') return { ok: false, costToman: smsCost, error: 'پاسخی از سرویس پیامک نرسید؛ شاید پیامک رفته باشد. هزینه برگشت نخورد.' };
+        if (e.uncertain) return { ok: false, costToman: smsCost, error: e.message };
         refundWalletForAutoSms(job.owner_account_id, smsCost, job.student_name, job.id, targetDb);
         return { ok: false, error: e.message || 'خطا در ارسال پیامک' };
       }
