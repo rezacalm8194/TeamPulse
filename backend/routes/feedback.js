@@ -3,7 +3,7 @@
 const express = require('express');
 const rateLimit = require('express-rate-limit');
 const QRCode = require('qrcode');
-const { ensureFeedbackSchema, ensureSurvey, surveyByShortCode, siteOrigin } = require('../utils/feedbackStore');
+const { ensureFeedbackSchema, ensureSurvey, surveyByShortCode, publicServiceName, siteOrigin } = require('../utils/feedbackStore');
 
 const savedMessage = 'نظر شما با موفقیت ثبت شده است، سپاسگزاریم';
 const clean = (value, limit) => typeof value === 'string' ? value.trim().slice(0, limit) : '';
@@ -92,6 +92,7 @@ module.exports = function createFeedbackRouter({
         studentId, customerName: clean(name(customer), 150),
         businessName: clean(data.businessName, 150) || clean(req.body.business_name, 150),
         taskTitle: clean(todo.title, 250) || 'خدمت انجام‌شده',
+        publicTitle: publicServiceName(todo),
       });
       if (!manager && row.staff_id !== staffId) return res.sendStatus(403);
       const url = `${origin}/rate/${row.token}`;
@@ -155,7 +156,7 @@ module.exports = function createFeedbackRouter({
     const row = publicSurvey(req.params.token);
     if (!row) return page(res, '<h1>این لینک در دسترس نیست</h1>', 404);
     if (row.submitted_at) return page(res, `<h1>${savedMessage}</h1>${externalReview(row)}`);
-    return page(res, `<h1>رضایت شما از خدمات</h1><p>${escape(row.business_name)}<br>${escape(row.task_title)}
+    return page(res, `<h1>رضایت شما از خدمات</h1><p>${[row.business_name, row.public_title].filter(Boolean).map(escape).join('<br>')}
       ${row.staff_name ? '<br>همکار: ' + escape(row.staff_name) : ''}</p>
       <form method="post" action="/api/feedback/public/${row.token}">
       <fieldset><legend>امتیاز شما از ۵</legend><div class="stars">

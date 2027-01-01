@@ -97,7 +97,7 @@ test('public page shows escaped task details and accepts exactly one valid ratin
   assert.equal(page.headers.get('cache-control'), 'no-store');
   const html = await page.text();
   assert.match(html, /lang="fa" dir="rtl"/);
-  assert.match(html, /&lt;خدمت اول&gt;/);
+  assert.doesNotMatch(html, /خدمت اول/); // عنوان داخلی کار در صفحه عمومی نمی‌آید
   assert.match(html, /کسب‌وکار/);
   assert.match(html, /همکار/);
   assert.equal((html.match(/name="rating"/g) || []).length, 5);

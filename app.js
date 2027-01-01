@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp768c827e52';
+const TP_ASSET_V = 'tpe494647bf5';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
 const TP_FILE_V = {'app-ai.js':'tp40f8d2bc08','app-allocations.js':'tpa5abad2582','app-banksms.js':'tpe0f873f563','app-extra.js':'tp45cbc576f1','app-finance.js':'tp0bbdf86339','app-guide.js':'tpef920f3101','app-ltr.css':'tp3bdfd48c7e','app-partners.js':'tp5a5431a25b','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp0d0cae0788','app-suppliers.js':'tp90ecd2a1e1','app-todos.js':'tpcc7bf106bc','app.css':'tp0dc4c55717','i18n-en.js':'tpaa9fbdac7e','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
@@ -26231,12 +26231,14 @@ function _amApptCardsHtml(a) {
 async function _amOpenWhatsApp(id) {
   const item = (window._tpAmQueue || []).find(row => row.id === id);
   if (!item) return;
+  if (Number(item.send_after) > Date.now()) return showToast('هنوز زمان فرستادن این پیام نرسیده است.', 'info');
   // شماره‌های سایت آزمایشی ساختگی‌اند و ممکن است مال آدم‌های واقعی باشند.
   if (_tpIsStaging()) return showToast('در نسخه آزمایشی واتساپ باز نمی‌شود.', 'info');
   const phone = String(item.phone || '').replace(/^00/, '').replace(/\D/g, '');
   window.open(`https://wa.me/${phone}?text=${encodeURIComponent(item.message_text || '')}`, '_blank', 'noopener');
   if (!await tpConfirm(`پیام ${item.student_name || 'مشتری'} را در واتساپ فرستادی؟`)) return;
-  await _autoMsgFetch('/mark-sent', { method: 'POST', body: JSON.stringify({ id }) });
+  const res = await _autoMsgFetch('/mark-sent', { method: 'POST', body: JSON.stringify({ id }) });
+  if (!res?.marked) showToast(res?.reason === 'expired' ? 'زمان این پیام گذشته است.' : 'ثبت نشد؛ صف را به‌روزرسانی کن.', 'error');
   void loadAutoMessageSettingsCard();
 }
 
@@ -26261,9 +26263,10 @@ async function loadAutoMessageSettingsCard() {
     const queueHtml = items.length ? items.map(item => {
       const evLbl = { purchase: 'خرید', payment: 'دریافت', booking: 'تأیید رزرو', review: 'تشکر و نظر' }[item.event_type] || '';
       const appt = item.event_type === 'booking' || item.event_type === 'review';
-      const whenBit = appt && item.status === 'pending' ? ` · ${new Intl.DateTimeFormat(DateService.isGregorian() ? 'fa-IR-u-ca-gregory' : 'fa-IR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: _appTimeZone() }).format(Number(item.send_after))}` : '';
+      const whenBit = appt && (item.status === 'pending' || (item.status === 'manual' && Number(item.send_after) > Date.now())) ? ` · ${new Intl.DateTimeFormat(DateService.isGregorian() ? 'fa-IR-u-ca-gregory' : 'fa-IR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: _appTimeZone() }).format(Number(item.send_after))}` : '';
       const textBit = appt ? `<details class="am-edit"><summary>متن پیام</summary><div class="am-preview" data-no-i18n>${escapeHtml(item.message_text || '')}</div></details>` : '';
-      const waBtn = item.status === 'manual' ? `<button type="button" class="btn btn-ghost btn-sm" onclick="_amOpenWhatsApp('${escapeHtml(item.id)}')">ارسال با واتساپ</button>` : '';
+      const ready = Number(item.send_after) <= Date.now();
+      const waBtn = item.status === 'manual' && ready ? `<button type="button" class="btn btn-ghost btn-sm" onclick="_amOpenWhatsApp('${escapeHtml(item.id)}')">ارسال با واتساپ</button>` : '';
       const costBit = item.cost_toman > 0 ? ` · ${fa(item.cost_toman)} تومان` : '';
       const errBit = item.error_message ? ` — ${escapeHtml(item.error_message)}` : '';
       const cancelBtn = item.status === 'pending' || item.status === 'manual'

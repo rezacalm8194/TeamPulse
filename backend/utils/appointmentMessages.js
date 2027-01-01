@@ -9,7 +9,7 @@ const { logger } = require('./logger');
 const { normalizeWorkspaceId } = require('./teamAccessSchema');
 const { jalaliToZonedUTC, zonedTodayParts, storageKeyFor } = require('./pushDueIndex');
 const { loadWorkspaceMeta, loadDocumentPartsAsync } = require('./documentStore');
-const { ensureFeedbackSchema, ensureSurvey, siteOrigin } = require('./feedbackStore');
+const { ensureFeedbackSchema, ensureSurvey, publicServiceName, siteOrigin } = require('./feedbackStore');
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
@@ -32,6 +32,7 @@ function ensureSchema(target = db) {
       review_since_ms INTEGER NOT NULL DEFAULT 0,
       baseline_pending INTEGER NOT NULL DEFAULT 0,
       scan_etag TEXT NOT NULL DEFAULT '',
+      next_scan_ms INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY (owner_account_id, workspace_id)
     );
     CREATE TABLE IF NOT EXISTS appointment_message_state (
@@ -43,6 +44,8 @@ function ensureSchema(target = db) {
       PRIMARY KEY (owner_account_id, workspace_id, kind, todo_id)
     );
   `);
+  const columns = target.prepare('PRAGMA table_info(appointment_message_settings)').all().map(c => c.name);
+  if (!columns.includes('next_scan_ms')) target.exec('ALTER TABLE appointment_message_settings ADD COLUMN next_scan_ms INTEGER NOT NULL DEFAULT 0');
 }
 
 function cleanUrl(value) {
@@ -127,13 +130,6 @@ function businessName(meta = {}) {
   return own || 'تیم ما';
 }
 
-// فقط فیلد «خدمت» یا نام فرم؛ عنوان و یادداشت کار ممکن است نوشته داخلی باشد و به مشتری نمی‌رود.
-function serviceName(todo) {
-  const field = (todo.form?.fields || []).find(f => /خدمت|خدمات|سرویس|service/i.test(String(f?.label || ''))
-    && ['text', 'select', undefined, ''].includes(f.type) && text(String(todo.form_values?.[f.id] ?? ''), 80));
-  return field ? text(String(todo.form_values[field.id]), 80) : text(todo.form?.name, 80);
-}
-
 function addressOf(todo, fallback) {
   const field = (todo.form?.fields || []).find(f => f?.type === 'location' && String(todo.form_values?.[f.id] ?? '').trim());
   if (!field) return fallback;
@@ -208,11 +204,11 @@ function reconcile({ owner, workspaceId = 'default', data, target = db, nowMs = 
   const row = readRow(id, ws, target);
   const config = getSettings(id, ws, target);
   const master = core.getSettings(id, ws, target).enabled;
-  const result = { queued: 0, cancelled: 0 };
+  const result = { queued: 0, cancelled: 0, nextAt: 0 };
   const open = target.prepare(`SELECT * FROM auto_message_queue WHERE owner_account_id=? AND workspace_id=?
-    AND event_type IN ('booking','review') AND status IN ('pending','manual')`).all(id, ws);
+    AND event_type IN ('booking','review') AND ${core.WAITING_SQL} ORDER BY rowid`).all(id, ws);
   const cancel = (job, why) => {
-    result.cancelled += target.prepare("UPDATE auto_message_queue SET status='cancelled', error_message=? WHERE id=? AND status IN ('pending','manual')").run(why, job.id).changes;
+    result.cancelled += target.prepare(`UPDATE auto_message_queue SET status='cancelled', error_message=? WHERE id=? AND ${core.WAITING_SQL}`).run(why, job.id).changes;
   };
   const bookingOn = master && config.booking_enabled;
   const reviewOn = master && config.review_enabled;
@@ -250,8 +246,9 @@ function reconcile({ owner, workspaceId = 'default', data, target = db, nowMs = 
       const startMs = appointmentStart(todo, timeZone);
       const person = { ownerAccountId: id, workspaceId: ws, entityId: todoId, studentId: String(student.id),
         studentName: fullName(student), phone: student.phone, customerChannelOverride: student.auto_message_channel || '' };
+      const off = person.customerChannelOverride === 'off';
       const vars = {
-        'نام': fullName(student) || 'مشتری', 'فروشگاه': business, 'خدمت': serviceName(todo),
+        'نام': fullName(student) || 'مشتری', 'فروشگاه': business, 'خدمت': publicServiceName(todo),
         'تاریخ': startMs ? dateText(startMs, timeZone, gregorian) : '', 'ساعت': startMs ? faDigits(enDigits(todo.time).slice(0, 5)) : '',
         'آدرس': addressOf(todo, config.address),
       };
@@ -265,65 +262,72 @@ function reconcile({ owner, workspaceId = 'default', data, target = db, nowMs = 
         aliveBooking.add(todoId);
         const sent = lastSent.get(id, ws, 'booking', todoId);
         const told = sent && sent.student_id === person.studentId ? startOf(sent) : 0;
+        const wasChanged = (() => { try { return !!JSON.parse(waiting?.meta_json || '{}').changed; } catch { return false; } })();
+        const build = (changed, sendAfter) => ({ ...person, eventType: 'booking', channel: config.booking_channel, sendAfter,
+          messageText: renderLines(config.booking_template, { ...vars, 'وضعیت': changed ? 'تغییر کرد' : 'ثبت شد' }),
+          meta: { start_ms: startMs, expires_ms: startMs, changed, date: shortDate(startMs, timeZone, gregorian), time: vars['ساعت'], business } });
         const send = changed => {
-          const queued = core.enqueuePrepared({ ...person, eventType: 'booking', channel: config.booking_channel, nowMs,
-            sendAfter: avoidNight(nowMs + config.booking_delay_min * 60000, startMs, timeZone),
-            messageText: renderLines(config.booking_template, { ...vars, 'وضعیت': changed ? 'تغییر کرد' : 'ثبت شد' }),
-            meta: { start_ms: startMs, expires_ms: startMs, changed, date: shortDate(startMs, timeZone, gregorian), time: vars['ساعت'], business } }, target);
-          if (queued.queued) result.queued++;
+          if (core.enqueuePrepared(build(changed, avoidNight(nowMs + config.booking_delay_min * 60000, startMs, timeZone)), target).queued) result.queued++;
         };
         if (known === undefined) {
           remember.run(id, ws, 'booking', todoId, startMs);
-          if (!row?.baseline_pending && startMs > nowMs) send(false);
+          if (!row?.baseline_pending && startMs > nowMs) send(!!told && told !== startMs);
         } else if (known !== startMs) {
           remember.run(id, ws, 'booking', todoId, startMs);
           // کار عقب‌افتاده‌ای که به امروز منتقل می‌شود خبر تازه‌ای برای مشتری نیست.
           if (known <= nowMs || startMs <= nowMs || told === startMs) { if (waiting) cancel(waiting, 'زمان نوبت عوض شد'); }
           else send(told ? true : !waiting && !sent);
-        } else if (sent && !told && !waiting && startMs > nowMs) {
-          send(false); // نوبت به مشتری دیگری داده شد
         } else if (waiting && startMs > nowMs) {
-          // نام، نشانی یا خدمت پیش از ارسال اصلاح شد: همان پیام با متن تازه برود.
-          const changed = (() => { try { return !!JSON.parse(waiting.meta_json).changed; } catch { return false; } })();
-          const fresh = renderLines(config.booking_template, { ...vars, 'وضعیت': changed ? 'تغییر کرد' : 'ثبت شد' });
-          const phone = core.normalizeIranPhone(student.phone);
-          if (person.customerChannelOverride === 'off') cancel(waiting, 'پیام این مشتری خاموش شد');
-          else if (waiting.phone !== phone || waiting.student_id !== person.studentId) send(changed);
-          else if (fresh !== waiting.message_text) {
-            target.prepare('UPDATE auto_message_queue SET message_text=?, student_name=? WHERE id=?').run(fresh, person.studentName.slice(0, 120), waiting.id);
-          }
+          // پیش از ارسال، شماره، کانال، نام، نشانی یا مشتری عوض شد
+          if (off) cancel(waiting, 'پیام این مشتری خاموش شد');
+          else if (waiting.student_id !== person.studentId) send(wasChanged && !!told);
+          else core.refreshPrepared(waiting, build(wasChanged, waiting.send_after), target);
+        } else if (sent && !told && startMs > nowMs) {
+          send(false); // نوبت به مشتری دیگری داده شد
         }
       }
 
       // ── تشکر و نظر: فردای انجام ──
+      // بایگانی مانع نیست: خود برنامه کار تیک‌خورده را روز بعد بایگانی می‌کند، یعنی پیش از ساعت ارسال.
       const doneMs = todo.done ? Date.parse(todo.done_at || todo.completed_at || '') : NaN;
-      if (reviewOn && !repeating && Number.isFinite(doneMs) && todo.status !== 'skipped') {
+      if (reviewOn && !repeating && startMs && Number.isFinite(doneMs) && todo.status !== 'skipped') {
+        // تیک پیش از شروع نوبت شاید اشتباه باشد؛ تا ساعت نوبت چیزی ساخته نمی‌شود.
+        if (startMs > nowMs) { result.nextAt = Math.min(result.nextAt || Infinity, startMs); continue; }
         const key = 'review:' + todoId;
+        const waiting = openBy.get(key);
+        const servedMs = Math.max(doneMs, startMs);
         aliveReview.add(todoId);
-        if (state.has(key) || doneMs < Number(row?.review_since_ms || 0)) continue;
+        if (!waiting && (state.has(key) || doneMs < Number(row?.review_since_ms || 0))) continue;
+        if (off) { if (waiting) cancel(waiting, 'پیام این مشتری خاموش شد'); remember.run(id, ws, 'review', todoId, doneMs); continue; }
         remember.run(id, ws, 'review', todoId, doneMs);
-        // تیک زدن کار قدیمی پیام «دیروز مهمان ما بودید» نمی‌سازد.
-        if (!startMs || doneMs - startMs > 7 * DAY || nowMs - doneMs > 2 * DAY) continue;
-        if (lastSent.get(id, ws, 'review', todoId)) continue;
-        if (config.review_gap_days) {
-          const recent = target.prepare(`SELECT 1 FROM auto_message_queue WHERE owner_account_id=? AND workspace_id=? AND event_type='review'
+        const same = waiting && waiting.student_id === person.studentId;
+        if (!same) {
+          if (waiting) cancel(waiting, 'مشتری نوبت عوض شد');
+          // تیک زدن کار قدیمی پیام «دیروز مهمان ما بودید» نمی‌سازد.
+          if (doneMs - startMs > 7 * DAY || nowMs - servedMs > 2 * DAY || lastSent.get(id, ws, 'review', todoId)) continue;
+          if (config.review_gap_days && target.prepare(`SELECT 1 FROM auto_message_queue WHERE owner_account_id=? AND workspace_id=? AND event_type='review'
             AND student_id=? AND status IN ('pending','manual','sending','sent') AND send_after > ? LIMIT 1`)
-            .get(id, ws, person.studentId, nowMs - config.review_gap_days * DAY);
-          if (recent) continue;
+            .get(id, ws, person.studentId, nowMs - config.review_gap_days * DAY)) continue;
+          // نظری که با لینک دستی یا پیش از رسیدن پیام ثبت شده هم در همین فاصله حساب است.
+          if (config.review_gap_days && target.prepare(`SELECT 1 FROM todo_feedback_surveys WHERE account_id=? AND workspace_id=? AND student_id=?
+            AND submitted_at > ? LIMIT 1`).get(id, ws, person.studentId, new Date(nowMs - config.review_gap_days * DAY).toISOString())) continue;
         }
-        if (person.customerChannelOverride === 'off') continue;
         const worker = staff.get(String(todo.assignee_id || todo.staff_id || ''));
         const survey = ensureSurvey(target, { accountId: id, workspaceId: ws, todoId, studentId: person.studentId,
           staffId: worker ? String(worker.id) : '', staffName: fullName(worker).slice(0, 150),
-          customerName: person.studentName.slice(0, 150), businessName: business, taskTitle: vars['خدمت'] || 'خدمت انجام‌شده' });
-        if (survey.submitted_at) continue;
+          customerName: person.studentName.slice(0, 150), businessName: business,
+          taskTitle: text(todo.title, 250), publicTitle: vars['خدمت'] });
+        if (survey.submitted_at) { if (same) cancel(waiting, 'مشتری نظرش را ثبت کرده'); continue; }
         const link = `${siteOrigin()}/r/${survey.short_code}`;
         const template = config.review_template.includes('{لینک}') ? config.review_template : config.review_template + '\n{لینک}';
-        const sendAfter = Math.max(nowMs, wallHour(Math.max(doneMs, startMs), 1, config.review_hour, timeZone));
-        const queued = core.enqueuePrepared({ ...person, eventType: 'review', channel: config.review_channel, nowMs, sendAfter,
+        const planned = wallHour(servedMs, 1, config.review_hour, timeZone);
+        // زمانی که گذشته، همان زمان صف می‌ماند تا هر بازبینی آن را جلو نبرد.
+        const sendAfter = planned > nowMs ? planned : same ? Math.min(waiting.send_after, nowMs) : nowMs;
+        const message = { ...person, eventType: 'review', channel: config.review_channel, sendAfter,
           messageText: renderLines(template, { ...vars, 'لینک': link }),
-          meta: { start_ms: startMs, expires_ms: sendAfter + 2 * DAY, code: survey.short_code, business } }, target);
-        if (queued.queued) result.queued++;
+          meta: { start_ms: startMs, expires_ms: planned + 2 * DAY, code: survey.short_code, business } };
+        if (same) core.refreshPrepared(waiting, message, target);
+        else if (core.enqueuePrepared(message, target).queued) result.queued++;
       }
     }
     // نوبتی که حذف، لغو، انجام یا بایگانی شد، یا تیکش برداشته شد
@@ -331,7 +335,8 @@ function reconcile({ owner, workspaceId = 'default', data, target = db, nowMs = 
       const alive = job.event_type === 'booking' ? aliveBooking : aliveReview;
       if (alive.has(job.entity_id)) continue;
       cancel(job, job.event_type === 'booking' ? 'نوبت حذف، انجام یا لغو شد' : 'تیک انجام نوبت برداشته شد');
-      if (job.event_type === 'review') forget.run(id, ws, 'review', job.entity_id);
+      // اگر نوبت برگشت (مثلاً تیک اشتباهی برداشته شد) و مشتری هنوز خبری نگرفته، پیامش دوباره ساخته شود.
+      if (!lastSent.get(id, ws, job.event_type, job.entity_id)) forget.run(id, ws, job.event_type, job.entity_id);
     }
     if (row?.baseline_pending && bookingOn) {
       target.prepare('UPDATE appointment_message_settings SET baseline_pending=0 WHERE owner_account_id=? AND workspace_id=?').run(id, ws);
@@ -341,21 +346,39 @@ function reconcile({ owner, workspaceId = 'default', data, target = db, nowMs = 
   return result;
 }
 
-async function scanOne(owner, ws, { target = db, nowMs, force = false } = {}) {
+async function scanOne(owner, ws, { target = db, nowMs = Date.now(), force = false } = {}) {
   const key = storageKeyFor(owner, ws);
   const loaded = loadWorkspaceMeta(target, key);
   if (!loaded) return null;
   // نسخه پیش از خواندن داده: تغییری که وسط خواندن برسد دور بعد دیده می‌شود.
   const etag = loaded.etag || '';
   const row = readRow(owner, ws, target);
-  if (!force && etag && row?.scan_etag === etag) return null;
+  const due = row?.next_scan_ms > 0 && row.next_scan_ms <= nowMs;
+  if (!force && !due && etag && row?.scan_etag === etag) return null;
   const data = loaded.layout === 'parts'
     // meta جزو بخش همیشگی سند است؛ اگر این‌جا خواسته شود با فهرست خالی جایگزین می‌شود.
     ? (await loadDocumentPartsAsync(target, key, ['todos', 'students', 'staff'])).data
     : JSON.parse(loaded.serialized || '{}');
-  const result = reconcile({ owner, workspaceId: ws, data, target, nowMs: nowMs ?? Date.now() });
-  target.prepare('UPDATE appointment_message_settings SET scan_etag=? WHERE owner_account_id=? AND workspace_id=?').run(etag, String(owner), ws);
+  const result = reconcile({ owner, workspaceId: ws, data, target, nowMs });
+  target.prepare('UPDATE appointment_message_settings SET scan_etag=?, next_scan_ms=? WHERE owner_account_id=? AND workspace_id=?').run(etag, result.nextAt, String(owner), ws);
   return result;
+}
+
+// درست پیش از هر ارسال: آخرین داده سرور. خطا یعنی «فعلاً نفرست».
+async function beforeSend(job, { target = db, nowMs = Date.now() } = {}) {
+  if (job.event_type === 'booking' || job.event_type === 'review') {
+    await scanOne(job.owner_account_id, job.workspace_id, { target, nowMs });
+    return;
+  }
+  const key = storageKeyFor(job.owner_account_id, job.workspace_id);
+  const loaded = loadWorkspaceMeta(target, key);
+  if (!loaded) return;
+  const data = loaded.layout === 'parts'
+    ? (await loadDocumentPartsAsync(target, key, ['students'])).data : JSON.parse(loaded.serialized || '{}');
+  const student = (data.students || []).find(s => String(s?.id) === job.student_id);
+  if (student?.auto_message_channel === 'off') {
+    target.prepare("UPDATE auto_message_queue SET status='cancelled', error_message='پیام این مشتری خاموش شد' WHERE id=? AND status='pending'").run(job.id);
+  }
 }
 
 let scanning = false;
@@ -381,4 +404,4 @@ async function scanAll({ target = db, nowMs, isActive = () => true } = {}) {
 }
 
 module.exports = { DEFAULT_BOOKING_TEMPLATE, DEFAULT_REVIEW_TEMPLATE, ensureSchema, getSettings, saveSettings,
-  reconcile, scanOne, scanAll, renderLines };
+  reconcile, scanOne, scanAll, beforeSend, renderLines };
