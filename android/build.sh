@@ -4,7 +4,7 @@
 set -euo pipefail
 variant="$1"; key="$(realpath "$2")"; mkdir -p "$3"; out="$(realpath "$3")"
 cd "$(dirname "$0")"
-VERSION_CODE=2; VERSION_NAME=1.1
+VERSION_CODE=3; VERSION_NAME=1.2
 case "$variant" in
   staging) host=staging.teampulse.ir; id=ir.teampulse.app.staging; name='تیم‌پالس آزمایشی' ;;
   main) host=teampulse.ir; id=ir.teampulse.app; name='تیم‌پالس' ;;

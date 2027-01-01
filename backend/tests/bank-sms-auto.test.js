@@ -136,11 +136,24 @@ test('password messages and texts without an amount leave nothing behind', () =>
 
 test('codes worded in other ways are refused by the server too, and an English balance is not an amount', () => {
   const s = setup();
-  for (const text of ['کد امنیتی: 48213 مبلغ 2,000,000', 'کد یک‌بار مصرف 48213 خرید 2,000,000', 'one-time code 4455 amount 2,000,000', 'PIN 4455 خرید 2,000,000']) {
+  for (const text of ['کد امنیتی: 48213 مبلغ 2,000,000', 'کد یک‌بار مصرف 48213 خرید 2,000,000', 'one-time code 4455 amount 2,000,000', 'PIN 4455 خرید 2,000,000', 'برداشت 2,000,000 کلمه عبور: 4455', 'گذرواژه 4455 خرید 2,000,000']) {
     assert.equal(s.send(text).status, 'ignored', text);
   }
   assert.equal(s.send('Balance: 12,345,678').status, 'unreadable');
   assert.equal(s.send('برداشت 1,200,000 ریال\nحساب 1234567890\nکد پیگیری 998877').status, 'recorded');
+});
+
+test('amounts grouped with plain or narrow spaces are read, and a spaced account number is not', () => {
+  const s = setup();
+  s.send('برداشت 1 200 000 ریال\nحساب 1234567890\nمانده: 18\u202f900\u202f000');
+  assert.equal(s.doc().expenses.find(row => row.source === 'bank_sms').amount, 120000);
+  assert.equal(s.send('حساب 123 456 789\nمانده: 18 900 000').status, 'unreadable');
+});
+
+test('more than 200 waiting items are counted in full', () => {
+  const s = setup();
+  for (let i = 0; i < 205; i++) s.send(IN + ' ' + i, { uid: uid('n' + i) });
+  assert.deepEqual([s.inbox().pending.length, s.inbox().pending_total], [200, 205]);
 });
 
 test('a message that waited for weeks without internet keeps its own day', () => {
