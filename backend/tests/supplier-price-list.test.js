@@ -224,3 +224,20 @@ test('post-purchase sale price suggestions apply brand margin or preserve previo
   assert.equal(keepMargin[0].suggested, 132000);
   assert.equal(keepMargin[0].lossRisk, true);
 });
+
+test('_priceChangedSaleIds picks only products whose sale price changed or were newly priced', () => {
+  const before = new Map([
+    ['1', { id: 1, item_kind: 'product', price: 100000 }],
+    ['2', { id: 2, item_kind: 'product', price: 200000 }],
+    ['3', { id: 3, item_kind: 'service', price: 50000 }],
+  ]);
+  const after = new Map([
+    ['1', { id: 1, item_kind: 'product', price: 120000 }], // changed
+    ['2', { id: 2, item_kind: 'product', price: 200000 }], // unchanged
+    ['3', { id: 3, item_kind: 'service', price: 70000 }],  // service skipped
+    ['4', { id: 4, item_kind: 'product', price: 90000 }],  // newly priced product
+    ['5', { id: 5, item_kind: 'product', price: 0 }],      // unpriced skipped
+  ]);
+  const ids = runtime._priceChangedSaleIds({ before, after });
+  assert.deepEqual(Array.from(ids), [1, 4]);
+});
