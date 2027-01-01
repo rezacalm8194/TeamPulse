@@ -181,7 +181,11 @@ function addExpense(db, storageKey, workspace, item, accountId, actorId, now) {
 }
 
 const accountName = (data, id) => clean((data?.financial_accounts || []).find(row => String(row?.id) === String(id))?.name, 40);
-const itemAmountText = item => `${money(item.amount)} ${item.unit === 'toman' ? 'تومان' : 'ریال'}`;
+// مبلغ اعلان با واحد خود حساب، همان که در برنامه دیده می‌شود.
+function itemAmountText(item, data) {
+  const currency = data ? mainCurrency(data) : '', amount = amountInMain(item, currency);
+  return amount ? `${money(amount)} ${currency}` : `${money(item.amount)} ${item.unit === 'toman' ? 'تومان' : 'ریال'}`;
+}
 const PENDING_TEXT = {
   unknown_account: 'این پیامک مال کدام حساب است؟ یک بار انتخاب کنید تا دفعه‌های بعد خودش ثبت شود.',
   maybe_recorded: 'همین مبلغ نزدیک همین تاریخ قبلاً ثبت شده؛ برای دوبار نشدن، تأیید شما لازم است.',
@@ -194,9 +198,9 @@ const PENDING_TEXT = {
 // نتیجه برای اعلان گوشی؛ متن‌ها اینجاست تا عوض کردنشان نصب دوباره برنامه نخواهد.
 function notice(item, data) {
   const where = accountName(data, item.recorded_account);
-  if (item.status === 'recorded') return { title: `برداشت ${itemAmountText(item)} ثبت شد`, body: `${where ? `از «${where}» کم شد. ` : ''}برای نوشتن دسته هزینه بزنید.` };
-  if (item.kind === 'in') return { title: `واریز ${itemAmountText(item)}`, body: 'از کدام مشتری است؟ برای ثبت دریافت بزنید.' };
-  return { title: `${item.kind === 'out' ? 'برداشت' : 'تراکنش'} ${itemAmountText(item)} منتظر شماست`, body: PENDING_TEXT[item.reason] || PENDING_TEXT.unclear };
+  if (item.status === 'recorded') return { title: `برداشت ${itemAmountText(item, data)} ثبت شد`, body: `${where ? `از «${where}» کم شد. ` : ''}برای نوشتن دسته هزینه بزنید.` };
+  if (item.kind === 'in') return { title: `واریز ${itemAmountText(item, data)}؛ از طرف کی بود؟`, body: 'بزنید و شخص را انتخاب کنید تا در حسابش ثبت شود.' };
+  return { title: `${item.kind === 'out' ? 'برداشت' : 'تراکنش'} ${itemAmountText(item, data)} منتظر شماست`, body: PENDING_TEXT[item.reason] || PENDING_TEXT.unclear };
 }
 
 function ingestBankSms(db, device, { uid, sender, text, received_at: receivedAt }, now = Date.now()) {

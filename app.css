@@ -9034,6 +9034,10 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
 .bank-inbox-actions .btn { min-block-size:40px; }
 .bank-inbox-device { display:flex; align-items:center; justify-content:space-between; gap:10px; padding-block:6px; font-size:13px; color:var(--text); }
 #bank-inbox .form-select { margin-block-start:8px; }
+#bank-sms-who .form-label { margin-block-start:10px; }
+#bank-sms-people { margin-block-start:10px; }
+.bank-sms-suggestions .btn-primary small { color:inherit; opacity:.85; }
+.bank-sms-kinds + .btn { margin-block-start:10px; }
 
 /* ورود اکسل مشتری‌های فعلی و ستون‌های اکسل در پرونده‌ها (۱۴۰۵/۰۹/۲۵) */
 .archive-import-auds { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:8px; }
