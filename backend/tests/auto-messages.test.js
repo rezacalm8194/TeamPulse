@@ -12,7 +12,7 @@ function createTestDb() {
   const mem = new Database(':memory:');
   mem.exec(`
     CREATE TABLE accounts (id TEXT PRIMARY KEY);
-    CREATE TABLE user_data (account_id TEXT PRIMARY KEY, data TEXT);
+    CREATE TABLE user_data (account_id TEXT PRIMARY KEY, data TEXT, updated_at TEXT);
     CREATE TABLE user_wallets (
       account_id TEXT PRIMARY KEY,
       balance REAL DEFAULT 0,

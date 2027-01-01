@@ -1827,12 +1827,13 @@ router.createStaffGuideRouter = () => {
   return guideRouter;
 };
 
+router.isWorkspaceLive = (owner, workspace) => workspaceExists(owner, workspace) && !isAccountTrashed(db, owner) &&
+  !!db.prepare('SELECT 1 FROM accounts WHERE id=? AND is_active=1').get(owner);
+
 router.createFeedbackRouter = () => require('./feedback')({
   db, auth, resolveWorkspace, canAccessWorkspace, getTeamGrant, staffPush,
-  isActive(owner, workspace) {
-    return workspaceExists(owner, workspace) && !isAccountTrashed(db, owner) &&
-      !!db.prepare('SELECT 1 FROM accounts WHERE id=? AND is_active=1').get(owner);
-  },
+  isActive: router.isWorkspaceLive,
+  reviewUrl: (owner, workspace) => require('../utils/appointmentMessages').getSettings(owner, workspace).review_url,
   async getTodo(key, id, grant) {
     const meta = await loadWorkspaceMetaAsync(db, key);
     if (!meta) return null;
@@ -1840,7 +1841,7 @@ router.createFeedbackRouter = () => require('./feedback')({
     const todos = parts ? loadTodosByIds(db, key, [id]) : null;
     if (parts && !todos.length) return null;
     const data = parts
-      ? (await loadDocumentPartsAsync(db, key, ['staff', 'team_members', 'students', 'meta'])).data
+      ? (await loadDocumentPartsAsync(db, key, ['staff', 'team_members', 'students'])).data
       : JSON.parse(meta.serialized);
     const todo = (todos || data.todos || []).find(item => String(item.id) === id);
     if (!todo || (grant && !todoVisibleToTeamMember(todo, grant.email, grant.permissions || [],
