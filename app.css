@@ -9026,6 +9026,14 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
 .bank-sms-suggestions { display:grid; gap:8px; margin-bottom:14px; }
 .bank-sms-suggestions .btn { justify-content:space-between; min-height:44px; gap:10px; text-align:start; white-space:normal; }
 .bank-sms-suggestions small { font-weight:400; color:var(--text2); }
+.bank-sms-auto { margin-block-end:12px; }
+.bank-inbox-head { display:grid; gap:2px; }
+.bank-inbox-head b { font-size:16px; color:var(--text); }
+.bank-inbox-head small { font-size:11px; font-weight:400; color:var(--text2); }
+.bank-inbox-actions { display:flex; flex-wrap:wrap; gap:8px; margin-block-start:10px; }
+.bank-inbox-actions .btn { min-block-size:40px; }
+.bank-inbox-device { display:flex; align-items:center; justify-content:space-between; gap:10px; padding-block:6px; font-size:13px; color:var(--text); }
+#bank-inbox .form-select { margin-block-start:8px; }
 
 /* ورود اکسل مشتری‌های فعلی و ستون‌های اکسل در پرونده‌ها (۱۴۰۵/۰۹/۲۵) */
 .archive-import-auds { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:8px; }

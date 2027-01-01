@@ -4298,6 +4298,7 @@ function saveExpense() {
   Object.assign(expense,{amount,date_jalali:date,category:document.getElementById('expense-category')?.value||'سایر',payment_method:document.getElementById('expense-method')?.value||'سایر',account_id:document.getElementById('expense-account')?.value||null,description:(document.getElementById('expense-description')?.value||'').trim(),repeat_months:repeatMonths,reminder_days:reminderDays,receipts:_cloneData(window._pendingExpenseReceipts||[]),updated_at:new Date().toISOString()});
   const tracking=(document.getElementById('expense-tracking')?.value||'').replace(/\s+/g,' ').trim();
   if(tracking||expense.tracking)expense.tracking=tracking;
+  delete expense.bank_sms_review; // برداشتِ خودکار که کاربر دسته و شرحش را دید
   if(id==null)_db.expenses.push(expense);
   if(typeof _enqueueDurableBusinessDelta==='function')_enqueueDurableBusinessDelta('expenses',expense,'upsert');
   _db.expense_reminders=_db.expense_reminders||[];
@@ -4892,6 +4893,7 @@ async function renderExpenses() {
   const actions = _expensesPageActionsHtml(!_isTeamGuest() ? ['+ هزینه جدید', 'openExpenseForm()'] : null, [
     ...(_canImportFinance() ? [['📥 ورود اکسل هزینه‌ها', 'openFinanceImportModal()']] : []),
     ['📩 از پیامک بانک', 'openBankSms()'],
+    ...(!_isTeamGuest() ? [['⚡ ثبت خودکار پیامک بانک', 'openBankSmsInbox()']] : []),
   ]);
   const f = _expensesFilters();
   const all = _db.expenses || [];

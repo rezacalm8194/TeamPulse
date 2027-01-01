@@ -216,6 +216,7 @@ if (!staging) {
 }
 app.use('/api/wallet', require('./routes/wallet'));
 app.use('/api/auto-messages', require('./routes/autoMessages'));
+app.use('/api/bank-sms', require('./routes/bankSms'));
 app.use('/api/ai', aiLimiter, require('./routes/ai'));
 app.use('/api/travel', limiter({ max: 60, error: 'too_many_travel_requests' }), require('./routes/travel'));
 if (!staging) {
@@ -253,6 +254,8 @@ app.get('/app', applyCsp, (req, res) => {
 });
 // اشتراک پیامک را خود دستگاه می‌گیرد (sw.js)؛ اگر آماده نبود، فقط پنجره‌ی چسباندن باز شود.
 app.post('/app/share-sms', (req, res) => res.redirect(303, '/app?bank_sms=1'));
+// برنامه اندروید با این فایل ثابت می‌کند مال همین سایت است تا بدون نوار نشانی مرورگر باز شود.
+app.get('/.well-known/assetlinks.json', (req, res) => res.json(require('./config/androidApp').assetLinks(staging)));
 // لینک کوتاه دعوت کار مشترک در پیامک/ایمیل: teampulse.ir/i/<کد> → app.html?shared_task=<کد>
 app.get('/i/:token', (req, res) => {
   const token = String(req.params.token || '');
