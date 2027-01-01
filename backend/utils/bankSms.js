@@ -296,7 +296,9 @@ function bankSmsInbox(db, accountId, workspaceId) {
   const fields = 'id,kind,amount,unit,date_jalali,account_key,account_tail,bank,transfer,status,reason,expense_id,received_at';
   const pending = db.prepare(`SELECT ${fields} FROM bank_sms_items WHERE account_id=? AND workspace_id=? AND status='pending' ORDER BY received_at DESC LIMIT 200`).all(accountId, workspaceId);
   const recorded = db.prepare(`SELECT ${fields} FROM bank_sms_items WHERE account_id=? AND workspace_id=? AND status='recorded' ORDER BY received_at DESC LIMIT 30`).all(accountId, workspaceId);
-  return { devices: listDevices(db, accountId, workspaceId), pending, recorded };
+  const pendingTotal = pending.length < 200 ? pending.length
+    : db.prepare("SELECT COUNT(*) AS n FROM bank_sms_items WHERE account_id=? AND workspace_id=? AND status='pending'").get(accountId, workspaceId).n;
+  return { devices: listDevices(db, accountId, workspaceId), pending, pending_total: pendingTotal, recorded };
 }
 
 function deleteBankSmsForAccount(db, accountId) {

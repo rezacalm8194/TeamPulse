@@ -18,10 +18,12 @@ function _bankSmsNormalize(text) {
     .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))
     .replace(/[يى]/g, 'ی').replace(/ك/g, 'ک')
     .replace(/[‎‏‪-‮⁦-⁩﻿]/g, '')
-    .replace(/‌/g, ' ')
+    .replace(/[‌\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]/g, ' ')
     .replace(/\b(?:balance|bal|available|avbl)\b/gi, 'مانده') // مانده انگلیسی هم مبلغ تراکنش نیست
     .replace(/[−–—]/g, '-').replace(/＋/g, '+')
     .replace(/(\d)[٬،](?=\d{3})/g, '$1,')
+    // «برداشت 1 200 000»: جداکننده فاصله، فقط کنار نام مبلغ؛ شماره حساب فاصله‌دار مبلغ نمی‌شود.
+    .replace(/((?:مبلغ|واریز|برداشت|خرید|انتقال|مانده|موجودی)[^\d\n]{0,15}\d{1,3})((?: \d{3}(?!\d))+)/g, (_, head, rest) => head + rest.replace(/ /g, ','))
     .replace(/\r\n?/g, '\n');
 }
 
@@ -106,7 +108,7 @@ function parseBankSms(raw, today) {
   const result = { ok: false, secret: false, kind: null, amounts: [], unit: 'rial', unitKnown: false,
     date: null, accountTail: '', bank: '', transfer: false };
   if (!text.trim()) return result;
-  if (/(?<!کا)رمز(?!\s*ارز)|(?<![\u0600-\u06FF])کد\s*(?:تایید|تأیید|ورود|فعال|امنیت|محرمانه|احراز|شما|یک)|یک\s*بار\s*مصرف|password|passcode|one[\s-]*time|\b(?:OTP|PIN|CVV2?)\b|(?:verification|security|login)\s+code/i.test(text)) {
+  if (/(?<!کا)رمز(?!\s*ارز)|کلمه\s*ی?\s*عبور|گذر\s*واژه|پس\s*ورد|(?<![\u0600-\u06FF])کد\s*(?:تایید|تأیید|ورود|فعال|امنیت|محرمانه|احراز|شما|یک)|یک\s*بار\s*مصرف|password|passcode|one[\s-]*time|\b(?:OTP|PIN|CVV2?)\b|(?:verification|security|login)\s+code/i.test(text)) {
     result.secret = true;
     return result;
   }
@@ -533,7 +535,7 @@ function _bankInboxRender() {
   }
   const review = state.recorded.map(_bankInboxRecordedHtml).filter(Boolean);
   const list = state.pending.length || review.length ? `
-    ${state.pending.length ? `<div class="bank-sms-question">منتظر تأیید شما (${fa(state.pending.length)})</div>${state.pending.map(_bankInboxPendingHtml).join('')}` : ''}
+    ${state.pending.length ? `<div class="bank-sms-question">منتظر تأیید شما (${fa(state.pending_total || state.pending.length)})</div>${state.pending_total > state.pending.length ? `<p class="tp-field-hint">${fa(state.pending.length)} مورد تازه‌تر اینجاست؛ با رسیدگی به آن‌ها، قدیمی‌ترها می‌آید.</p>` : ''}${state.pending.map(_bankInboxPendingHtml).join('')}` : ''}
     ${review.length ? `<div class="bank-sms-question">خودکار ثبت شد؛ دسته‌اش مانده (${fa(review.length)})</div>${review.join('')}` : ''}`
     : state.devices.length ? '<p class="tp-field-hint">چیزی منتظر شما نیست.</p>' : '';
   root.innerHTML = list + _bankInboxDevicesHtml(state);
