@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp3b9dfc654a';
+const TP_ASSET_V = 'tp768c827e52';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp40f8d2bc08','app-allocations.js':'tpa5abad2582','app-banksms.js':'tp0cdf7a8e1d','app-extra.js':'tp45cbc576f1','app-finance.js':'tp0bbdf86339','app-guide.js':'tpf2d81dc47e','app-ltr.css':'tp3bdfd48c7e','app-partners.js':'tp5a5431a25b','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp0d0cae0788','app-suppliers.js':'tp90ecd2a1e1','app-todos.js':'tpcc7bf106bc','app.css':'tp6f207d98fd','i18n-en.js':'tp3b64c372b4','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp40f8d2bc08','app-allocations.js':'tpa5abad2582','app-banksms.js':'tpe0f873f563','app-extra.js':'tp45cbc576f1','app-finance.js':'tp0bbdf86339','app-guide.js':'tpef920f3101','app-ltr.css':'tp3bdfd48c7e','app-partners.js':'tp5a5431a25b','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp0d0cae0788','app-suppliers.js':'tp90ecd2a1e1','app-todos.js':'tpcc7bf106bc','app.css':'tp0dc4c55717','i18n-en.js':'tpaa9fbdac7e','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -21082,7 +21082,7 @@ async function refreshFamiliesAndOpenStudentModal(editing, s, id) {
             <div class="form-group"><label class="form-label">نحوه آشنایی</label><input class="form-input" id="f-referral-source" value="${escapeHtml(s?.referral_source||'متفرقه')}" placeholder="مثلاً معرفی، اینستاگرام، متفرقه"></div>
             ${archiveComboField('f-relationship-status','وضعیت ارتباط',s?.relationship_status||'مشتری شد',archiveStatusOptions,'status','انتخاب کنید یا بنویسید')}
             <div class="form-group">
-              <label class="form-label" for="f-auto-msg-channel">پیام خودکار (خرید / دریافت)</label>
+              <label class="form-label" for="f-auto-msg-channel">پیام خودکار (خرید، دریافت، نوبت)</label>
               <select class="form-select" id="f-auto-msg-channel">
                 <option value="" ${!s?.auto_message_channel ? 'selected' : ''}>مطابق تنظیمات کلی</option>
                 <option value="bale_then_sms" ${s?.auto_message_channel === 'bale_then_sms' ? 'selected' : ''}>اولویت بله، بعد پیامک</option>
@@ -24140,6 +24140,7 @@ const _TP_SETTINGS_SEARCH_INDEX = [
   { tab: 'team', section: '', title: 'هم‌تیمی‌ها، دعوت همکار و سطح دسترسی', path: 'تنظیمات میزکار › اعضا و سطح دسترسی', keys: 'هم تیمی پرسنل همکار دعوت نقش مجوز دسترسی' },
   { tab: 'automation', section: 'gcal-settings', title: 'اتصال Google Calendar، Google Drive و بله‌پی', path: 'زیرساخت و داده › اتصال‌ها و خودکارسازی', keys: 'گوگل کلندر درایو google calendar drive بله درگاه پرداخت وب هوک اتصال' },
   { tab: 'automation', section: 'settings-automation', title: 'اتوماسیون ساده و پیام خودکار به مشتری (پیامک و بله)', path: 'زیرساخت و داده › اتصال‌ها و خودکارسازی', keys: 'اتوماسیون خودکار پیامک پیام خودکار سرنخ یادآوری پیگیری' },
+  { tab: 'automation', section: 'settings-auto-messages', title: 'پیام‌های نوبت: تأیید رزرو، تشکر و لینک نظر مشتری', path: 'زیرساخت و داده › اتصال‌ها و خودکارسازی', keys: 'نوبت رزرو تأیید رزرو نظر رضایت نظرسنجی گوگل مپ پیامک بله واتساپ تشکر' },
   { tab: 'data', section: '', title: 'پشتیبان‌گیری دستی، نسخه‌های سرور، مهاجرت و منطقه خطر', path: 'زیرساخت و داده › داده، پشتیبان و بازیابی', keys: 'پشتیبان بکاپ بازیابی نسخه سرور مهاجرت هلو سپیدار محک اکسل حذف پاک کردن کل داده' },
 ];
 
@@ -25736,7 +25737,7 @@ async function renderSettings() {
 
         ${!_teamAccessSession() ? `<div class="detail-section" id="settings-auto-messages">
           <h3>🤖 پیام خودکار به مشتری (پیامک و بله)</h3>
-          <p class="tp-desc" style="font-size:12px;color:var(--text2);line-height:1.8;margin-bottom:12px">چند دقیقه بعد از ثبت خرید یا دریافت، پیام تشکر یا رسید به شکل خودکار از طریق بله یا پیامک (با کسر از کیف پول) ارسال شود. اگر کلید اصلی خاموش باشد، هیچ پیامی ارسال نمی‌شود.</p>
+          <p class="tp-desc" style="font-size:12px;color:var(--text2);line-height:1.8;margin-bottom:12px">چند دقیقه بعد از ثبت خرید یا دریافت، پیام تشکر یا رسید به شکل خودکار از طریق بله یا پیامک (با کسر از کیف پول) ارسال شود. پیام تأیید نوبت و لینک نظر هم پایین‌تر است. اگر کلید اصلی خاموش باشد، هیچ پیامی ارسال نمی‌شود.</p>
           <div id="am-settings-body"><div style="font-size:12.5px;color:var(--text2)">در حال بارگذاری تنظیمات پیام خودکار...</div></div>
         </div>` : ''}
       </div>
@@ -26137,6 +26138,108 @@ function _amChannelOptionsHtml(selected) {
   return opts.map(([v, lbl]) => `<option value="${v}" ${selected === v ? 'selected' : ''}>${lbl}</option>`).join('');
 }
 
+// نمونه‌ی پیام نوبت با داده ساختگی، تا مدیر پیش از روشن کردن ببیند مشتری چه می‌گیرد
+function _amApptSample(kind) {
+  const business = _receiptMessageSign() || 'تیم ما';
+  const vars = {
+    'نام': 'سارا احمدی', 'فروشگاه': business, 'وضعیت': 'ثبت شد', 'خدمت': 'نام خدمت',
+    'تاریخ': 'دوشنبه ۱۴ دی', 'ساعت': '۱۷:۰۰', 'آدرس': (document.getElementById('am-address')?.value || '').trim(),
+    'لینک': (_tpIsStaging() ? 'https://staging.teampulse.ir' : 'https://teampulse.ir') + '/r/Ab3dE5gH7jK9',
+  };
+  let tpl = document.getElementById(`am-${kind}-tpl`)?.value || '';
+  if (kind === 'review' && !tpl.includes('{لینک}')) tpl += '\n{لینک}';
+  return tpl.split('\n').map(line => {
+    const names = [...line.matchAll(/\{([^{}]+)\}/g)].map(m => m[1]).filter(n => n in vars);
+    if (names.length && names.every(n => !vars[n])) return null;
+    return line.replace(/\{([^{}]+)\}/g, (all, n) => (n in vars ? vars[n] : all));
+  }).filter(line => line !== null).join('\n').trim();
+}
+function _updateAmApptPreview(kind) {
+  const box = document.getElementById(`am-${kind}-preview`);
+  const out = document.getElementById(`am-${kind}-counter`);
+  if (!box || !out) return;
+  const sample = _amApptSample(kind);
+  box.textContent = sample;
+  const pages = _amCountSmsPages(sample);
+  out.textContent = `اگر با پیامک برود: حدود ${fa(pages)} صفحه، ${fmt(pages * Number(window._tpAutoMsgMeta?.sms_cost_toman ?? 250))} تومان · در بله رایگان`;
+}
+function _amApptCardsHtml(a) {
+  const chosen = new Set((a.form_ids || []).map(String));
+  const forms = _todoForms();
+  const hours = [9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21];
+  const option = (value, label, selected) => `<option value="${value}" ${String(value) === String(selected) ? 'selected' : ''}>${label}</option>`;
+  const card = (kind, on, title, desc, timing, channel, tpl, vars) => `
+        <div class="am-event-card">
+          <label class="crm-log-check">
+            <input type="checkbox" id="am-${kind}-on" ${on ? 'checked' : ''} onchange="_onAmEventToggle(this)">
+            <strong>${title}</strong>
+          </label>
+          <p class="am-hint">${desc}</p>
+          <div class="form-grid" style="margin-top:8px">
+            ${timing}
+            <div class="form-group">
+              <label class="form-label" for="am-${kind}-channel">کانال ارسال</label>
+              <select class="form-select" id="am-${kind}-channel">${_amChannelOptionsHtml(channel)}</select>
+            </div>
+          </div>
+          <div class="am-preview" id="am-${kind}-preview" aria-label="نمونه پیام"></div>
+          <span class="am-sms-counter" id="am-${kind}-counter"></span>
+          <details class="am-edit"><summary>ویرایش متن</summary>
+            <label class="am-hint" for="am-${kind}-tpl">متغیرها: ${vars}</label>
+            <textarea class="form-textarea" id="am-${kind}-tpl" rows="5" oninput="_updateAmApptPreview('${kind}')">${escapeHtml(tpl || '')}</textarea>
+          </details>
+        </div>`;
+  return `
+      <div class="am-appt" id="am-appt">
+        <h4>📅 پیام‌های نوبت</h4>
+        <fieldset class="am-forms">
+          <legend>کدام فرم‌ها نوبت مشتری‌اند؟</legend>
+          ${forms.length ? forms.map(f => `<label class="crm-log-check"><input type="checkbox" data-am-form="${escapeHtml(String(f.id))}" ${chosen.has(String(f.id)) ? 'checked' : ''}> <span data-no-i18n>${escapeHtml(f.name || 'فرم')}</span></label>`).join('')
+            : `<p class="am-hint">هنوز فرمی ندارید. از «برنامه‌ریزی و تقویم ← فرم‌های کار» یک فرم نوبت بسازید.</p>`}
+          <p class="am-hint">پیام فقط برای کاری می‌رود که یکی از این فرم‌ها، مشتری، تاریخ و ساعت دارد. عنوان و یادداشت کار در پیام نمی‌آید.</p>
+        </fieldset>
+        <div class="am-event-grid">
+          ${card('booking', a.booking_enabled, 'تأیید رزرو', 'بعد از ثبت نوبت یک‌باره. اگر زمانش عوض شود، خبر تغییر هم می‌رود.', `
+            <div class="form-group">
+              <label class="form-label" for="am-booking-delay">زمان ارسال</label>
+              <select class="form-select" id="am-booking-delay">${_amDelayOptionsHtml(a.booking_delay_min)}</select>
+            </div>`, a.booking_channel, a.booking_template, '{نام}، {فروشگاه}، {وضعیت}، {خدمت}، {تاریخ}، {ساعت}، {آدرس}')}
+          ${card('review', a.review_enabled, 'تشکر و نظر، فردای کار', 'وقتی کار تیک انجام خورد، فردایش لینک نظر می‌رود.', `
+            <div class="form-group">
+              <label class="form-label" for="am-review-hour">ساعت ارسال</label>
+              <select class="form-select" id="am-review-hour">${hours.map(h => option(h, `فردا ساعت ${fa(h)}`, a.review_hour)).join('')}</select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="am-review-gap">برای هر مشتری</label>
+              <select class="form-select" id="am-review-gap">${option(0, 'بعد از هر نوبت', a.review_gap_days)}${option(30, 'حداکثر هر ۳۰ روز یک بار', a.review_gap_days)}${option(90, 'حداکثر هر ۹۰ روز یک بار', a.review_gap_days)}</select>
+            </div>`, a.review_channel, a.review_template, '{نام}، {فروشگاه}، {خدمت}، {لینک}')}
+        </div>
+        <div class="form-grid" style="margin-top:12px">
+          <div class="form-group">
+            <label class="form-label" for="am-address">نشانی شما در پیام نوبت (اختیاری)</label>
+            <input class="form-input" id="am-address" maxlength="200" value="${escapeHtml(a.address || '')}" placeholder="مثلاً: جردن، کوچه نور، پلاک ۸" oninput="_updateAmApptPreview('booking')">
+            <span class="am-hint">اگر فرم خودش آدرس داشته باشد، همان نوشته می‌شود.</span>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="am-review-url">لینک صفحه نظر شما (اختیاری)</label>
+            <input class="form-input" id="am-review-url" dir="ltr" inputmode="url" maxlength="500" value="${escapeHtml(a.review_url || '')}" placeholder="https://g.page/…">
+            <span class="am-hint">سایت، گوگل‌مپ یا هر صفحه دیگر. بعد از ثبت نظر، به همه مشتری‌ها با هر امتیازی نشان داده می‌شود.</span>
+          </div>
+        </div>
+      </div>`;
+}
+async function _amOpenWhatsApp(id) {
+  const item = (window._tpAmQueue || []).find(row => row.id === id);
+  if (!item) return;
+  // شماره‌های سایت آزمایشی ساختگی‌اند و ممکن است مال آدم‌های واقعی باشند.
+  if (_tpIsStaging()) return showToast('در نسخه آزمایشی واتساپ باز نمی‌شود.', 'info');
+  const phone = String(item.phone || '').replace(/^00/, '').replace(/\D/g, '');
+  window.open(`https://wa.me/${phone}?text=${encodeURIComponent(item.message_text || '')}`, '_blank', 'noopener');
+  if (!await tpConfirm(`پیام ${item.student_name || 'مشتری'} را در واتساپ فرستادی؟`)) return;
+  await _autoMsgFetch('/mark-sent', { method: 'POST', body: JSON.stringify({ id }) });
+  void loadAutoMessageSettingsCard();
+}
+
 async function loadAutoMessageSettingsCard() {
   const box = document.getElementById('am-settings-body');
   if (!box) return;
@@ -26151,22 +26254,28 @@ async function loadAutoMessageSettingsCard() {
       return;
     }
     window._tpAutoMsgMeta = cfg;
-    const statusLabel = st => st === 'pending' ? 'در صف ارسال' : st === 'sent' ? 'ارسال شد ✓' : st === 'cancelled' ? 'لغو شد' : st === 'sending' ? 'در حال ارسال...' : 'ناموفق';
-    const chLabel = ch => ch === 'bale' ? 'بله' : ch === 'sms' ? 'پیامک' : 'بله / پیامک';
+    const statusLabel = st => st === 'pending' ? 'در صف ارسال' : st === 'sent' ? 'ارسال شد ✓' : st === 'cancelled' ? 'لغو شد' : st === 'sending' ? 'در حال ارسال...' : st === 'manual' ? 'منتظر شما' : 'ناموفق';
+    const chLabel = ch => ch === 'bale' ? 'بله' : ch === 'sms' ? 'پیامک' : ch === 'whatsapp' ? 'واتساپ' : 'بله / پیامک';
     const items = Array.isArray(qData?.items) ? qData.items : [];
+    window._tpAmQueue = items;
     const queueHtml = items.length ? items.map(item => {
-      const evLbl = item.event_type === 'purchase' ? 'خرید' : 'دریافت';
+      const evLbl = { purchase: 'خرید', payment: 'دریافت', booking: 'تأیید رزرو', review: 'تشکر و نظر' }[item.event_type] || '';
+      const appt = item.event_type === 'booking' || item.event_type === 'review';
+      const whenBit = appt && item.status === 'pending' ? ` · ${new Intl.DateTimeFormat(DateService.isGregorian() ? 'fa-IR-u-ca-gregory' : 'fa-IR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: _appTimeZone() }).format(Number(item.send_after))}` : '';
+      const textBit = appt ? `<details class="am-edit"><summary>متن پیام</summary><div class="am-preview" data-no-i18n>${escapeHtml(item.message_text || '')}</div></details>` : '';
+      const waBtn = item.status === 'manual' ? `<button type="button" class="btn btn-ghost btn-sm" onclick="_amOpenWhatsApp('${escapeHtml(item.id)}')">ارسال با واتساپ</button>` : '';
       const costBit = item.cost_toman > 0 ? ` · ${fa(item.cost_toman)} تومان` : '';
       const errBit = item.error_message ? ` — ${escapeHtml(item.error_message)}` : '';
-      const cancelBtn = item.status === 'pending'
+      const cancelBtn = item.status === 'pending' || item.status === 'manual'
         ? `<button type="button" class="btn btn-ghost btn-sm" onclick="cancelQueuedAutoMessage('${escapeHtml(item.id)}')">لغو</button>`
         : '';
       return `<div class="am-queue-item is-${escapeHtml(item.status)}">
         <div class="am-queue-main">
           <strong>${escapeHtml(item.student_name || 'مشتری')}</strong>
-          <span class="am-queue-meta">${evLbl} · ${chLabel(item.sent_channel || item.channel)} · ${statusLabel(item.status)}${costBit}${errBit}</span>
+          <span class="am-queue-meta">${evLbl} · ${chLabel(item.sent_channel || item.channel)} · ${statusLabel(item.status)}${whenBit}${costBit}${errBit}</span>
+          ${textBit}
         </div>
-        ${cancelBtn}
+        ${waBtn}${cancelBtn}
       </div>`;
     }).join('') : '<div style="font-size:11.5px;color:var(--text3)">هنوز پیام خودکاری در صف یا تاریخچه ثبت نشده است.</div>';
 
@@ -26229,6 +26338,8 @@ async function loadAutoMessageSettingsCard() {
         </div>
       </div>
 
+      ${cfg.appointment ? _amApptCardsHtml(cfg.appointment) : ''}
+
       <div class="modal-actions" style="justify-content:flex-start;margin-top:12px">
         <button type="button" class="btn btn-primary" onclick="saveAutoMessageSettings()">ذخیره تنظیمات پیام خودکار</button>
         <button type="button" class="btn btn-ghost btn-sm" onclick="loadAutoMessageSettingsCard()">به‌روزرسانی صف</button>
@@ -26241,6 +26352,9 @@ async function loadAutoMessageSettingsCard() {
     `;
     _updateAmSmsCounter('purchase');
     _updateAmSmsCounter('payment');
+    _updateAmApptPreview('booking');
+    _updateAmApptPreview('review');
+    _syncAmCardsState();
   } catch {
     box.innerHTML = '<div style="font-size:12px;color:var(--text3)">خطا در دریافت تنظیمات پیام خودکار.</div>';
   }
@@ -26249,12 +26363,18 @@ async function loadAutoMessageSettingsCard() {
 function _syncAmCardsState() {
   const on = !!document.getElementById('am-enabled')?.checked;
   document.getElementById('am-event-grid')?.classList.toggle('is-disabled', !on);
+  document.getElementById('am-appt')?.classList.toggle('is-disabled', !on);
 }
 function _onAmEventToggle(cb) {
   if (cb?.checked) {
     const master = document.getElementById('am-enabled');
     if (master && !master.checked) {
       master.checked = true;
+      // پیام خرید و دریافت از پیش تیک دارند؛ روشن کردن پیام نوبت نباید آن‌ها را هم بی‌خبر راه بیندازد.
+      if (/^am-(booking|review)-on$/.test(cb.id)) {
+        ['am-purchase-on', 'am-payment-on'].forEach(id => { const box = document.getElementById(id); if (box) box.checked = false; });
+        showToast('فقط پیام نوبت روشن شد. پیام خرید و دریافت خاموش ماند.', 'info');
+      }
       _syncAmCardsState();
     }
   }
@@ -26273,8 +26393,32 @@ async function saveAutoMessageSettings() {
     on_payment_channel: document.getElementById('am-payment-channel')?.value || 'bale_then_sms',
     on_payment_template: document.getElementById('am-payment-tpl')?.value || '',
   };
+  const val = id => document.getElementById(id)?.value || '';
+  const checked = id => !!document.getElementById(id)?.checked;
+  if (document.getElementById('am-appt')) {
+    const formIds = [...document.querySelectorAll('[data-am-form]:checked')].map(el => el.getAttribute('data-am-form'));
+    if (payload.enabled && (checked('am-booking-on') || checked('am-review-on')) && !formIds.length) {
+      showToast('اول مشخص کن کدام فرم‌ها نوبت مشتری‌اند.', 'error');
+      document.querySelector('.am-forms')?.scrollIntoView({ block: 'center' });
+      return;
+    }
+    const url = val('am-review-url').trim();
+    if (url && (!/^(https?:\/\/)?[^\s/:@]+\.[^\s/:@]+([/?#]\S*)?$/i.test(url))) {
+      showToast('لینک صفحه نظر درست نیست. نشانی کامل صفحه را بگذار.', 'error');
+      document.getElementById('am-review-url').focus();
+      return;
+    }
+    payload.appointment = {
+      form_ids: formIds, address: val('am-address'), review_url: url,
+      booking_enabled: checked('am-booking-on'), booking_delay_min: Number(val('am-booking-delay')),
+      booking_channel: val('am-booking-channel'), booking_template: val('am-booking-tpl'),
+      review_enabled: checked('am-review-on'), review_hour: Number(val('am-review-hour')), review_gap_days: Number(val('am-review-gap')),
+      review_channel: val('am-review-channel'), review_template: val('am-review-tpl'),
+    };
+  }
   const saved = await _autoMsgFetch('/settings', { method: 'PUT', body: JSON.stringify(payload) });
   if (!saved) { showToast('ذخیره تنظیمات پیام خودکار انجام نشد', 'error'); return; }
+  _settingsClearDirty();
   showToast('تنظیمات پیام خودکار ذخیره شد ✓', 'success');
   void loadAutoMessageSettingsCard();
 }
@@ -40731,9 +40875,7 @@ async function _tpOpenPendingBankSms() {
   for (let wait = 0; wait < 60 && window._initialServerLoadPending; wait += 1) {
     await new Promise(resolve => setTimeout(resolve, 500));
   }
-  const focusId = window._tpBankSmsItem || '';
-  window._tpBankSmsItem = '';
-  try { await (window._tpBankSmsInbox ? openBankSmsInbox(focusId) : _tpOpenSharedBankSms()); } catch (e) { showToast('پنجره باز نشد؛ اتصال را بررسی کن', 'error'); }
+  try { await (window._tpBankSmsInbox ? openBankSmsInbox(window._tpBankSmsInbox) : _tpOpenSharedBankSms()); } catch (e) { showToast('پنجره باز نشد؛ اتصال را بررسی کن', 'error'); }
 }
 
 // بعد از ورود: درخواست اتصال صورتحساب در انتظار، و صورتحساب‌های دریافتی تازه.
@@ -41468,9 +41610,7 @@ async function _initAuth() {
   // لینک اتصال صورتحساب (app-partylinks.js): بعد از ورود پرسیده می‌شود.
   if (urlParams.has('bank_sms')) {
     window._tpBankSmsPending = true;
-    window._tpBankSmsInbox = urlParams.get('bank_sms') === 'inbox'; // از اعلان برنامه اندروید
-    const item = urlParams.get('bank_sms_item') || '';
-    window._tpBankSmsItem = window._tpBankSmsInbox && /^[a-f0-9-]{36}$/i.test(item) ? item : '';
+    window._tpBankSmsInbox = urlParams.get('bank_sms') === 'inbox' && (urlParams.get('item') || true); // از اعلان برنامه اندروید؛ با شناسه همان پیامک
   }
   const partyLinkToken = urlParams.get('party_link');
   if (partyLinkToken && /^[A-Za-z0-9_-]{20,64}$/.test(partyLinkToken)) {

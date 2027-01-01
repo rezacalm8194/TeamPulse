@@ -42,7 +42,7 @@ test('a clear withdrawal from a known account becomes an expense at once and onl
   const before = loadWorkspaceMeta(s.db, 'owner').etag;
   const result = s.send(OUT);
   assert.equal(result.status, 'recorded');
-  assert.match(result.title, /۱,۲۰۰,۰۰۰ ریال/);
+  assert.match(result.title, /۱۲۰,۰۰۰ تومان/);
   const added = s.doc().expenses.filter(row => row.source === 'bank_sms');
   assert.equal(added.length, 1);
   assert.equal(added[0].amount, 120000);
@@ -68,12 +68,22 @@ test('the message text is never stored', () => {
 
 test('a deposit always waits for the owner', () => {
   const s = setup();
-  assert.equal(s.send(IN).status, 'pending');
+  const sent = s.send(IN);
+  assert.equal(sent.status, 'pending');
+  assert.equal(sent.title, 'واریز ۲۵۰,۰۰۰ تومان؛ از طرف کی بود؟');
   assert.equal(s.doc().payments.length, 1);
   assert.equal(s.doc().expenses.length, 1);
   const [item] = s.inbox().pending;
   assert.equal(item.kind, 'in');
   assert.equal(item.amount, 2500000);
+  assert.equal(sent.item_id, item.id);
+  assert.equal(sent.kind, 'in');
+  assert.throws(() => bank.recordBankSmsItem(s.db, 'owner', 'default', item.id, 1, NOW), { message: 'invalid_kind' });
+  // دو دستگاه هم‌زمان: فقط یکی واریز را برمی‌دارد؛ اگر ذخیره نشود برمی‌گردد.
+  bank.closeBankSmsItem(s.db, 'owner', 'default', item.id, 'done', true);
+  assert.throws(() => bank.closeBankSmsItem(s.db, 'owner', 'default', item.id, 'done', true), { message: 'item_already_done' });
+  bank.closeBankSmsItem(s.db, 'owner', 'default', item.id, 'pending');
+  assert.equal(s.inbox().pending.length, 1);
   bank.closeBankSmsItem(s.db, 'owner', 'default', item.id, 'done');
   assert.equal(s.inbox().pending.length, 0);
 });
@@ -172,84 +182,6 @@ test('a pairing code works once, expires, and the device can be removed', () => 
   assert.equal(bank.deviceByToken(s.db, s.token), null);
 });
 
-
-test('shared withdrawal is one confirmed structured expense; replay and previously recorded cash cannot duplicate it', () => {
-  const s = setup();
-  const body = { kind:'out', amount:1200000, unit:'rial', date:'1405/10/11', account_id:'1', account_tail:'7890' };
-  const out = bank.recordSharedBankSms(s.db, 'owner', 'default', body, NOW);
-  assert.equal(out.expense.amount,120000);
-  assert.equal(out.expense.account_id,1);
-  assert.throws(() => bank.recordSharedBankSms(s.db,'owner','default',body,NOW),{message:'item_already_done'});
-  assert.equal(s.doc().expenses.length,2);
-  assert.throws(() => bank.recordSharedBankSms(s.db,'owner','default',{...body,amount:1300000,account_id:'2'},NOW),{message:'unknown_account'});
-  const another = setup();
-  another.send(OUT);
-  assert.throws(()=>bank.recordSharedBankSms(another.db,'owner','default',body,NOW),{message:'possible_duplicate'});
-  assert.equal(another.doc().expenses.length,2);
-  const sharedFirst=setup();bank.recordSharedBankSms(sharedFirst.db,'owner','default',body,NOW);
-  assert.equal(sharedFirst.send(OUT).status,'pending');
-  assert.equal(sharedFirst.inbox().pending[0].reason,'maybe_recorded');
-  assert.equal(sharedFirst.doc().expenses.length,2);
-});
-test('shared quick posting validates date, financial lock, currency and structured amount', () => {
-  const s=setup();
-  const b={kind:'out',amount:1200000,unit:'rial',date:'1405/10/11',account_id:'1',account_tail:'7890'};
-  assert.throws(()=>bank.recordSharedBankSms(s.db,'owner','default',{...b,date:'1405/13/01'},NOW),{message:'invalid_date'});
-  assert.throws(()=>bank.recordSharedBankSms(s.db,'owner','default',{...b,amount:-1},NOW),{message:'invalid_sms'});
-  const fx=setup({financial_accounts:[{id:1,name:'FX',sms_tails:['7890'],currency:'درهم'}]});
-  assert.throws(()=>bank.recordSharedBankSms(fx.db,'owner','default',b,NOW),{message:'account_currency_mismatch'});
-  setFinanceLock(s.db,'owner',{date:'1405/10/11',actor:{id:'owner'}});
-  assert.throws(()=>bank.recordSharedBankSms(s.db,'owner','default',b,NOW),{message:'finance_period_locked'});
-  assert.equal(s.doc().expenses.length,1);
-});
-test('deposit notice identifies its item, and confirmation credits only selected customer once', () => {
-  const s=setup({students:[{id:1,name:'علی'},{id:2,name:'رضا'}]});
-  const result=s.send(IN);
-  assert.equal(result.kind,'in');
-  assert.match(result.title,/از طرف چه کسی/);
-  const item=bank.getBankSmsItem(s.db,'owner','default',result.item_id);
-  assert.equal(item.amount,2500000);
-  assert.equal(item.status,'pending');
-  assert.equal(s.doc().payments.length,1);
-  const pay=bank.recordBankSmsReceipt(s.db,'owner','default',item.id,'1','2',NOW).payment;
-  assert.equal(pay.student_id,2); assert.equal(pay.amount,250000); assert.equal(pay.currency,'تومان'); assert.equal(pay.account_id,1);
-  assert.equal(pay.package_id,null);
-  assert.equal(s.inbox().pending.length,0);
-  assert.equal(s.doc().payments.length,2);
-  assert.throws(()=>bank.recordBankSmsReceipt(s.db,'owner','default',item.id,'1','1',NOW,true),{message:'item_already_done'});
-  assert.throws(()=>bank.recordBankSmsItem(s.db,'owner','default',item.id,'1',NOW),{message:'item_already_done'});
-  assert.throws(()=>bank.getBankSmsItem(s.db,'other','default',item.id),{message:'item_not_found'});
-});
-test('a pending deposit cannot be booked as expense or posted without selected valid customer/account', () => {
-  const s=setup();
-  const r=s.send(IN), id=r.item_id;
-  assert.throws(()=>bank.recordBankSmsItem(s.db,'owner','default',id,'1',NOW),{message:'invalid_kind'});
-  assert.throws(()=>bank.recordBankSmsReceipt(s.db,'owner','default',id,'1','999',NOW),{message:'customer_not_found'});
-  assert.throws(()=>bank.recordBankSmsReceipt(s.db,'owner','default',id,'999','1',NOW),{message:'account_not_found'});
-  assert.equal(s.inbox().pending.length,1);
-  assert.equal(s.doc().expenses.length,1);
-  assert.equal(s.doc().payments.length,1);
-});
-test('possible duplicate incoming amount requires deliberate override, cannot duplicate same bank item', () => {
-  const s=setup({payments:[{id:5,student_id:1,account_id:1,amount:250000,currency:'تومان',date_jalali:'1405/10/11'}]});
-  const id=s.send(IN).item_id;
-  assert.throws(()=>bank.recordBankSmsReceipt(s.db,'owner','default',id,'1','1',NOW),{message:'possible_duplicate'});
-  const p=bank.recordBankSmsReceipt(s.db,'owner','default',id,'1','1',NOW,true).payment;
-  assert.equal(p.amount,250000);
-  assert.equal(s.doc().payments.length,2);
-  assert.throws(()=>bank.recordBankSmsReceipt(s.db,'owner','default',id,'1','1',NOW,true),{message:'item_already_done'});
-});
-test('shared manual deposit credits only confirmed customer, prior matching native receipt blocks repeat', () => {
-  const s=setup({students:[{id:1,name:'علی'},{id:2,name:'رضا'}]});
-  const body={kind:'in',amount:6500000,unit:'rial',date:'1405/10/11',account_id:'2',account_tail:'9999',customer_id:'2'};
-  const p=bank.recordSharedBankSms(s.db,'owner','default',body,NOW).payment;
-  assert.deepEqual([p.student_id,p.account_id,p.amount],[2,2,650000]);
-  assert.throws(()=>bank.recordSharedBankSms(s.db,'owner','default',{...body,customer_id:'1'},NOW),{message:'item_already_done'});
-  const s2=setup();const id=s2.send(IN).item_id;
-  bank.recordBankSmsReceipt(s2.db,'owner','default',id,'1','1',NOW);
-  assert.throws(()=>bank.recordSharedBankSms(s2.db,'owner','default',{...body,amount:2500000,account_id:'1',account_tail:'7890',customer_id:'1'},NOW),{message:'possible_duplicate'});
-});
-
 test('on a real server: pairing, sending, the owner app and other accounts', async t => {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tp-bank-sms-'));
   const file = path.join(tempDir, 'test.db');
@@ -260,7 +192,7 @@ test('on a real server: pairing, sending, the owner app and other accounts', asy
   ensureTeamAccessSchema(db);
   ensureDocumentStoreSchema(db);
   for (const id of ['owner', 'other']) db.prepare('INSERT INTO accounts (id,email,password,name) VALUES (?,?,?,?)').run(id, `${id}@example.test`, 'x', id);
-  writeWorkspaceDocument(db, 'owner', { meta: {}, expenses: [], students: [{id:1,name:'QA A'},{id:2,name:'QA B'}], payments: [], financial_accounts: [{ id: 1, name: 'ملت', sms_tails: ['7890'] }] });
+  writeWorkspaceDocument(db, 'owner', { meta: {}, expenses: [], financial_accounts: [{ id: 1, name: 'ملت', sms_tails: ['7890'] }] });
   db.close();
   const port = 20000 + Math.floor(Math.random() * 20000);
   const child = spawn(process.execPath, ['server.js'], { cwd: path.resolve(__dirname, '..'), stdio: 'ignore',
@@ -300,25 +232,6 @@ test('on a real server: pairing, sending, the owner app and other accounts', asy
   assert.equal((await call('GET', '/api/bank-sms/inbox', token)).status, 401);
   assert.equal((await call('GET', '/api/bank-sms/inbox', sign({ id: 'other' }))).body.recorded.length, 0);
   assert.equal((await call('GET', '/api/bank-sms/inbox', owner)).body.recorded.length, 1);
-  // Actual HTTP routes: individual deposit, authorization, exact receipt and duplicate rejection.
-  const inbound = await call('POST', '/api/bank-sms/ingest', token, {uid:uid(IN),sender:'BankMellat',text:IN,received_at:Date.now()});
-  assert.equal(inbound.status,200);
-  assert.equal(inbound.body.kind,'in');
-  assert.equal(inbound.body.status,'pending');
-  const itemRoute='/api/bank-sms/items/'+inbound.body.item_id;
-  assert.equal((await call('GET',itemRoute,owner)).body.id,inbound.body.item_id);
-  assert.equal((await call('GET',itemRoute,sign({id:'other'}))).status,404);
-  assert.equal((await call('POST',itemRoute+'/receipt',token,{customer_id:2,account_id:1})).status,401);
-  assert.equal((await call('POST',itemRoute+'/receipt',owner,{customer_id:999,account_id:1})).status,404);
-  const receipt=await call('POST',itemRoute+'/receipt',owner,{customer_id:2,account_id:1});
-  assert.equal(receipt.status,200,JSON.stringify(receipt.body));
-  assert.equal(receipt.body.payment.student_id,2);
-  assert.equal(receipt.body.payment.amount,250000);
-  assert.equal((await call('POST',itemRoute+'/receipt',owner,{customer_id:1,account_id:1})).status,409);
-  const receipts=(await call('GET','/api/data/owner/payments?changed_since=1&limit=50',owner)).body;
-  assert.equal(receipts.items.length,1);
-  assert.equal(receipts.items[0].student_id,2);
-  assert.equal(receipts.items[0].amount,250000);
   assert.equal((await call('GET', '/.well-known/assetlinks.json')).body[0].target.package_name, 'ir.teampulse.app');
   for (const file of ['README.md', 'build.sh', 'AndroidManifest.xml']) assert.equal((await fetch(`${base}/android/${file}`)).status, 404, file);
   assert.equal((await call('POST', '/api/bank-sms/unpair', token)).body.removed, true);

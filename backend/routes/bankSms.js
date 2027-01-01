@@ -40,20 +40,8 @@ router.post('/items/:id/record', auth, run(req => {
   return withPersistLock(workspaceStorageKey(req.user.id, workspaceId), () =>
     bankSms.recordBankSmsItem(db, req.user.id, workspaceId, req.params.id, req.body?.account_id));
 }));
-
-router.get('/items/:id', auth, run(req => bankSms.getBankSmsItem(db, req.user.id, workspaceOf(req), req.params.id)));
-router.post('/items/:id/receipt', auth, run(req => {
-  const workspaceId = workspaceOf(req);
-  return withPersistLock(workspaceStorageKey(req.user.id, workspaceId), () =>
-    bankSms.recordBankSmsReceipt(db, req.user.id, workspaceId, req.params.id, req.body?.account_id, req.body?.customer_id, Date.now(), req.body?.confirm_duplicate === true));
-}));
-router.post('/shared/record', auth, run(req => {
-  const workspaceId = workspaceOf(req);
-  return withPersistLock(workspaceStorageKey(req.user.id, workspaceId), () =>
-    bankSms.recordSharedBankSms(db, req.user.id, workspaceId, req.body || {}));
-}));
 router.post('/items/:id/status', auth, run(req => {
-  bankSms.closeBankSmsItem(db, req.user.id, workspaceOf(req), req.params.id, req.body?.status);
+  bankSms.closeBankSmsItem(db, req.user.id, workspaceOf(req), req.params.id, req.body?.status, req.body?.claim === true);
   return { success: true };
 }));
 

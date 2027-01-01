@@ -1,9 +1,9 @@
 'use strict';
 
-const { randomBytes } = require('node:crypto');
 const express = require('express');
 const rateLimit = require('express-rate-limit');
 const QRCode = require('qrcode');
+const { ensureFeedbackSchema, ensureSurvey, surveyByShortCode, siteOrigin } = require('../utils/feedbackStore');
 
 const savedMessage = 'نظر شما با موفقیت ثبت شده است، سپاسگزاریم';
 const clean = (value, limit) => typeof value === 'string' ? value.trim().slice(0, limit) : '';
@@ -22,38 +22,18 @@ h1{font-size:1.35rem;margin:0}fieldset{margin:18px 0;border:1px solid #ccd4e2;bo
 .stars label{display:grid;justify-items:center;color:#875300;font-size:1.45rem;padding:4px}
 textarea{display:block;width:100%;box-sizing:border-box;font:inherit;border:1px solid #8795ad;border-radius:10px;padding:8px}
 button{margin-top:16px;width:100%;background:#4338a3;color:white;border:0;border-radius:10px;padding:12px;font:inherit;cursor:pointer}
+.ext{display:block;text-align:center;background:#4338a3;color:#fff;text-decoration:none;border-radius:10px;padding:12px;margin-top:8px}
 </style><main>${content}</main></html>`);
 }
 
 module.exports = function createFeedbackRouter({
   db, auth, resolveWorkspace, canAccessWorkspace, getTeamGrant, getTodo, isActive, staffPush,
-  origin = process.env.TP_ENV === 'staging' ? 'https://staging.teampulse.ir' : 'https://teampulse.ir',
+  origin = siteOrigin(),
+  reviewUrl = () => '',
 }) {
   const router = express.Router();
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS todo_feedback_surveys (
-      token TEXT PRIMARY KEY NOT NULL,
-      account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-      workspace_id TEXT NOT NULL,
-      todo_id TEXT NOT NULL,
-      staff_id TEXT NOT NULL DEFAULT '',
-      staff_name TEXT NOT NULL DEFAULT '',
-      student_id TEXT NOT NULL DEFAULT '',
-      customer_name TEXT NOT NULL DEFAULT '',
-      business_name TEXT NOT NULL DEFAULT '',
-      task_title TEXT NOT NULL,
-      rating INTEGER CHECK (rating BETWEEN 1 AND 5),
-      comment TEXT CHECK (length(comment) <= 500),
-      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-      submitted_at TEXT,
-      UNIQUE (account_id, workspace_id, todo_id)
-    );
-  `);
+  ensureFeedbackSchema(db);
   const lookup = db.prepare('SELECT * FROM todo_feedback_surveys WHERE token=?');
-  const find = db.prepare('SELECT * FROM todo_feedback_surveys WHERE account_id=? AND workspace_id=? AND todo_id=?');
-  const insert = db.prepare(`INSERT INTO todo_feedback_surveys
-    (token,account_id,workspace_id,todo_id,staff_id,staff_name,student_id,customer_name,business_name,task_title)
-    VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(account_id,workspace_id,todo_id) DO NOTHING`);
   const submit = db.prepare(`UPDATE todo_feedback_surveys SET rating=?,comment=?,
     submitted_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE token=? AND submitted_at IS NULL`);
   const list = db.prepare(`SELECT * FROM todo_feedback_surveys WHERE account_id=? AND workspace_id=?
@@ -63,7 +43,7 @@ module.exports = function createFeedbackRouter({
     res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow' });
     next();
   };
-  router.use(['/api/feedback', '/rate'], headers);
+  router.use(['/api/feedback', '/rate', '/r'], headers);
 
   function scope(req, res) {
     const owner = req.query.account_id || req.body?.account_id || req.user.id;
@@ -106,11 +86,13 @@ module.exports = function createFeedbackRouter({
       if (!staffId && !studentId) return res.sendStatus(400);
       if (!manager && String(grant.staffId) !== staffId) return res.sendStatus(403);
       const name = p => [p?.name, p?.lname].filter(Boolean).join(' ');
-      insert.run(randomBytes(24).toString('base64url'), owner, ws.workspaceId, id, staffId,
-        clean(name(staff), 150), studentId, clean(name(customer), 150),
-        clean(data.businessName, 150) || clean(req.body.business_name, 150),
-        clean(todo.title, 250) || 'خدمت انجام‌شده');
-      const row = find.get(owner, ws.workspaceId, id);
+      const row = ensureSurvey(db, {
+        accountId: owner, workspaceId: ws.workspaceId, todoId: id,
+        staffId, staffName: clean(name(staff), 150),
+        studentId, customerName: clean(name(customer), 150),
+        businessName: clean(data.businessName, 150) || clean(req.body.business_name, 150),
+        taskTitle: clean(todo.title, 250) || 'خدمت انجام‌شده',
+      });
       if (!manager && row.staff_id !== staffId) return res.sendStatus(403);
       const url = `${origin}/rate/${row.token}`;
       const qr = await QRCode.toDataURL(url, { width: 240, margin: 3 });
@@ -153,11 +135,26 @@ module.exports = function createFeedbackRouter({
     return row && isActive(row.account_id, row.workspace_id) ? row : null;
   }
 
+  // لینک کوتاه داخل پیامک: /r/<کد> ← /rate/<توکن>
+  router.get('/r/:code', (req, res) => {
+    const row = surveyByShortCode(db, req.params.code);
+    if (!row || !publicSurvey(row.token)) return page(res, '<h1>این لینک در دسترس نیست</h1>', 404);
+    return res.redirect(302, `/rate/${row.token}`);
+  });
+
+  // بعد از ثبت نظر، برای همه امتیازها یکسان نشان داده می‌شود: گوگل درخواست نظر فقط از مشتری راضی را منع کرده.
+  function externalReview(row) {
+    let url = '';
+    try { url = String(reviewUrl(row.account_id, row.workspace_id) || ''); } catch { return ''; }
+    return /^https:\/\//i.test(url)
+      ? `<p>اگر دوست داشتید، نظرتان را در صفحه ما هم بنویسید:</p><a class="ext" href="${escape(url)}" rel="noopener noreferrer">ثبت نظر در صفحه ${escape(row.business_name) || 'ما'}</a>` : '';
+  }
+
   router.get('/rate/:token', (req, res) => {
     res.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
     const row = publicSurvey(req.params.token);
     if (!row) return page(res, '<h1>این لینک در دسترس نیست</h1>', 404);
-    if (row.submitted_at) return page(res, `<h1>${savedMessage}</h1>`);
+    if (row.submitted_at) return page(res, `<h1>${savedMessage}</h1>${externalReview(row)}`);
     return page(res, `<h1>رضایت شما از خدمات</h1><p>${escape(row.business_name)}<br>${escape(row.task_title)}
       ${row.staff_name ? '<br>همکار: ' + escape(row.staff_name) : ''}</p>
       <form method="post" action="/api/feedback/public/${row.token}">

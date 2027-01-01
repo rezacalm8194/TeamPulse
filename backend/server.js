@@ -386,7 +386,10 @@ const server = app.listen(PORT, HOST, () => {
       const runAutoMessages = () => {
         try {
           const autoCore = require('./utils/autoMessagesCore');
-          void autoCore.processDueAutoMessages().catch(err => {
+          const appointments = require('./utils/appointmentMessages');
+          void appointments.scanAll({ isActive: dataRoutes.isWorkspaceLive }).catch(err => {
+            logger.warn('appointment_messages_failed', { error: err?.message || String(err) });
+          }).then(() => autoCore.processDueAutoMessages()).catch(err => {
             logger.warn('auto_messages_worker_failed', { error: err?.message || String(err) });
           });
         } catch (error) {

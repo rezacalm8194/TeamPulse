@@ -359,6 +359,48 @@ function enqueueAutoMessage({
   };
 }
 
+// پیامی که متن و زمانش از پیش آماده است (پیام‌های نوبت در appointmentMessages.js).
+function enqueuePrepared({
+  ownerAccountId, workspaceId = 'default', eventType, entityId, studentId, studentName = '', phone = '',
+  customerChannelOverride = '', channel: wanted, messageText, sendAfter, meta = {},
+}, targetDb = activeDb()) {
+  const ws = normalizeWorkspaceId(workspaceId) || 'default';
+  if (customerChannelOverride === 'off') return { queued: false, reason: 'customer_opted_out' };
+  const channel = VALID_CHANNELS.has(customerChannelOverride) ? customerChannelOverride : normalizeChannel(wanted);
+  const cleanPhone = normalizeIranPhone(phone);
+  const chat = getCustomerBaleChat(ownerAccountId, ws, studentId, targetDb);
+  const viaBale = channel !== 'sms' && !!chat;
+  const iranMobile = /^09\d{9}$/.test(cleanPhone);
+  let status = 'pending';
+  let problem = '';
+  if (!viaBale && channel === 'bale') { status = 'failed'; problem = 'مشتری هنوز به بازوی بله متصل نشده است'; }
+  else if (!viaBale && !cleanPhone) { status = 'failed'; problem = 'شماره موبایل ثبت نشده است'; }
+  // پیامک کاوه‌نگار برای شماره ایران است؛ بقیه آماده می‌ماند تا با یک لمس در واتساپ برود.
+  else if (!viaBale && !iranMobile) { status = 'manual'; problem = 'شماره خارج از ایران؛ با واتساپ بفرستید'; }
+  targetDb.prepare(`
+    UPDATE auto_message_queue SET status='cancelled', error_message='جایگزین شد'
+    WHERE owner_account_id=? AND workspace_id=? AND event_type=? AND entity_id=? AND status IN ('pending','manual')
+  `).run(String(ownerAccountId), ws, eventType, String(entityId));
+  const id = 'am_' + crypto.randomBytes(8).toString('hex');
+  targetDb.prepare(`
+    INSERT INTO auto_message_queue (
+      id, owner_account_id, workspace_id, event_type, entity_id, student_id, student_name, phone, bale_chat_id,
+      channel, message_text, send_after, status, error_message, meta_json, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+  `).run(id, String(ownerAccountId), ws, eventType, String(entityId), String(studentId || ''), String(studentName || '').slice(0, 120),
+    cleanPhone, chat, channel, String(messageText || '').slice(0, 1500), sendAfter, status, problem,
+    JSON.stringify({ ...meta, name: String(studentName || 'مشتری').slice(0, 60) }));
+  return { queued: status !== 'failed', id, status, channel, send_after: sendAfter };
+}
+
+function markSentByHand({ ownerAccountId, id }, targetDb = activeDb()) {
+  ensureAutoMessagesSchema(targetDb);
+  return { marked: targetDb.prepare(`
+    UPDATE auto_message_queue SET status='sent', sent_channel='whatsapp', error_message='', sent_at=datetime('now')
+    WHERE id=? AND owner_account_id=? AND status='manual'
+  `).run(String(id || ''), String(ownerAccountId)).changes };
+}
+
 function cancelAutoMessages({ ownerAccountId, workspaceId = 'default', id = '', eventType = '', entityId = '' }, targetDb = activeDb()) {
   ensureAutoMessagesSchema(targetDb);
   const ws = normalizeWorkspaceId(workspaceId) || 'default';
@@ -367,7 +409,7 @@ function cancelAutoMessages({ ownerAccountId, workspaceId = 'default', id = '', 
     info = targetDb.prepare(`
       UPDATE auto_message_queue
       SET status='cancelled', error_message='لغو توسط کاربر'
-      WHERE id=? AND owner_account_id=? AND status='pending'
+      WHERE id=? AND owner_account_id=? AND status IN ('pending','manual')
     `).run(String(id), String(ownerAccountId));
   } else if (eventType && entityId) {
     info = targetDb.prepare(`
@@ -395,7 +437,7 @@ function listQueue(ownerAccountId, workspaceId = 'default', { studentId = '', li
   return targetDb.prepare(`
     SELECT * FROM auto_message_queue
     WHERE owner_account_id=? AND workspace_id=?
-    ORDER BY CASE WHEN status='pending' THEN 0 ELSE 1 END, send_after DESC LIMIT ?
+    ORDER BY CASE WHEN status IN ('pending','manual') THEN 0 ELSE 1 END, send_after DESC LIMIT ?
   `).all(String(ownerAccountId), ws, lim);
 }
 
@@ -415,6 +457,24 @@ function _parseAmountForLookup(rawAmount) {
   return { num: num || '0', cur: cur || 'تومان' };
 }
 
+// قالب‌های جدا در پنل کاوه‌نگار؛ وقتی خط اختصاصی نیست فقط متن تأییدشده همان قالب می‌رود.
+function appointmentLookupParams(phone, job, meta, names) {
+  if (job.event_type === 'booking') {
+    return new URLSearchParams({
+      receptor: phone,
+      template: meta.changed
+        ? (process.env.KAVENEGAR_BOOKING_CHANGE_TEMPLATE || 'tp-booking-change')
+        : (process.env.KAVENEGAR_BOOKING_TEMPLATE || 'tp-booking'),
+      token: _cleanLookupToken(meta.date, 0, 30), token2: _cleanLookupToken(meta.time, 0, 20), ...names,
+    });
+  }
+  if (job.event_type === 'review') {
+    return new URLSearchParams({ receptor: phone, template: process.env.KAVENEGAR_REVIEW_TEMPLATE || 'tp-review',
+      token: _cleanLookupToken(meta.code, 0, 30), ...names });
+  }
+  return null;
+}
+
 async function sendKavenegarLookup(phone, job, { apiKey, fetchImpl, timeoutMs = 8000 } = {}) {
   const key = String(apiKey || process.env.KAVENEGAR_API_KEY || '').trim();
   if (!key) throw new Error('کد اتصال کاوه‌نگار روی سرور تنظیم نشده است');
@@ -428,7 +488,7 @@ async function sendKavenegarLookup(phone, job, { apiKey, fetchImpl, timeoutMs = 
   const token2 = _cleanLookupToken(cur, 0, 20, 'تومان');
   const token10 = _cleanLookupToken(meta.name || job.student_name, 4, 45, 'مشتری');
   const token20 = _cleanLookupToken(meta.business, 7, 60, 'تیم ما');
-  const params = new URLSearchParams({
+  const params = appointmentLookupParams(phone, job, meta, { token10, token20 }) || new URLSearchParams({
     receptor: phone,
     template,
     token,
@@ -734,6 +794,12 @@ async function processDueAutoMessages(options = {}) {
       "UPDATE auto_message_queue SET status='sending' WHERE id=? AND status='pending'"
     ).run(job.id);
     if (!claimed.changes) continue;
+    let expires = 0;
+    try { expires = Number(JSON.parse(job.meta_json || '{}').expires_ms) || 0; } catch {}
+    if (expires && expires <= nowMs) {
+      targetDb.prepare("UPDATE auto_message_queue SET status='cancelled', error_message='زمان فرستادنش گذشت' WHERE id=?").run(job.id);
+      continue;
+    }
 
     try {
       const res = await deliverJob(job, options);
@@ -782,6 +848,8 @@ module.exports = {
   getCustomerBaleChat,
   renderAutoMessageText,
   enqueueAutoMessage,
+  enqueuePrepared,
+  markSentByHand,
   cancelAutoMessages,
   listQueue,
   processDueAutoMessages,

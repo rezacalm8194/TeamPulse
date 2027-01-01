@@ -9,7 +9,7 @@ const express = require('express');
 const Database = require('better-sqlite3');
 const createFeedbackRouter = require('../routes/feedback');
 
-async function fixture(t) {
+async function fixture(t, extra = {}) {
   const db = new Database(':memory:');
   db.pragma('foreign_keys = ON');
   db.exec("CREATE TABLE accounts (id TEXT PRIMARY KEY); INSERT INTO accounts VALUES ('owner'), ('other');");
@@ -44,6 +44,7 @@ async function fixture(t) {
       return { todo: tasks[id], staff: { name: 'همکار' }, customer: { name: 'مشتری' }, businessName: 'کسب‌وکار' };
     },
     isActive() { return active; },
+    ...extra,
   }));
   const server = await new Promise(resolve => {
     const listener = app.listen(0, '127.0.0.1', () => resolve(listener));
@@ -156,4 +157,21 @@ test('client displays escaped comments, highlights low scores and renders staff 
   assert.match(todos, /function _todoCompletionSummaryHtml[\s\S]{0,800}_todoFeedbackHtml\(t\)/);
   assert.match(todos, /\/api\/feedback\/create\?/);
   assert.match(todos, /https:\/\/wa\.me\//);
+});
+
+test('لینک کوتاه پیامک به همان نظرسنجی می‌رسد و دکمه صفحه بیرونی به همه امتیازها نشان داده می‌شود', async t => {
+  const f = await fixture(t, { reviewUrl: () => 'https://maps.example.com/review?a=1&b="x' });
+  for (const [id, rating] of [['1', 1], ['2', 5]]) {
+    const made = await (await f.create(id)).json();
+    const code = f.db.prepare('SELECT short_code FROM todo_feedback_surveys WHERE token=?').get(made.token).short_code;
+    const jump = await f.request('/r/' + code, { redirect: 'manual' });
+    assert.equal(jump.status, 302);
+    assert.equal(jump.headers.get('location'), '/rate/' + made.token);
+    assert.doesNotMatch(await (await f.request('/rate/' + made.token)).text(), /maps\.example/);
+    await f.submit(made.token, rating, '');
+    const page = await (await f.request('/rate/' + made.token)).text();
+    assert.match(page, /href="https:\/\/maps\.example\.com\/review\?a=1&amp;b=&quot;x"/);
+  }
+  assert.equal((await f.request('/r/AAAAAAAAAAAA')).status, 404);
+  assert.equal((await f.request('/r/x')).status, 404);
 });

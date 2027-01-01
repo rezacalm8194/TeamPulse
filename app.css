@@ -9034,6 +9034,10 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
 .bank-inbox-actions .btn { min-block-size:40px; }
 .bank-inbox-device { display:flex; align-items:center; justify-content:space-between; gap:10px; padding-block:6px; font-size:13px; color:var(--text); }
 #bank-inbox .form-select { margin-block-start:8px; }
+#bank-sms-who .form-label { margin-block-start:10px; }
+#bank-sms-people { margin-block-start:10px; }
+.bank-sms-suggestions .btn-primary small { color:inherit; opacity:.85; }
+.bank-sms-kinds + .btn { margin-block-start:10px; }
 
 /* ورود اکسل مشتری‌های فعلی و ستون‌های اکسل در پرونده‌ها (۱۴۰۵/۰۹/۲۵) */
 .archive-import-auds { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:8px; }
@@ -10813,6 +10817,18 @@ body:has(#tp-scan-overlay) #tp-dialog-root { z-index: 100600; }
 .am-queue-meta { font-size: .72rem; color: var(--text3); }
 .am-queue-item.is-sent .am-queue-meta { color: var(--green); }
 .am-queue-item.is-failed .am-queue-meta { color: var(--red); }
+.am-appt { margin-block-start: 1rem; padding-block-start: .85rem; border-block-start: 1px solid var(--border); }
+.am-appt.is-disabled .am-event-grid { opacity: .55; }
+.am-appt h4 { margin: 0 0 .6rem; font-size: .95rem; color: var(--text); }
+.am-forms { border: 1px solid var(--border2); border-radius: 12px; margin: 0 0 .75rem; padding-block: .6rem; padding-inline: .85rem; display: flex; flex-wrap: wrap; gap: .5rem 1.1rem; min-inline-size: 0; }
+.am-forms legend { font-size: .82rem; font-weight: 700; color: var(--text2); padding-inline: .35rem; }
+.am-forms .crm-log-check { min-block-size: 32px; }
+.am-forms .am-hint { flex-basis: 100%; }
+.am-hint { display: block; margin: .3rem 0 0; font-size: .74rem; line-height: 1.7; color: var(--text3); }
+.am-preview { white-space: pre-line; overflow-wrap: anywhere; margin-block-start: .6rem; padding-block: .6rem; padding-inline: .75rem; border-radius: 10px; background: var(--bg2); border: 1px solid var(--border); font-size: .8rem; line-height: 1.9; color: var(--text); }
+.am-edit { margin-block-start: .45rem; font-size: .78rem; }
+.am-edit summary { cursor: pointer; color: var(--text2); padding-block: .3rem; }
+.am-queue-item.is-manual .am-queue-meta { color: var(--amber); }
 .am-sms-counter { display: block; margin-block-start: .3rem; font-size: .73rem; color: var(--text3); }
 .am-sms-counter.is-long { color: var(--amber); }
 
