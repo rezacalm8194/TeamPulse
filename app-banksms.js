@@ -457,10 +457,24 @@ async function _bankSmsConfirmPerson(fullForm = false) {
     if (!state.accountId && !fullForm) { account.focus(); showToast('پول به کدام حساب آمده؟ یک بار انتخاب کنید', 'error'); return; }
     _bankSmsRememberAccount(state.accountId);
   }
+  const claimed = state.inboxId && !fullForm;
+  if (claimed) {
+    if (state.saving) return;
+    state.saving = true;
+    try { await _bankInboxCall('/items/' + state.inboxId + '/status', 'POST', { status: 'done', claim: true }); }
+    catch (e) {
+      state.saving = false;
+      _bankInboxError(e);
+      if (e.code === 'item_already_done') await openBankSmsInbox();
+      return;
+    }
+  }
   _bankSmsOpenPayment(state, state.picked.sid, state.picked.reminder);
   if (fullForm || state.fromFile) return;
   // همان فرم پر و همان ذخیره معمولی؛ اگر ذخیره ایرادی بگیرد، فرم باز می‌ماند تا کاربر درستش کند.
   await savePayment(state.picked.sid);
+  // ذخیره نشد: واریز دوباره منتظر می‌شود تا گم نشود.
+  if (claimed && window._tpBankSmsTarget) await _bankInboxStatus(state.inboxId, 'pending').catch(() => {});
   if (state.inboxId && !window._tpBankSmsTarget && (_bankInbox?.pending || []).some(row => row.id !== state.inboxId)) {
     await window._tpBankSmsClosing;
     await openBankSmsInbox();
@@ -562,7 +576,7 @@ function _bankInboxError(error) {
   showToast(text, 'error');
 }
 
-async function openBankSmsInbox(fromNotice = false) {
+async function openBankSmsInbox(fromNotice = false) { // شناسه پیامک، یا true برای تازه‌ترین
   if (!_bankInboxAllowed()) {
     showToast('ثبت خودکار فقط برای صاحب حساب و بعد از ورود است', 'error');
     return;
@@ -574,8 +588,10 @@ async function openBankSmsInbox(fromNotice = false) {
     await Promise.all([_ensureCompleteBusinessParts(['expenses']), _ensureDocumentParts(['financial_accounts', 'account_transfers'])]);
   } catch (e) {}
   await _bankInboxReload(state);
-  // کاربر روی اعلان واریز زده: تازه‌ترین مورد همان است.
-  if (fromNotice === true && _bankInbox === state && state.pending[0]?.kind === 'in') await _bankInboxReceipt(state.pending[0].id);
+  if (!fromNotice || _bankInbox !== state || state.failed) return;
+  const row = fromNotice === true ? state.pending[0] : state.pending.find(item => item.id === fromNotice);
+  if (row?.kind === 'in') await _bankInboxReceipt(row.id);
+  else if (!row && fromNotice !== true && !state.recorded.some(item => item.id === fromNotice) && state.pending.length === state.pending_total) showToast('این پیامک قبلاً رسیدگی شده است', 'info');
 }
 
 async function _bankInboxReload(state = _bankInbox) {

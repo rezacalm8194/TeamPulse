@@ -76,6 +76,14 @@ test('a deposit always waits for the owner', () => {
   const [item] = s.inbox().pending;
   assert.equal(item.kind, 'in');
   assert.equal(item.amount, 2500000);
+  assert.equal(sent.item_id, item.id);
+  assert.equal(sent.kind, 'in');
+  assert.throws(() => bank.recordBankSmsItem(s.db, 'owner', 'default', item.id, 1, NOW), { message: 'invalid_kind' });
+  // دو دستگاه هم‌زمان: فقط یکی واریز را برمی‌دارد؛ اگر ذخیره نشود برمی‌گردد.
+  bank.closeBankSmsItem(s.db, 'owner', 'default', item.id, 'done', true);
+  assert.throws(() => bank.closeBankSmsItem(s.db, 'owner', 'default', item.id, 'done', true), { message: 'item_already_done' });
+  bank.closeBankSmsItem(s.db, 'owner', 'default', item.id, 'pending');
+  assert.equal(s.inbox().pending.length, 1);
   bank.closeBankSmsItem(s.db, 'owner', 'default', item.id, 'done');
   assert.equal(s.inbox().pending.length, 0);
 });
