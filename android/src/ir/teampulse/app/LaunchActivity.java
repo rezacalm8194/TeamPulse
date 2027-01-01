@@ -38,7 +38,7 @@ public final class LaunchActivity extends Activity {
     }
     // این صفحه برای همه برنامه‌ها باز است؛ فقط نشانی‌های خود برنامه پذیرفته می‌شود.
     final Uri url = Uri.parse("https://" + getString(R.string.host)
-        + ("/app?bank_sms=1".equals(path) || "/app?bank_sms=inbox".equals(path) ? path : "/app?installed=android"));
+        + (path != null && path.matches("/app\\?bank_sms=(?:1|inbox(?:&item=[a-f0-9-]{36})?)") ? path : "/app?installed=android"));
     connection = new ServiceConnection() {
       @Override public void onServiceConnected(ComponentName name, IBinder service) { open(url, newSession(service)); }
       @Override public void onServiceDisconnected(ComponentName name) {}

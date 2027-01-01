@@ -10,7 +10,7 @@ const { parseBankSms } = require('../../app-banksms');
 const { financeDateKey, financeEditLocked } = require('../../app-allocations');
 const { loadWorkspaceMeta, loadDocumentParts, loadWorkspaceDocument, writeWorkspaceDocument } = require('./documentStore');
 const { hasMigratedCollection } = require('./businessStore');
-const { readFinanceLock, recordFinanceRow } = require('./financeAudit');
+const { readFinanceLock, recordFinanceRow, ensureFinanceAuditSchema } = require('./financeAudit');
 const { jalaliDayNumber } = require('./invoices');
 const { workspaceStorageKey } = require('./teamAccessSchema');
 
@@ -27,6 +27,8 @@ const money = value => fa(Math.round(Number(value) || 0).toLocaleString('en-US')
 
 const ready = new WeakSet();
 function ensureBankSmsSchema(db) {
+  // بیرون از تراکنش ساخته شود؛ اگر اولین بار داخل تراکنشی ساخته و برگردانده شود، جدول نیست ولی «آماده» حساب می‌شود.
+  ensureFinanceAuditSchema(db);
   if (ready.has(db)) return;
   db.exec(`
     CREATE TABLE IF NOT EXISTS bank_sms_pair_codes (
@@ -233,7 +235,7 @@ function ingestBankSms(db, device, { uid, sender, text, received_at: receivedAt 
     const workspace = openWorkspace(db, storageKey);
     const data = workspace?.data;
     if (item.kind === 'out' && !item.reason) tryAutoRecord(db, storageKey, workspace, item, device.account_id, now) && workspace.save();
-    return { status: item.status, ...notice(item, data) };
+    return { status: item.status, kind: item.kind, item_id: item.id, ...notice(item, data) };
   }).immediate();
 }
 
@@ -259,6 +261,7 @@ function recordBankSmsItem(db, accountId, workspaceId, id, financialAccountId, n
     const item = db.prepare('SELECT * FROM bank_sms_items WHERE id=? AND account_id=? AND workspace_id=?').get(String(id), accountId, workspaceId);
     if (!item) fail('item_not_found', 404);
     if (item.status !== 'pending') fail('item_already_done', 409);
+    if (item.kind === 'in') fail('invalid_kind'); // واریز هیچ‌وقت هزینه نمی‌شود
     const workspace = openWorkspace(db, storageKey);
     const account = (workspace?.data.financial_accounts || []).find(row => String(row?.id) === String(financialAccountId));
     if (!account) fail('account_not_found', 404);
@@ -286,10 +289,15 @@ function recordBankSmsItem(db, accountId, workspaceId, id, financialAccountId, n
   }).immediate();
 }
 
-function closeBankSmsItem(db, accountId, workspaceId, id, status) {
+// claim: فقط اولین دستگاهی که همین واریز را برمی‌دارد موفق می‌شود؛ دو گوشی یک واریز را دو بار ثبت نمی‌کنند.
+function closeBankSmsItem(db, accountId, workspaceId, id, status, claim = false) {
   ensureBankSmsSchema(db);
   if (!['done', 'ignored', 'pending'].includes(status)) fail('invalid_status');
   // ثبت‌شده فقط به «انجام شد» می‌رود (وقتی برداشت به انتقال بین حساب‌ها تبدیل می‌شود).
+  if (claim) {
+    if (!db.prepare("UPDATE bank_sms_items SET status='done' WHERE id=? AND account_id=? AND workspace_id=? AND status='pending'").run(String(id), accountId, workspaceId).changes) fail('item_already_done', 409);
+    return;
+  }
   const changed = db.prepare(`UPDATE bank_sms_items SET status=? WHERE id=? AND account_id=? AND workspace_id=? AND (status<>'recorded' OR ?='done')`)
     .run(status, String(id), accountId, workspaceId, status).changes;
   if (!changed) fail('item_not_found', 404);

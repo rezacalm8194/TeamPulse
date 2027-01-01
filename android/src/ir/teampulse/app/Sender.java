@@ -73,8 +73,12 @@ final class Sender {
         if (reply.code == 400) notices.add(new String[] { item.uid, "یک پیامک بانک ثبت نشد", "سرور متنش را نپذیرفت؛ تراکنش را دستی ثبت کنید.", "/app?bank_sms=1" });
         else if (!title.isEmpty() && !reply.body.optBoolean("duplicate")) {
           store.last(title);
-          notices.add(new String[] { item.uid, title, reply.body.optString("body"),
-              "unreadable".equals(reply.body.optString("status")) ? "/app?bank_sms=1" : "/app?bank_sms=inbox" });
+          String id = reply.body.optString("item_id");
+          String[] row = { item.uid, title, reply.body.optString("body"), "unreadable".equals(reply.body.optString("status")) ? "/app?bank_sms=1"
+              : "/app?bank_sms=inbox" + (id.matches("[a-f0-9-]{36}") ? "&item=" + id : "") };
+          // هر واریز جدا می‌پرسد «از طرف کی بود؟»؛ فقط خبر برداشت‌ها با هم جمع می‌شود.
+          if ("in".equals(reply.body.optString("kind"))) Notify.show(context, row[0], row[1], row[2], row[3]);
+          else notices.add(row);
         }
         continue;
       }

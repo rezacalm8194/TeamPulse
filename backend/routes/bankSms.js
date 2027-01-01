@@ -41,7 +41,7 @@ router.post('/items/:id/record', auth, run(req => {
     bankSms.recordBankSmsItem(db, req.user.id, workspaceId, req.params.id, req.body?.account_id));
 }));
 router.post('/items/:id/status', auth, run(req => {
-  bankSms.closeBankSmsItem(db, req.user.id, workspaceOf(req), req.params.id, req.body?.status);
+  bankSms.closeBankSmsItem(db, req.user.id, workspaceOf(req), req.params.id, req.body?.status, req.body?.claim === true);
   return { success: true };
 }));
 
