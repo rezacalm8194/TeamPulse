@@ -141,13 +141,26 @@ function getWalletBalance(accountId, targetDb = activeDb()) {
 
 function normalizeIranPhone(raw) {
   const map = { '۰':'0','۱':'1','۲':'2','۳':'3','۴':'4','۵':'5','۶':'6','۷':'7','۸':'8','۹':'9','٠':'0','١':'1','٢':'2','٣':'3','٤':'4','٥':'5','٦':'6','٧':'7','٨':'8','٩':'9' };
-  const cleaned = String(raw || '').replace(/[۰-۹٠-٩]/g, d => map[d] || d).replace(/[^\d]/g, '');
-  if (!cleaned) return '';
-  if (cleaned.startsWith('0098') && cleaned.length >= 14) return '0' + cleaned.slice(4, 14);
-  if (cleaned.startsWith('98') && cleaned.length >= 12) return '0' + cleaned.slice(2, 12);
-  if (cleaned.startsWith('09') && cleaned.length === 11) return cleaned;
-  if (cleaned.startsWith('9') && cleaned.length === 10) return '0' + cleaned;
-  return cleaned;
+  const text = String(raw || '').replace(/[۰-۹٠-٩]/g, d => map[d] || d);
+  // در پرونده گاهی چند شماره کنار هم است؛ اولین شماره درست برداشته می‌شود.
+  for (const part of text.split(/[,،;\/|\n]+|\s+-\s+|\s{2,}/)) {
+    const phone = exactPhone(part);
+    if (phone) return phone;
+  }
+  return '';
+}
+
+// شماره یا دقیق است یا رد می‌شود؛ هیچ‌وقت بریده نمی‌شود، چون به آدم دیگری می‌رسد.
+function exactPhone(part) {
+  const raw = String(part || '').trim();
+  if (!raw || /[^\d\s()+.-]/.test(raw)) return '';
+  const digits = raw.replace(/\D/g, '');
+  const iran = /^(?:0098|98|0)?(9\d{9})$/.exec(digits);
+  if (iran) return '0' + iran[1];
+  const abroad = digits.replace(/^00/, '');
+  if (/^(?:0|98)/.test(abroad)) return '';
+  const explicit = raw.startsWith('+') || digits.startsWith('00');
+  return abroad.length <= 15 && abroad.length >= (explicit ? 8 : 11) ? abroad : '';
 }
 
 function normalizeChannel(ch, fallback = 'bale_then_sms') {
@@ -359,6 +372,78 @@ function enqueueAutoMessage({
   };
 }
 
+const WAITING_SQL = "(status IN ('pending','manual') OR (status='failed' AND sent_at IS NULL))";
+
+// راه رسیدن به مشتری از روی آخرین وضعیت پرونده و تنظیم
+function resolveContact({ ownerAccountId, workspaceId, studentId, phone, customerChannelOverride, channel: wanted }, targetDb) {
+  const channel = VALID_CHANNELS.has(customerChannelOverride) ? customerChannelOverride : normalizeChannel(wanted);
+  const cleanPhone = normalizeIranPhone(phone);
+  const chat = getCustomerBaleChat(ownerAccountId, workspaceId, studentId, targetDb);
+  const viaBale = channel !== 'sms' && !!chat;
+  let status = 'pending';
+  let problem = '';
+  if (!viaBale && channel === 'bale') { status = 'failed'; problem = 'مشتری هنوز به بازوی بله متصل نشده است'; }
+  else if (!viaBale && !cleanPhone) {
+    status = 'failed';
+    problem = String(phone || '').trim() ? 'شماره موبایل مشتری درست نیست' : 'شماره موبایل ثبت نشده است';
+  }
+  // پیامک کاوه‌نگار برای شماره ایران است؛ بقیه آماده می‌ماند تا با یک لمس در واتساپ برود.
+  else if (!viaBale && !/^09\d{9}$/.test(cleanPhone)) { status = 'manual'; problem = 'شماره خارج از ایران؛ با واتساپ بفرستید'; }
+  return { channel, phone: cleanPhone, chat, status, problem };
+}
+
+// پیامی که متن و زمانش از پیش آماده است (پیام‌های نوبت در appointmentMessages.js).
+function enqueuePrepared(message, targetDb = activeDb()) {
+  const { ownerAccountId, eventType, entityId, studentId, studentName = '', messageText, sendAfter, meta = {} } = message;
+  const ws = normalizeWorkspaceId(message.workspaceId) || 'default';
+  if (message.customerChannelOverride === 'off') return { queued: false, reason: 'customer_opted_out' };
+  const to = resolveContact({ ...message, workspaceId: ws }, targetDb);
+  targetDb.prepare(`
+    UPDATE auto_message_queue SET status='cancelled', error_message='جایگزین شد'
+    WHERE owner_account_id=? AND workspace_id=? AND event_type=? AND entity_id=? AND ${WAITING_SQL}
+  `).run(String(ownerAccountId), ws, eventType, String(entityId));
+  const id = 'am_' + crypto.randomBytes(8).toString('hex');
+  targetDb.prepare(`
+    INSERT INTO auto_message_queue (
+      id, owner_account_id, workspace_id, event_type, entity_id, student_id, student_name, phone, bale_chat_id,
+      channel, message_text, send_after, status, error_message, meta_json, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+  `).run(id, String(ownerAccountId), ws, eventType, String(entityId), String(studentId || ''), String(studentName || '').slice(0, 120),
+    to.phone, to.chat, to.channel, String(messageText || '').slice(0, 1500), sendAfter, to.status, to.problem,
+    JSON.stringify({ ...meta, name: String(studentName || 'مشتری').slice(0, 60) }));
+  return { queued: to.status !== 'failed', id, status: to.status, channel: to.channel, send_after: sendAfter };
+}
+
+// همان پیام منتظر، با شماره، کانال، نام و متن امروز
+function refreshPrepared(job, message, targetDb = activeDb()) {
+  const ws = normalizeWorkspaceId(message.workspaceId) || 'default';
+  const to = resolveContact({ ...message, workspaceId: ws }, targetDb);
+  const name = String(message.studentName || '');
+  const next = [name.slice(0, 120), to.phone, to.chat, to.channel, String(message.messageText || '').slice(0, 1500),
+    message.sendAfter, to.status, to.problem, JSON.stringify({ ...message.meta, name: (name || 'مشتری').slice(0, 60) })];
+  const now = [job.student_name, job.phone, job.bale_chat_id, job.channel, job.message_text, job.send_after, job.status, job.error_message, job.meta_json];
+  if (next.every((value, i) => value === now[i])) return false;
+  return !!targetDb.prepare(`UPDATE auto_message_queue SET student_name=?, phone=?, bale_chat_id=?, channel=?, message_text=?,
+    send_after=?, status=?, error_message=?, meta_json=? WHERE id=? AND ${WAITING_SQL}`).run(...next, job.id).changes;
+}
+
+function expiresAt(job) {
+  try { return Number(JSON.parse(job?.meta_json || '{}').expires_ms) || 0; } catch { return 0; }
+}
+
+function markSentByHand({ ownerAccountId, id, nowMs = Date.now() }, targetDb = activeDb()) {
+  ensureAutoMessagesSchema(targetDb);
+  const job = targetDb.prepare("SELECT * FROM auto_message_queue WHERE id=? AND owner_account_id=? AND status='manual'")
+    .get(String(id || ''), String(ownerAccountId));
+  if (!job) return { marked: 0, reason: 'not_waiting' };
+  if (job.send_after > nowMs) return { marked: 0, reason: 'too_early' };
+  if (expiresAt(job) && expiresAt(job) <= nowMs) return { marked: 0, reason: 'expired' };
+  return { marked: targetDb.prepare(`
+    UPDATE auto_message_queue SET status='sent', sent_channel='whatsapp', error_message='', sent_at=datetime('now')
+    WHERE id=? AND status='manual'
+  `).run(job.id).changes };
+}
+
 function cancelAutoMessages({ ownerAccountId, workspaceId = 'default', id = '', eventType = '', entityId = '' }, targetDb = activeDb()) {
   ensureAutoMessagesSchema(targetDb);
   const ws = normalizeWorkspaceId(workspaceId) || 'default';
@@ -367,7 +452,7 @@ function cancelAutoMessages({ ownerAccountId, workspaceId = 'default', id = '', 
     info = targetDb.prepare(`
       UPDATE auto_message_queue
       SET status='cancelled', error_message='لغو توسط کاربر'
-      WHERE id=? AND owner_account_id=? AND status='pending'
+      WHERE id=? AND owner_account_id=? AND status IN ('pending','manual')
     `).run(String(id), String(ownerAccountId));
   } else if (eventType && entityId) {
     info = targetDb.prepare(`
@@ -395,7 +480,7 @@ function listQueue(ownerAccountId, workspaceId = 'default', { studentId = '', li
   return targetDb.prepare(`
     SELECT * FROM auto_message_queue
     WHERE owner_account_id=? AND workspace_id=?
-    ORDER BY CASE WHEN status='pending' THEN 0 ELSE 1 END, send_after DESC LIMIT ?
+    ORDER BY CASE WHEN status IN ('pending','manual') THEN 0 ELSE 1 END, send_after DESC LIMIT ?
   `).all(String(ownerAccountId), ws, lim);
 }
 
@@ -415,6 +500,52 @@ function _parseAmountForLookup(rawAmount) {
   return { num: num || '0', cur: cur || 'تومان' };
 }
 
+const UNCERTAIN_SMS = 'پاسخ کاملی از سرویس پیامک نرسید؛ شاید پیامک رفته باشد. هزینه برگشت نخورد.';
+// این خطاها یعنی اتصال اصلاً برقرار نشده و درخواست به سرویس نرسیده است.
+const NEVER_CONNECTED = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT']);
+
+// نتیجه سه حالت دارد: رفت، قطعاً نرفت (خطای معمولی)، نامعلوم (خطا با uncertain).
+// هر چه رد صریح سرویس نباشد نامعلوم است؛ هزینه‌اش برنمی‌گردد و دوباره فرستاده نمی‌شود.
+async function callKavenegar(url, init, { fetchImpl, timeoutMs, label }) {
+  const fn = fetchImpl || fetchImplRef || globalThis.fetch;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  const uncertain = () => Object.assign(new Error(UNCERTAIN_SMS), { uncertain: true });
+  try {
+    let res;
+    try { res = await fn(url, { ...init, signal: ctrl.signal }); }
+    catch (e) { throw NEVER_CONNECTED.has(e?.cause?.code || e?.code) ? new Error('اتصال به سرویس پیامک برقرار نشد') : uncertain(); }
+    let body = null;
+    try { body = await res.json(); } catch { /* پایین با وضعیت پاسخ تصمیم گرفته می‌شود */ }
+    const status = Number(body?.return?.status) || 0;
+    if (status === 200 && res.ok) return true;
+    if (status && status !== 200) throw new Error(body.return.message || `${label} (${status})`);
+    // بدنه خوانده نشد: کد ۴xx رد قطعی است؛ ۲۰۰ یا خطای ۵xx میانه راه چیزی را ثابت نمی‌کند.
+    if (res.status >= 400 && res.status < 500 && res.status !== 408) throw new Error(`${label} (${res.status})`);
+    throw uncertain();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// قالب‌های جدا در پنل کاوه‌نگار؛ وقتی خط اختصاصی نیست فقط متن تأییدشده همان قالب می‌رود.
+function appointmentLookupParams(phone, job, meta, names) {
+  if (job.event_type === 'booking') {
+    return new URLSearchParams({
+      receptor: phone,
+      template: meta.changed
+        ? (process.env.KAVENEGAR_BOOKING_CHANGE_TEMPLATE || 'tp-booking-change')
+        : (process.env.KAVENEGAR_BOOKING_TEMPLATE || 'tp-booking'),
+      token: _cleanLookupToken(meta.date, 0, 30), token2: _cleanLookupToken(meta.time, 0, 20), ...names,
+    });
+  }
+  if (job.event_type === 'review') {
+    return new URLSearchParams({ receptor: phone, template: process.env.KAVENEGAR_REVIEW_TEMPLATE || 'tp-review',
+      token: _cleanLookupToken(meta.code, 0, 30), ...names });
+  }
+  return null;
+}
+
 async function sendKavenegarLookup(phone, job, { apiKey, fetchImpl, timeoutMs = 8000 } = {}) {
   const key = String(apiKey || process.env.KAVENEGAR_API_KEY || '').trim();
   if (!key) throw new Error('کد اتصال کاوه‌نگار روی سرور تنظیم نشده است');
@@ -428,7 +559,7 @@ async function sendKavenegarLookup(phone, job, { apiKey, fetchImpl, timeoutMs = 
   const token2 = _cleanLookupToken(cur, 0, 20, 'تومان');
   const token10 = _cleanLookupToken(meta.name || job.student_name, 4, 45, 'مشتری');
   const token20 = _cleanLookupToken(meta.business, 7, 60, 'تیم ما');
-  const params = new URLSearchParams({
+  const params = appointmentLookupParams(phone, job, meta, { token10, token20 }) || new URLSearchParams({
     receptor: phone,
     template,
     token,
@@ -437,21 +568,7 @@ async function sendKavenegarLookup(phone, job, { apiKey, fetchImpl, timeoutMs = 
     token20,
   });
   const url = `https://api.kavenegar.com/v1/${encodeURIComponent(key)}/verify/lookup.json?${params.toString()}`;
-  const fn = fetchImpl || fetchImplRef || globalThis.fetch;
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-  try {
-    const res = await fn(url, { method: 'GET', signal: ctrl.signal });
-    let body = null;
-    try { body = await res.json(); } catch {}
-    const status = body?.return?.status;
-    if (!res.ok || Number(status) !== 200) {
-      throw new Error(body?.return?.message || `خطای الگوی کاوه‌نگار (${status || res.status})`);
-    }
-    return true;
-  } finally {
-    clearTimeout(timer);
-  }
+  return callKavenegar(url, { method: 'GET' }, { fetchImpl, timeoutMs, label: 'خطای الگوی کاوه‌نگار' });
 }
 
 async function sendKavenegarSms(phone, message, { apiKey, sender, fetchImpl, timeoutMs = 8000 } = {}) {
@@ -461,50 +578,39 @@ async function sendKavenegarSms(phone, message, { apiKey, sender, fetchImpl, tim
   const senderLine = String(sender || process.env.KAVENEGAR_SENDER || '').trim();
   if (senderLine) params.set('sender', senderLine);
   const url = `https://api.kavenegar.com/v1/${encodeURIComponent(key)}/sms/send.json`;
-  const fn = fetchImpl || fetchImplRef || globalThis.fetch;
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-  try {
-    const res = await fn(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
-      body: params.toString(),
-      signal: ctrl.signal,
-    });
-    let body = null;
-    try { body = await res.json(); } catch {}
-    const status = body?.return?.status;
-    if (!res.ok || Number(status) !== 200) {
-      throw new Error(body?.return?.message || `خطای کاوه‌نگار (${status || res.status})`);
-    }
-    return true;
-  } finally {
-    clearTimeout(timer);
-  }
+  return callKavenegar(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+    body: params.toString(),
+  }, { fetchImpl, timeoutMs, label: 'خطای کاوه‌نگار' });
 }
 
+// هزینه پیش از ارسال و در یک دستور کم می‌شود؛ دو ارسال هم‌زمان نمی‌توانند یک اعتبار را دو بار خرج کنند.
 function debitWalletForAutoSms(accountId, costToman, studentName, jobId, pages = 1, targetDb = activeDb()) {
   if (costToman <= 0) return true;
   const now = Math.floor(Date.now() / 1000);
-  const tx = targetDb.transaction(() => {
-    const row = targetDb.prepare('SELECT balance FROM user_wallets WHERE account_id=?').get(String(accountId));
-    const bal = row ? Number(row.balance || 0) : 0;
-    if (bal < costToman) return false;
-    targetDb.prepare('UPDATE user_wallets SET balance=balance-?, updated_at=? WHERE account_id=?')
-      .run(costToman, now, String(accountId));
+  return targetDb.transaction(() => {
+    const taken = targetDb.prepare('UPDATE user_wallets SET balance=balance-?, updated_at=? WHERE account_id=? AND balance>=?')
+      .run(costToman, now, String(accountId), costToman).changes;
+    if (!taken) return false;
     targetDb.prepare(`
       INSERT INTO wallet_transactions (id, account_id, type, amount, description, created_at)
       VALUES (?, ?, 'auto_sms', ?, ?, ?)
-    `).run(
-      crypto.randomUUID(),
-      String(accountId),
-      -costToman,
-      `پیامک خودکار (${pages} صفحه) به ${studentName || 'مشتری'} · ${jobId}`,
-      now
-    );
+    `).run(crypto.randomUUID(), String(accountId), -costToman, `پیامک خودکار (${pages} صفحه) به ${studentName || 'مشتری'} · ${jobId}`, now);
     return true;
-  });
-  return tx();
+  })();
+}
+
+function refundWalletForAutoSms(accountId, costToman, studentName, jobId, targetDb = activeDb()) {
+  if (costToman <= 0) return;
+  const now = Math.floor(Date.now() / 1000);
+  targetDb.transaction(() => {
+    targetDb.prepare('UPDATE user_wallets SET balance=balance+?, updated_at=? WHERE account_id=?').run(costToman, now, String(accountId));
+    targetDb.prepare(`
+      INSERT INTO wallet_transactions (id, account_id, type, amount, description, created_at)
+      VALUES (?, ?, 'auto_sms_refund', ?, ?, ?)
+    `).run(crypto.randomUUID(), String(accountId), costToman, `برگشت هزینه پیامک ناموفق به ${studentName || 'مشتری'} · ${jobId}`, now);
+  })();
 }
 
 function debitWalletForDirectSms(accountId, costToman, studentName, phone, pages = 1, targetDb = activeDb()) {
@@ -622,6 +728,11 @@ async function sendDirectSms({
       balance_after: debit.balanceAfter,
     };
   } catch (e) {
+    if (e.uncertain) {
+      logger.warn('direct_sms_uncertain', { accountId: String(ownerAccountId) });
+      return { ok: false, status: 502, code: 'uncertain', error: e.message, refunded: false,
+        cost_toman: costToman, balance: debit.balanceAfter, balance_after: debit.balanceAfter };
+    }
     try { refundWalletForDirectSms(ownerAccountId, costToman, studentName, normPhone, targetDb); } catch {}
     logger.warn('direct_sms_send_error', { accountId: String(ownerAccountId), error: e.message });
     return {
@@ -677,11 +788,11 @@ async function deliverJob(job, options = {}) {
     if (!phone) {
       return { ok: false, error: baleError ? `${baleError} و شماره موبایل ثبت نشده` : 'شماره موبایل ثبت نشده است' };
     }
+    if (!/^09\d{9}$/.test(phone)) return { ok: false, error: 'پیامک فقط برای موبایل ایران فرستاده می‌شود' };
     const perPageCost = getSmsCostToman(targetDb);
     const pages = Math.max(1, countSmsPages(job.message_text));
     const smsCost = perPageCost * pages;
-    const bal = getWalletBalance(job.owner_account_id, targetDb);
-    if (smsCost > 0 && bal < smsCost) {
+    if (!debitWalletForAutoSms(job.owner_account_id, smsCost, job.student_name, job.id, pages, targetDb)) {
       return { ok: false, error: `موجودی کیف پول کافی نیست (نیاز به ${smsCost} تومان برای ${pages} صفحه)` };
     }
     if (!isStaging) {
@@ -701,13 +812,9 @@ async function deliverJob(job, options = {}) {
           });
         }
       } catch (e) {
+        if (e.uncertain) return { ok: false, costToman: smsCost, error: e.message };
+        refundWalletForAutoSms(job.owner_account_id, smsCost, job.student_name, job.id, targetDb);
         return { ok: false, error: e.message || 'خطا در ارسال پیامک' };
-      }
-    }
-    if (smsCost > 0) {
-      const debited = debitWalletForAutoSms(job.owner_account_id, smsCost, job.student_name, job.id, pages, targetDb);
-      if (!debited) {
-        return { ok: false, error: 'موجودی کیف پول کافی نیست' };
       }
     }
     return { ok: true, sentChannel: 'sms', costToman: smsCost, pages };
@@ -722,6 +829,12 @@ async function processDueAutoMessages(options = {}) {
   const nowMs = options.nowMs ?? Date.now();
   const limit = Math.max(1, Math.min(50, Number(options.limit) || 10));
 
+  const beforeSend = options.beforeSend || require('./appointmentMessages').beforeSend;
+  const expire = targetDb.prepare("UPDATE auto_message_queue SET status='cancelled', error_message='زمان فرستادنش گذشت' WHERE id=? AND status IN ('pending','manual')");
+  for (const job of targetDb.prepare("SELECT id, meta_json FROM auto_message_queue WHERE status='manual' AND send_after <= ?").all(nowMs)) {
+    if (expiresAt(job) && expiresAt(job) <= nowMs) expire.run(job.id);
+  }
+
   const due = targetDb.prepare(`
     SELECT * FROM auto_message_queue
     WHERE status='pending' AND send_after <= ?
@@ -729,7 +842,20 @@ async function processDueAutoMessages(options = {}) {
   `).all(nowMs, limit);
 
   const results = [];
-  for (const job of due) {
+  const fresh = targetDb.prepare("SELECT * FROM auto_message_queue WHERE id=? AND status='pending' AND send_after <= ?");
+  for (const { id: dueId } of due) {
+    if (!fresh.get(dueId, nowMs)) continue;
+    // رضایت، شماره و زمان نوبت همین حالا از داده سرور دوباره خوانده می‌شود. اگر خوانده نشد، پیام در صف می‌ماند.
+    try { await beforeSend(fresh.get(dueId, nowMs), { target: targetDb, nowMs }); }
+    catch (e) {
+      logger.warn('auto_message_check_failed', { id: dueId, error: e.message });
+      // پنج دقیقه عقب می‌رود تا جلوی پیام بقیه حساب‌ها را نگیرد.
+      targetDb.prepare("UPDATE auto_message_queue SET send_after=? WHERE id=? AND status='pending'").run(nowMs + 5 * 60 * 1000, dueId);
+      continue;
+    }
+    const job = fresh.get(dueId, nowMs);
+    if (!job) continue;
+    if (expiresAt(job) && expiresAt(job) <= nowMs) { expire.run(job.id); continue; }
     const claimed = targetDb.prepare(
       "UPDATE auto_message_queue SET status='sending' WHERE id=? AND status='pending'"
     ).run(job.id);
@@ -746,9 +872,9 @@ async function processDueAutoMessages(options = {}) {
       } else {
         targetDb.prepare(`
           UPDATE auto_message_queue
-          SET status='failed', error_message=?, sent_at=datetime('now')
+          SET status='failed', cost_toman=?, error_message=?, sent_at=datetime('now')
           WHERE id=?
-        `).run(String(res.error || 'خطای نامشخص').slice(0, 240), job.id);
+        `).run(Number(res.costToman || 0), String(res.error || 'خطای نامشخص').slice(0, 240), job.id);
       }
       results.push({ id: job.id, ...res });
     } catch (e) {
@@ -782,6 +908,10 @@ module.exports = {
   getCustomerBaleChat,
   renderAutoMessageText,
   enqueueAutoMessage,
+  enqueuePrepared,
+  refreshPrepared,
+  WAITING_SQL,
+  markSentByHand,
   cancelAutoMessages,
   listQueue,
   processDueAutoMessages,
