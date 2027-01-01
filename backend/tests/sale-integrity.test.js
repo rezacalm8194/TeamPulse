@@ -320,3 +320,19 @@ test('only the owner sees conflicts, and every screen leads to the same window',
   assert.match(read('app-finance.js'), /sale-conflict-mark" onclick="openSaleConflicts\(\)"/);
   assert.match(app, /'openSaleConflicts'/);
 });
+
+test('changing the product of an invoice row drops the old serial and warranty; picking the same product keeps them', () => {
+  const field = value => ({ value, dataset: { autoType: '1' } });
+  const nodes = { '.invoice-line-serials': field('S1'), '.invoice-line-warranty': field('18'), '[data-invoice-line="unit_price"]': field('0') };
+  const item = { dataset: { serialFor: '1' }, querySelector: key => nodes[key] || null };
+  const ctx = vm.createContext({ _db: { package_types: [{ id: 1 }, { id: 2 }] }, _pkgTypeEffectivePrice: () => 0, fmt: String, refreshInvoiceTotals() {} });
+  vm.runInContext(fn('updateInvoiceProduct'), ctx);
+  const pick = id => ctx.updateInvoiceProduct({ dataset: { selected: id }, closest: () => item });
+  const now = () => [nodes['.invoice-line-serials'].value, nodes['.invoice-line-warranty'].value];
+  pick('1');
+  assert.deepEqual(now(), ['S1', '18']);
+  pick('2');
+  assert.deepEqual(now(), ['', '']);
+  assert.equal(nodes['.invoice-line-warranty'].dataset.autoType, undefined);
+  assert.match(fn('addInvoiceLine'), /dataset\.serialFor = /);
+});

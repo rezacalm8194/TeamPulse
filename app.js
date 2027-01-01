@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpe0edb45faa';
+const TP_ASSET_V = 'tp13a282b86f';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
 const TP_FILE_V = {'app-ai.js':'tpcd1d8bab4f','app-allocations.js':'tp8af91c5203','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp31fab55d3e','app-finance.js':'tp8b1be218c4','app-guide.js':'tpc0e9b90d77','app-ltr.css':'tp3bdfd48c7e','app-partners.js':'tp5a5431a25b','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp0d0cae0788','app-suppliers.js':'tp35bc0a575d','app-todos.js':'tpcc7bf106bc','app.css':'tp6adffc4a89','i18n-en.js':'tp282905962d','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
@@ -50887,6 +50887,7 @@ function addInvoiceLine(line = {}) {
       <div class="invoice-line-serial-chips"></div>
     </div>
     <div class="tp-money-words invoice-line-words" hidden></div>`;
+  item.dataset.serialFor = String(line.type_id ?? '');
   container.appendChild(item);
   // ردیف پیش‌نویسی که کالایش هنوز از فهرست انتخاب نشده، نامش را از دست ندهد.
   if (!line.type_id && line.name) item.querySelector('[data-invoice-line="type_id"]').value = line.name;
@@ -50918,6 +50919,14 @@ function updateInvoiceProduct(select, focusQuantity = false) {
   const item = select.closest('fieldset');
   const exemption = item.querySelector('.invoice-line-exempt input');
   if (exemption) exemption.checked = product?.tax_exempt === true;
+  // سریال و گارانتی مال همان کالای قبلی است؛ با عوض شدن کالای ردیف نباید روی کالای تازه بماند.
+  const productId = String(product?.id ?? '');
+  if (item.dataset.serialFor !== productId) {
+    item.dataset.serialFor = productId;
+    const serials = item.querySelector('.invoice-line-serials'), warranty = item.querySelector('.invoice-line-warranty');
+    if (serials) serials.value = '';
+    if (warranty) { warranty.value = ''; delete warranty.dataset.autoType; }
+  }
   // قیمتی که از عکس آمده با قیمت فهرست کالا عوض نشود.
   const tier = typeof _invoiceActivePriceTier === 'function' ? _invoiceActivePriceTier() : 'retail';
   if (!item.dataset.photoPrice) {
