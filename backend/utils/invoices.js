@@ -962,6 +962,8 @@ function transactInvoice(db, storageKey, actorId, action, input, { recordStock =
     };
     if (action === 'final') {
       invoice.finalized_at = now;
+      // رسید موقتِ زمان قطعی اینترنت دست مشتری است؛ شماره‌اش می‌ماند تا فاکتور رسمی با آن پیدا شود.
+      if (/^OFF-\d{8}-\d{4,10}$/.test(input.offline_number || '')) invoice.offline_number = input.offline_number;
       if (creditOverride) invoice.credit_override = creditOverride;
       if (source) invoice.source_quote_id = source.id;
       data.packages ||= [];
