@@ -4591,7 +4591,7 @@ function _canSettleOpenSales() {
 // مانده باید از همه فروش‌ها و دریافت‌ها حساب شود تا پولی دو بار ثبت نشود؛ نسخه کامل روی دستگاه بدون اینترنت هم کافی است.
 async function _openSaleDataReady() {
   try { await _ensureCompleteBusinessParts(_OPEN_SALE_PARTS); } catch (e) {}
-  if (_OPEN_SALE_PARTS.every(key => _businessPartCompleteAndFresh(key)) || _tpLocalPartsWhole(_OPEN_SALE_PARTS)) return true;
+  if (_OPEN_SALE_PARTS.every(key => _businessPartCompleteAndFresh(key)) || _tpLocalPartsWhole(_OPEN_SALE_PARTS, { exact: true })) return true;
   await tpAlert('فروش‌ها و دریافت‌ها هنوز کامل بارگذاری نشده؛ اتصال را بررسی کن و دوباره امتحان کن.');
   return false;
 }
@@ -4762,7 +4762,7 @@ function _registerDayKey(range) { return _jalaliKey(_dailyRegisterDatePredicate(
 function _registerCashReady() {
   const parts = ['payments', 'expenses'];
   return _canSeeRegisterGap() && _REGISTER_CLOSE_DOCS.every(_tpPartLoaded) &&
-    (parts.every(key => _businessPartCompleteAndFresh(key)) || _tpLocalPartsWhole(parts));
+    (parts.every(key => _businessPartCompleteAndFresh(key)) || _tpLocalPartsWhole(parts, { exact: true }));
 }
 
 // فقط پول نقد واقعی: حساب نوع «صندوق»، یا روش «نقدی» وقتی حسابی انتخاب نشده است.
@@ -5210,12 +5210,16 @@ function _fillSaleStates() {
   const slots = [...document.querySelectorAll('#content [data-sale-state]')];
   if (!slots.length) return;
   const sales = new Map((_db.packages || []).map(row => [String(row.id), row]));
+  const conflicts = typeof _ownerSaleConflicts === 'function' ? _ownerSaleConflicts() : [];
+  const marked = new Set(conflicts.flatMap(row => row.sales.filter(sale => sale.kind === 'package').map(sale => String(sale.id))));
+  const mark = ids => (ids.some(id => marked.has(id))
+    ? '<button type="button" class="sale-conflict-mark" onclick="openSaleConflicts()">⚠️ نیاز به تعیین تکلیف</button>' : '');
   for (const slot of slots) {
     const groupIds = (slot.dataset.saleGroupIds || '').split(',').filter(Boolean);
     if (groupIds.length > 1) {
       const members = groupIds.map(id => sales.get(id)).filter(Boolean);
       const states = members.map(_saleLeft).filter(Boolean);
-      if (!states.length) { put(slot, ''); continue; }
+      if (!states.length) { put(slot, mark(groupIds)); continue; }
       const combined = {
         left: states.reduce((a, s) => a + (Number(s.left) || 0), 0),
         pending: states.reduce((a, s) => a + (Number(s.pending) || 0), 0),
@@ -5223,13 +5227,48 @@ function _fillSaleStates() {
         undecided: states.every(s => s.undecided),
       };
       const lead = members.find((_, idx) => states[idx]?.left > 0) || members[0];
-      put(slot, saleStateHtml(lead, combined));
+      put(slot, saleStateHtml(lead, combined) + mark(groupIds));
       continue;
     }
     const sale = sales.get(slot.dataset.saleState);
     const state = _saleLeft(sale);
-    put(slot, state ? saleStateHtml(sale, state) : '');
+    put(slot, (state ? saleStateHtml(sale, state) : '') + mark([slot.dataset.saleState]));
   }
+}
+
+function _saleConflictHtml(row) {
+  const person = id => {
+    const found = (_db.students || []).find(item => String(item.id) === String(id));
+    return found ? [found.name, found.lname].filter(Boolean).join(' ') : 'مشتری حذف‌شده';
+  };
+  const seller = id => (id == null || id === '' ? '' : (_db.staff || []).find(item => String(item.id) === String(id))?.name || '');
+  const time = iso => { const d = new Date(iso); return Number.isFinite(d.getTime()) ? faDigits(`${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`) : ''; };
+  const pt = (_db.package_types || []).find(item => String(item.id) === String(row.type_id));
+  const unit = typeof _stockUnitLabel === 'function' ? _stockUnitLabel(pt) : 'عدد';
+  const where = row.kind === 'stock' && activeWarehouses().length > 1 ? ` در ${escapeHtml(warehouseName(row.warehouse_id))}` : '';
+  const head = row.kind === 'serial'
+    ? `سریال <bdi dir="ltr">${escapeHtml(row.serial)}</bdi> به ${fa(row.sales.length)} مشتری فروخته شده`
+    : `${fa(row.short)} ${escapeHtml(unit)} بیش از موجودی فروخته شده${where}`;
+  const hint = row.kind === 'serial'
+    ? 'ببین دستگاه واقعاً دست کدام مشتری است و فروش دیگر را مرجوع کن. اگر سریال اشتباه وارد شده، همان فروش را مرجوع و با سریال درست دوباره ثبت کن.'
+    : 'اگر کالا واقعاً هست (مثلاً خریدش ثبت نشده)، موجودی را اصلاح کن؛ وگرنه فروشی را که تحویل نشده مرجوع کن.';
+  const sales = row.sales.map(sale => {
+    const meta = [sale.kind === 'invoice' ? `فاکتور ${fa(sale.number)}` : 'فروش تکی', _invoiceDisplayDate(sale.date), time(sale.at), escapeHtml(seller(sale.staff_id))].filter(Boolean).join(' · ');
+    const action = sale.kind === 'invoice'
+      ? (/^[\w-]+$/.test(sale.id) ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openInvoiceDetail('${sale.id}')">باز کردن فاکتور</button>` : '')
+      : `<button type="button" class="btn btn-ghost btn-sm" onclick="openSaleReturnModal(${Number(sale.id)})">↩ مرجوعی</button>`;
+    return `<div class="sale-conflict-sale"><div><b>${escapeHtml(person(sale.student_id))}</b><small>${meta}</small></div>${action}</div>`;
+  }).join('');
+  return `<section class="sale-conflict"><h3>${escapeHtml(row.label || 'کالا')}</h3><p class="sale-conflict-head">${head}</p>${sales}
+    <p class="tp-field-hint">${hint}</p>${row.kind === 'stock' ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openStockAdjustModal(${Number(row.type_id)})">📦 اصلاح موجودی</button>` : ''}</section>`;
+}
+
+async function openSaleConflicts() {
+  if (_teamAccessSession()) return showToast('تعیین تکلیف فروش‌ها فقط با مدیر است', 'error');
+  await Promise.all([_ensureCompleteBusinessParts(['packages', 'invoices', 'students']), _ensureDocumentParts(['package_types', 'stock_moves', 'staff'])]);
+  const rows = _ownerSaleConflicts();
+  openModal('⚠️ فروش‌های نیازمند تعیین تکلیف', rows.slice(0, 50).map(_saleConflictHtml).join('')
+    || '<p class="tp-field-hint">✓ فروش تکراری یا بیش از موجودی نیست.</p>', [{ label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' }]);
 }
 
 function openSaleReceipt(id) {

@@ -121,6 +121,10 @@ test('below-cost shield holds for staff on the server, to the last toman, includ
   const margin = shop(t, { types: [rice], moves, meta: { finance_policy: { below_cost_mode: 'strict', min_margin_pct: 10 } } });
   refused(() => margin.sell([{ quantity: 1, unit_price: 164999 }], { opts: staff }), 'invoice_below_floor', 403);
   margin.sell([{ quantity: 1, unit_price: 165000 }], { opts: staff });
+  // حداقل سود دسته بر عدد عمومی مقدم است (تنظیمات ← فروش و مالی)
+  const byCategory = shop(t, { types: [{ ...rice, category: 'خوراکی' }], moves, meta: { finance_policy: { below_cost_mode: 'strict', min_margin_pct: 10, category_margins: { 'خوراکی': 20 } } } });
+  refused(() => byCategory.sell([{ quantity: 1, unit_price: 179999 }], { opts: staff }), 'invoice_below_floor', 403);
+  byCategory.sell([{ quantity: 1, unit_price: 180000 }], { opts: staff });
   const warn = shop(t, { types: [rice], moves });
   warn.sell([{ quantity: 3, unit_price: 100000 }], { opts: staff });
 });
@@ -254,4 +258,63 @@ test('over HTTP, 2, 10 and 100 sellers at once get exactly the stock there is', 
   assert.equal(data.invoices.length, 10);
   assert.deepEqual(data.invoices.map(row => row.number).sort((a, b) => a - b), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]); // رد شدن، شماره فاکتور را نمی‌سوزاند
   assert.equal(data.packages.length, 10);
+});
+
+// ── فروش تکی رد نمی‌شود، ولی مورد ناسازگار برای مدیر علامت می‌خورد ──
+const quick = (id, serials, extra = {}) => ({ id, type_id: 1, student_id: id, quantity: 1, serials, start_date: '1405/10/11', created_at: `2026-12-31T10:00:0${id}.000Z`, ...extra });
+const ledger = (stock, rows) => rows.forEach(row => syncStockForRef(stock, 'package', row.id, [{ type_id: row.type_id, qty: -row.quantity, serials: row.serials }]));
+
+test('the same serial in two quick sales is flagged; returning one clears it and the phone stays with the other customer', () => {
+  const data = { package_types: [{ ...phone, stock_qty: 2 }], stock_moves: [bought(['S1', 'S2'])], packages: [quick(1, ['S1']), quick(2, ['s1'])], invoices: [] };
+  ledger(data, data.packages);
+  const [row, ...rest] = shared.saleConflicts(data);
+  assert.equal(rest.length, 0);
+  assert.deepEqual([row.kind, row.serial, row.label, row.sales.map(s => s.id)], ['serial', 'S1', 'گوشی A55', [1, 2]]);
+  data.packages.pop();
+  syncStockForRef(data, 'package', 2, []);
+  assert.deepEqual(shared.saleConflicts(data), []);
+  // دستگاه هنوز نزد مشتری اول است و نباید دوباره قابل فروش دیده شود.
+  assert.deepEqual(shared.computeSerialInventory(data.stock_moves, 1).available.map(item => item.serial), ['S2']);
+  data.packages.pop();
+  syncStockForRef(data, 'package', 1, []);
+  assert.deepEqual(shared.computeSerialInventory(data.stock_moves, 1).available.map(item => item.serial), ['S1', 'S2']);
+});
+
+test('a quick sale against an invoice is flagged, a returned or void one is not, and old returns without serials accuse nobody', () => {
+  const invoice = { id: 'inv', status: 'final', number: 4, student_id: 9, date_jalali: '1405/10/10', created_at: '2026-12-30', lines: [{ type_id: 1, quantity: 1, serials: ['S1'] }] };
+  const data = more => ({ package_types: [phone], packages: [quick(1, ['S1']), { ...quick(5, ['S1']), invoice_id: 'inv' }], invoices: [{ ...invoice, ...more }] });
+  const [row] = shared.saleConflicts(data());
+  assert.deepEqual(row.sales.map(s => [s.kind, s.number]), [['invoice', 4], ['package', null]]);
+  assert.deepEqual(shared.saleConflicts(data({ status: 'void' })), []);
+  for (const serials of [['S1'], undefined]) assert.deepEqual(shared.saleConflicts(data({ returns: [{ id: 'r', lines: [{ line: 0, quantity: 1, serials }] }] })), []);
+  assert.equal(shared.saleConflicts(data({ returns: [{ id: 'r', cancelled_at: 'x', lines: [{ line: 0, quantity: 1, serials: ['S1'] }] }] })).length, 1);
+});
+
+test('selling more than the stock is flagged with the sales that crossed it, until stock is corrected', () => {
+  const cable = { id: 1, label: 'کابل', unit: 'count', track_stock: true, stock_qty: 1 };
+  const move = (id, delta, extra = {}) => ({ id, type_id: 1, delta, created_at: `2026-12-31T10:00:0${id}.000Z`, reason: 'adjust', ...extra });
+  const sold = (id, extra) => move(id, -1, { reason: 'sale', ref_type: 'package', ref_id: id, ...extra });
+  const packages = [quick(2), quick(3), quick(4)];
+  const data = { package_types: [cable], packages, invoices: [], stock_moves: [move(1, 1), sold(2), sold(3)] };
+  const [row] = shared.saleConflicts(data, { sinceIso: '2026-12-01' });
+  assert.deepEqual([row.kind, row.short, row.warehouse_id, row.sales.map(s => s.id)], ['stock', 1, 'main', [3]]);
+  assert.deepEqual(shared.saleConflicts(data, { sinceIso: '2027-01-15' }), []); // منفی قدیمی
+  assert.deepEqual(shared.saleConflicts({ ...data, stock_moves: [...data.stock_moves, move(5, 1)] }), []);
+  assert.deepEqual(shared.saleConflicts({ ...data, stock_moves: [move(1, -5)] }), []); // منفی واردشده از اکسل، فروش نیست
+  // کسری یک انبار با موجودی انبار دیگر پنهان نمی‌شود
+  const wh = { warehouse_id: 'wh_shop' };
+  assert.equal(shared.saleConflicts({ ...data, stock_moves: [move(1, 9), sold(2, wh)] })[0].warehouse_id, 'wh_shop');
+  assert.deepEqual(shared.saleConflicts({ ...data, package_types: [{ ...cable, track_stock: false }] }), []);
+});
+
+test('only the owner sees conflicts, and every screen leads to the same window', () => {
+  const read = name => fs.readFileSync(path.join(backendDir, '..', name), 'utf8').replace(/\r\n/g, '\n');
+  const ctx = vm.createContext({ saleConflicts: () => [1], _db: {}, staff: false, _teamAccessSession: () => (ctx.staff ? {} : null) });
+  vm.runInContext(fn('_ownerSaleConflicts'), ctx);
+  assert.equal(ctx._ownerSaleConflicts().length, 1);
+  ctx.staff = true;
+  assert.equal(ctx._ownerSaleConflicts().length, 0);
+  assert.match(read('app-extra.js'), /item\.kind === 'sale-conflict'\) return openSaleConflicts\(\)/);
+  assert.match(read('app-finance.js'), /sale-conflict-mark" onclick="openSaleConflicts\(\)"/);
+  assert.match(app, /'openSaleConflicts'/);
 });

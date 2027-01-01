@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp8abc14fc40';
+const TP_ASSET_V = 'tp5f1e5aefc1';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp40f8d2bc08','app-allocations.js':'tp406eb3f8e0','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tpf683cce035','app-finance.js':'tp8f899eaf15','app-guide.js':'tp00345f28c8','app-ltr.css':'tp3bdfd48c7e','app-partners.js':'tp5a5431a25b','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp0d0cae0788','app-suppliers.js':'tp90ecd2a1e1','app-todos.js':'tpcc7bf106bc','app.css':'tp166a0c3b26','i18n-en.js':'tp3d8a1c4629','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp40f8d2bc08','app-allocations.js':'tp6d2a4a1df0','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp285fd74b15','app-finance.js':'tpf6646d7f6c','app-guide.js':'tp2ecd43dc87','app-ltr.css':'tp3bdfd48c7e','app-partners.js':'tp5a5431a25b','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp0d0cae0788','app-suppliers.js':'tp90ecd2a1e1','app-todos.js':'tpcc7bf106bc','app.css':'tpdc1a9ef9ec','i18n-en.js':'tp3d8a1c4629','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -74,6 +74,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'openDailyRegisterModal', 'copyDailyRegisterReport', 'printDailyRegisterReport',
   '_partyTxDocumentHtml', '_partyTxFilename', 'setPartyTxPeriod', 'applyPartyTxCustomPeriod',
   'openMigrationWizardModal', 'openPartyImportModal', 'undoLastMigrationImport', 'dismissMigrationUndo',
+  'openSaleConflicts',
   'openSelectiveBackupImport'
 ].forEach(name => _tpLazyFor('app-finance.js', name));
 [
@@ -12527,17 +12528,23 @@ function _tpMarkLocalPartWhole(key) {
   try {
     const map = JSON.parse(localStorage.getItem(_tpLocalWholeKey()) || '{}') || {};
     const count = Array.isArray(_db?.[key]) ? _db[key].length : 0;
-    if (map[key] === count) return;
     map[key] = count;
+    map['@' + key] = Date.now();
     localStorage.setItem(_tpLocalWholeKey(), JSON.stringify(map));
   } catch (e) {}
 }
-function _tpLocalPartsWhole(keys) {
+// exact: برای ثبت پول و عددی که با چند ردیف جامانده غلط می‌شود: هیچ ردیفی کم نباشد، و ردیف‌های تازه همین دستگاه
+// کمبود قبلی‌ها را نپوشانند. بدون آن (فقط نمایش صفحه‌ها) تا ۵٪ کمبود پذیرفته است.
+function _tpLocalPartsWhole(keys, { exact = false } = {}) {
   try {
     const map = JSON.parse(localStorage.getItem(_tpLocalWholeKey()) || '{}') || {};
     const parts = keys.filter(key => BUSINESS_PAGINATED_KEYS.includes(key));
+    const known = key => {
+      const since = Number(map['@' + key]) || 0;
+      return since ? (_db?.[key] || []).filter(row => !(Date.parse(row?.created_at) > since)).length : -1;
+    };
     return parts.some(key => _db?.[key]?.length) && parts.every(key =>
-      Number.isInteger(map[key]) && (_db?.[key]?.length || 0) >= map[key] * 0.95);
+      Number.isInteger(map[key]) && (exact ? known(key) >= map[key] : (_db?.[key]?.length || 0) >= map[key] * 0.95));
   } catch (e) { return false; }
 }
 async function _ensureCompleteBusinessParts(collections = []) {
@@ -54747,6 +54754,12 @@ function _canCancelSaleReturn(row) {
 }
 
 // متن مانع لغو، یا خالی. مرجوعی کامل، فروش را از سند برمی‌گرداند؛ مرجوعی بخشی به خود فروش نیاز دارد.
+// فروش‌های ناسازگار (سریال تکراری، بیش از موجودی) برای تعیین تکلیف. فقط مدیر؛ همکار کاردکس را ندارد.
+function _ownerSaleConflicts() {
+  if (_teamAccessSession() || typeof saleConflicts !== 'function' || !_db) return [];
+  return saleConflicts(_db, { sinceIso: new Date(Date.now() - 30 * 86400000).toISOString() });
+}
+
 // سریالی که الان نزد مشتری دیگری است (طبق کاردکس). همکاری که کاردکس را ندارد چیزی نمی‌بیند.
 function _resoldSerial(typeId, serials) {
   const list = parseSerialList(serials);

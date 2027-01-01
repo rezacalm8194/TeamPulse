@@ -533,7 +533,7 @@ function _dashboardAlertActionLabel(item) {
   if (item?.kind === 'cheque') return 'چک‌ها';
   if (item?.kind === 'budget') return 'بودجه';
   if (item?.kind === 'commitment') return 'جزئیات';
-  if (item?.kind === 'quotes') return 'بررسی';
+  if (item?.kind === 'quotes' || item?.kind === 'sale-conflict') return 'بررسی';
   return item?.kind === 'expense' ? 'جزئیات' : 'پرداخت';
 }
 
@@ -542,6 +542,15 @@ async function _openDashboardStockAlert(filter = 'alert') {
   if (typeof openStockTab === 'function') return openStockTab(filter);
   currentPage = 'suppliers';
   return renderPage();
+}
+
+// یک سریال به دو مشتری، یا فروش بیش از موجودی؛ سرور فروش تکی را رد نمی‌کند، پس مدیر اینجا تعیین تکلیف می‌کند.
+function _dashboardSaleConflictAlert() {
+  if (typeof _ownerSaleConflicts !== 'function') return null;
+  const rows = _ownerSaleConflicts();
+  if (!rows.length) return null;
+  const names = [...new Set(rows.map(row => row.label).filter(Boolean))].slice(0, 3).join('، ');
+  return { kind: 'sale-conflict', title: `⚠️ ${fa(rows.length)} فروش نیاز به تعیین تکلیف دارد`, detail: `فروش تکراری یا بیش از موجودی${names ? ` · ${names}` : ''}`, urgent: true };
 }
 
 function _dashboardExpiryAlert() {
@@ -584,6 +593,7 @@ function runDashboardAlertAction(index) {
   if (item.kind === 'stock') { if (typeof closeModal === 'function') closeModal(); return _openDashboardStockAlert('alert'); }
   if (item.kind === 'expiry') { if (typeof closeModal === 'function') closeModal(); return _openDashboardStockAlert('expiry'); }
   if (item.kind === 'quotes') return openOpenQuotes();
+  if (item.kind === 'sale-conflict') return openSaleConflicts();
   if (item.kind === 'cheque') {
     if (!_teamCan('payments')) return openCashForecast(30);
     closeModal();
@@ -5300,6 +5310,7 @@ async function _paintDashboard(syncing) {
   const dueLabel = days => days < 0 ? `${fa(Math.abs(days))} روز تأخیر` : days === 0 ? 'سررسید امروز' : `${fa(days)} روز مانده`;
   const forecast = _cashForecastReady() ? _cashForecast(30) : null;
   const financialAlerts = [
+    ...[_dashboardSaleConflictAlert()].filter(Boolean),
     ...(forecast ? [..._commitmentAlerts(forecast), ..._budgetAlerts(_currentBudgets(), forecast)] : []),
     ...(customerDueAlerts||[]).map(item=>({kind:'customer',title:`پرداخت ${item.name} ${item.lname}`,detail:`${dueLabel(item.dueIn)} · ${fmt(item.amount)} ${_curLabel()}`,id:item.studentId,name:`${item.name||''} ${item.lname||''}`.trim(),urgent:item.dueIn<=0})),
     ...(staffPaymentAlerts||[]).map(item=>({kind:'staff',title:`حقوق ${item.name} ${item.lname}`,detail:`${dueLabel(item.dueIn)} · ${fmt(item.amount)} ${_curLabel()}`,id:item.staffId,name:`${item.name||''} ${item.lname||''}`.trim(),urgent:item.dueIn<=0})),

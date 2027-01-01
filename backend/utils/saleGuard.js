@@ -4,7 +4,7 @@
 // دستگاه کار می‌کند؛ اینجا با داده سرور و داخل همان تراکنشی انجام می‌شود که موجودی را کم می‌کند، پس
 // دو فروشنده هم‌زمان نمی‌توانند یک کالا یا یک سریال را بفروشند.
 const { warehouseBalance, evaluateExpirySaleStock, validateSerialSaleSelection, normalizeSerial,
-  parseSerialList, invoiceReturnableSerials, sanitizeFinancePolicy, evaluateReplacementFloor } = require('../../app-allocations');
+  parseSerialList, invoiceReturnableSerials, sanitizeFinancePolicy, policyMinMarginFor, evaluateReplacementFloor } = require('../../app-allocations');
 
 const same = (a, b) => String(a) === String(b);
 const refuse = (code, status, detail) => { throw Object.assign(new Error(code), { status, detail }); };
@@ -77,7 +77,7 @@ function assertStaffPriceFloor(data, lines, { discount = 0, currency }) {
       unitPrice: row.unit_price, quantity: row.quantity, lineDiscount: row.discount,
       invoiceDiscountShare: total > 0 ? (net / total) * discount : 0,
       replacementCost: type.replacement_cost, buyPrice: type.buy_price ?? type.purchase_price ?? type.cost_price,
-      minMarginPct: policy.min_margin_pct,
+      minMarginPct: policyMinMarginFor(policy, type.category),
     });
     if (check.belowCost || check.belowMargin) refuse('invoice_below_floor', 403, { label: type.label || type.name || '' });
   }
