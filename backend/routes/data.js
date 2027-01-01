@@ -19,7 +19,7 @@ const {
   documentTodoHighWater,
   findTodoIdCollisions,
 } = require('../utils/todoAuditStore');
-const { applyDocumentPatch, candidateTodosFromPatch } = require('../utils/documentPatch');
+const { applyDocumentPatch, mergeMetaKeys, candidateTodosFromPatch } = require('../utils/documentPatch');
 const {
   mergeAndApplyDeletedItems,
   stampPatchDeletesAsTombstones,
@@ -767,6 +767,8 @@ async function persistWorkspaceDocumentLocked(req, res, {
   data = sanitizeUserDataForStorage(data);
   if (data) {
     delete data._restored_at;
+    if (!grant && !resurrectPresent && data.meta && data._metaKeys) data.meta = mergeMetaKeys(previousData?.meta, data.meta, data._metaKeys);
+    delete data._metaKeys;
     data._workspaceId = workspace.workspaceId;
     // نشانه حذف مربوط به پیش از بازگشت نسخه، باید پیش از ادغام کارها کنار برود.
     dropRevivedTombstones(data._deletedItems, previousData?._restoredItems);
