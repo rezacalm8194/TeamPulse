@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp2c30bd9801';
+const TP_ASSET_V = 'tp26ed7d9a84';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
 const TP_FILE_V = {'app-ai.js':'tp40f8d2bc08','app-allocations.js':'tpa5abad2582','app-banksms.js':'tpe0f873f563','app-extra.js':'tp45cbc576f1','app-finance.js':'tp01de2de265','app-guide.js':'tp303d3714ca','app-ltr.css':'tp3bdfd48c7e','app-partners.js':'tp5a5431a25b','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp0d0cae0788','app-suppliers.js':'tp90ecd2a1e1','app-todos.js':'tpcc7bf106bc','app.css':'tpb9540b8388','i18n-en.js':'tpaa9fbdac7e','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
@@ -35588,8 +35588,12 @@ async function _apiFetch(path, opts = {}) {
     });
   }
   if (!_tpIsPublicAuthPath(path) && (window._tpAuthInvalid || (_sbSession?.token && !_authTokenUsable(_sbSession.token)))) {
-    void _tpHandleUnauthorized();
-    return _tpUnauthorizedResponse();
+    const recovered = !opts.skipAuthRecover && await _tpHandleUnauthorized();
+    if (recovered && _authTokenUsable(_sbSession?.token)) {
+      headers['Authorization'] = 'Bearer ' + _sbSession.token;
+    } else {
+      return _tpUnauthorizedResponse();
+    }
   }
   // Browser fetch responses have a one-shot body. Share the network operation,
   // but give every coalesced GET caller its own readable clone.
@@ -36947,10 +36951,14 @@ async function _captureOfflineChanges({ online = false } = {}) {
     const theirs = {};
     let serverTime = 0;
     let partial = false;
-    for (const key of _OFFLINE_REPORT_KEYS) {
+    // همه بخش‌ها موازی و با سقف زمانی کوتاه خوانده می‌شوند تا گزارش ادغام هرگز جلوی ارسال صف فروش و دریافت را نگیرد.
+    const fetchedList = await Promise.all(_OFFLINE_REPORT_KEYS.map(async key => {
       const since = Number(episode.since?.[key]) || _tpLocalEditTime(episode.startedAt);
       const fetched = await _fetchChangedRows(key, since);
-      if (!fetched) return; // اینترنت هنوز پایدار نیست؛ نشانه می‌ماند و بار بعد دوباره امتحان می‌شود
+      return { key, since, fetched };
+    }));
+    if (fetchedList.some(item => !item.fetched)) return; // اینترنت هنوز پایدار نیست؛ نشانه می‌ماند و بار بعد دوباره امتحان می‌شود
+    for (const { key, since, fetched } of fetchedList) {
       partial ||= fetched.partial;
       serverTime ||= fetched.serverTime;
       theirs[key] = { since, rows: fetched.rows.filter(row => !known[key].has(String(row.id)) || _offlineRowsDiffer(known[key].get(String(row.id)), row)) };
@@ -36963,10 +36971,22 @@ async function _captureOfflineChanges({ online = false } = {}) {
     _writeOfflineJson(_offlineEpisodeKey(), null);
   })();
   window._offlineCaptureInFlight = run;
-  try { await run; } catch (error) {
+  let capTimer = 0;
+  const ceiling = typeof setTimeout === 'function'
+    ? new Promise(resolve => { capTimer = setTimeout(() => resolve('timeout'), 6000); })
+    : null;
+  try {
+    const outcome = ceiling ? await Promise.race([run.then(() => 'done'), ceiling]) : (await run, 'done');
+    if (outcome === 'timeout') {
+      console.warn('[TeamPulse] offline report capture timed out; continuing sync without blocking queue');
+    }
+  } catch (error) {
     console.warn('[TeamPulse] offline report skipped:', error?.message || error);
     _writeOfflineJson(_offlineEpisodeKey(), null);
-  } finally { window._offlineCaptureInFlight = null; }
+  } finally {
+    if (capTimer && typeof clearTimeout === 'function') clearTimeout(capTimer);
+    if (window._offlineCaptureInFlight === run) window._offlineCaptureInFlight = null;
+  }
 }
 
 // null یعنی ارتباط برقرار نشد. بخشی که این کاربر به آن دسترسی ندارد، خالی حساب می‌شود.
@@ -36975,7 +36995,7 @@ async function _fetchChangedRows(key, since) {
   const rows = [];
   let cursor = null, serverTime = 0, pages = 0;
   do {
-    const response = await _apiFetch('/api/data/' + owner + '/' + key + _workspaceQuery() + '&changed_since=' + Math.max(0, Math.floor(since)) + '&limit=500' + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
+    const response = await _apiFetch('/api/data/' + owner + '/' + key + _workspaceQuery() + '&changed_since=' + Math.max(0, Math.floor(since)) + '&limit=500' + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''), { timeoutMs: 4500 });
     if (!response.ok) {
       if (response.status === 403 || response.status === 404) return { rows, serverTime, partial: true };
       return null;
@@ -37859,6 +37879,11 @@ async function _syncToServer(conflictAttempt = 0) {
       conflictAttempt = 0;
     } while (window._serverSyncQueued && !_isTerminalTodoCollisionPending());
     if (_isTerminalTodoCollisionPending()) _stopTerminalTodoCollisionSync();
+    if (!successfulResult?.ok && _readDurableBusinessDeltaQueue().length && !_tpBrowserOffline() &&
+        !_isTerminalTodoCollisionPending() && !window._serverSyncRetryTimer &&
+        Number(window._serverSyncConflictBackoffUntil || 0) <= Date.now()) {
+      _scheduleServerSyncRetry();
+    }
     return result || successfulResult;
   })();
   window._serverSyncInFlight = run;
@@ -40039,8 +40064,16 @@ function _bindAppActivityTracking() {
   });
   window.addEventListener('online', () => {
     window._serverPollFailStreak = 0;
+    window._serverSyncRetryAttempt = 0;
+    window._serverSyncConflictBackoffUntil = 0;
+    clearTimeout(window._serverSyncRetryTimer);
+    window._serverSyncRetryTimer = null;
+    if (window._tpOfflineSession && typeof _tpResumeOfflineSession === 'function') {
+      window._tpOfflineRetryAt = 0;
+      void _tpResumeOfflineSession();
+    }
     if (typeof _updateOfflineStatusBanner === 'function') _updateOfflineStatusBanner();
-    _scheduleServerResumeSync(800);
+    _scheduleServerResumeSync(400);
   });
   if (typeof _updateOfflineStatusBanner === 'function') _updateOfflineStatusBanner();
   // برنامه‌ای که چند روز آفلاین باز مانده، رویدادی ندارد که یادآور بکاپ پایان روز را نشان دهد.
