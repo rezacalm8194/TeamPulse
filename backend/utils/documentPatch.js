@@ -26,6 +26,7 @@ const SERVER_OWNED_KEYS = new Set([
   '_todoTombstones',
   '_workspaceId',
   '_deletedTodoIds',
+  '_metaKeys',
 ]);
 
 const MAX_PATCH_COLLECTIONS = 80;
@@ -88,6 +89,19 @@ function applyCollectionChange(previousItems, change = {}, collection = '') {
   return next;
 }
 
+// The client names the settings it really changed; every other key keeps the server's
+// value, so a device with old settings cannot erase what another device saved.
+function mergeMetaKeys(previousMeta, incomingMeta, keys) {
+  const isObject = value => !!value && typeof value === 'object' && !Array.isArray(value);
+  if (!Array.isArray(keys) || !isObject(previousMeta) || !isObject(incomingMeta)) return incomingMeta;
+  const merged = new Map(Object.entries(previousMeta));
+  keys.slice(0, 500).map(String).forEach(key => {
+    if (Object.prototype.hasOwnProperty.call(incomingMeta, key)) merged.set(key, incomingMeta[key]);
+    else merged.delete(key);
+  });
+  return Object.fromEntries(merged);
+}
+
 function applyDocumentPatch(previousData, patch = {}) {
   const previous = previousData && typeof previousData === 'object' ? previousData : {};
   const next = { ...previous };
@@ -126,7 +140,7 @@ function applyDocumentPatch(previousData, patch = {}) {
   const scalars = patch.scalars && typeof patch.scalars === 'object' ? patch.scalars : {};
   Object.keys(scalars).forEach(key => {
     if (!isAllowedScalarKey(key) || Object.prototype.hasOwnProperty.call(collections, key)) return;
-    next[key] = scalars[key];
+    next[key] = key === 'meta' ? mergeMetaKeys(previous.meta, scalars.meta, scalars._metaKeys) : scalars[key];
   });
   return next;
 }
@@ -142,6 +156,7 @@ module.exports = {
   mergeLoanRows,
   SERVER_OWNED_KEYS,
   applyDocumentPatch,
+  mergeMetaKeys,
   candidateTodosFromPatch,
   isIdCollection,
   isAllowedScalarKey,

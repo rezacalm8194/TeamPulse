@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp80b0fe5fb0';
+const TP_ASSET_V = 'tpb3ef623122';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
 const TP_FILE_V = {'app-ai.js':'tp40f8d2bc08','app-allocations.js':'tpa5abad2582','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp31fab55d3e','app-finance.js':'tp0bbdf86339','app-guide.js':'tpc0e9b90d77','app-ltr.css':'tp3bdfd48c7e','app-partners.js':'tp5a5431a25b','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp0d0cae0788','app-suppliers.js':'tp90ecd2a1e1','app-todos.js':'tpcc7bf106bc','app.css':'tp5e3b9d7923','i18n-en.js':'tp282905962d','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
@@ -5065,7 +5065,7 @@ function _readServerSyncBaseline() {
 const _SYNC_SKIP_KEYS = new Set([
   '_gdrive_token', '_gdrive_token_expiry', '_gcal_token', '_gcal_token_expiry',
   '_todoTombstones', '_workspaceId', '_deletedTodoIds',
-  '_loadedParts', '_availableParts'
+  '_loadedParts', '_availableParts', '_metaKeys'
 ]);
 const _SYNC_ID_COLLECTION_KEYS = new Set([
   'families','students','packages','purchases','payments','sessions','expenses','expense_reminders','invoices',
@@ -5083,6 +5083,54 @@ function _isSyncIdCollection(key, value) {
   return value.every(item => item == null || (typeof item === 'object' && !Array.isArray(item) && item.id != null));
 }
 
+// تنظیمات میزکار (meta) یک شیء است، ولی هر کلیدش جدا همگام می‌شود؛ وگرنه دستگاهی که تنظیم تازه را
+// ندارد، با ذخیره هر تنظیم دیگری کل meta قدیمی خودش را روی سرور می‌نوشت. پایه هر کلید: hashes.scalars['meta.<کلید>'].
+function _tpSetMetaHashes(scalars, meta) {
+  Object.keys(scalars).forEach(key => { if (key.startsWith('meta.')) delete scalars[key]; });
+  Object.keys(meta || {}).forEach(key => { if (meta[key] !== undefined) scalars['meta.' + key] = _isolationItemHash(meta[key]); });
+  scalars.meta = _isolationItemHash(meta);
+}
+// کلیدهایی که روی همین دستگاه عوض شده و هنوز به سرور نرسیده؛ null یعنی پایه کلیدبه‌کلید (نسخه قدیمی) موجود نیست.
+function _tpChangedMetaKeys(meta) {
+  const known = _readServerSyncHashes()?.scalars;
+  if (!known || !meta || typeof meta !== 'object') return null;
+  const baseKeys = Object.keys(known).filter(key => key.startsWith('meta.')).map(key => key.slice(5));
+  if (!baseKeys.length) return known.meta === _isolationItemHash(meta) ? [] : null;
+  return [...new Set([...baseKeys, ...Object.keys(meta)])].filter(key => {
+    const base = known['meta.' + key];
+    if (meta[key] === undefined) return base !== undefined;
+    const hash = _isolationItemHash(meta[key]);
+    if (base === undefined && Object.prototype.hasOwnProperty.call(DEFAULT_META, key) && hash === _isolationItemHash(DEFAULT_META[key])) return false;
+    return base !== hash;
+  });
+}
+function _tpMergeServerMeta(localMeta, serverMeta, serverHadKeys = null) {
+  const changed = _tpChangedMetaKeys(localMeta) || [];
+  const meta = { ...serverMeta };
+  // مقدار پیش‌فرض محلی که سرور هیچ‌وقت نداشته می‌ماند؛ کلیدی که سرور داشته و حالا ندارد، جای دیگر حذف شده است.
+  Object.keys(localMeta || {}).forEach(key => {
+    if (serverHadKeys && !(key in meta) && !serverHadKeys.includes(key)) meta[key] = localMeta[key];
+  });
+  changed.forEach(key => {
+    if (localMeta[key] === undefined) delete meta[key];
+    else meta[key] = _cloneData(localMeta[key]);
+  });
+  const kept = changed.filter(key => JSON.stringify(localMeta[key]) !== JSON.stringify(serverMeta?.[key]));
+  return { meta, kept };
+}
+// پایه را روی مقدار سرور می‌گذارد؛ کلیدهای kept نفرستاده می‌مانند تا ذخیره بعدی آن‌ها را ببرد.
+function _tpWriteMetaBaseline(meta, kept = []) {
+  const hashes = _readServerSyncHashes();
+  if (!hashes) return;
+  hashes.scalars = hashes.scalars || {};
+  _tpSetMetaHashes(hashes.scalars, meta);
+  kept.forEach(key => { hashes.scalars['meta.' + key] = 'unsent'; });
+  if (kept.length) hashes.scalars.meta = 'unsent';
+  const previous = _readServerSyncBaseline() || {};
+  const record = { ...previous, fingerprint: kept.length ? 'partial' : (previous.fingerprint || 'partial'), updatedAt: Date.now(), hashes };
+  window._serverSyncHashCache = { etag: record.etag || null, hashes };
+  try { localStorage.setItem(_serverSyncBaselineKey(), JSON.stringify(record)); } catch (e) {}
+}
 function _syncCollectionHashes(data) {
   const collections = {};
   const scalars = {};
@@ -5097,7 +5145,8 @@ function _syncCollectionHashes(data) {
       });
       collections[key] = hashes;
     } else {
-      scalars[key] = _isolationItemHash(value);
+      if (key === 'meta' && value && typeof value === 'object') _tpSetMetaHashes(scalars, value);
+      else scalars[key] = _isolationItemHash(value);
     }
   });
   return { collections, scalars };
@@ -5284,6 +5333,8 @@ function _buildServerSyncPatch(data) {
       if (upsert.length || del.length) collections[key] = { upsert, delete: del };
     } else if (hashes.scalars?.[key] !== _isolationItemHash(value)) {
       scalars[key] = value;
+      const metaKeys = key === 'meta' ? _tpChangedMetaKeys(value) : null;
+      if (metaKeys) scalars._metaKeys = metaKeys;
       changedItems += 1;
       baselineItems += 1;
     } else {
@@ -36180,6 +36231,11 @@ function _mergeLocalPendingChangesIntoOwnerData(localBeforeLoad, ownerData, opti
     merged._nextId[key] = Math.max(+(merged._nextId[key] || 1), maxAfter + 1);
   });
 
+  // تنظیمی که همین دستگاه عوض کرده و هنوز نرسیده، با آمدن سند سرور گم نمی‌شود.
+  if (!options.teamSafe && merged.meta && localBeforeLoad.meta) {
+    const result = _tpMergeServerMeta(localBeforeLoad.meta, merged.meta);
+    if (result.kept.length) { merged.meta = result.meta; injectedLocal = true; }
+  }
   if (!options.keepUnsyncedOnly && (!options.teamSafe || _teamCanWriteOwnerStudents())) {
     ['archive_columns','archive_categories','archive_relationship_statuses'].forEach(key => {
       if (Object.prototype.hasOwnProperty.call(localBeforeLoad, key)) merged[key] = _cloneData(localBeforeLoad[key]);
@@ -36696,7 +36752,11 @@ function _writePartialServerSyncBaseline(patch, etag = null) {
     (change?.delete || []).forEach(id => { delete rows[String(id)]; });
     hashes.collections[key] = rows;
   });
-  Object.entries(patch?.scalars || {}).forEach(([key, value]) => { hashes.scalars[key] = _isolationItemHash(value); });
+  Object.entries(patch?.scalars || {}).forEach(([key, value]) => {
+    if (key === '_metaKeys') return;
+    if (key === 'meta' && value && typeof value === 'object') _tpSetMetaHashes(hashes.scalars, value);
+    else hashes.scalars[key] = _isolationItemHash(value);
+  });
   const record = { ...previous, fingerprint: previous.fingerprint || 'partial', etag: etag || previous.etag || null, updatedAt: Date.now(), hashes };
   window._serverSyncHashCache = { etag: record.etag, hashes };
   try { localStorage.setItem(_serverSyncBaselineKey(), JSON.stringify(record)); } catch (e) {}
@@ -37589,6 +37649,8 @@ async function _syncToServerOnce(conflictAttempt = 0, todoCollisionAttempt = 0) 
         client_saved_at: syncSavedAt,
         base_etag: window._serverDataEtag || null,
       };
+      const metaKeys = forceSync || manualRestore || teamSession ? null : _tpChangedMetaKeys(latestPayload.data.meta);
+      if (metaKeys) latestPayload.data._metaKeys = metaKeys;
       const encodedRequest = await _compressedJsonRequestBody(latestPayload);
       const encodedSize = typeof encodedRequest.body === 'string'
         ? encodedRequest.body.length
@@ -38291,6 +38353,7 @@ async function _loadFromServerImpl({ lightweightRebase = false, skipLocalSnapsho
       return false;
     }
     if (remoteDocumentChanged) {
+      const unsentMeta = teamSession || !data.meta ? [] : _tpMergeServerMeta(localBeforeLoad?.meta, data.meta).kept;
       _db = _mergeLocalPendingChangesIntoOwnerData(localBeforeLoad, _cloneData(data), {
         keepUnsyncedOnly: true,
         teamSafe: !!teamSession,
@@ -38318,6 +38381,7 @@ async function _loadFromServerImpl({ lightweightRebase = false, skipLocalSnapsho
       _markServerDocumentHydrated(incomingEtag || window._serverDataEtag);
       window._lastServerSyncSavedAt = Math.max(window._lastServerSyncSavedAt || 0, Number(_db._lastSaved || 0) || 0);
       _writeServerSyncBaseline(_db, window._serverDataEtag);
+      if (unsentMeta.length) _tpWriteMetaBaseline(_db.meta, unsentMeta);
       if (teamSession) {
         window._teamOwnerDataReady = true;
         window._teamLastOwnerDataSavedAt = Number(_db._lastSaved || 0) || 0;
@@ -38699,7 +38763,8 @@ function _tpReadSyncState() {
     const raw = JSON.parse(localStorage.getItem(_tpSyncStateKey()) || 'null');
     if (raw && typeof raw === 'object') {
       return { parts: raw.parts && typeof raw.parts === 'object' ? raw.parts : {},
-        business: raw.business && typeof raw.business === 'object' ? raw.business : {} };
+        business: raw.business && typeof raw.business === 'object' ? raw.business : {},
+        metaKeys: Array.isArray(raw.metaKeys) ? raw.metaKeys : null };
     }
   } catch (e) {}
   return { parts: {}, business: {} };
@@ -38758,6 +38823,21 @@ async function _tpCatchUpBusinessCollection(accId, key, since) {
   } while (cursor && pages < 40);
   return { ok: !cursor, changed, serverTime };
 }
+// تنظیمی که روی دستگاه دیگری عوض شده؛ کلیدی که همین دستگاه عوض کرده و هنوز نفرستاده دست نمی‌خورد.
+function _tpApplyServerMeta(data, state) {
+  if (!data.meta || typeof data.meta !== 'object') return false;
+  if (_teamAccessSession()) return _teamAdoptOwnerDisplayMeta(data, null);
+  // پایه قدیمی با تغییر نفرستاده: ارسال بعدی همین دستگاه پایه تازه را می‌سازد.
+  if (!_tpChangedMetaKeys(_db.meta)) return false;
+  const before = JSON.stringify(_db.meta || {});
+  const { meta, kept } = _tpMergeServerMeta(_db.meta || {}, data.meta, state.metaKeys || []);
+  const sameKeys = (a, b) => Object.keys({ ...a, ...b }).every(key => JSON.stringify(a[key]) === JSON.stringify(b[key]));
+  const changed = !sameKeys(JSON.parse(before), meta);
+  if (changed) _db.meta = meta;
+  _tpWriteMetaBaseline(_db.meta, kept);
+  state.metaKeys = Object.keys(data.meta);
+  return changed;
+}
 async function _tpCatchUpServerChanges(status) {
   const hashes = status?.part_hashes;
   if (hashes && typeof hashes === 'object') _applyServerPartHashes(hashes);
@@ -38805,7 +38885,13 @@ async function _tpCatchUpServerChanges(status) {
     Object.prototype.hasOwnProperty.call(_db, key) && _tpPartLoaded(key) &&
     !dirty.has(key));
   const scalarsChanged = !!hashes.__scalars__ && state.parts.__scalars__ !== hashes.__scalars__;
-  if (docKeys.length || scalarsChanged) {
+  // «__scalars__» فقط نشانه حذف‌ها را می‌رساند و نسخه‌های قبلی آن را بدون گرفتن تنظیمات «گرفته‌شده» ثبت می‌کردند؛
+  // تنظیمات نشانه جدای خودش را دارد.
+  const metaStale = !!hashes.__scalars__ && state.parts.__meta__ !== hashes.__scalars__ &&
+    !(typeof _isManualRestoreProtected === 'function' && _isManualRestoreProtected());
+  const workspaceKey = _tpSyncStateKey();
+  let metaChanged = false;
+  if (docKeys.length || scalarsChanged || metaStale) {
     // Scalars ride along with any include request; use a tiny core part as
     // the carrier when only tombstones/meta changed.
     const fetchKeys = docKeys.length ? docKeys : ['session_order'];
@@ -38838,6 +38924,11 @@ async function _tpCatchUpServerChanges(status) {
           _db._deletedItems = _mergeDeletedItemMaps(_db._deletedItems, data._deletedItems);
           if (JSON.stringify(_db._deletedItems) !== before) changed = true;
         }
+        if (metaStale && workspaceKey === _tpSyncStateKey()) {
+          metaChanged = _tpApplyServerMeta(data, state);
+          if (metaChanged) changed = true;
+          state.parts.__meta__ = hashes.__scalars__;
+        }
         if (scalarsChanged && !dirty.has('_deletedItems')) state.parts.__scalars__ = hashes.__scalars__;
         stateDirty = true;
         if (applied.length) _mergeLoadedPartHashes(applied);
@@ -38854,6 +38945,10 @@ async function _tpCatchUpServerChanges(status) {
     _applyDeletedItemTombstones(_db);
     _migrate(_db);
     try { _persistDatabaseSnapshot(window._activeDBKey || DB_KEY, _db); } catch (e) {}
+  }
+  if (metaChanged) {
+    META = _metaWithRealTitle(_metaLegacyTerms({ ...DEFAULT_META, ..._db.meta }));
+    try { applyMetaToUI(); } catch (e) {}
   }
   return changed;
 }
@@ -42416,6 +42511,8 @@ function _canAutoRefresh({ allowTodoList = false, forceStaffLive = false, ignore
   // فهرست کارها یک صفحه خواندنی/اسکرولی است؛ poll سرور نباید هر چند ثانیه
   // کل صفحه را rebuild کند و حس «ریلـود کوچک» یا پریدن کارها بسازد.
   if (currentPage === 'todolist' && (!allowTodoList || _todoPageHasUnfinishedInput())) return false;
+  // فرم تنظیماتِ نیمه‌کاره با رسیدن داده تازه پاک نشود.
+  if (currentPage === 'settings' && _settingsDirty) return false;
   // اگه modal باز هست
   if (document.querySelector('.modal-overlay.open')) return false;
   // اگه روی input/textarea focus هست (کیبورد موبایل باز)
