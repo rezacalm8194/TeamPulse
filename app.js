@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp26ed7d9a84';
+const TP_ASSET_V = 'tpde1960c58d';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
 const TP_FILE_V = {'app-ai.js':'tp40f8d2bc08','app-allocations.js':'tpa5abad2582','app-banksms.js':'tpe0f873f563','app-extra.js':'tp45cbc576f1','app-finance.js':'tp01de2de265','app-guide.js':'tp303d3714ca','app-ltr.css':'tp3bdfd48c7e','app-partners.js':'tp5a5431a25b','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp0d0cae0788','app-suppliers.js':'tp90ecd2a1e1','app-todos.js':'tpcc7bf106bc','app.css':'tpb9540b8388','i18n-en.js':'tpaa9fbdac7e','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
@@ -12674,9 +12674,22 @@ async function _ensureCompleteBusinessParts(collections = []) {
     if (window._tpBusinessPersistOwed) try { window._tpBusinessPersistOwed = false; _persistDatabaseSnapshot(window._activeDBKey || DB_KEY, _db); } catch (e) {}
   }
 }
-async function _reloadCompleteBusinessPartsFromServer(collections = BUSINESS_PAGINATED_KEYS, { reset = true } = {}) {
-  const wasHydrating = !!window._tpHydratingFromServer;
+let _tpHydrateDepth = 0;
+function _tpBeginHydrating() {
+  _tpHydrateDepth += 1;
   window._tpHydratingFromServer = true;
+}
+function _tpEndHydrating() {
+  _tpHydrateDepth = Math.max(0, _tpHydrateDepth - 1);
+  window._tpHydratingFromServer = _tpHydrateDepth > 0;
+  if (!window._tpHydratingFromServer && typeof _readDurableBusinessDeltaQueue === 'function' && _readDurableBusinessDeltaQueue().length &&
+      typeof _ensurePendingServerSync === 'function' && !_tpBrowserOffline()) {
+    _ensurePendingServerSync(50);
+  }
+}
+
+async function _reloadCompleteBusinessPartsFromServer(collections = BUSINESS_PAGINATED_KEYS, { reset = true } = {}) {
+  _tpBeginHydrating();
   window._tpDeferDatabasePersist = true;
   try {
     const keys = [...new Set(collections)].filter(key => BUSINESS_PAGINATED_KEYS.includes(key));
@@ -12694,7 +12707,7 @@ async function _reloadCompleteBusinessPartsFromServer(collections = BUSINESS_PAG
       }));
     }
   } finally {
-    window._tpHydratingFromServer = wasHydrating;
+    _tpEndHydrating();
     window._tpDeferDatabasePersist = false;
     if (typeof _invalidateStudentRelIndex === 'function') _invalidateStudentRelIndex();
     try { _persistDatabaseSnapshot(window._activeDBKey || DB_KEY, _db); } catch (e) {}
@@ -12733,8 +12746,7 @@ async function _tpRunWithConcurrency(items, task, limit = 4) {
 async function _reloadBusinessFirstPagesFromServer(collections = [], { reset = true } = {}) {
   const keys = [...new Set(collections)].filter(key => BUSINESS_PAGINATED_KEYS.includes(key));
   if (!keys.length) return;
-  const wasHydrating = !!window._tpHydratingFromServer;
-  window._tpHydratingFromServer = true;
+  _tpBeginHydrating();
   window._tpDeferDatabasePersist = true;
   try {
     for (let start = 0; start < keys.length; start += 3) {
@@ -12749,7 +12761,7 @@ async function _reloadBusinessFirstPagesFromServer(collections = [], { reset = t
       }
     }
   } finally {
-    window._tpHydratingFromServer = wasHydrating;
+    _tpEndHydrating();
     window._tpDeferDatabasePersist = false;
     if (typeof _invalidateStudentRelIndex === 'function') _invalidateStudentRelIndex();
     try { _persistDatabaseSnapshot(window._activeDBKey || DB_KEY, _db); } catch (e) {}
@@ -39450,9 +39462,8 @@ async function _loadFromServerImpl({ lightweightRebase = false, skipLocalSnapsho
 
 async function _loadFromServer(options = {}) {
   if (window._tpLoadFromServerInFlight) return window._tpLoadFromServerInFlight;
-  const wasHydrating = !!window._tpHydratingFromServer;
   const run = (async () => {
-    window._tpHydratingFromServer = true;
+    _tpBeginHydrating();
     try {
       window._tpServerPayloadSeen = false;
       if (typeof _captureOfflineChanges === 'function') await _captureOfflineChanges();
@@ -39467,7 +39478,7 @@ async function _loadFromServer(options = {}) {
       }
       return loaded;
     }
-    finally { window._tpHydratingFromServer = wasHydrating; }
+    finally { _tpEndHydrating(); }
   })();
   window._tpLoadFromServerInFlight = run;
   try { return await run; }
@@ -39764,10 +39775,10 @@ async function _pollServerStatus({ fromResume = false } = {}) {
     }
     let caughtUp = false;
     if (status.part_hashes) {
-      window._tpHydratingFromServer = true;
+      _tpBeginHydrating();
       try { caughtUp = await _tpCatchUpServerChanges(status); }
       catch (e) { console.warn('[TeamPulse] catch-up skipped:', e.message); }
-      finally { window._tpHydratingFromServer = false; }
+      finally { _tpEndHydrating(); }
     }
     return (await _applyServerStatusPoll(status)) || caughtUp;
   } catch(e) {
@@ -39810,7 +39821,7 @@ async function _applyServerStatusPoll(status) {
         return false;
       }
       window._remoteServerDocumentChanged = false;
-      window._tpHydratingFromServer = true;
+      _tpBeginHydrating();
       try {
         if (todoStale &&
             !await _loadTodoPage(false, { reset: true })) return false;
@@ -39831,7 +39842,7 @@ async function _applyServerStatusPoll(status) {
         }
         _markServerDocumentHydrated(status.etag);
       } finally {
-        window._tpHydratingFromServer = false;
+        _tpEndHydrating();
       }
       return !!(todoStale || laggingBusinessKeys.length);
     }
@@ -39855,7 +39866,7 @@ async function _applyServerStatusPoll(status) {
       .filter(key => _LIVE_SMALL_PART_KEYS.includes(key));
     let liveSmallChanged = false;
     if (laggingOnPage.length || todoOnPage || liveSmallKeys.length) {
-      window._tpHydratingFromServer = true;
+      _tpBeginHydrating();
       try {
         if (todoOnPage) {
           const todoOk = (_todoActiveTab === 'staff' || _todoActiveTab === 'report' || _todoActiveTab === 'my_report')
@@ -39869,7 +39880,7 @@ async function _applyServerStatusPoll(status) {
         await _reloadBusinessFirstPagesFromServer(laggingOnPage, { reset: true });
         if (await _refreshLiveSmallPartsFromServer(liveSmallKeys)) liveSmallChanged = true;
       } finally {
-        window._tpHydratingFromServer = false;
+        _tpEndHydrating();
       }
     }
     _markServerDocumentHydrated(status.etag);

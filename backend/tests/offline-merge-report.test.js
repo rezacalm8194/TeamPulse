@@ -199,3 +199,21 @@ test('reconnect after long outage: _captureOfflineChanges uses parallel bounded 
   assert.match(app, /window\._serverSyncRetryAttempt = 0;\s*window\._serverSyncConflictBackoffUntil = 0;/);
   assert.match(app, /const recovered = !opts\.skipAuthRecover && await _tpHandleUnauthorized\(\);/);
 });
+
+test('overlapping async hydrations never leave _tpHydratingFromServer stuck true', () => {
+  assert.doesNotMatch(app, /window\._tpHydratingFromServer\s*=\s*wasHydrating/);
+  const c = vm.createContext({ window: {} });
+  vm.runInContext('let _tpHydrateDepth = 0;\n' + ['_tpBeginHydrating', '_tpEndHydrating'].map(fn).join('\n'), c);
+  // Simulate interleaved hydration: A starts, B starts, A ends, B ends -> must be false!
+  c._tpBeginHydrating();
+  assert.equal(c.window._tpHydratingFromServer, true);
+  c._tpBeginHydrating();
+  assert.equal(c.window._tpHydratingFromServer, true);
+  c._tpEndHydrating();
+  assert.equal(c.window._tpHydratingFromServer, true);
+  c._tpEndHydrating();
+  assert.equal(c.window._tpHydratingFromServer, false);
+  // Extra end never goes negative
+  c._tpEndHydrating();
+  assert.equal(c.window._tpHydratingFromServer, false);
+});
