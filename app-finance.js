@@ -1088,7 +1088,7 @@ function _serviceCatalogMarginState(ptId, sellingPrice, buyInfo, minMarginPct, p
   const underBuy = price => !(buyInfo?.price > 0) ? !(Number(pt?.replacement_cost) >= unitCost) : price < buyInfo.price;
   let rowClass = '';
   if (calc.sellingPrice > 0) {
-    const mText = `${fmtPct(calc.marginPct)}${pctUnit}`;
+    const mText = `${fmtPct(calc.marginPct, calc.belowMin ? minMarginPct : null)}${pctUnit}`;
     if (calc.status === 'loss') {
       rowClass = ' is-loss';
       parts.push(`<span class="service-margin-badge is-loss">${underBuy(calc.sellingPrice) ? t(`زیر قیمت خرید (${mText})`, `Below cost (${mText})`) : t(`زیر قیمت جایگزینی (${mText})`, `Below replacement cost (${mText})`)}</span>`);
@@ -1103,7 +1103,7 @@ function _serviceCatalogMarginState(ptId, sellingPrice, buyInfo, minMarginPct, p
   if (pPrice > 0) {
     const pCalc = calculateProductMargin({ unitCost, sellingPrice: pPrice, minMarginPct, currency });
     if (pCalc) {
-      const pmText = `${fmtPct(pCalc.marginPct)}${pctUnit}`;
+      const pmText = `${fmtPct(pCalc.marginPct, pCalc.belowMin ? minMarginPct : null)}${pctUnit}`;
       if (pCalc.status === 'loss') {
         rowClass = ' is-loss';
         parts.push(`<span class="service-margin-badge is-loss">${underBuy(pPrice) ? t(`همکاری زیر قیمت خرید (${pmText})`, `Partner below cost (${pmText})`) : t(`همکاری زیر قیمت جایگزینی (${pmText})`, `Partner below replacement cost (${pmText})`)}</span>`);

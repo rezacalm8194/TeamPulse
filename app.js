@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpba28e25b18';
+const TP_ASSET_V = 'tp7427272e68';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp40f8d2bc08','app-allocations.js':'tp6d2a4a1df0','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp31fab55d3e','app-finance.js':'tpe546d314dc','app-guide.js':'tp5fd8aed387','app-ltr.css':'tp3bdfd48c7e','app-partners.js':'tp5a5431a25b','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp0d0cae0788','app-suppliers.js':'tp90ecd2a1e1','app-todos.js':'tpcc7bf106bc','app.css':'tp55d70fc3fc','i18n-en.js':'tp3d8a1c4629','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp40f8d2bc08','app-allocations.js':'tpa5abad2582','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp31fab55d3e','app-finance.js':'tp2221c02d3c','app-guide.js':'tp5fd8aed387','app-ltr.css':'tp3bdfd48c7e','app-partners.js':'tp5a5431a25b','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp0d0cae0788','app-suppliers.js':'tp90ecd2a1e1','app-todos.js':'tpcc7bf106bc','app.css':'tp55d70fc3fc','i18n-en.js':'tp3d8a1c4629','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -5065,7 +5065,7 @@ function _readServerSyncBaseline() {
 const _SYNC_SKIP_KEYS = new Set([
   '_gdrive_token', '_gdrive_token_expiry', '_gcal_token', '_gcal_token_expiry',
   '_todoTombstones', '_workspaceId', '_deletedTodoIds',
-  '_loadedParts', '_availableParts'
+  '_loadedParts', '_availableParts', '_metaKeys'
 ]);
 const _SYNC_ID_COLLECTION_KEYS = new Set([
   'families','students','packages','purchases','payments','sessions','expenses','expense_reminders','invoices',
@@ -5083,6 +5083,54 @@ function _isSyncIdCollection(key, value) {
   return value.every(item => item == null || (typeof item === 'object' && !Array.isArray(item) && item.id != null));
 }
 
+// تنظیمات میزکار (meta) یک شیء است، ولی هر کلیدش جدا همگام می‌شود؛ وگرنه دستگاهی که تنظیم تازه را
+// ندارد، با ذخیره هر تنظیم دیگری کل meta قدیمی خودش را روی سرور می‌نوشت. پایه هر کلید: hashes.scalars['meta.<کلید>'].
+function _tpSetMetaHashes(scalars, meta) {
+  Object.keys(scalars).forEach(key => { if (key.startsWith('meta.')) delete scalars[key]; });
+  Object.keys(meta || {}).forEach(key => { if (meta[key] !== undefined) scalars['meta.' + key] = _isolationItemHash(meta[key]); });
+  scalars.meta = _isolationItemHash(meta);
+}
+// کلیدهایی که روی همین دستگاه عوض شده و هنوز به سرور نرسیده؛ null یعنی پایه کلیدبه‌کلید (نسخه قدیمی) موجود نیست.
+function _tpChangedMetaKeys(meta) {
+  const known = _readServerSyncHashes()?.scalars;
+  if (!known || !meta || typeof meta !== 'object') return null;
+  const baseKeys = Object.keys(known).filter(key => key.startsWith('meta.')).map(key => key.slice(5));
+  if (!baseKeys.length) return known.meta === _isolationItemHash(meta) ? [] : null;
+  return [...new Set([...baseKeys, ...Object.keys(meta)])].filter(key => {
+    const base = known['meta.' + key];
+    if (meta[key] === undefined) return base !== undefined;
+    const hash = _isolationItemHash(meta[key]);
+    if (base === undefined && Object.prototype.hasOwnProperty.call(DEFAULT_META, key) && hash === _isolationItemHash(DEFAULT_META[key])) return false;
+    return base !== hash;
+  });
+}
+function _tpMergeServerMeta(localMeta, serverMeta, serverHadKeys = null) {
+  const changed = _tpChangedMetaKeys(localMeta) || [];
+  const meta = { ...serverMeta };
+  // مقدار پیش‌فرض محلی که سرور هیچ‌وقت نداشته می‌ماند؛ کلیدی که سرور داشته و حالا ندارد، جای دیگر حذف شده است.
+  Object.keys(localMeta || {}).forEach(key => {
+    if (serverHadKeys && !(key in meta) && !serverHadKeys.includes(key)) meta[key] = localMeta[key];
+  });
+  changed.forEach(key => {
+    if (localMeta[key] === undefined) delete meta[key];
+    else meta[key] = _cloneData(localMeta[key]);
+  });
+  const kept = changed.filter(key => JSON.stringify(localMeta[key]) !== JSON.stringify(serverMeta?.[key]));
+  return { meta, kept };
+}
+// پایه را روی مقدار سرور می‌گذارد؛ کلیدهای kept نفرستاده می‌مانند تا ذخیره بعدی آن‌ها را ببرد.
+function _tpWriteMetaBaseline(meta, kept = []) {
+  const hashes = _readServerSyncHashes();
+  if (!hashes) return;
+  hashes.scalars = hashes.scalars || {};
+  _tpSetMetaHashes(hashes.scalars, meta);
+  kept.forEach(key => { hashes.scalars['meta.' + key] = 'unsent'; });
+  if (kept.length) hashes.scalars.meta = 'unsent';
+  const previous = _readServerSyncBaseline() || {};
+  const record = { ...previous, fingerprint: kept.length ? 'partial' : (previous.fingerprint || 'partial'), updatedAt: Date.now(), hashes };
+  window._serverSyncHashCache = { etag: record.etag || null, hashes };
+  try { localStorage.setItem(_serverSyncBaselineKey(), JSON.stringify(record)); } catch (e) {}
+}
 function _syncCollectionHashes(data) {
   const collections = {};
   const scalars = {};
@@ -5097,7 +5145,8 @@ function _syncCollectionHashes(data) {
       });
       collections[key] = hashes;
     } else {
-      scalars[key] = _isolationItemHash(value);
+      if (key === 'meta' && value && typeof value === 'object') _tpSetMetaHashes(scalars, value);
+      else scalars[key] = _isolationItemHash(value);
     }
   });
   return { collections, scalars };
@@ -5284,6 +5333,8 @@ function _buildServerSyncPatch(data) {
       if (upsert.length || del.length) collections[key] = { upsert, delete: del };
     } else if (hashes.scalars?.[key] !== _isolationItemHash(value)) {
       scalars[key] = value;
+      const metaKeys = key === 'meta' ? _tpChangedMetaKeys(value) : null;
+      if (metaKeys) scalars._metaKeys = metaKeys;
       changedItems += 1;
       baselineItems += 1;
     } else {
@@ -20603,7 +20654,7 @@ async function saveNewPurchase(studentId, reminderId = 0, openChequeAfter = fals
     if (!isStaff && pol.mode === 'strict') {
       const detail = hit.belowCost
         ? `قیمت جایگزینی «${hit.label}» برابر ${fmt(hit.baseCost)} ${_curLabel()} است (زیان جایگزینی: ${fmt(hit.lossTotal)} ${_curLabel()}).`
-        : `سود روی خرید «${hit.label}» (${fa(hit.marginPct)}٪) کمتر از حداقل مجاز (${fa(hit.policy.minMarginPct)}٪) است.`;
+        : `سود روی خرید «${hit.label}» (${fa(hit.marginPct)}٪) کمتر از حداقل مجاز (${fa(hit.policy.minMarginPct)}٪) است؛ ${fmt(hit.shortTotal)} ${_curLabel()} کم دارد.`;
       const ok = await tpConfirm(`🛡 سپر فروش زیر قیمت\n\n${canSeeCost ? detail : 'این فروش زیر کف قیمت مجاز است.'}\n\nآیا مطمئنی می‌خواهی با این قیمت ثبت شود؟`);
       if (!ok) return;
     }
@@ -23440,9 +23491,11 @@ function _canViewFinanceMargin() {
   return _teamPerm('payments') || _teamPerm('families') || _teamPerm('dashboard');
 }
 
-function _fmtMarginPct(pct) {
-  const n = Number(pct);
+// limit: وقتی عدد کمتر از این حد است، گرد کردن آن را هم‌اندازه خود حد نشان ندهد.
+function _fmtMarginPct(pct, limit = null) {
+  let n = Number(pct);
   if (!Number.isFinite(n)) return '0';
+  if (limit != null && n < limit && Number(n.toFixed(1)) >= limit) n = Math.floor(n * 10) / 10;
   const sign = n < -0.005 ? '−' : '';
   const abs = Math.abs(n);
   const rounded = abs < 0.005 ? '0' : abs.toFixed(1).replace(/\.0$/, '');
@@ -36095,6 +36148,11 @@ function _mergeLocalPendingChangesIntoOwnerData(localBeforeLoad, ownerData, opti
     merged._nextId[key] = Math.max(+(merged._nextId[key] || 1), maxAfter + 1);
   });
 
+  // تنظیمی که همین دستگاه عوض کرده و هنوز نرسیده، با آمدن سند سرور گم نمی‌شود.
+  if (!options.teamSafe && merged.meta && localBeforeLoad.meta) {
+    const result = _tpMergeServerMeta(localBeforeLoad.meta, merged.meta);
+    if (result.kept.length) { merged.meta = result.meta; injectedLocal = true; }
+  }
   if (!options.keepUnsyncedOnly && (!options.teamSafe || _teamCanWriteOwnerStudents())) {
     ['archive_columns','archive_categories','archive_relationship_statuses'].forEach(key => {
       if (Object.prototype.hasOwnProperty.call(localBeforeLoad, key)) merged[key] = _cloneData(localBeforeLoad[key]);
@@ -36611,7 +36669,11 @@ function _writePartialServerSyncBaseline(patch, etag = null) {
     (change?.delete || []).forEach(id => { delete rows[String(id)]; });
     hashes.collections[key] = rows;
   });
-  Object.entries(patch?.scalars || {}).forEach(([key, value]) => { hashes.scalars[key] = _isolationItemHash(value); });
+  Object.entries(patch?.scalars || {}).forEach(([key, value]) => {
+    if (key === '_metaKeys') return;
+    if (key === 'meta' && value && typeof value === 'object') _tpSetMetaHashes(hashes.scalars, value);
+    else hashes.scalars[key] = _isolationItemHash(value);
+  });
   const record = { ...previous, fingerprint: previous.fingerprint || 'partial', etag: etag || previous.etag || null, updatedAt: Date.now(), hashes };
   window._serverSyncHashCache = { etag: record.etag, hashes };
   try { localStorage.setItem(_serverSyncBaselineKey(), JSON.stringify(record)); } catch (e) {}
@@ -37504,6 +37566,8 @@ async function _syncToServerOnce(conflictAttempt = 0, todoCollisionAttempt = 0) 
         client_saved_at: syncSavedAt,
         base_etag: window._serverDataEtag || null,
       };
+      const metaKeys = forceSync || manualRestore || teamSession ? null : _tpChangedMetaKeys(latestPayload.data.meta);
+      if (metaKeys) latestPayload.data._metaKeys = metaKeys;
       const encodedRequest = await _compressedJsonRequestBody(latestPayload);
       const encodedSize = typeof encodedRequest.body === 'string'
         ? encodedRequest.body.length
@@ -38206,6 +38270,7 @@ async function _loadFromServerImpl({ lightweightRebase = false, skipLocalSnapsho
       return false;
     }
     if (remoteDocumentChanged) {
+      const unsentMeta = teamSession || !data.meta ? [] : _tpMergeServerMeta(localBeforeLoad?.meta, data.meta).kept;
       _db = _mergeLocalPendingChangesIntoOwnerData(localBeforeLoad, _cloneData(data), {
         keepUnsyncedOnly: true,
         teamSafe: !!teamSession,
@@ -38233,6 +38298,7 @@ async function _loadFromServerImpl({ lightweightRebase = false, skipLocalSnapsho
       _markServerDocumentHydrated(incomingEtag || window._serverDataEtag);
       window._lastServerSyncSavedAt = Math.max(window._lastServerSyncSavedAt || 0, Number(_db._lastSaved || 0) || 0);
       _writeServerSyncBaseline(_db, window._serverDataEtag);
+      if (unsentMeta.length) _tpWriteMetaBaseline(_db.meta, unsentMeta);
       if (teamSession) {
         window._teamOwnerDataReady = true;
         window._teamLastOwnerDataSavedAt = Number(_db._lastSaved || 0) || 0;
@@ -38614,7 +38680,8 @@ function _tpReadSyncState() {
     const raw = JSON.parse(localStorage.getItem(_tpSyncStateKey()) || 'null');
     if (raw && typeof raw === 'object') {
       return { parts: raw.parts && typeof raw.parts === 'object' ? raw.parts : {},
-        business: raw.business && typeof raw.business === 'object' ? raw.business : {} };
+        business: raw.business && typeof raw.business === 'object' ? raw.business : {},
+        metaKeys: Array.isArray(raw.metaKeys) ? raw.metaKeys : null };
     }
   } catch (e) {}
   return { parts: {}, business: {} };
@@ -38673,6 +38740,21 @@ async function _tpCatchUpBusinessCollection(accId, key, since) {
   } while (cursor && pages < 40);
   return { ok: !cursor, changed, serverTime };
 }
+// تنظیمی که روی دستگاه دیگری عوض شده؛ کلیدی که همین دستگاه عوض کرده و هنوز نفرستاده دست نمی‌خورد.
+function _tpApplyServerMeta(data, state) {
+  if (!data.meta || typeof data.meta !== 'object') return false;
+  if (_teamAccessSession()) return _teamAdoptOwnerDisplayMeta(data, null);
+  // پایه قدیمی با تغییر نفرستاده: ارسال بعدی همین دستگاه پایه تازه را می‌سازد.
+  if (!_tpChangedMetaKeys(_db.meta)) return false;
+  const before = JSON.stringify(_db.meta || {});
+  const { meta, kept } = _tpMergeServerMeta(_db.meta || {}, data.meta, state.metaKeys || []);
+  const sameKeys = (a, b) => Object.keys({ ...a, ...b }).every(key => JSON.stringify(a[key]) === JSON.stringify(b[key]));
+  const changed = !sameKeys(JSON.parse(before), meta);
+  if (changed) _db.meta = meta;
+  _tpWriteMetaBaseline(_db.meta, kept);
+  state.metaKeys = Object.keys(data.meta);
+  return changed;
+}
 async function _tpCatchUpServerChanges(status) {
   const hashes = status?.part_hashes;
   if (hashes && typeof hashes === 'object') _applyServerPartHashes(hashes);
@@ -38720,7 +38802,13 @@ async function _tpCatchUpServerChanges(status) {
     Object.prototype.hasOwnProperty.call(_db, key) && _tpPartLoaded(key) &&
     !dirty.has(key));
   const scalarsChanged = !!hashes.__scalars__ && state.parts.__scalars__ !== hashes.__scalars__;
-  if (docKeys.length || scalarsChanged) {
+  // «__scalars__» فقط نشانه حذف‌ها را می‌رساند و نسخه‌های قبلی آن را بدون گرفتن تنظیمات «گرفته‌شده» ثبت می‌کردند؛
+  // تنظیمات نشانه جدای خودش را دارد.
+  const metaStale = !!hashes.__scalars__ && state.parts.__meta__ !== hashes.__scalars__ &&
+    !(typeof _isManualRestoreProtected === 'function' && _isManualRestoreProtected());
+  const workspaceKey = _tpSyncStateKey();
+  let metaChanged = false;
+  if (docKeys.length || scalarsChanged || metaStale) {
     // Scalars ride along with any include request; use a tiny core part as
     // the carrier when only tombstones/meta changed.
     const fetchKeys = docKeys.length ? docKeys : ['session_order'];
@@ -38753,6 +38841,11 @@ async function _tpCatchUpServerChanges(status) {
           _db._deletedItems = _mergeDeletedItemMaps(_db._deletedItems, data._deletedItems);
           if (JSON.stringify(_db._deletedItems) !== before) changed = true;
         }
+        if (metaStale && workspaceKey === _tpSyncStateKey()) {
+          metaChanged = _tpApplyServerMeta(data, state);
+          if (metaChanged) changed = true;
+          state.parts.__meta__ = hashes.__scalars__;
+        }
         if (scalarsChanged && !dirty.has('_deletedItems')) state.parts.__scalars__ = hashes.__scalars__;
         stateDirty = true;
         if (applied.length) _mergeLoadedPartHashes(applied);
@@ -38769,6 +38862,10 @@ async function _tpCatchUpServerChanges(status) {
     _applyDeletedItemTombstones(_db);
     _migrate(_db);
     try { _persistDatabaseSnapshot(window._activeDBKey || DB_KEY, _db); } catch (e) {}
+  }
+  if (metaChanged) {
+    META = _metaWithRealTitle(_metaLegacyTerms({ ...DEFAULT_META, ..._db.meta }));
+    try { applyMetaToUI(); } catch (e) {}
   }
   return changed;
 }
@@ -42330,6 +42427,8 @@ function _canAutoRefresh({ allowTodoList = false, forceStaffLive = false, ignore
   // فهرست کارها یک صفحه خواندنی/اسکرولی است؛ poll سرور نباید هر چند ثانیه
   // کل صفحه را rebuild کند و حس «ریلـود کوچک» یا پریدن کارها بسازد.
   if (currentPage === 'todolist' && (!allowTodoList || _todoPageHasUnfinishedInput())) return false;
+  // فرم تنظیماتِ نیمه‌کاره با رسیدن داده تازه پاک نشود.
+  if (currentPage === 'settings' && _settingsDirty) return false;
   // اگه modal باز هست
   if (document.querySelector('.modal-overlay.open')) return false;
   // اگه روی input/textarea focus هست (کیبورد موبایل باز)
@@ -51161,7 +51260,7 @@ function _invoiceLineFloorHintHtml(type, row, draft) {
       : `<div class="tp-floor-alert is-danger">🛡 قیمت این ردیف پایین‌تر از کف قیمت مجاز فروشگاه است${locked ? ' (ثبت برای پرسنل قفل شده)' : ''}</div>`;
   } else if (policy.mode !== 'off' && ev.belowMargin) {
     html += canSeeCost
-      ? `<div class="tp-floor-alert is-warn">⚠️ سود روی خرید این ردیف (${fa(ev.marginPct)}٪) کمتر از حداقل مجاز (${fa(ev.policy.minMarginPct)}٪) است</div>`
+      ? `<div class="tp-floor-alert is-warn">⚠️ سود روی خرید این ردیف (${fa(ev.marginPct)}٪) کمتر از حداقل مجاز (${fa(ev.policy.minMarginPct)}٪) است؛ ${fmt(ev.shortTotal)} ${escapeHtml(draft?.currency || _curLabel())} کم دارد</div>`
       : `<div class="tp-floor-alert is-warn">⚠️ تخفیف این ردیف بیشتر از حد مجاز فروشگاه است</div>`;
   }
   if (ev.isStale) {
@@ -51273,7 +51372,7 @@ function _renderInvoiceProfitSummary(draft, valid) {
     }
     el.hidden = false;
     el.className = 'invoice-line-margin is-' + line.status;
-    const pctText = line.marginPct != null ? `${_fmtMarginPct(line.marginPct)}${pctUnit}` : t('زیان کامل', 'Full loss');
+    const pctText = line.marginPct != null ? `${_fmtMarginPct(line.marginPct, line.status === 'low' ? line.minMarginPct : null)}${pctUnit}` : t('زیان کامل', 'Full loss');
     let warnHtml = '';
     if (line.status === 'loss') {
       warnHtml = ` · <span class="invoice-margin-warn">${t(`زیان ${fmt(Math.abs(line.profit))} ${currency}`, `Loss ${fmt(Math.abs(line.profit))} ${currency}`)}</span>`;
@@ -52245,7 +52344,7 @@ async function saveInvoiceForm(action) {
       if (!isStaff && pol.mode === 'strict') {
         const detail = hit.belowCost
           ? `قیمت جایگزینی «${hit.label}» برابر ${fmt(hit.baseCost)} ${draft.currency} است (زیان جایگزینی: ${fmt(hit.lossTotal)} ${draft.currency}).`
-          : `سود روی خرید «${hit.label}» (${fa(hit.marginPct)}٪) کمتر از حداقل مجاز (${fa(hit.policy.minMarginPct)}٪) است.`;
+          : `سود روی خرید «${hit.label}» (${fa(hit.marginPct)}٪) کمتر از حداقل مجاز (${fa(hit.policy.minMarginPct)}٪) است؛ ${fmt(hit.shortTotal)} ${draft.currency} کم دارد.`;
         const ok = await tpConfirm(`🛡 سپر فروش زیر قیمت\n\n${canSeeCost ? detail : 'یکی از ردیف‌های فاکتور زیر کف قیمت مجاز است.'}\n\nآیا مطمئنی می‌خواهی فاکتور قطعی شود؟`);
         if (!ok) return;
       }
