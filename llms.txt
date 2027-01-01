@@ -53,3 +53,4 @@ TeamPulse is not a public marketplace, social network, accounting replacement, o
 The TeamPulse blog explains practical workflows for Persian-speaking coaches and consultants, including coaching management software, tracking client goals and habits, coaching session checklists, and how to use TeamPulse for students, sessions, goals, tasks, knowledge notes, payments, and financial dashboards. The tutorial page can include Aparat video links or embedded training videos alongside written instructions.
 
 - Replacement cost and real gross profit before discounting: https://teampulse.ir/blog/replacement-cost-real-profit.html
+- Inventory expiry tracking and FEFO stock rotation: https://teampulse.ir/blog/inventory-expiry-fefo.html
