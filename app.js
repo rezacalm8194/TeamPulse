@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp91b56e3abd';
+const TP_ASSET_V = 'tp794274aeef';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp40f8d2bc08','app-allocations.js':'tpa5abad2582','app-banksms.js':'tpe0f873f563','app-extra.js':'tp45cbc576f1','app-finance.js':'tp0bbdf86339','app-guide.js':'tpef920f3101','app-ltr.css':'tp3bdfd48c7e','app-partners.js':'tp5a5431a25b','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp0d0cae0788','app-suppliers.js':'tp90ecd2a1e1','app-todos.js':'tpcc7bf106bc','app.css':'tp0dc4c55717','i18n-en.js':'tpaa9fbdac7e','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp40f8d2bc08','app-allocations.js':'tpa5abad2582','app-banksms.js':'tpe0f873f563','app-extra.js':'tp45cbc576f1','app-finance.js':'tp0bbdf86339','app-guide.js':'tp2b9a7debd0','app-ltr.css':'tp3bdfd48c7e','app-partners.js':'tp5a5431a25b','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp0d0cae0788','app-suppliers.js':'tp90ecd2a1e1','app-todos.js':'tpcc7bf106bc','app.css':'tpe33ae8e3a1','i18n-en.js':'tpaa9fbdac7e','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -25749,6 +25749,23 @@ async function renderSettings() {
           <p class="tp-desc" style="font-size:12.5px;color:var(--text2);margin-bottom:10px">کالاها، قیمت‌ها و موجودی اول دوره، مشتریان و تأمین‌کنندگان با مانده حساب، چک‌های وصول‌نشده، و موجودی بانک و صندوق را از هلو، محک، سپیدار یا اکسل منتقل کن. هر ورود پیش‌نمایش دارد و تا ۳ روز روی همین دستگاه قابل برگرداندن است.</p>
           <div class="modal-actions" style="justify-content:flex-start"><button class="btn btn-primary" onclick="openMigrationWizardModal()">🚀 انتقال از نرم‌افزار قبلی</button></div>
         </div>` : ''}
+        <div class="detail-section" id="settings-offline-readiness">
+          <h3>📡 آمادگی کار آفلاین (قطعی اینترنت)</h3>
+          <p class="tp-desc" style="font-size:12.5px;color:var(--text2);line-height:1.8;margin-bottom:10px">
+            در صورت قطعی چندروزه اینترنت، فروش، دریافت، هزینه، خرید و گزارش‌ها روی همین دستگاه ذخیره می‌شوند و پس از وصل شدن اینترنت خودکار با سرور همگام می‌شوند.
+          </p>
+          <div class="detail-row"><span class="detail-key">محافظت حافظه مرورگر (جلوگیری از پاک شدن خودکار)</span><span class="detail-val" id="offline-persist-val">در حال بررسی...</span></div>
+          <div class="detail-row"><span class="detail-key">اسناد در انتظار ارسال به سرور</span><span class="detail-val" id="offline-pending-count">${fa(_getOfflinePendingCount())} مورد</span></div>
+          <div class="detail-row"><span class="detail-key">وضعیت آماده بودن دستگاه</span><span class="detail-val" id="offline-ready-status">آماده بررسی</span></div>
+          <div class="modal-actions" style="justify-content:flex-start;margin-top:12px">
+            <button type="button" class="btn btn-primary" id="offline-prepare-btn" onclick="prepareDeviceForOffline()">📥 آماده‌سازی کامل این دستگاه برای کار آفلاین</button>
+            <button type="button" class="btn btn-ghost" onclick="manualBackup()">💾 بکاپ فوری روی سیستم</button>
+          </div>
+          <p class="tp-desc" style="font-size:11.5px;color:var(--text3);margin-top:8px;line-height:1.7">
+            توصیه مهم: برنامه را به‌صورت PWA نصب کنید، در حالت ناشناس (Incognito) کار نکنید و در روزهای قطعی اینترنت، پایان هر روز یک بکاپ فوری روی سیستم ذخیره کنید.
+          </p>
+        </div>
+
         <div class="detail-section">
           <h3>درباره و پشتیبان‌گیری</h3>
           <div class="tp-desc" style="margin:0 0 12px;padding:10px 12px;background:rgba(62,207,142,.08);border:1px solid rgba(62,207,142,.24);border-radius:10px;font-size:12.5px;color:var(--text2);line-height:1.8">
@@ -25890,6 +25907,7 @@ async function savePkgTypesOrder() {
 }
 
 async function loadStorageQuota() {
+  void _fillOfflineReadinessStatus();
   const el = document.getElementById('storage-quota');
   if (!el || !_sbSession?.token) return;
   try {
@@ -36775,6 +36793,7 @@ function _writeDurableTodoDeltaQueue(list) {
   } catch (e) {
     console.warn('[TeamPulse] durable todo-delta queue write failed:', e.message);
   }
+  if (typeof _updateOfflineStatusBanner === 'function') _updateOfflineStatusBanner();
 }
 
 function _businessDeltaQueueKey() {
@@ -36825,6 +36844,168 @@ function _writeDurableBusinessDeltaQueue(list) {
       window._durableDeltaQuotaWarned = true;
       showToast('فضای ذخیره‌سازی مرورگر پر است؛ برای امنیت ثبت‌ها، به اینترنت وصل شوید تا همگام‌سازی انجام شود', 'error');
     }
+  }
+  if (typeof _updateOfflineStatusBanner === 'function') _updateOfflineStatusBanner();
+}
+
+const _OFFLINE_ACCOUNTING_PARTS = [
+  'students', 'package_types', 'packages', 'payments', 'invoices',
+  'purchases', 'expenses', 'financial_accounts', 'suppliers',
+  'reminders', 'sale_returns', 'stock_moves', 'todos',
+];
+
+function _getOfflinePendingCount() {
+  const biz = typeof _readDurableBusinessDeltaQueue === 'function' ? _readDurableBusinessDeltaQueue().length : 0;
+  const todo = typeof _readDurableTodoDeltaQueue === 'function' ? _readDurableTodoDeltaQueue().length : 0;
+  return biz + todo;
+}
+
+async function _getOfflineStorageStatus() {
+  const st = typeof navigator !== 'undefined' ? navigator.storage : null;
+  if (!st) return { supported: false, persisted: null, usageBytes: 0, quotaBytes: 0 };
+  let persisted = null;
+  let usageBytes = 0;
+  let quotaBytes = 0;
+  try {
+    if (typeof st.persisted === 'function') persisted = !!(await st.persisted());
+  } catch (_) {}
+  try {
+    if (typeof st.estimate === 'function') {
+      const est = await st.estimate();
+      usageBytes = Number(est?.usage || 0) || 0;
+      quotaBytes = Number(est?.quota || 0) || 0;
+    }
+  } catch (_) {}
+  return { supported: true, persisted, usageBytes, quotaBytes };
+}
+
+async function _requestPersistentStorage() {
+  const st = typeof navigator !== 'undefined' ? navigator.storage : null;
+  if (!st || typeof st.persist !== 'function') return false;
+  try {
+    if (typeof st.persisted === 'function' && await st.persisted()) return true;
+    return !!(await st.persist());
+  } catch (_) {
+    return false;
+  }
+}
+
+function _tpOfflineBannerModel({ offline = false, pendingCount = 0 } = {}) {
+  const n = Math.max(0, Number(pendingCount) || 0);
+  const numText = typeof fa === 'function' ? fa(n) : String(n);
+  if (offline) {
+    return {
+      visible: true,
+      tone: 'offline',
+      title: n > 0
+        ? `📡 حالت آفلاین فعال است · ${numText} سند روی این دستگاه ذخیره شده (در انتظار اینترنت)`
+        : '📡 حالت آفلاین فعال است · تغییرات روی این دستگاه ذخیره می‌شوند',
+      hint: 'کش مرورگر را پاک نکنید',
+      showBackup: true,
+    };
+  }
+  if (n > 0) {
+    return {
+      visible: true,
+      tone: 'syncing',
+      title: `🔄 اینترنت وصل شد · در حال ارسال ${numText} سند به سرور...`,
+      hint: '',
+      showBackup: false,
+    };
+  }
+  return { visible: false, tone: 'online', title: '', hint: '', showBackup: false };
+}
+
+function _updateOfflineStatusBanner() {
+  const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+  const pendingCount = _getOfflinePendingCount();
+  const model = _tpOfflineBannerModel({ offline, pendingCount });
+
+  if (offline || pendingCount > 0) window._tpHadOfflinePending = true;
+  else if (window._tpHadOfflinePending) {
+    window._tpHadOfflinePending = false;
+    if (typeof showToast === 'function') showToast('✅ همه اسناد آفلاین با سرور همگام شدند', 'success');
+  }
+
+  const pendingEl = document.getElementById('offline-pending-count');
+  if (pendingEl) pendingEl.textContent = `${fa(pendingCount)} مورد`;
+
+  const bar = document.getElementById('tp-offline-banner');
+  if (!bar) return model;
+  if (!model.visible) {
+    bar.hidden = true;
+    bar.classList.remove('is-syncing');
+    bar.innerHTML = '';
+    return model;
+  }
+  bar.hidden = false;
+  bar.classList.toggle('is-syncing', model.tone === 'syncing');
+  bar.innerHTML = `<div class="tp-offline-banner-text"><strong>${escapeHtml(model.title)}</strong>${model.hint ? `<span class="tp-offline-banner-hint">· ${escapeHtml(model.hint)}</span>` : ''}</div>` +
+    (model.showBackup ? `<div class="tp-offline-banner-actions"><button type="button" class="btn btn-ghost btn-sm" onclick="manualBackup()">💾 بکاپ فوری</button></div>` : '');
+  return model;
+}
+
+async function _fillOfflineReadinessStatus() {
+  const persistEl = document.getElementById('offline-persist-val');
+  const pendingEl = document.getElementById('offline-pending-count');
+  const readyEl = document.getElementById('offline-ready-status');
+  if (pendingEl) pendingEl.textContent = `${fa(_getOfflinePendingCount())} مورد`;
+  if (!persistEl && !readyEl) return;
+  const status = await _getOfflineStorageStatus();
+  if (persistEl) {
+    if (!status.supported || status.persisted === null) {
+      persistEl.textContent = 'نامشخص در این مرورگر';
+    } else if (status.persisted) {
+      persistEl.innerHTML = '<span style="color:var(--green);font-weight:700">محافظت‌شده ✓</span>';
+    } else {
+      persistEl.innerHTML = '<span style="color:var(--amber)">عادی (نصب PWA یا زدن دکمه آماده‌سازی توصیه می‌شود)</span>';
+    }
+  }
+  if (readyEl) {
+    let ts = 0;
+    try { ts = Number(localStorage.getItem('tp_offline_prepared_at') || 0); } catch (_) {}
+    if (ts > 0 && typeof _fmtBackupTime === 'function') {
+      readyEl.innerHTML = `<span style="color:var(--green)">آماده · آخرین بررسی: ${escapeHtml(_fmtBackupTime(ts))}</span>`;
+    } else {
+      readyEl.textContent = 'هنوز آماده‌سازی کامل انجام نشده';
+    }
+  }
+}
+
+async function prepareDeviceForOffline() {
+  const btn = document.getElementById('offline-prepare-btn');
+  const readyEl = document.getElementById('offline-ready-status');
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    if (typeof showToast === 'function') showToast('برای دریافت اولیه اطلاعات، اتصال اینترنت لازم است', 'error');
+    return { ok: false, reason: 'offline' };
+  }
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ در حال آماده‌سازی دستگاه...'; }
+  if (readyEl) readyEl.textContent = 'در حال دریافت فایل‌ها و بخش‌های حسابداری...';
+  try {
+    if (typeof _tpKeepChunksForOffline === 'function') await _tpKeepChunksForOffline();
+    if (typeof _ensureCompleteBusinessParts === 'function') {
+      await _ensureCompleteBusinessParts(_OFFLINE_ACCOUNTING_PARTS.filter(k => k !== 'todos'));
+    }
+    if (typeof _ensureOptionalPart === 'function') {
+      for (const part of ['stock_moves', 'sale_returns', 'register_closings']) {
+        try { await _ensureOptionalPart(part); } catch (_) {}
+      }
+    }
+    const persisted = await _requestPersistentStorage();
+    const now = Date.now();
+    try { localStorage.setItem('tp_offline_prepared_at', String(now)); } catch (_) {}
+    await _fillOfflineReadinessStatus();
+    _updateOfflineStatusBanner();
+    if (typeof showToast === 'function') {
+      showToast(persisted ? '✅ دستگاه کاملاً برای کار آفلاین آماده و محافظت شد' : '✅ اطلاعات برای کار آفلاین روی دستگاه ذخیره شد', 'success');
+    }
+    return { ok: true, persisted, preparedAt: now };
+  } catch (e) {
+    if (readyEl) readyEl.textContent = 'آماده‌سازی ناتمام ماند؛ دوباره تلاش کنید';
+    if (typeof showToast === 'function') showToast('برخی بخش‌ها دریافت نشد؛ دوباره امتحان کنید', 'error');
+    return { ok: false, error: e?.message || 'failed' };
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '📥 آماده‌سازی کامل این دستگاه برای کار آفلاین'; }
   }
 }
 
@@ -39431,11 +39612,17 @@ function _bindAppActivityTracking() {
       _scheduleServerResumeSync(0);
     }
   });
-  window.addEventListener('offline', () => { _tpMarkNetworkFailure(); });
+  window.addEventListener('offline', () => {
+    _tpMarkNetworkFailure();
+    if (typeof _updateOfflineStatusBanner === 'function') _updateOfflineStatusBanner();
+  });
   window.addEventListener('online', () => {
     window._serverPollFailStreak = 0;
+    if (typeof _updateOfflineStatusBanner === 'function') _updateOfflineStatusBanner();
     _scheduleServerResumeSync(800);
   });
+  if (typeof _updateOfflineStatusBanner === 'function') _updateOfflineStatusBanner();
+  if (typeof _requestPersistentStorage === 'function') void _requestPersistentStorage();
 }
 
 function _nextServerPollDelay() {
