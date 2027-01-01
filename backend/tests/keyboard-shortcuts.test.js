@@ -60,6 +60,16 @@ test('keyboard shortcut helpers match by e.code (Persian-safe), reject reserved 
   assert.equal(ctx._shortcutIsReservedBrowserCombo({ alt: true, ctrl: false, shift: false, code: 'F4' }), true);
   assert.equal(ctx._shortcutIsReservedBrowserCombo({ alt: true, ctrl: false, shift: false, code: 'KeyF' }), false);
 
+  // Alt + Space opens AI Assistant (tutorial) and works with Persian layout too
+  const altSpace = { altKey: true, ctrlKey: false, shiftKey: false, metaKey: false, key: ' ', code: 'Space' };
+  const comboSpace = ctx._shortcutComboFromEvent(altSpace);
+  assert.equal(ctx._shortcutFormatCombo(comboSpace), 'Alt + Space');
+  assert.equal(ctx._shortcutComboMatches({ alt: true, code: 'Space' }, altSpace), true);
+  assert.equal(ctx._shortcutIsReservedBrowserCombo(comboSpace), false);
+  assert.match(appJs, /id:\s*'assistant'[^}]*code:\s*'Space'/);
+  assert.match(appJs, /if\s*\(id\s*===\s*'assistant'\)/);
+  assert.match(appJs, /_homeNavigate\('tutorial'\)/);
+
   // Sidebar discovery entry & desktop-only CSS wiring
   assert.match(appHtml, /tp-shortcuts-nav[^>]*openShortcutsModal\(\)/);
   assert.match(appJs, /function openShortcutsModal\(/);

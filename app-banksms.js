@@ -18,10 +18,12 @@ function _bankSmsNormalize(text) {
     .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))
     .replace(/[يى]/g, 'ی').replace(/ك/g, 'ک')
     .replace(/[‎‏‪-‮⁦-⁩﻿]/g, '')
-    .replace(/‌/g, ' ')
+    .replace(/[‌\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]/g, ' ')
     .replace(/\b(?:balance|bal|available|avbl)\b/gi, 'مانده') // مانده انگلیسی هم مبلغ تراکنش نیست
     .replace(/[−–—]/g, '-').replace(/＋/g, '+')
     .replace(/(\d)[٬،](?=\d{3})/g, '$1,')
+    // «برداشت 1 200 000»: جداکننده فاصله، فقط کنار نام مبلغ؛ شماره حساب فاصله‌دار مبلغ نمی‌شود.
+    .replace(/((?:مبلغ|واریز|برداشت|خرید|انتقال|مانده|موجودی)[^\d\n]{0,15}\d{1,3})((?: \d{3}(?!\d))+)/g, (_, head, rest) => head + rest.replace(/ /g, ','))
     .replace(/\r\n?/g, '\n');
 }
 
@@ -106,7 +108,7 @@ function parseBankSms(raw, today) {
   const result = { ok: false, secret: false, kind: null, amounts: [], unit: 'rial', unitKnown: false,
     date: null, accountTail: '', bank: '', transfer: false };
   if (!text.trim()) return result;
-  if (/(?<!کا)رمز(?!\s*ارز)|(?<![\u0600-\u06FF])کد\s*(?:تایید|تأیید|ورود|فعال|امنیت|محرمانه|احراز|شما|یک)|یک\s*بار\s*مصرف|password|passcode|one[\s-]*time|\b(?:OTP|PIN|CVV2?)\b|(?:verification|security|login)\s+code/i.test(text)) {
+  if (/(?<!کا)رمز(?!\s*ارز)|کلمه\s*ی?\s*عبور|گذر\s*واژه|پس\s*ورد|(?<![\u0600-\u06FF])کد\s*(?:تایید|تأیید|ورود|فعال|امنیت|محرمانه|احراز|شما|یک)|یک\s*بار\s*مصرف|password|passcode|one[\s-]*time|\b(?:OTP|PIN|CVV2?)\b|(?:verification|security|login)\s+code/i.test(text)) {
     result.secret = true;
     return result;
   }
@@ -147,7 +149,7 @@ async function openBankSms(text = '', note = '') {
     showToast('برای ثبت دریافت یا هزینه اجازه ندارید', 'error');
     return;
   }
-  _bankSms = { parsed: null, amount: 0, unit: 'rial', unitPicked: false, amountPicked: false, accountPicked: null, ready: false };
+  _bankSms = { parsed: null, amount: 0, unit: 'rial', unitPicked: false, amountPicked: false, accountPicked: null, ready: false, workspace: window._activeDBKey };
   openModal('📩 ثبت از پیامک بانک', `
     ${_bankInboxAllowed() ? '<button type="button" class="btn btn-ghost btn-sm bank-sms-auto" onclick="openBankSmsInbox()">⚡ ثبت خودکار و پیامک‌های منتظر</button>' : ''}
     ${note ? `<p class="bank-sms-warn">${escapeHtml(note)}</p>` : ''}
@@ -191,13 +193,13 @@ function _bankSmsRefresh() {
   const field = document.getElementById('bank-sms-text');
   if (!field || !_bankSms) return;
   const parsed = parseBankSms(field.value, _todayJalali());
-  Object.assign(_bankSms, { parsed, amount: parsed.amounts[0]?.value || 0, unit: parsed.unit, accountPicked: null });
+  Object.assign(_bankSms, { parsed, amount: parsed.amounts[0]?.value || 0, unit: parsed.unit, accountPicked: null, chequeLike: /چک/.test(field.value) });
   _bankSmsRender();
 }
 
 function _bankSmsSetAmount(value) { _bankSms.amount = Number(value) || 0; _bankSmsRender(); }
 function _bankSmsSetUnit(value) { _bankSms.unit = value === 'toman' ? 'toman' : 'rial'; _bankSmsRender(); }
-function _bankSmsSetAccount(value) { _bankSms.accountPicked = String(value || ''); }
+function _bankSmsSetAccount(value) { _bankSms.accountPicked = String(value || ''); _bankSmsRender(); }
 
 function _bankSmsAccountId() {
   if (_bankSms.accountPicked != null) return _bankSms.accountPicked;
@@ -260,6 +262,43 @@ function _bankSmsSuggestions(toman, currency = 'تومان') {
   return rows.slice(0, 4);
 }
 
+function _bankSmsQuickClear(state, kind) {
+  const p = state?.parsed;
+  return !!state?.ready && !!p?.ok && !p.secret && p.kind === kind && !state.chequeLike &&
+    p.amounts?.[0]?.value === state.amount && p.amounts[0].score >= 5 &&
+    !(p.amounts[1] && p.amounts[1].score >= p.amounts[0].score) &&
+    ['تومان','ریال'].includes(_mainCurrency()) && _bankInboxAllowed() && navigator.onLine !== false &&
+    state.workspace === window._activeDBKey;
+}
+function _bankSmsQuickExpenseEligible(state, duplicates = []) {
+  if (!_bankSmsQuickClear(state, 'out') || duplicates.length || !state.parsed.accountTail) return false;
+  const found = (_db.financial_accounts || []).filter(a => !a.archived && (a.sms_tails || []).includes(state.parsed.accountTail));
+  return found.length === 1 && String(found[0].id) === String(_bankSmsAccountId()) &&
+    (!found[0].currency || found[0].currency === _mainCurrency());
+}
+function _bankSmsSharedPayload(state, kind, accountId, customerId) {
+  return { kind, amount: state.amount, unit: state.unit, date: state.dateText || _bankSmsDateText(),
+    account_id: String(accountId), account_tail: state.parsed?.accountTail || '', transfer: !!state.parsed?.transfer,
+    ...(customerId ? { customer_id: String(customerId) } : {}) };
+}
+async function _bankSmsConfirmSharedExpense() {
+  const state = _bankSms;
+  if (!state || state.busy) return;
+  const duplicates = _bankSmsDuplicates(_bankSmsToman(state.amount, state.unit), _bankSmsDateText());
+  if (!_bankSmsQuickExpenseEligible(state, duplicates)) { showToast('برای این مورد جزئیات هزینه را بررسی کنید', 'info'); return; }
+  state.busy = true;
+  try {
+    const payload = _bankSmsSharedPayload(state, 'out', _bankSmsAccountId());
+    await _bankInboxCall('/shared/record', 'POST', payload);
+    if (_bankSms === state && state.workspace === window._activeDBKey) {
+      closeModal();
+      await _bankInboxPull();
+      showToast('هزینه پیامک ثبت شد ✓', 'success');
+    }
+  } catch (e) { _bankInboxError(e); }
+  finally { state.busy = false; }
+}
+
 function _bankSmsRender() {
   const root = document.getElementById('bank-sms-result');
   const field = document.getElementById('bank-sms-text');
@@ -278,11 +317,12 @@ function _bankSmsRender() {
   const dateText = _bankSmsDateText();
   const duplicates = _bankSms.ready ? _bankSmsDuplicates(toman, dateText) : [];
   const source = [parsed.bank ? 'بانک ' + parsed.bank : '', parsed.accountTail ? 'حساب …' + fa(parsed.accountTail) : ''].filter(Boolean).join(' · ');
-  const kinds = [['in', '💰 دریافتی'], ['out', '🧾 هزینه']].filter(([kind]) => _bankSmsCan(kind));
+  const quickOut = _bankSmsQuickExpenseEligible(_bankSms, duplicates);
+  const kinds = [['in', '💰 دریافت از مشتری'], ['out', '🧾 جزئیات هزینه']].filter(([kind]) => _bankSmsCan(kind));
   const accounts = (_db.financial_accounts || []).length;
   root.innerHTML = `
     <div class="bank-sms-card">
-      <div class="bank-sms-amount">${fmt(toman)} <small>تومان</small></div>
+      <div class="bank-sms-amount">${fmt(toman)} <small>${escapeHtml(_mainCurrency())}</small></div>
       <div class="bank-sms-meta">${parsed.date ? DateService.disp(dateText) : 'تاریخ در پیامک نبود؛ امروز'}${source ? ' · ' + escapeHtml(source) : ''}</div>
       <div class="form-grid">
         ${parsed.amounts.length > 1 ? `<div class="form-group"><label class="form-label" for="bank-sms-amount">کدام مبلغ؟</label>
@@ -298,7 +338,8 @@ function _bankSmsRender() {
       </div>
       ${duplicates.length ? `<p class="bank-sms-warn">⚠️ همین مبلغ در همین تاریخ قبلاً ثبت شده: ${escapeHtml(duplicates.slice(0, 3).join('، '))}</p>` : ''}
     </div>
-    <div class="bank-sms-question">این تراکنش چیست؟</div>
+    ${quickOut ? `<div class="bank-sms-question">حساب شناخته‌شده؛ ثبت با یک تأیید</div><button type="button" class="btn btn-primary" onclick="_bankSmsConfirmSharedExpense()">✓ ثبت هزینه ${fmt(toman)} ${escapeHtml(_mainCurrency())}</button>` : ''}
+    <div class="bank-sms-question">${quickOut ? 'یا بررسی جزئیات' : 'این تراکنش چیست؟'}</div>
     <div class="bank-sms-kinds">${kinds.map(([kind, label]) =>
       `<button type="button" class="btn ${parsed.kind === kind ? 'btn-primary' : 'btn-ghost'}" onclick="_bankSmsChoose('${kind}')">${label}</button>`).join('')}</div>`;
 }
@@ -306,40 +347,85 @@ function _bankSmsRender() {
 async function _bankSmsChoose(kind) {
   if (!_bankSms?.parsed?.ok || !_bankSmsCan(kind)) return;
   const state = _bankSms;
-  Object.assign(state, { toman: _bankSmsToman(state.amount, state.unit), dateText: _bankSmsDateText(), accountId: _bankSmsAccountId() });
+  Object.assign(state, { toman: _bankSmsToman(state.amount, state.unit), currency: _mainCurrency(), dateText: _bankSmsDateText(), accountId: _bankSmsAccountId(), quickAllowed: _bankSmsQuickClear(state, kind) && kind === 'in' });
   if (!(state.toman > 0)) { showToast('مبلغ تراکنش معتبر نیست', 'error'); return; }
-  _bankSmsRememberAccount(state.accountId);
-  if (kind === 'out') return _bankSmsOpenExpense(state);
+  if (kind === 'out') { _bankSmsRememberAccount(state.accountId); return _bankSmsOpenExpense(state); }
   try { await _ensureCompleteBusinessParts(['students', 'packages', 'payments', 'reminders']); } catch (e) {}
   if (_bankSms !== state || !document.getElementById('bank-sms-result')) return;
   _bankSmsPickCustomer(state);
 }
 
+
 function _bankSmsPickCustomer(state) {
   if (!_studentsForFinance().length) { showToast('ابتدا مشتری اضافه کنید', 'error'); return; }
   state.suggestions = _bankSmsSuggestions(state.toman, state.currency);
-  openModal('💰 دریافتی از کدام مشتری؟', `
+  const quick = !!state.quickAllowed;
+  const suggested = state.suggestions.length ? `
+    <div class="bank-sms-question">مشتری‌های احتمالی (فقط پیشنهاد؛ تأیید با شماست)</div>
+    <div class="bank-sms-suggestions">${state.suggestions.map((row, index) =>
+      `<button type="button" class="btn btn-ghost" onclick="_bankSmsUseSuggestion(${index})"><b>${escapeHtml(_bankSmsStudentName(row.sid))}</b><small>${escapeHtml(row.why)}</small></button>`).join('')}</div>` : '';
+  openModal('💰 این واریز از طرف چه کسی بود؟', `
     <div class="bank-sms-card"><div class="bank-sms-amount">${fmt(state.toman)} <small>${escapeHtml(state.currency || 'تومان')}</small></div>
       <div class="bank-sms-meta">${DateService.disp(state.dateText)}</div></div>
-    ${state.suggestions.length ? `<div class="bank-sms-question">با این مبلغ جور است:</div>
-      <div class="bank-sms-suggestions">${state.suggestions.map((row, index) =>
-        `<button type="button" class="btn btn-ghost" onclick="_bankSmsUseSuggestion(${index})"><b>${escapeHtml(_bankSmsStudentName(row.sid))}</b><small>${escapeHtml(row.why)}</small></button>`).join('')}</div>` : ''}
+    ${suggested}
     <div class="form-group"><label class="form-label" for="bank-sms-customer">مشتری</label>
-      <select class="form-select" id="bank-sms-customer"><option value="">انتخاب کنید</option>${_financeStudentPickerOptionsHtml()}</select></div>`, [
-    { label: 'ادامه', cls: 'btn-primary', action: '_bankSmsUseCustomer()' },
+      <select class="form-select" id="bank-sms-customer"><option value="">انتخاب کنید</option>${_financeStudentPickerOptionsHtml()}</select></div>
+    ${quick ? `<div class="form-group"><label class="form-label" for="bank-sms-receipt-account">حساب بانکی مقصد</label>
+      <select class="form-select" id="bank-sms-receipt-account">${financialAccountOptionsHtml(state.accountId, 'حساب مقصد را انتخاب کنید')}</select></div>
+      <p class="tp-field-hint">واریز فقط با تأیید شما در مانده همین مشتری ثبت می‌شود؛ به فاکتور مشخص نسبت داده نمی‌شود.</p>` : ''}
+    `, [
+    { label: quick ? '✓ ثبت دریافت در حساب مشتری' : 'ادامه', cls: 'btn-primary', action: '_bankSmsUseCustomer()' },
+    ...(!state.inboxId && quick ? [{ label: 'جزئیات دریافت', cls: 'btn-ghost', action: '_bankSmsUseCustomer(true)' }] : []),
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
   ]);
 }
-
-function _bankSmsUseCustomer() {
+async function _bankSmsUseCustomer(details = false) {
+  const state = _bankSms;
   const id = Number(document.getElementById('bank-sms-customer')?.value);
-  if (!id) { showToast('مشتری را انتخاب کنید', 'error'); return; }
-  _bankSmsOpenPayment(_bankSms, id, null);
+  if (!state || !id) { showToast('مشتری را انتخاب کنید', 'error'); return; }
+  const picked = state.suggestions?.find(row => String(row.sid) === String(id));
+  if (!state.quickAllowed || details) {
+    if (details) state.accountId = document.getElementById('bank-sms-receipt-account')?.value || state.accountId;
+    return _bankSmsOpenPayment(state, id, picked?.reminder || null);
+  }
+  if (state.busy || state.workspace !== window._activeDBKey) return;
+  const accountId = document.getElementById('bank-sms-receipt-account')?.value || '';
+  if (!accountId) { showToast('حساب مقصد را انتخاب کنید', 'error'); return; }
+  const mismatch = typeof _receiptAccountCurrencyMismatch === 'function' && _receiptAccountCurrencyMismatch(accountId, state.currency);
+  if (mismatch) { showToast('ارز حساب مقصد با ارز دریافتی یکی نیست', 'error'); return; }
+  state.busy = true;
+  try {
+    const route = state.inboxId ? '/items/' + encodeURIComponent(state.inboxId) + '/receipt' : '/shared/record';
+    const payload = state.inboxId ? { customer_id: id, account_id: accountId } : _bankSmsSharedPayload(state, 'in', accountId, id);
+    let result;
+    try { result = await _bankInboxCall(route, 'POST', payload); }
+    catch (e) {
+      if (!state.inboxId || e.code !== 'possible_duplicate') throw e;
+      if (!await tpConfirm('همین مبلغ نزدیک این تاریخ در حساب مقصد دیده می‌شود. مطمئن هستید این یک واریز مستقل است؟')) return;
+      if (_bankSms !== state || state.workspace !== window._activeDBKey) return;
+      result = await _bankInboxCall(route, 'POST', { ...payload, confirm_duplicate: true });
+    }
+    if (_bankSms === state && state.workspace === window._activeDBKey) {
+      closeModal();
+      await _bankInboxPull();
+      const p = (_db.payments || []).find(r => String(r.id) === String(result.payment?.id));
+      if (p && typeof _reconcileStudentPaymentReminders === 'function' && _reconcileStudentPaymentReminders(id, p)) _save(true, { urgent: true });
+      showToast('دریافت ' + fmt(state.toman) + ' در حساب ' + _bankSmsStudentName(id) + ' ثبت شد ✓', 'success');
+      await renderPage();
+    }
+  } catch (e) { _bankInboxError(e); }
+  finally { state.busy = false; }
 }
 
 function _bankSmsUseSuggestion(index) {
   const row = _bankSms?.suggestions?.[index];
-  if (row) _bankSmsOpenPayment(_bankSms, row.sid, row.reminder);
+  if (!row) return;
+  if (_bankSms.quickAllowed) {
+    const select = document.getElementById('bank-sms-customer');
+    if (select) { select.value = String(row.sid); select.dispatchEvent(new Event('change', { bubbles: true })); }
+    return;
+  }
+  _bankSmsOpenPayment(_bankSms, row.sid, row.reminder);
 }
 
 function _bankSmsFill(id, value) {
@@ -380,7 +466,7 @@ async function _bankSmsOpenExpense(state) {
   openExpenseForm();
   // ثبت گروهی اینجا کاربردی ندارد و اگر پر شود مبلغ پیامک نادیده گرفته می‌شود.
   document.getElementById('expense-quick')?.closest('.form-group')?.remove();
-  if (_mainCurrency() === 'تومان') _bankSmsFill('expense-amount', fmt(state.toman));
+  if (['تومان','ریال'].includes(_mainCurrency())) _bankSmsFill('expense-amount', fmt(state.toman));
   else showToast(`هزینه‌ها با ${_curLabel()} ثبت می‌شوند؛ معادل ${fmt(state.toman)} تومان را وارد کنید`, 'info');
   _bankSmsFill('expense-date', state.dateText);
   _bankSmsFill('expense-category', 'سایر');
@@ -433,22 +519,37 @@ function _bankInboxError(error) {
     unsupported_currency: 'ارز اصلی شما تومان یا ریال نیست؛ دستی ثبت کنید',
     account_not_found: 'این حساب هنوز به سرور نرسیده؛ چند لحظه بعد دوباره بزنید',
     item_already_done: 'این مورد قبلاً ثبت شده است',
+    possible_duplicate: 'مبلغ مشابه قبلاً ثبت شده؛ قبل از ثبت دوباره، جزئیات را بررسی کنید.',
+    account_currency_mismatch: 'ارز حساب مقصد با مبلغ تراکنش یکی نیست.',
+    customer_not_found: 'مشتری پیدا نشد یا بایگانی شده است.',
+    unclear_transaction: 'نوع یا مبلغ پیامک روشن نیست؛ ابتدا جزئیات را بررسی کنید.',
+    unknown_account: 'حساب بانکی شناخته نشده است؛ جزئیات هزینه را باز کنید.',
+    invalid_date: 'تاریخ پیامک معتبر نیست.',
+    invalid_amount: 'مبلغ معتبر نیست.',
   }[error?.code] || 'انجام نشد؛ اینترنت را بررسی کنید و دوباره بزنید';
   showToast(text, 'error');
 }
 
-async function openBankSmsInbox() {
+async function openBankSmsInbox(focusId = '') {
   if (!_bankInboxAllowed()) {
     showToast('ثبت خودکار فقط برای صاحب حساب و بعد از ورود است', 'error');
     return;
   }
-  const state = _bankInbox = { pending: [], recorded: [], devices: [], code: null };
+  const state = _bankInbox = { pending: [], recorded: [], devices: [], code: null, workspace: window._activeDBKey, focused: null };
   openModal('⚡ ثبت خودکار پیامک بانک', '<div id="bank-inbox" aria-live="polite"><p class="tp-field-hint">در حال دریافت…</p></div>',
     [{ label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' }]);
   try {
     await Promise.all([_ensureCompleteBusinessParts(['expenses']), _ensureDocumentParts(['financial_accounts', 'account_transfers'])]);
   } catch (e) {}
   await _bankInboxReload(state);
+  if (typeof focusId === 'string' && /^[a-f0-9-]{36}$/i.test(focusId) && _bankInbox === state && state.workspace === window._activeDBKey) {
+    try {
+      const item = _bankInboxItem(focusId) || await _bankInboxCall('/items/' + encodeURIComponent(focusId));
+      if (_bankInbox !== state || state.workspace !== window._activeDBKey) return;
+      if (item?.kind === 'in' && item.status === 'pending') { state.focused = item; await _bankInboxReceipt(item.id); }
+      else showToast('این پیامک دیگر منتظر ثبت دریافت نیست', 'info');
+    } catch (e) { _bankInboxError(e); }
+  }
 }
 
 async function _bankInboxReload(state = _bankInbox) {
@@ -466,7 +567,7 @@ async function _bankInboxPull() {
   if (currentPage === 'expenses' || currentPage === 'dashboard' || currentPage === 'transactions') renderPage();
 }
 
-const _bankInboxItem = id => [...(_bankInbox?.pending || []), ...(_bankInbox?.recorded || [])].find(row => row.id === id);
+const _bankInboxItem = id => [...(_bankInbox?.pending || []), ...(_bankInbox?.recorded || []), ...(_bankInbox?.focused ? [_bankInbox.focused] : [])].find(row => row.id === id);
 function _bankInboxHead(row) {
   const toman = _bankSmsToman(row.amount, row.unit);
   const source = [row.bank ? 'بانک ' + row.bank : '', row.account_tail ? 'حساب …' + fa(row.account_tail) : ''].filter(Boolean).join(' · ');
@@ -492,7 +593,7 @@ function _bankInboxPendingHtml(row) {
   const buttons = [];
   let extra = '';
   if (row.kind !== 'out') {
-    buttons.push(`<button type="button" class="btn btn-primary btn-sm" onclick="_bankInboxReceipt('${row.id}')">💰 دریافت از مشتری</button>`);
+    buttons.push(`<button type="button" class="btn btn-primary btn-sm" onclick="_bankInboxReceipt('${row.id}')">💰 از طرف چه کسی بود؟</button>`);
     const twin = _bankInboxTwin(row);
     if (twin) extra += `<p class="tp-field-hint">برداشتی با همین مبلغ هم ثبت شده؛ اگر پول را بین حساب‌های خودتان جابه‌جا کرده‌اید:</p>`;
     if (twin) buttons.push(`<button type="button" class="btn btn-ghost btn-sm" onclick="_bankInboxTransfer('${row.id}','${twin.id}')">🔄 انتقال بین حساب‌های خودم</button>`);
@@ -533,7 +634,7 @@ function _bankInboxRender() {
   }
   const review = state.recorded.map(_bankInboxRecordedHtml).filter(Boolean);
   const list = state.pending.length || review.length ? `
-    ${state.pending.length ? `<div class="bank-sms-question">منتظر تأیید شما (${fa(state.pending.length)})</div>${state.pending.map(_bankInboxPendingHtml).join('')}` : ''}
+    ${state.pending.length ? `<div class="bank-sms-question">منتظر تأیید شما (${fa(state.pending_total || state.pending.length)})</div>${state.pending_total > state.pending.length ? `<p class="tp-field-hint">${fa(state.pending.length)} مورد تازه‌تر اینجاست؛ با رسیدگی به آن‌ها، قدیمی‌ترها می‌آید.</p>` : ''}${state.pending.map(_bankInboxPendingHtml).join('')}` : ''}
     ${review.length ? `<div class="bank-sms-question">خودکار ثبت شد؛ دسته‌اش مانده (${fa(review.length)})</div>${review.join('')}` : ''}`
     : state.devices.length ? '<p class="tp-field-hint">چیزی منتظر شما نیست.</p>' : '';
   root.innerHTML = list + _bankInboxDevicesHtml(state);
@@ -602,12 +703,13 @@ function _bankInboxEdit(expenseId) {
 
 async function _bankInboxReceipt(id) {
   const row = _bankInboxItem(id);
-  if (!row) return;
+  if (!row || row.status !== 'pending') return;
   const main = _mainCurrency();
   if (main !== 'تومان' && main !== 'ریال') { showToast(BANK_INBOX_REASON.currency, 'error'); return; }
   const account = _bankInboxAccountOf(row);
   const state = _bankSms = { toman: _bankSmsToman(row.amount, row.unit), currency: main, dateText: row.date_jalali,
-    accountId: account ? String(account.id) : '', parsed: { accountTail: row.account_key }, inboxId: id };
+    accountId: account ? String(account.id) : '', parsed: { accountTail: row.account_key }, inboxId: id,
+    quickAllowed: row.kind === 'in' && !row.reason, workspace: window._activeDBKey };
   try { await _ensureCompleteBusinessParts(['students', 'packages', 'payments', 'reminders']); } catch (e) {}
   if (_bankSms === state && document.getElementById('bank-inbox')) _bankSmsPickCustomer(state);
 }

@@ -97,6 +97,71 @@ test('finance tools: one line-icon set and subtitles short enough for a 360px ph
   assert.doesNotMatch(css.match(/\.finance-tool-text small \{[^}]*\}/)[0], /ellipsis|nowrap/);
 });
 
+test('finance tools: every tool has one group, and tabs already on screen are not repeated', () => {
+  const sheet = pick(app, 'function openFinanceTools() {', 'const meta = _financeToolLiveMeta');
+  const labels = [...sheet.matchAll(/\['[a-z]+', ?'([^']+)'/g)].map(m => m[1]);
+  const c = vm.createContext({});
+  vm.runInContext(pick(app, 'const _FINANCE_TOOL_SHORT', '// چک‌ها و تراکنش‌ها تب').replace(/const _FINANCE/g, 'var _FINANCE'), c);
+  const grouped = [...c._FINANCE_TOOL_GROUPS].flatMap(g => [...g[2]]);
+  assert.deepEqual([...grouped].sort(), [...labels].sort());
+  assert.deepEqual(Object.keys(c._FINANCE_TOOL_SHORT).filter(label => !labels.includes(label)), []);
+  const visible = bar => {
+    const ctx = vm.createContext({ document: { querySelector: () => bar } });
+    vm.runInContext(pick(app, 'function _financeTabsAllVisible() {', 'function openFinanceTools'), ctx);
+    return ctx._financeTabsAllVisible();
+  };
+  assert.equal(visible({ clientWidth: 900, scrollWidth: 900 }), true);
+  assert.equal(visible({ clientWidth: 340, scrollWidth: 560 }), false);
+  assert.equal(visible(null), false);
+});
+
+test('finance tools: live status tells open sales and budget use, and stays silent when there is nothing to say', () => {
+  const run = (code, ctx) => { const c = vm.createContext({ fa: String, ...ctx }); vm.runInContext(pick(app, 'function _registerToolStatus() {', 'async function _fillFinanceToolStatus'), c); return JSON.parse(JSON.stringify(vm.runInContext(code, c))); };
+  const register = (rows, undecided, packages = []) => run('_registerToolStatus()', { _db: { packages },
+    _dailyRegisterDatePredicate: () => ({ match: d => d === 'today' }), _dailyRegisterOpenSales: () => ({ rows: Array(rows).fill({}), undecided }) });
+  assert.deepEqual(register(3, 1), { text: '3 فروش باز', level: 1 });
+  assert.deepEqual(register(2, 0), { text: '2 فروش باز', level: 0 });
+  assert.deepEqual(register(0, 0, [{ start_date: 'today' }]), { text: 'فروش باز ندارد', level: 0 });
+  assert.equal(register(0, 0, [{ start_date: 'old' }, { start_date: 'today', sale_return: true }]), null);
+  const budget = (budgets, expenses, categories = {}) => run('_budgetToolStatus()', { _currentBudgets: () => budgets, _budgetActual: (y, m) => ({ expenses: m ? expenses : 10, categories }) });
+  const month = { year: 1405, month: 10, expense_limit: 1000 };
+  assert.deepEqual(budget([month], 799), { text: '79٪ سقف این ماه', level: 0 });
+  assert.deepEqual(budget([month], 800), { text: '80٪ سقف این ماه', level: 1 });
+  assert.deepEqual(budget([month], 1000), { text: '100٪ سقف این ماه', level: 1 });
+  assert.deepEqual(budget([month], 1001), { text: 'از سقف این ماه گذشت', level: 2 });
+  assert.deepEqual(budget([{ ...month, category_limits: { اجاره: 50, سایر: 0 } }], 100, { اجاره: 60, سایر: 40 }), { text: '1 دسته از سقف گذشت', level: 2 });
+  assert.deepEqual(budget([month, { year: 1405, month: 0, expense_limit: 5 }], 100), { text: 'از سقف امسال گذشت', level: 2 });
+  assert.equal(budget([{ year: 1405, month: 10 }], 100), null);
+  assert.equal(budget([], 0), null);
+});
+
+test('finance tools: an old or zero budget is not called active', () => {
+  const c = vm.createContext({ _db: { financial_budgets: [{ year: 1405, month: 9, expense_limit: 10 }, { year: 1405, month: 10, expense_limit: 0 }] }, fa: String, fmt: String, _curShort: () => '', _pendingChequesCount: () => 0 });
+  vm.runInContext(pick(app, 'function _financeToolLiveMeta() {', '// آیکون‌های خطی'), c);
+  assert.ok(!c._financeToolLiveMeta()['بودجه‌بندی']);
+});
+
+test('finance tools: live status refuses a device copy with missing rows and asks the server first', async () => {
+  const fill = async ({ have, marked = 100, server = null }) => {
+    const slot = { small: null, querySelector() { return this.small; }, appendChild(el) { this.small = el; } };
+    const overlay = { isConnected: true, querySelectorAll: () => [{ dataset: { tool: 'بودجه‌بندی' }, querySelector: () => slot }] };
+    const c = vm.createContext({ window: { _activeDBKey: 'w' }, DB_KEY: 'w', setTimeout, BUSINESS_PAGINATED_KEYS: ['expenses'], fa: String, asked: 0, fresh: false,
+      localStorage: { getItem: () => JSON.stringify({ expenses: marked, '@expenses': Date.now() }) }, document: { createElement: () => ({}) },
+      _db: { financial_budgets: [{}], expenses: Array(have).fill({ amount: 1 }) }, _teamPerm: () => false, _teamCan: () => true, _tpEnsureChunk: async () => {},
+      _businessPartCompleteAndFresh: () => c.fresh,
+      _ensureCompleteBusinessParts: async () => { c.asked++; if (server === null) throw new Error('offline'); c._db.expenses = Array(server).fill({ amount: 1 }); c.fresh = true; },
+      _currentBudgets: () => [{ year: 1405, month: 10, expense_limit: 112 }], _budgetActual: () => ({ expenses: c._db.expenses.length, categories: {} }) });
+    vm.runInContext(pick(app, 'function _tpLocalWholeKey() {', 'function _tpMarkLocalPartWhole') + pick(app, 'function _tpLocalPartsWhole(', 'async function _ensureCompleteBusinessParts')
+      + pick(app, 'function _registerToolStatus() {', 'function openFinanceTools() {'), c);
+    await c._fillFinanceToolStatus(overlay);
+    return { text: slot.small?.textContent || '', cls: slot.small?.className || '', asked: c.asked, loose: c._tpLocalPartsWhole(['expenses']) };
+  };
+  assert.deepEqual(await fill({ have: 95 }), { text: '', cls: '', asked: 1, loose: true });
+  assert.deepEqual(await fill({ have: 99 }), { text: '', cls: '', asked: 1, loose: true });
+  assert.deepEqual(await fill({ have: 100 }), { text: '89٪ سقف این ماه', cls: 'is-warn', asked: 1, loose: true });
+  assert.deepEqual(await fill({ have: 95, server: 100 }), { text: '89٪ سقف این ماه', cls: 'is-warn', asked: 1, loose: true });
+});
+
 test('new finance styles use logical properties only', () => {
   assert.doesNotMatch(block, /(?:^|[\s;{])(?:left|right|(?:margin|padding|border)-(?:left|right))\s*:|text-align:\s*(?:left|right)/m);
 });

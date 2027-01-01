@@ -179,3 +179,59 @@ test('the module is served, precached by version and reachable from the app', ()
   assert.match(read('scripts/precompress-assets.js'), /'app-banksms\.js'/);
   assert.match(read('backend/server.js'), /app\.post\('\/app\/share-sms'/);
 });
+
+function quickUi({kind='out', guest=false} = {}) {
+  const box=ui({accounts:[{id:1,currency:'\u062a\u0648\u0645\u0627\u0646',sms_tails:['7890']}],students:[{id:5,name:'QA A'},{id:6,name:'QA B'}],guest});
+  box.window._activeDBKey='qa';
+  box.navigator={onLine:true}; box._sbSession={token:'qa'};
+  box._todayJalali=()=>[1405,10,11]; box._formatJalali=(...p)=>p.map(x=>String(x).padStart(2,'0')).join('/');
+  box.fmt=String; box.showToast=()=>{}; box.closeModal=()=>{}; box.renderPage=async()=>{};
+  box.fields={'bank-sms-customer':{value:'6'},'bank-sms-receipt-account':{value:'1'}};
+  box.document={getElementById:id=>box.fields[id]};
+  box.posts=[]; box._bankInboxCall=async(route,method,payload)=>{box.posts.push({route,method,payload:JSON.parse(JSON.stringify(payload))});return {payment:{id:'qa-payment'}};};
+  box._bankInboxPull=async()=>{}; box._bankInboxError=e=>{throw e;};
+  box.state={workspace:'qa',ready:true,amount:2500000,unit:'rial',currency:'\u062a\u0648\u0645\u0627\u0646',toman:250000,dateText:'1405/10/11',parsed:{ok:true,kind,accountTail:'7890',amounts:[{value:2500000,score:8}],date:[1405,10,11],raw:'PRIVATE'},quickAllowed:kind==='in'};
+  vm.runInContext('_bankSms=state',box);
+  return box;
+}
+
+test('quick bank SMS interface refuses unknown, ambiguous, duplicate, offline, cheque and staff entries',()=>{
+  const b=quickUi();
+  assert.equal(b._bankSmsQuickExpenseEligible(b.state),true);
+  assert.equal(b._bankSmsQuickExpenseEligible(b.state,['duplicate']),false);
+  b.state.parsed.amounts.push({value:123,score:8});
+  assert.equal(b._bankSmsQuickExpenseEligible(b.state),false);
+  b.state.parsed.amounts.pop();b.navigator.onLine=false;
+  assert.equal(b._bankSmsQuickExpenseEligible(b.state),false);
+  b.navigator.onLine=true;b.state.chequeLike=true;
+  assert.equal(b._bankSmsQuickExpenseEligible(b.state),false);
+  b.state.chequeLike=false;b.state.parsed.accountTail='0000';
+  assert.equal(b._bankSmsQuickExpenseEligible(b.state),false);
+  const staff=quickUi({guest:true}); assert.equal(staff._bankSmsQuickExpenseEligible(staff.state),false);
+});
+test('one click shared debit posts structured amount only even on rapid second tap',async()=>{
+  const b=quickUi();
+  await Promise.all([b._bankSmsConfirmSharedExpense(), b._bankSmsConfirmSharedExpense()]);
+  assert.equal(b.posts.length,1);
+  assert.deepEqual(b.posts[0].payload,{kind:'out',amount:2500000,unit:'rial',date:'1405/10/11',account_id:'1',account_tail:'7890',transfer:false});
+  assert.equal(JSON.stringify(b.posts).includes('PRIVATE'),false);
+});
+test('deposit notification requires explicit customer choice and posts the correct customer only once',async()=>{
+  const b=quickUi({kind:'in'});
+  b.state.inboxId='6c65a077-0dd8-4d01-8f74-f9ec2a913fe2';
+  b.fields['bank-sms-customer'].value='';
+  await b._bankSmsUseCustomer();
+  assert.equal(b.posts.length,0);
+  b.fields['bank-sms-customer'].value='6';
+  await Promise.all([b._bankSmsUseCustomer(),b._bankSmsUseCustomer()]);
+  assert.equal(b.posts.length,1);
+  assert.deepEqual(b.posts[0],{route:'/items/'+b.state.inboxId+'/receipt',method:'POST',payload:{customer_id:6,account_id:'1'}});
+});
+test('Android deposit notices are sent individually with a validated item link',()=>{
+  const sender=read('android/src/ir/teampulse/app/Sender.java');
+  assert.match(sender,/itemId\.matches\(/);
+  assert.match(sender,/bank_sms_item=/);
+  assert.match(sender,/Notify\.show\(context, item\.uid, title, reply\.body\.optString\("body"\), itemPath\)/);
+  assert.match(read('android/src/ir/teampulse/app/LaunchActivity.java'),/bank_sms_item=/);
+  assert.match(read('android/build.sh'),/VERSION_CODE=4; VERSION_NAME=1\.3/);
+});

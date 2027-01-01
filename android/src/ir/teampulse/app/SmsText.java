@@ -8,30 +8,34 @@ import java.util.regex.Pattern;
 final class SmsText {
   private SmsText() {}
 
-  private static final String NUM = "[0-9۰-۹٠-٩]", NUMBER = NUM + "[0-9۰-۹٠-٩,٬،.]*";
+  private static final String NUM = "[0-9۰-۹٠-٩]", SEP = "[ ,٬،.٫'’_/-]";
+  // «18 900 000» و «18/900/000» هم یک عددند؛ وگرنه تکه‌ای از مانده جا می‌ماند.
+  private static final String GROUPS = "(?:" + SEP + NUM + "{3}(?!" + NUM + "))";
+  private static final String NUMBER = "(?:" + NUM + "{1,3}" + GROUPS + "+|" + NUM + "[0-9۰-۹٠-٩,٬،.]*" + GROUPS + "*)";
   private static final int FLAGS = Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE;
   // هر «کد» یا code رمز فرض می‌شود، مگر کدهایی که می‌دانیم بی‌خطرند؛ جمله‌بندی تازه بانک‌ها نباید رمزی را بیرون بفرستد.
   private static final Pattern SECRET = Pattern.compile(
-      "(?<!کا)رمز(?!\\s*ارز)"
+      "(?<!کا)رمز(?!\\s*ارز)|عبور|گذر\\s*واژه|پس\\s*ورد|نام\\s*کاربری|احراز\\s*هویت"
       + "|(?<![\\u0600-\\u06FF])کد(?:های|هاي)?(?![\\u0600-\\u06FF])(?!\\s*(?:ره?گیری|پیگیری|پی\\s+گیری|ارجاع|مرجع|سند|شعبه|پایانه|ترمینال|پذیرنده))"
       + "|(?:یک|1|۱)\\s*بار\\s*مصرف|(?<![\\u0600-\\u06FF])پین(?![\\u0600-\\u06FF])"
-      + "|password|passcode|one[\\s-]*time|\\b(?:otp|pin|pwd|cvv2?|tac)\\b"
+      + "|pass\\s*word|pass\\s*code|pass\\s*phrase|user\\s*name|one[\\s-]*time|\\b(?:otp|pin|pwd|cvv2?|tac)\\b"
       + "|(?<!tracking )(?<!reference )(?<!ref )(?<!branch )(?<!terminal )\\bcode\\b", FLAGS);
   private static final String LABEL = "(?:باقی\\s*)?مانده|موجودی|\\b(?:balance|bal|available|avbl|avl|mandeh?|mojoo?di|mojudi)\\b";
-  private static final String BIG = "(?:" + NUM + "{1,3}(?:[,٬،.]" + NUM + "{3})+|" + NUM + "{5,})";
+  private static final String BIG = "(?:" + NUM + "{1,3}(?:[ ,٬،.]" + NUM + "{3})+|" + NUM + "{5,})";
   private static final Pattern BALANCE = Pattern.compile("(?:" + LABEL + ")[^0-9۰-۹٠-٩]{0,40}" + NUMBER + "[+-]?", FLAGS);
   private static final Pattern BALANCE_SAME_LINE = Pattern.compile("(?:" + LABEL + ")[^0-9۰-۹٠-٩\n]{0,40}" + NUMBER + "[+-]?", FLAGS);
   // «۱۲٬۰۰۰٬۰۰۰ ریال مانده»: عددی که برچسبش بعد از خودش آمده است.
   private static final Pattern BALANCE_BEFORE = Pattern.compile("[+-]?" + NUMBER + "[+-]?[ \\t]*(?:ریال|تومان|irr|rials?)?[ \\t]*(?:" + LABEL + ")(?![^0-9۰-۹٠-٩]{0,40}" + BIG + ")", FLAGS);
   private static final Pattern MOVE = Pattern.compile("واریز|برداشت|خرید|انتقال|نشست|کسر|پایا|ساتنا|پرداخت|حواله|دریافت|deposit|withdraw|purchase|transfer|debit|credit", FLAGS);
-  private static final String MONEY = "(?:" + NUM + "{1,3}(?:[,٬،]" + NUM + "{3})+|" + NUM + "{4,})";
+  private static final String MONEY = "(?:" + NUM + "{1,3}(?:[ ,٬،]" + NUM + "{3})+|" + NUM + "{4,})";
   private static final Pattern AMOUNT = Pattern.compile(MONEY);
   private static final Pattern SIGNED = Pattern.compile("[+-] ?" + MONEY + "|" + MONEY + "[+-](?!" + NUM + ")");
   private static final Pattern ACCOUNT = Pattern.compile("مانده|موجودی|حساب|کارت|ریال|بانک|account|balance|bank", FLAGS);
 
   /** «كد»، «کد‌»، «کـد» و نویسه‌های نامرئی یکسان خوانده شوند تا هیچ‌کدام از فیلتر رد نشود. */
   static String plain(String body) {
-    return body.replace('ي', 'ی').replace('ى', 'ی').replace('ك', 'ک').replace('أ', 'ا').replace('\u200c', ' ').replace('\u00a0', ' ')
+    return body.replace('ي', 'ی').replace('ى', 'ی').replace('ك', 'ک').replace('أ', 'ا').replace('\u200c', ' ')
+        .replaceAll("[\\u00a0\\u1680\\u2000-\\u200a\\u202f\\u205f\\u3000\\t]", " ")
         .replace('−', '-').replace('–', '-').replace('＋', '+')
         .replaceAll("[\\u0640\\u064b-\\u065f\\u200b\\u200d-\\u200f\\u202a-\\u202e\\u2060-\\u2069\\ufeff]", "");
   }

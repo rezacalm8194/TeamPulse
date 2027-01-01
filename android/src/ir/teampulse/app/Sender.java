@@ -73,8 +73,14 @@ final class Sender {
         if (reply.code == 400) notices.add(new String[] { item.uid, "یک پیامک بانک ثبت نشد", "سرور متنش را نپذیرفت؛ تراکنش را دستی ثبت کنید.", "/app?bank_sms=1" });
         else if (!title.isEmpty() && !reply.body.optBoolean("duplicate")) {
           store.last(title);
-          notices.add(new String[] { item.uid, title, reply.body.optString("body"),
-              "unreadable".equals(reply.body.optString("status")) ? "/app?bank_sms=1" : "/app?bank_sms=inbox" });
+          String itemId = reply.body.optString("item_id");
+          String itemPath = "/app?bank_sms=inbox";
+          if ("in".equals(reply.body.optString("kind")) && "pending".equals(reply.body.optString("status"))) {
+            if (itemId.matches("[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}")) itemPath += "&bank_sms_item=" + itemId;
+            // Each deposit needs a person selected, so never collapse deposits into a batch notice.
+            Notify.show(context, item.uid, title, reply.body.optString("body"), itemPath);
+          } else notices.add(new String[] { item.uid, title, reply.body.optString("body"),
+              "unreadable".equals(reply.body.optString("status")) ? "/app?bank_sms=1" : itemPath });
         }
         continue;
       }

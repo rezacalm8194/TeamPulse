@@ -73,10 +73,7 @@ test('finance nav fits its tabs on one row and finance tools computes live stats
   const navRules = cssSource.match(/^\s*\.finance-nav-(?:main|btn)\s*\{[^}]*\}/gm).join('\n');
   assert.match(navRules, /padding-inline:/);
   assert.doesNotMatch(navRules, /\b(?:left|right)\b/);
-  assert.match(appSource, /حساب‌ها و جریان وجه/);
-  assert.match(appSource, /مطالبات و تعهدات/);
-  assert.match(appSource, /تحلیل و گزارش/);
-  assert.match(appSource, /دوره و کنترل/);
+  assert.match(appSource, /const _FINANCE_TOOL_GROUPS = /);
 
   const sb = {
     _db: {
@@ -99,7 +96,8 @@ test('finance nav fits its tabs on one row and finance tools computes live stats
   assert.match(meta['حساب‌های مالی'], /2 حساب/);
   assert.match(meta['حساب‌های مالی'], /12,500,000/);
   assert.match(meta['تراکنش‌ها'], /4 تراکنش/);
-  assert.match(meta['بودجه‌بندی'], /1 بودجه فعال/);
+  // وضعیت بودجه را _budgetToolStatus بعد از رسیدن داده کامل می‌نویسد
+  assert.equal(meta['بودجه‌بندی'], undefined);
 });
 
 test('finance nav: cheques and transactions are direct tabs, reminders and balances under Receivables, and sales have left the bar', () => {

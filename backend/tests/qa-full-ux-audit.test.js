@@ -91,11 +91,9 @@ test('F-01: Finance navigation exposes Cheques & Transactions directly and group
   const navSrc = extractFunction(appJs, '_financeNavHtml');
   assert.match(navSrc, /openFinanceDestination\('cheques'\)/);
   assert.match(navSrc, /openFinanceDestination\('transactions'\)/);
-  const toolsSrc = extractFunction(appJs, 'openFinanceTools');
-  assert.match(toolsSrc, /حساب‌ها و جریان وجه/);
-  assert.match(toolsSrc, /مطالبات و تعهدات/);
-  assert.match(toolsSrc, /تحلیل و گزارش/);
-  assert.match(toolsSrc, /دوره و کنترل/);
+  // ۱۴۰۵/۱۰/۱۱: گروه‌ها بر اساس کار کاربر
+  const groups = appJs.match(/const _FINANCE_TOOL_GROUPS = \[[\s\S]*?\n\];/)[0];
+  for (const title of ['روزانه', 'گزارش‌ها', 'برنامه‌ریزی', 'مدیریت و کنترل']) assert.ok(groups.includes(`'${title}', [`), title);
 });
 
 test('F-02: Cash-flow forecast surfaces undated obligations prominently at top when dated obligations are covered', () => {

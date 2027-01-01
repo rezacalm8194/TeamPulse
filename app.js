@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp100197d11e';
+const TP_ASSET_V = 'tp3b9dfc654a';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp40f8d2bc08','app-allocations.js':'tpa5abad2582','app-banksms.js':'tp58309f06f0','app-extra.js':'tp45cbc576f1','app-finance.js':'tp0bbdf86339','app-guide.js':'tp528bcd37c2','app-ltr.css':'tp3bdfd48c7e','app-partners.js':'tp5a5431a25b','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp0d0cae0788','app-suppliers.js':'tp90ecd2a1e1','app-todos.js':'tpcc7bf106bc','app.css':'tp6ddec588f0','i18n-en.js':'tp3d8a1c4629','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp40f8d2bc08','app-allocations.js':'tpa5abad2582','app-banksms.js':'tp0cdf7a8e1d','app-extra.js':'tp45cbc576f1','app-finance.js':'tp0bbdf86339','app-guide.js':'tpf2d81dc47e','app-ltr.css':'tp3bdfd48c7e','app-partners.js':'tp5a5431a25b','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp0d0cae0788','app-suppliers.js':'tp90ecd2a1e1','app-todos.js':'tpcc7bf106bc','app.css':'tp6f207d98fd','i18n-en.js':'tp3b64c372b4','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -25039,6 +25039,12 @@ function _teamSettingsHtml() {
     </details>`;
 }
 
+// مرورگر ایمیلِ رمز ذخیره‌شده را در نزدیک‌ترین کادر متنیِ بیرون از فرم می‌نویسد (مثلاً جست‌وجوی تنظیمات).
+// فرم‌های رمز این کادر پنهان را دارند تا ایمیل همین‌جا بماند.
+function _tpAutofillUserHtml() {
+  return `<input type="text" name="username" autocomplete="username" value="${escapeHtml(_sbUser?.email || '')}" readonly tabindex="-1" aria-hidden="true" style="display:none">`;
+}
+
 async function _changeOwnPassword() {
   const currentPassword = document.getElementById('security-current-password')?.value || '';
   const newPassword = document.getElementById('security-new-password')?.value || '';
@@ -25117,12 +25123,15 @@ async function renderSettings() {
         <div class="detail-section" style="border-color:rgba(124,106,247,.35)">
           <h3>🔐 تغییر رمز عبور</h3>
           <p style="font-size:11px;color:var(--text3);margin-bottom:12px;direction:ltr;text-align:right">${escapeHtml(_sbUser?.email || '')}</p>
+          <form onsubmit="event.preventDefault()">
+          ${_tpAutofillUserHtml()}
           <div class="form-grid">
             <div class="form-group"><label class="form-label" for="security-current-password">رمز فعلی</label><input class="form-input" id="security-current-password" type="password" autocomplete="current-password"></div>
             <div class="form-group"><label class="form-label" for="security-new-password">رمز جدید</label><input class="form-input" id="security-new-password" type="password" autocomplete="new-password" minlength="8" placeholder="حداقل ۸ کاراکتر"></div>
             <div class="form-group"><label class="form-label" for="security-confirm-password">تکرار رمز جدید</label><input class="form-input" id="security-confirm-password" type="password" autocomplete="new-password" minlength="8"></div>
           </div>
-          <div class="modal-actions" style="justify-content:flex-start;margin-top:12px"><button class="btn btn-primary" id="security-change-password-btn" onclick="_changeOwnPassword()">تغییر رمز عبور</button></div>
+          <div class="modal-actions" style="justify-content:flex-start;margin-top:12px"><button type="button" class="btn btn-primary" id="security-change-password-btn" onclick="_changeOwnPassword()">تغییر رمز عبور</button></div>
+          </form>
           <div style="height:1px;background:var(--border);margin:20px 0"></div>
           ${_recoveryPhoneSectionHtml()}
           ${_discoverableHtml()}
@@ -25245,12 +25254,12 @@ async function renderSettings() {
   ${checklistHtml}
 
   <div class="tp-settings-topbar">
-    <div class="tp-settings-search-wrap">
-      <input type="search" id="tp-settings-search" class="tp-settings-search-input" autocomplete="off"
+    <form class="tp-settings-search-wrap" role="search" autocomplete="off" onsubmit="event.preventDefault()">
+      <input type="search" id="tp-settings-search" name="tp-settings-query" class="tp-settings-search-input" autocomplete="off"
         placeholder="🔍 جست‌وجوی تنظیمات (مثلاً سقف اعتبار، ارز، فاکتور، پشتیبان، اعلان…)"
         aria-label="جست‌وجوی تنظیمات" oninput="_tpSettingsSearch(this.value)">
       <div id="tp-settings-search-results" class="tp-settings-search-results" hidden></div>
-    </div>
+    </form>
     <button type="button" class="btn btn-ghost btn-sm" onclick="openWorkspacesModal()" title="تعویض یا مدیریت میزکار">میزکار: ${wsLabel} ▾</button>
   </div>
 
@@ -25292,6 +25301,8 @@ async function renderSettings() {
             <span>🔐 امنیت حساب و رمز عبور</span>
             <span style="font-size:12px;color:var(--accent2)">تغییر رمز ▾</span>
           </summary>
+          <form onsubmit="event.preventDefault()">
+          ${_tpAutofillUserHtml()}
           <div class="form-grid" style="margin-top:14px">
             <div class="form-group">
               <label class="form-label" for="security-current-password">رمز عبور فعلی</label>
@@ -25307,8 +25318,9 @@ async function renderSettings() {
             </div>
           </div>
           <div class="modal-actions" style="justify-content:flex-start;margin-top:12px">
-            <button class="btn btn-primary" id="security-change-password-btn" onclick="_changeOwnPassword()">تغییر رمز عبور</button>
+            <button type="button" class="btn btn-primary" id="security-change-password-btn" onclick="_changeOwnPassword()">تغییر رمز عبور</button>
           </div>
+          </form>
         </details>
       </div>
 
@@ -25795,12 +25807,12 @@ async function renderSettings() {
   if (settingsContent) {
     settingsContent.addEventListener('input', (e) => {
       const t = e.target;
-      if (!t || t.type === 'password' || t.id === 'tp-settings-search') return;
+      if (!t || t.type === 'password' || t.autocomplete === 'username' || t.id === 'tp-settings-search') return;
       _settingsMarkDirty();
     });
     settingsContent.addEventListener('change', (e) => {
       const t = e.target;
-      if (!t || t.type === 'password' || t.id === 'tp-settings-search' || t.id === 'set-voice-lang') return;
+      if (!t || t.type === 'password' || t.autocomplete === 'username' || t.id === 'tp-settings-search' || t.id === 'set-voice-lang') return;
       _settingsMarkDirty();
     });
   }
@@ -26300,11 +26312,11 @@ function _balePaySectionHtml() {
       <div class="form-grid">
         <div class="form-group full">
           <label class="form-label" for="bale-bot-token">توکن بازو (Bot Token)</label>
-          <input class="form-input" id="bale-bot-token" type="password" autocomplete="off" dir="ltr" placeholder="از BotFather">
+          <input class="form-input" id="bale-bot-token" type="password" autocomplete="new-password" dir="ltr" placeholder="از BotFather">
         </div>
         <div class="form-group full">
           <label class="form-label" for="bale-provider-token">توکن پرداخت کیف‌پولی (Provider Token)</label>
-          <input class="form-input" id="bale-provider-token" type="password" autocomplete="off" dir="ltr" placeholder="خالی = حالت تست WALLET-TEST">
+          <input class="form-input" id="bale-provider-token" type="password" autocomplete="new-password" dir="ltr" placeholder="خالی = حالت تست WALLET-TEST">
         </div>
       </div>
       <div class="modal-actions" style="justify-content:flex-start;margin-top:14px;gap:8px;flex-wrap:wrap">
@@ -33477,24 +33489,16 @@ function _financeToolLiveMeta() {
     totalBal = accounts.reduce((s, a) => s + Number(a.opening_balance || 0), 0);
   }
   const txCount = (_db.payments || []).length + (_db.expenses || []).filter(e => e.source !== 'staff_payment').length + (_db.staff_payments || []).length;
-  const budgetCount = (_db.financial_budgets || []).length;
   const pendingCheques = typeof _pendingChequesCount === 'function' ? _pendingChequesCount() : 0;
-  // کوتاه نوشته شده تا در کارت‌های دوستونه گوشی ۳۶۰ پیکسلی کامل خوانده شود
+  // فقط جایی که نام ابزار کافی نیست؛ کوتاه، تا در دو ستون گوشی ۳۶۰ پیکسلی کامل خوانده شود
   return {
-    'ثبت از پیامک بانک': 'ثبت سریع از پیامک',
-    'اتاق فرمان ۵ عددی مدیر': 'گزارش شنبه صبح',
+    'اتاق فرمان ۵ عددی مدیر': '۵ عدد مهم مدیر',
     'حساب‌های مالی': accounts.length ? `${fa(accounts.length)} حساب · ${fmt(totalBal)} ${_curShort()}` : 'بانک، کارت‌خوان و صندوق',
     'چک‌ها': pendingCheques ? `${fa(pendingCheques)} چک در جریان` : 'دریافتی و پرداختی',
     'تراکنش‌ها': txCount ? `${fa(txCount)} تراکنش` : 'دریافت‌ها و پرداخت‌ها',
     'مرکز گزارش‌ها': 'فروش، بدهی و انبار',
-    'گزارش سود و زیان': 'سود و زیان و چاپ',
-    'حقوق و پرسنل': 'پرداخت حقوق و فیش',
     'دارایی‌ها و ارزش خالص': 'چه داریم و چه بدهکاریم',
-    'بودجه‌بندی': budgetCount ? `${fa(budgetCount)} بودجه فعال` : 'سقف هزینه ماهانه',
-    'پیش‌بینی نقدینگی': 'موجودی ماه‌های بعد',
-    '۵ تصمیم مهم این هفته': 'پیشنهادهای هوشمند',
-    'بستن سال مالی': 'بایگانی و گزارش پایان سال',
-    'گزارش تغییرات مالی': typeof _financeLockDate === 'function' && _financeLockDate() ? `🔒 قفل تا ${_financeLockDay()}` : 'چه کسی چه چیزی را عوض کرد',
+    'گزارش تغییرات مالی': typeof _financeLockDate === 'function' && _financeLockDate() ? `🔒 قفل تا ${_financeLockDay()}` : '',
   };
 }
 // آیکون‌های خطی «ابزارهای مالی»، هم‌سبک نوار بالای مالی
@@ -33525,6 +33529,83 @@ function _canImportFinance() {
   return _teamPerm('payments') && _teamPerm('dashboard');
 }
 
+// نام کوتاه دکمه‌ها؛ نام کامل، عنوان خود صفحه‌هاست
+const _FINANCE_TOOL_SHORT = {
+  'اتاق فرمان ۵ عددی مدیر': 'اتاق فرمان',
+  'صندوق امروز (گزارش روزانه)': 'صندوق امروز',
+  'ورود داده‌های مالی از اکسل': 'ورود از اکسل',
+  'پروژه‌ها و گروه‌های حساب': 'پروژه‌ها و گروه‌ها',
+  'گزارش سود و زیان': 'سود و زیان',
+  '۵ تصمیم مهم این هفته': '۵ تصمیم هفته',
+};
+const _FINANCE_TOOL_GROUPS = [
+  ['daily', 'روزانه', ['صندوق امروز (گزارش روزانه)', 'ثبت از پیامک بانک', 'حساب‌های مالی', 'چک‌ها', 'تراکنش‌ها']],
+  ['reports', 'گزارش‌ها', ['اتاق فرمان ۵ عددی مدیر', 'مرکز گزارش‌ها', 'گزارش سود و زیان', 'دارایی‌ها و ارزش خالص', 'تحلیل فروش و کالاهای راکد']],
+  ['planning', 'برنامه‌ریزی', ['بودجه‌بندی', 'پیش‌بینی نقدینگی', '۵ تصمیم مهم این هفته']],
+  ['control', 'مدیریت و کنترل', ['حقوق و پرسنل', 'پروژه‌ها و گروه‌های حساب', 'ورود داده‌های مالی از اکسل', 'گزارش تغییرات مالی', 'بستن سال مالی']],
+];
+// چک‌ها و تراکنش‌ها تب نوار مالی‌اند؛ فقط وقتی همه تب‌ها در عرض صفحه جا نشده‌اند اینجا هم می‌آیند.
+function _financeTabsAllVisible() {
+  const bar = document.querySelector('#content .finance-nav-main');
+  return !!bar && bar.clientWidth > 0 && bar.scrollWidth <= bar.clientWidth + 4;
+}
+
+// ── وضعیت زنده روی «صندوق امروز» و «بودجه‌بندی» ──
+// فقط می‌خواند. بستن صندوق جایی ثبت نمی‌شود، پس فروش باز امروز گفته می‌شود، نه «بسته شده».
+function _registerToolStatus() {
+  const scope = _dailyRegisterDatePredicate('today');
+  const open = _dailyRegisterOpenSales(scope);
+  const closed = typeof _registerClosingsOf === 'function' && _tpPartLoaded('register_closings') ? _registerClosingsOf(_registerDayKey('today'))[0] : null;
+  if (closed) return { text: [`بسته شد · ${_registerWhen(closed)}`, open.rows.length ? `${fa(open.rows.length)} فروش باز` : ''].filter(Boolean).join(' · '), level: open.undecided ? 1 : 0 };
+  if (open.rows.length) return { text: `${fa(open.rows.length)} فروش باز`, level: open.undecided ? 1 : 0 };
+  const sold = (_db.packages || []).some(p => p && !p.opening_balance && !p.sale_return && scope.match(p.start_date || p.date_jalali || p.date));
+  return sold ? { text: 'فروش باز ندارد', level: 0 } : null;
+}
+// از بودجه ماه و سال جاری، آن که وضعش بدتر است.
+function _budgetToolStatus() {
+  const found = [];
+  for (const b of _currentBudgets()) {
+    const actual = _budgetActual(b.year, b.month);
+    const monthly = !!Number(b.month);
+    const limit = Number(b.expense_limit) || 0;
+    const over = Object.entries(b.category_limits || {}).filter(([k, max]) => Number(max) > 0 && (actual.categories[k] || 0) > Number(max)).length;
+    if (limit > 0 && actual.expenses > limit) found.push({ text: monthly ? 'از سقف این ماه گذشت' : 'از سقف امسال گذشت', level: 2 });
+    else if (over) found.push({ text: `${fa(over)} دسته از سقف گذشت`, level: 2 });
+    // رو به پایین گرد می‌شود تا پیش از رسیدن به سقف ۱۰۰٪ دیده نشود
+    else if (limit > 0) { const pct = Math.max(0, Math.floor(actual.expenses / limit * 100)); found.push({ text: monthly ? `${fa(pct)}٪ سقف این ماه` : `${fa(pct)}٪ سقف امسال`, level: pct >= 80 ? 1 : 0 }); }
+  }
+  return found.sort((x, y) => y.level - x.level)[0] || null;
+}
+// بعد از باز شدن پنجره پر می‌شود تا باز شدنش کند نشود؛ با داده ناقص عددی نشان داده نمی‌شود.
+async function _fillFinanceToolStatus(overlay) {
+  const workspace = window._activeDBKey;
+  const live = () => overlay.isConnected && workspace === window._activeDBKey;
+  const jobs = [
+    ['صندوق امروز (گزارش روزانه)', 'app-finance.js', ['students', 'packages', 'payments', 'invoices', 'reminders'], _teamPerm('payments'), _registerToolStatus],
+    ['بودجه‌بندی', 'app-extra.js', ['expenses'], _teamCan('dashboard') && !!(_db.financial_budgets || []).length, _budgetToolStatus],
+  ];
+  for (const [label, file, parts, allowed, read] of jobs) {
+    const slot = [...overlay.querySelectorAll('.finance-tool')].find(btn => btn.dataset.tool === label)?.querySelector('.finance-tool-text');
+    if (!allowed || !slot) continue;
+    const fresh = () => parts.every(key => _businessPartCompleteAndFresh(key));
+    // اول داده تازه سرور؛ نسخه دستگاه فقط وقتی سرور نرسید و هیچ ردیفی کم نیست.
+    const ready = () => fresh() || _tpLocalPartsWhole(parts, { exact: true });
+    try {
+      await _tpEnsureChunk(file);
+      if (!fresh()) { try { await _ensureCompleteBusinessParts(parts); } catch (_) { /* آفلاین */ } }
+      if (read === _registerToolStatus) { try { await _ensureOptionalPart('register_closings'); } catch (_) { /* آفلاین */ } }
+      await new Promise(resolve => setTimeout(resolve, 0));
+      if (!live()) return;
+      const status = ready() ? read() : null;
+      if (!status) continue;
+      let small = slot.querySelector('small');
+      if (!small) { small = document.createElement('small'); slot.appendChild(small); }
+      small.textContent = status.text;
+      small.className = ['', 'is-warn', 'is-over'][status.level];
+    } catch (_) { /* آفلاین: همان نام ابزار کافی است */ }
+  }
+}
+
 function openFinanceTools() {
   document.getElementById('finance-tools-sheet')?.remove();
   const overlay=document.createElement('div');overlay.id='finance-tools-sheet';overlay.className='bottom-sheet-overlay';
@@ -33534,31 +33615,32 @@ function openFinanceTools() {
   }
   if (_canImportFinance()) tools.splice(1, 0, ['excel', 'ورود داده‌های مالی از اکسل', () => openFinanceImportModal()]);
   const meta = _financeToolLiveMeta();
-  const tierOf = label => {
-    if (['حساب‌های مالی', 'صندوق امروز (گزارش روزانه)', 'ثبت از پیامک بانک', 'تراکنش‌ها', 'ورود داده‌های مالی از اکسل'].includes(label)) return 'cash';
-    if (['چک‌ها', 'پروژه‌ها و گروه‌های حساب', 'حقوق و پرسنل'].includes(label)) return 'obligations';
-    if (label === 'بستن سال مالی' || label === 'گزارش تغییرات مالی') return 'period';
-    return 'reports';
-  };
-  const indexed = tools.map((t, idx) => ({ icon: t[0], label: t[1], fn: t[2], idx, sub: meta[t[1]] || '', tier: tierOf(t[1]) }));
-  const groups = [
-    ['cash', 'حساب‌ها و جریان وجه'],
-    ['obligations', 'مطالبات و تعهدات'],
-    ['reports', 'تحلیل و گزارش'],
-    ['period', 'دوره و کنترل'],
-  ].map(([key, title]) => {
-    const items = indexed.filter(x => x.tier === key);
-    if (!items.length) return '';
-    return `<div class="finance-tools-group">
-      <div class="finance-tools-group-title">${title}</div>
-      <div class="finance-tools-grid${items.length === 1 ? ' is-single' : ''}">${items.map(item =>
-        `<button type="button" class="finance-tool${item.icon === 'deck' ? ' manager-deck-tool' : ''}${item.icon === 'flag' ? ' is-caution' : ''}" data-tool-idx="${item.idx}"><span class="finance-tool-ic">${_financeToolIcon(item.icon)}</span><span class="finance-tool-text"><b>${item.label}</b>${item.sub ? `<small>${escapeHtml(item.sub)}</small>` : ''}</span></button>`
-      ).join('')}</div>
-    </div>`;
-  }).join('');
-  overlay.innerHTML=`<div class="bottom-sheet" role="dialog" aria-modal="true" aria-label="ابزارهای مالی"><div class="bottom-sheet-handle"></div><div class="bs-head"><div class="bs-title">ابزارهای مالی</div><button type="button" class="bs-close" aria-label="بستن" title="بستن">×</button></div>${groups}</div>`;
+  const asTabs = _financeTabsAllVisible() ? ['چک‌ها', 'تراکنش‌ها'] : [];
+  const placed = new Set(_FINANCE_TOOL_GROUPS.flatMap(g => g[2]));
+  const shown = _FINANCE_TOOL_GROUPS.map(([key, title, labels]) => {
+    const own = labels.map(label => tools.findIndex(t => t[1] === label)).filter(idx => idx >= 0 && !asTabs.includes(tools[idx][1]));
+    // ابزار تازه‌ای که هنوز گروه ندارد گم نشود
+    if (key === 'control') tools.forEach((t, idx) => { if (!placed.has(t[1])) own.push(idx); });
+    return { title, own };
+  }).filter(g => g.own.length);
+  const groups = shown.map(({ title, own }) => `<section class="finance-tools-group">
+      <h3 class="finance-tools-group-title">${title}</h3>
+      <div class="finance-tools-grid">${own.map(idx => {
+        const [icon, label] = tools[idx];
+        const sub = meta[label] || '';
+        return `<button type="button" class="finance-tool${icon === 'flag' ? ' is-caution' : ''}" data-tool-idx="${idx}" data-tool="${escapeHtml(label)}"><span class="finance-tool-ic">${_financeToolIcon(icon)}</span><span class="finance-tool-text"><b>${_FINANCE_TOOL_SHORT[label] || label}</b>${sub ? `<small>${escapeHtml(sub)}</small>` : ''}</span></button>`;
+      }).join('')}</div>
+    </section>`).join('');
+  overlay.innerHTML=`<div class="bottom-sheet" role="dialog" aria-modal="true" aria-label="ابزارهای مالی"><div class="bottom-sheet-handle"></div><div class="bs-head"><div class="bs-title">ابزارهای مالی</div><button type="button" class="bs-close" aria-label="بستن" title="بستن">×</button></div><div class="finance-tools-body" data-groups="${shown.length}">${groups}</div></div>`;
   overlay.querySelector('.bs-close')?.addEventListener('click', () => overlay.remove());
   overlay.addEventListener('click',e=>{if(e.target===overlay)overlay.remove();});
+  document.addEventListener('keydown', function onEsc(e) {
+    if (!overlay.isConnected) { document.removeEventListener('keydown', onEsc); return; }
+    if (e.key !== 'Escape' || e.defaultPrevented) return;
+    e.preventDefault();
+    document.removeEventListener('keydown', onEsc);
+    overlay.remove();
+  });
   document.body.appendChild(overlay);
   overlay.querySelectorAll('.finance-tool').forEach(btn=>{
     const idx = Number(btn.dataset.toolIdx);
@@ -33572,6 +33654,7 @@ function openFinanceTools() {
       }
     });
   });
+  setTimeout(() => { if (overlay.isConnected) _fillFinanceToolStatus(overlay); }, 260);
   requestAnimationFrame(()=>overlay.classList.add('open'));
 }
 function setContent(html) {
@@ -40374,7 +40457,8 @@ function _recoveryPhoneSectionHtml() {
     ${_accountCompletionHtml()}
     ${phone && !verified ? _phoneVerifyHtml() : ''}
     ${phone ? `<button type="button" class="btn btn-ghost btn-sm" id="phone-change-toggle" style="margin-top:8px" onclick="_togglePhoneChange()">✏️ ${verified ? 'تغییر شماره تماس' : 'شماره اشتباه است؟ تغییرش بده'}</button>` : ''}
-    <div id="phone-change-form" style="${formOpen ? '' : 'display:none;'}margin-top:8px">
+    <form id="phone-change-form" onsubmit="event.preventDefault()" style="${formOpen ? '' : 'display:none;'}margin-top:8px">
+      ${_tpAutofillUserHtml()}
       <div class="form-grid">
         <div class="form-group">
           <label class="form-label" for="security-phone">${phone ? 'شماره تماس جدید' : 'شماره تماس'}</label>
@@ -40393,7 +40477,7 @@ function _recoveryPhoneSectionHtml() {
         <button type="button" class="btn btn-primary btn-sm" onclick="_confirmPhoneChange()">تأیید و ذخیره شماره</button>
       </div>
       <div style="font-size:11px;color:var(--text3);line-height:1.8;margin-top:8px">${phone ? 'شماره‌ی فعلی تا وقتی کد شماره‌ی جدید را نزنی عوض نمی‌شود.' : 'با تأیید شماره، ورود با کد پیامکی و بازیابی رمز فعال می‌شود.'}</div>
-    </div>
+    </form>
 `;
 }
 
@@ -40647,7 +40731,9 @@ async function _tpOpenPendingBankSms() {
   for (let wait = 0; wait < 60 && window._initialServerLoadPending; wait += 1) {
     await new Promise(resolve => setTimeout(resolve, 500));
   }
-  try { await (window._tpBankSmsInbox ? openBankSmsInbox() : _tpOpenSharedBankSms()); } catch (e) { showToast('پنجره باز نشد؛ اتصال را بررسی کن', 'error'); }
+  const focusId = window._tpBankSmsItem || '';
+  window._tpBankSmsItem = '';
+  try { await (window._tpBankSmsInbox ? openBankSmsInbox(focusId) : _tpOpenSharedBankSms()); } catch (e) { showToast('پنجره باز نشد؛ اتصال را بررسی کن', 'error'); }
 }
 
 // بعد از ورود: درخواست اتصال صورتحساب در انتظار، و صورتحساب‌های دریافتی تازه.
@@ -41383,6 +41469,8 @@ async function _initAuth() {
   if (urlParams.has('bank_sms')) {
     window._tpBankSmsPending = true;
     window._tpBankSmsInbox = urlParams.get('bank_sms') === 'inbox'; // از اعلان برنامه اندروید
+    const item = urlParams.get('bank_sms_item') || '';
+    window._tpBankSmsItem = window._tpBankSmsInbox && /^[a-f0-9-]{36}$/i.test(item) ? item : '';
   }
   const partyLinkToken = urlParams.get('party_link');
   if (partyLinkToken && /^[A-Za-z0-9_-]{20,64}$/.test(partyLinkToken)) {
@@ -49120,6 +49208,7 @@ const _TP_SHORTCUT_DEFS = [
   { id: 'todo', group: 'کارها و مشتریان', label: '✅ ثبت کار جدید', desc: 'باز کردن پنجره ثبت کار سریع', combo: { alt: true, code: 'KeyT' } },
   { id: 'customer', group: 'کارها و مشتریان', label: '👤 ثبت مشتری جدید', desc: 'باز کردن فرم افزودن مشتری', combo: { alt: true, code: 'KeyC' } },
   { id: 'save_session', group: 'کارها و مشتریان', label: '💾 ذخیره جلسه', desc: 'در پنجره ثبت یا ویرایش جلسه، جلسه را فوری ذخیره می‌کند (Ctrl+Enter هم همیشه کار می‌کند)', combo: { ctrl: true, code: 'KeyS' } },
+  { id: 'assistant', group: 'عمومی', label: '✨ دستیار هوشمند', desc: 'رفتن مستقیم به صفحه دستیار هوشمند و آماده کردن کادر گفتگو', combo: { alt: true, code: 'Space' } },
   { id: 'search', group: 'عمومی', label: '🔍 جستجوی سراسری', desc: 'جستجو در مشتریان، کالاها، فاکتورها و کارها', combo: { ctrl: true, code: 'KeyK' }, fixed: true },
   { id: 'help', group: 'عمومی', label: '⌨️ راهنمای کلیدهای میانبر', desc: 'نمایش و تغییر کلیدهای میانبر (یا کلید ? بیرون از کادر متن)', combo: { alt: true, code: 'Slash' }, fixed: true },
 ];
@@ -49170,7 +49259,7 @@ function _shortcutCodeLabel(code) {
   if (/^Key[A-Z]$/.test(s)) return s.slice(3);
   if (/^Digit[0-9]$/.test(s)) return s.slice(5);
   if (/^F([1-9]|1[0-2])$/.test(s)) return s;
-  const map = { Enter: 'Enter', Slash: '/', Backslash: '\\', BracketLeft: '[', BracketRight: ']', Semicolon: ';', Comma: ',', Period: '.', Minus: '-', Equal: '=' };
+  const map = { Enter: 'Enter', Space: 'Space', Slash: '/', Backslash: '\\', BracketLeft: '[', BracketRight: ']', Semicolon: ';', Comma: ',', Period: '.', Minus: '-', Equal: '=' };
   return map[s] || s;
 }
 
@@ -49269,6 +49358,19 @@ async function _runShortcutAction(id) {
   if (id === 'save_session') {
     const btn = document.querySelector('.session-editor-modal.open .modal-actions .btn-primary, .session-editor-modal .modal-actions .btn-primary, .session-editor-modal .modal-footer .btn-primary');
     if (btn && !btn.disabled) btn.click();
+    return;
+  }
+  if (id === 'assistant') {
+    if (typeof _tpSearchUi !== 'undefined' && _tpSearchUi?.open && typeof _tpSearchClose === 'function') _tpSearchClose();
+    if (document.getElementById('modals')?.children.length && typeof closeModal === 'function') closeModal();
+    if (typeof _tpEnsureChunk === 'function') {
+      try { await _tpEnsureChunk('app-guide.js'); } catch (_) {}
+    }
+    if (typeof _homeNavigate === 'function') _homeNavigate('tutorial');
+    setTimeout(() => {
+      const inp = document.getElementById('tp-guide-q');
+      if (inp) inp.focus();
+    }, 80);
     return;
   }
 }

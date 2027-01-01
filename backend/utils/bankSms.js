@@ -10,7 +10,7 @@ const { parseBankSms } = require('../../app-banksms');
 const { financeDateKey, financeEditLocked } = require('../../app-allocations');
 const { loadWorkspaceMeta, loadDocumentParts, loadWorkspaceDocument, writeWorkspaceDocument } = require('./documentStore');
 const { hasMigratedCollection } = require('./businessStore');
-const { readFinanceLock, recordFinanceRow } = require('./financeAudit');
+const { readFinanceLock, recordFinanceRow, ensureFinanceAuditSchema } = require('./financeAudit');
 const { jalaliDayNumber } = require('./invoices');
 const { workspaceStorageKey } = require('./teamAccessSchema');
 
@@ -27,6 +27,8 @@ const money = value => fa(Math.round(Number(value) || 0).toLocaleString('en-US')
 
 const ready = new WeakSet();
 function ensureBankSmsSchema(db) {
+  // Initialize outside any transaction that might roll back the lazily-created audit tables.
+  ensureFinanceAuditSchema(db);
   if (ready.has(db)) return;
   db.exec(`
     CREATE TABLE IF NOT EXISTS bank_sms_pair_codes (
@@ -122,12 +124,12 @@ function tehranToday(at) {
 const dateText = ([y, m, d]) => `${y}/${String(m).padStart(2, '0')}/${String(d).padStart(2, '0')}`;
 
 const WRITE_PARTS = ['expenses', 'account_transfers', 'financial_accounts'];
-function openWorkspace(db, storageKey) {
+function openWorkspace(db, storageKey, extraParts = []) {
   const meta = loadWorkspaceMeta(db, storageKey);
   if (!meta) return null;
   // بخش‌به‌بخش فقط وقتی هزینه‌ها ردیفی ذخیره شده‌اند؛ سند قدیمی یک‌جا خوانده و نوشته می‌شود.
   const parts = meta.layout === 'parts' && hasMigratedCollection(db, storageKey, 'expenses');
-  const data = (parts ? loadDocumentParts(db, storageKey, WRITE_PARTS) : loadWorkspaceDocument(db, storageKey))?.data;
+  const data = (parts ? loadDocumentParts(db, storageKey, [...new Set([...WRITE_PARTS, ...extraParts])]) : loadWorkspaceDocument(db, storageKey))?.data;
   return data ? { data, save: () => writeWorkspaceDocument(db, storageKey, data, { replaceAll: !parts }) } : null;
 }
 
@@ -151,13 +153,13 @@ function holdReason(db, storageKey, data, item, accountId) {
   const near = row => Number(row?.amount) === amount && Math.abs((jalaliDayNumber(dateText(splitKey(financeDateKey(row.date_jalali)))) ?? -9) - day) <= 1;
   const sameAccount = value => value == null || value === '' || String(value) === String(accountId);
   // همان برداشت را شاید کسی پیش از رسیدن پیامک دستی ثبت کرده باشد (هزینه، پرداخت به تأمین‌کننده، حقوق یا انتقال).
-  if ((data.expenses || []).some(row => row?.source !== 'bank_sms' && near(row) && sameAccount(row.account_id))) return 'maybe_recorded';
+  if ((data.expenses || []).some(row => (row?.source !== 'bank_sms' || row.bank_sms_shared === true) && near(row) && sameAccount(row.account_id))) return 'maybe_recorded';
   if ((data.account_transfers || []).some(row => near(row) && String(row.from_account_id) === String(accountId))) return 'maybe_recorded';
   return '';
 }
 const splitKey = key => [Math.floor(key / 10000), Math.floor(key / 100) % 100, key % 100];
 
-function addExpense(db, storageKey, workspace, item, accountId, actorId, now) {
+function addExpense(db, storageKey, workspace, item, accountId, actorId, now, shared = false) {
   const { data } = workspace;
   const account = (data.financial_accounts || []).find(row => String(row?.id) === String(accountId));
   if (!account) fail('account_not_found', 404);
@@ -172,7 +174,7 @@ function addExpense(db, storageKey, workspace, item, accountId, actorId, now) {
     id, created_at: stamp, updated_at: stamp, amount: amountInMain(item, mainCurrency(data)), date_jalali: item.date_jalali,
     category: 'سایر', payment_method: item.transfer ? 'انتقال بانکی' : 'کارت', account_id: account.id,
     description: `برداشت از پیامک بانک${source ? ` (${source})` : ''}`,
-    repeat_months: 0, reminder_days: 0, receipts: [], source: 'bank_sms', bank_sms_id: item.id, bank_sms_review: true,
+    repeat_months: 0, reminder_days: 0, receipts: [], source: 'bank_sms', bank_sms_id: item.id, bank_sms_review: true, ...(shared ? { bank_sms_shared: true } : {}),
   };
   data.expenses.push(expense);
   db.prepare("UPDATE bank_sms_items SET status='recorded', reason='', expense_id=? WHERE id=?").run(String(id), item.id);
@@ -195,7 +197,7 @@ const PENDING_TEXT = {
 function notice(item, data) {
   const where = accountName(data, item.recorded_account);
   if (item.status === 'recorded') return { title: `برداشت ${itemAmountText(item)} ثبت شد`, body: `${where ? `از «${where}» کم شد. ` : ''}برای نوشتن دسته هزینه بزنید.` };
-  if (item.kind === 'in') return { title: `واریز ${itemAmountText(item)}`, body: 'از کدام مشتری است؟ برای ثبت دریافت بزنید.' };
+  if (item.kind === 'in') return { title: `واریز ${itemAmountText(item)}؛ از طرف چه کسی؟`, body: 'نام مشتری را انتخاب و دریافت را در مانده حسابش ثبت کنید.' };
   return { title: `${item.kind === 'out' ? 'برداشت' : 'تراکنش'} ${itemAmountText(item)} منتظر شماست`, body: PENDING_TEXT[item.reason] || PENDING_TEXT.unclear };
 }
 
@@ -229,7 +231,7 @@ function ingestBankSms(db, device, { uid, sender, text, received_at: receivedAt 
     const workspace = openWorkspace(db, storageKey);
     const data = workspace?.data;
     if (item.kind === 'out' && !item.reason) tryAutoRecord(db, storageKey, workspace, item, device.account_id, now) && workspace.save();
-    return { status: item.status, ...notice(item, data) };
+    return { status: item.status, kind: item.kind, item_id: item.id, ...notice(item, data) };
   }).immediate();
 }
 
@@ -255,6 +257,7 @@ function recordBankSmsItem(db, accountId, workspaceId, id, financialAccountId, n
     const item = db.prepare('SELECT * FROM bank_sms_items WHERE id=? AND account_id=? AND workspace_id=?').get(String(id), accountId, workspaceId);
     if (!item) fail('item_not_found', 404);
     if (item.status !== 'pending') fail('item_already_done', 409);
+    if (item.kind === 'in') fail('invalid_kind', 400); // deposit can never be posted as expense
     const workspace = openWorkspace(db, storageKey);
     const account = (workspace?.data.financial_accounts || []).find(row => String(row?.id) === String(financialAccountId));
     if (!account) fail('account_not_found', 404);
@@ -282,6 +285,121 @@ function recordBankSmsItem(db, accountId, workspaceId, id, financialAccountId, n
   }).immediate();
 }
 
+
+/** Only parsed financial metadata crosses the network for shared SMS, never its original text.
+ * Quick posting is owner-only and performed in the same workspace lock/DB transaction as bank ingestion. */
+function quickAccount(data, selectedId) {
+  const account = (data.financial_accounts || []).find(row => String(row?.id) === String(selectedId));
+  if (!account || account.archived || account.deleted_at) fail('account_not_found', 404);
+  const currency = mainCurrency(data);
+  if (!['تومان','ریال'].includes(currency)) fail('unsupported_currency', 409);
+  if (account.currency && account.currency !== currency) fail('account_currency_mismatch', 409);
+  return account;
+}
+function quickDate(date, now) {
+  if (typeof date !== 'string' || !/^1[34]\d{2}\/\d{2}\/\d{2}$/.test(date)) fail('invalid_date');
+  const [y,m,d] = date.split('/').map(Number);
+  if (m < 1 || m > 12 || d < 1 || d > (m <= 6 ? 31 : 30) || !Number.isFinite(jalaliDayNumber(date)) || financeDateKey(date) > financeDateKey(dateText(tehranToday(now)))) fail('invalid_date');
+  return date;
+}
+function quickDuplicate(data, item, accountId) {
+  const amount = amountInMain(item, mainCurrency(data));
+  const day = jalaliDayNumber(item.date_jalali);
+  const near = row => Number(row?.amount) === amount && (!row.currency || row.currency === mainCurrency(data)) &&
+    Math.abs((jalaliDayNumber(dateText(splitKey(financeDateKey(row.date_jalali)))) ?? -100000) - day) <= 1;
+  const accountMatches = row => !row.account_id || String(row.account_id) === String(accountId);
+  if (item.kind === 'in') return (data.payments || []).some(row => near(row) && accountMatches(row) && (!row.cheque || row.amount > 0)) ||
+    (data.account_transfers || []).some(row => near(row) && String(row.to_account_id) === String(accountId));
+  return (data.expenses || []).some(row => near(row) && accountMatches(row)) ||
+    (data.account_transfers || []).some(row => near(row) && String(row.from_account_id) === String(accountId));
+}
+function ensureQuickDateUnlocked(db, storageKey, collection, date) {
+  const lock = readFinanceLock(db, storageKey);
+  if (lock && financeEditLocked(collection, null, { date_jalali: date }, lock.key)) fail('finance_period_locked', 409);
+}
+function quickPayment(db, storageKey, workspace, item, account, customerId, actorId, now, confirmDuplicate = false) {
+  const { data } = workspace;
+  const customer = (data.students || []).find(row => String(row.id) === String(customerId) && !row.archived && !row.deleted_at);
+  if (!customer) fail('customer_not_found', 404);
+  data.payments ||= [];
+  const existing = data.payments.find(row => row.bank_sms_id === item.id);
+  if (existing) fail('item_already_done', 409);
+  ensureQuickDateUnlocked(db, storageKey, 'payments', item.date_jalali);
+  if (!confirmDuplicate && quickDuplicate(data, item, account.id)) fail('possible_duplicate', 409);
+  const amount = amountInMain(item, mainCurrency(data));
+  if (!Number.isSafeInteger(amount) || amount <= 0) fail('invalid_amount');
+  const used = new Set(data.payments.map(row => String(row.id)));
+  const gone = data._deletedItems?.payments || {};
+  let id = now * 1000 + crypto.randomInt(1000);
+  while (used.has(String(id)) || Object.hasOwn(gone, String(id))) id++;
+  const stamp = new Date(now).toISOString();
+  // This is a general receipt against the selected customer's balance, not an inferred invoice allocation.
+  const payment = { id, package_id: null, student_id: customer.id, amount, currency: mainCurrency(data),
+    date_jalali: item.date_jalali, method: 'کارت‌به‌کارت', account_id: account.id, note: 'واریز از پیامک بانک',
+    source: 'bank_sms', bank_sms_id: item.id, created_at: stamp, updated_at: stamp };
+  data.payments.push(payment);
+  db.prepare("UPDATE bank_sms_items SET status='done', reason='' WHERE id=?").run(item.id);
+  recordFinanceRow(db, storageKey, { id: actorId }, 'payments', payment);
+  return payment;
+}
+function recordBankSmsReceipt(db, accountId, workspaceId, id, financialAccountId, customerId, now = Date.now(), confirmDuplicate = false) {
+  ensureBankSmsSchema(db);
+  const storageKey = workspaceStorageKey(accountId, workspaceId);
+  return db.transaction(() => {
+    const item = db.prepare('SELECT * FROM bank_sms_items WHERE id=? AND account_id=? AND workspace_id=?').get(String(id), accountId, workspaceId);
+    if (!item) fail('item_not_found', 404);
+    if (item.status !== 'pending') fail('item_already_done', 409);
+    if (item.kind !== 'in' || !item.clear || item.reason) fail('unclear_transaction', 409);
+    const workspace = openWorkspace(db, storageKey, ['students', 'payments']);
+    if (!workspace) fail('workspace_not_found', 404);
+    const account = quickAccount(workspace.data, financialAccountId);
+    const payment = quickPayment(db, storageKey, workspace, item, account, customerId, accountId, now, confirmDuplicate === true);
+    workspace.save();
+    return { payment };
+  }).immediate();
+}
+function recordSharedBankSms(db, accountId, workspaceId, input, now = Date.now()) {
+  ensureBankSmsSchema(db);
+  const storageKey = workspaceStorageKey(accountId, workspaceId);
+  const { kind, unit } = input || {};
+  const amount = Number(input?.amount), tail = String(input?.account_tail || '');
+  if (!['in','out'].includes(kind) || !['rial','toman'].includes(unit) || !Number.isSafeInteger(amount) || amount <= 0 || amount > 1e15 ||
+      (tail && !/^\d{3,4}$/.test(tail))) fail('invalid_sms');
+  const date = quickDate(input.date, now);
+  return db.transaction(() => {
+    const workspace = openWorkspace(db, storageKey, ['students', 'payments']);
+    if (!workspace) fail('workspace_not_found', 404);
+    const account = quickAccount(workspace.data, input.account_id);
+    const known = accountsFor(workspace.data, tail);
+    // Only the known account gets the one-tap withdrawal; a different account must use the detailed form.
+    if (kind === 'out' && (known.length !== 1 || String(known[0].id) !== String(account.id))) fail('unknown_account', 409);
+    const item = { id: crypto.randomUUID(), account_id: accountId, workspace_id: workspaceId,
+      uid: '', kind, amount, unit, date_jalali: date, account_key: tail, account_tail: tail, bank: '', transfer: input.transfer === true ? 1 : 0,
+      clear: 1, status: 'pending', reason: '', expense_id: '', received_at: now, created_at: now };
+    const exact = amountInMain(item, mainCurrency(workspace.data));
+    if (!Number.isSafeInteger(exact) || exact <= 0) fail('invalid_amount');
+    // Fingerprint of non-secret structured data. Exact repeats are blocked in this workspace; same day/amount
+    // real distinct transactions can still be entered via the detailed form after the duplicate warning.
+    item.uid = hash(JSON.stringify(['shared-bank-sms', kind, date, exact, mainCurrency(workspace.data), String(account.id)]));
+    if (db.prepare('SELECT 1 FROM bank_sms_items WHERE account_id=? AND workspace_id=? AND uid=?').get(accountId, workspaceId, item.uid)) fail('item_already_done', 409);
+    if (quickDuplicate(workspace.data, item, account.id)) fail('possible_duplicate', 409);
+    ensureQuickDateUnlocked(db, storageKey, kind === 'in' ? 'payments' : 'expenses', date);
+    db.prepare('INSERT INTO bank_sms_items (' + Object.keys(item).join(',') + ') VALUES (' + Object.keys(item).map(name => '@' + name).join(',') + ')').run(item);
+    const result = kind === 'in'
+      ? { payment: quickPayment(db, storageKey, workspace, item, account, input.customer_id, accountId, now) }
+      : { expense: addExpense(db, storageKey, workspace, item, account.id, accountId, now, true) };
+    workspace.save();
+    return result;
+  }).immediate();
+}
+function getBankSmsItem(db, accountId, workspaceId, id) {
+  ensureBankSmsSchema(db);
+  const fields = 'id,kind,amount,unit,date_jalali,account_key,account_tail,bank,transfer,status,reason,expense_id,received_at';
+  const item = db.prepare('SELECT ' + fields + ' FROM bank_sms_items WHERE id=? AND account_id=? AND workspace_id=?').get(String(id), accountId, workspaceId);
+  if (!item) fail('item_not_found', 404);
+  return item;
+}
+
 function closeBankSmsItem(db, accountId, workspaceId, id, status) {
   ensureBankSmsSchema(db);
   if (!['done', 'ignored', 'pending'].includes(status)) fail('invalid_status');
@@ -296,7 +414,9 @@ function bankSmsInbox(db, accountId, workspaceId) {
   const fields = 'id,kind,amount,unit,date_jalali,account_key,account_tail,bank,transfer,status,reason,expense_id,received_at';
   const pending = db.prepare(`SELECT ${fields} FROM bank_sms_items WHERE account_id=? AND workspace_id=? AND status='pending' ORDER BY received_at DESC LIMIT 200`).all(accountId, workspaceId);
   const recorded = db.prepare(`SELECT ${fields} FROM bank_sms_items WHERE account_id=? AND workspace_id=? AND status='recorded' ORDER BY received_at DESC LIMIT 30`).all(accountId, workspaceId);
-  return { devices: listDevices(db, accountId, workspaceId), pending, recorded };
+  const pendingTotal = pending.length < 200 ? pending.length
+    : db.prepare("SELECT COUNT(*) AS n FROM bank_sms_items WHERE account_id=? AND workspace_id=? AND status='pending'").get(accountId, workspaceId).n;
+  return { devices: listDevices(db, accountId, workspaceId), pending, pending_total: pendingTotal, recorded };
 }
 
 function deleteBankSmsForAccount(db, accountId) {
@@ -305,4 +425,4 @@ function deleteBankSmsForAccount(db, accountId) {
 }
 
 module.exports = { ensureBankSmsSchema, createPairCode, pairDevice, deviceByToken, removeDevice, ownerKey, ingestBankSms,
-  recordBankSmsItem, closeBankSmsItem, bankSmsInbox, deleteBankSmsForAccount, PENDING_TEXT };
+  recordBankSmsItem, recordBankSmsReceipt, recordSharedBankSms, getBankSmsItem, closeBankSmsItem, bankSmsInbox, deleteBankSmsForAccount, PENDING_TEXT };
