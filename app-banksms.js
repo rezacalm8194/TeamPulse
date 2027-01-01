@@ -19,6 +19,7 @@ function _bankSmsNormalize(text) {
     .replace(/[يى]/g, 'ی').replace(/ك/g, 'ک')
     .replace(/[‎‏‪-‮⁦-⁩﻿]/g, '')
     .replace(/‌/g, ' ')
+    .replace(/\b(?:balance|bal|available|avbl)\b/gi, 'مانده') // مانده انگلیسی هم مبلغ تراکنش نیست
     .replace(/[−–—]/g, '-').replace(/＋/g, '+')
     .replace(/(\d)[٬،](?=\d{3})/g, '$1,')
     .replace(/\r\n?/g, '\n');
@@ -105,7 +106,7 @@ function parseBankSms(raw, today) {
   const result = { ok: false, secret: false, kind: null, amounts: [], unit: 'rial', unitKnown: false,
     date: null, accountTail: '', bank: '', transfer: false };
   if (!text.trim()) return result;
-  if (/(?<!کا)رمز(?!\s*ارز)|کد\s*(?:تایید|تأیید|ورود|فعال)|\bOTP\b|password/i.test(text)) {
+  if (/(?<!کا)رمز(?!\s*ارز)|(?<![\u0600-\u06FF])کد\s*(?:تایید|تأیید|ورود|فعال|امنیت|محرمانه|احراز|شما|یک)|یک\s*بار\s*مصرف|password|passcode|one[\s-]*time|\b(?:OTP|PIN|CVV2?)\b|(?:verification|security|login)\s+code/i.test(text)) {
     result.secret = true;
     return result;
   }

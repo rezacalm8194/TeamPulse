@@ -13,7 +13,7 @@ public final class SenderReceiver extends BroadcastReceiver {
     Store store = new Store(context);
     store.setSender(sender, accept);
     store.mute(sender, !accept);
-    store.settleCandidates(sender, accept);
+    store.settle(sender, accept);
     Notify.cancel(context, sender);
     if (accept) Sender.start(context, goAsync());
   }

@@ -20,10 +20,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
-import org.json.JSONArray;
 import org.json.JSONObject;
-import java.util.LinkedHashSet;
-import java.util.Set;
 
 /** وصل کردن گوشی، اجازه پیامک و فهرست فرستنده‌های بانک. */
 public final class SetupActivity extends Activity {
@@ -81,7 +78,11 @@ public final class SetupActivity extends Activity {
       field.setText(code);
       button(busy ? "در حال اتصال…" : "وصل شو", true, new View.OnClickListener() { @Override public void onClick(View v) { pair(field.getText().toString()); } });
     }
-    if (!paired) return;
+    if (!paired) {
+      int kept = store.waiting();
+      if (kept > 0) text(kept + " پیامک برای «" + store.account() + "» نگه داشته شده؛ با وصل شدن دوباره به همان حساب فرستاده می‌شود.", 14, 0xFFB3261E, false);
+      return;
+    }
 
     heading("۲. اجازه‌ها");
     boolean sms = can(Manifest.permission.RECEIVE_SMS), notes = Build.VERSION.SDK_INT < 33 || can(NOTIFICATIONS);
@@ -92,10 +93,7 @@ public final class SetupActivity extends Activity {
     } });
 
     heading("۳. فرستنده‌های بانک");
-    Set<String> waiting = new LinkedHashSet<String>();
-    JSONArray rows = store.all("candidates");
-    for (int i = 0; i < rows.length(); i++) { JSONObject row = rows.optJSONObject(i); if (row != null) waiting.add(row.optString("sender")); }
-    for (final String name : waiting) {
+    for (final String name : store.askedSenders()) {
       text("پیامکی شبیه تراکنش از «" + name + "» رسیده؛ بانک شماست؟", 15, 0xFF1B1D29, false);
       button("بله، اضافه کن", true, answer(name, true));
       button("نه", false, answer(name, false));
@@ -111,13 +109,13 @@ public final class SetupActivity extends Activity {
       if (name.isEmpty()) return;
       store.mute(name, false);
       store.setSender(name, true);
-      store.settleCandidates(name, true);
+      store.settle(name, true);
       Sender.start(SetupActivity.this, null);
       render();
     } });
 
     heading("وضعیت");
-    int left = store.all("queue").length();
+    int left = store.waiting();
     text(store.last().isEmpty() ? "هنوز پیامکی ثبت نشده" : "آخرین: " + store.last(), 14, 0xFF444A5E, false);
     if (left > 0) {
       text(left + " پیامک منتظر اینترنت است", 14, 0xFFB3261E, false);
@@ -140,37 +138,46 @@ public final class SetupActivity extends Activity {
     busy = true;
     render();
     new Thread(new Runnable() { @Override public void run() {
-      String error = null, token = "", account = "";
+      String error = null, token = "", account = "", owner = "";
       try {
         Sender.Reply reply = Sender.post(SetupActivity.this, "/api/bank-sms/pair", new JSONObject().put("code", value).put("name", Build.MANUFACTURER + " " + Build.MODEL), null);
         token = reply.body.optString("token");
         account = reply.body.optString("account");
+        owner = reply.body.optString("owner");
         if (reply.code == 429) error = "چند بار پشت هم زده‌اید؛ چند دقیقه بعد دوباره بزنید";
-        else if (reply.code != 200 || token.isEmpty()) error = "کد درست نیست یا ۱۰ دقیقه‌اش گذشته؛ در تیم‌پالس کد تازه بگیرید";
+        else if (reply.code != 200 || token.isEmpty() || owner.isEmpty()) error = "کد درست نیست یا ۱۰ دقیقه‌اش گذشته؛ در تیم‌پالس کد تازه بگیرید";
       } catch (Exception e) { error = "به تیم‌پالس وصل نشد؛ اینترنت را بررسی کنید"; }
-      final String fError = error, fToken = token, fAccount = account;
+      final String fError = error, fToken = token, fAccount = account, fOwner = owner;
       runOnUiThread(new Runnable() { @Override public void run() {
         busy = false;
         if (fError != null) { if (!isFinishing()) { toast(fError); render(); } return; }
         if (isFinishing()) { drop(fToken); return; }
-        confirm(fToken, fAccount);
+        confirm(fToken, fAccount, fOwner);
       } });
     } }).start();
   }
 
-  private void confirm(final String token, final String account) {
+  private void confirm(final String token, final String account, final String owner) {
+    final boolean other = store.linked() && !owner.equals(store.owner());
+    int lost = other ? store.waiting() : 0;
     new AlertDialog.Builder(this).setCancelable(false).setTitle("این حساب شماست؟")
-        .setMessage(account + "\n\nپیامک بانک‌هایی که اضافه کنید در همین حساب ثبت می‌شود.")
+        .setMessage(account + "\n\nپیامک بانک‌هایی که اضافه کنید در همین حساب ثبت می‌شود."
+            + (other ? "\n\nاین با حساب قبلی («" + store.account() + "») فرق دارد. فرستنده‌های بانک را باید دوباره اضافه کنید"
+                + (lost > 0 ? " و " + lost + " پیامکِ فرستاده‌نشده‌ی حساب قبلی پاک می‌شود." : ".") : ""))
         .setPositiveButton("بله، وصل شو", new DialogInterface.OnClickListener() { @Override public void onClick(DialogInterface d, int w) {
-          store.pair(token, account);
+          Store.Session old = store.session();
+          store.pair(token, account, owner);
+          if (old != null) drop(old.token);
+          Sender.start(SetupActivity.this, null);
           code = "";
           render();
         } })
         .setNegativeButton("نه", new DialogInterface.OnClickListener() { @Override public void onClick(DialogInterface d, int w) { drop(token); code = ""; render(); } }).show();
   }
   private void askUnpair() {
-    new AlertDialog.Builder(this).setMessage("اتصال قطع شود؟ پیامک‌های بعدی ثبت نمی‌شود.")
-        .setPositiveButton("قطع اتصال", new DialogInterface.OnClickListener() { @Override public void onClick(DialogInterface d, int w) { drop(store.token()); store.unpair(); render(); } })
+    int lost = store.waiting();
+    new AlertDialog.Builder(this).setMessage("اتصال قطع شود؟ پیامک‌های بعدی ثبت نمی‌شود." + (lost > 0 ? "\n\n" + lost + " پیامکِ فرستاده‌نشده هم پاک می‌شود." : ""))
+        .setPositiveButton("قطع اتصال", new DialogInterface.OnClickListener() { @Override public void onClick(DialogInterface d, int w) { Store.Session old = store.session(); store.unpair(); if (old != null) drop(old.token); render(); } })
         .setNegativeButton("انصراف", null).show();
   }
   private void drop(final String token) {

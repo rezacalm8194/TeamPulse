@@ -57,7 +57,8 @@ router.post('/pair', limiter({ max: 20, error: 'too_many_pair_attempts' }), run(
   const paired = bankSms.pairDevice(db, req.body?.code, req.body?.name);
   // نام حساب در گوشی نشان داده و تأیید می‌شود تا کسی با کد خودش، پیامک‌های دیگری را نگیرد.
   const account = db.prepare('SELECT name,email FROM accounts WHERE id=?').get(paired.account_id);
-  return { token: paired.token, account: [account?.name, account?.email].filter(Boolean).join(' · ').slice(0, 120) };
+  // owner: شناسه بی‌معنی حساب و میزکار؛ گوشی با آن می‌فهمد صف مانده مال همین حساب است یا حساب دیگر.
+  return { token: paired.token, owner: bankSms.ownerKey(paired.account_id, paired.workspace_id), account: [account?.name, account?.email].filter(Boolean).join(' · ').slice(0, 120) };
 }));
 router.post('/ingest', limiter({ max: 300, error: 'too_many_bank_sms' }), deviceAuth, run(req => withPersistLock(
   workspaceStorageKey(req.device.account_id, req.device.workspace_id), () => bankSms.ingestBankSms(db, req.device, req.body || {}))));

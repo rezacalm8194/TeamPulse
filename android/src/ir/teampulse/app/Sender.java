@@ -5,7 +5,6 @@ import android.app.job.JobScheduler;
 import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
-import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -13,18 +12,23 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.ArrayList;
+import java.util.List;
 
 /** فرستادن صف به سرور. بار اول همان لحظه؛ اگر اینترنت نبود، اندروید با وصل شدن شبکه دوباره صدا می‌زند. */
 final class Sender {
   private Sender() {}
   static final int JOB_ID = 1;
+  private static final int WARN_AT = 20, SINGLE_NOTICES = 3;
   static final class Reply { int code; JSONObject body = new JSONObject(); }
+  interface Post { Reply send(JSONObject body, String token) throws Exception; }
 
   static void start(Context source, final BroadcastReceiver.PendingResult pending) {
     final Context context = source.getApplicationContext();
-    schedule(context); // پیش از تلاش فوری، تا اگر برنامه بسته شد چیزی جا نماند
+    // پیش از تلاش فوری، تا اگر برنامه بسته شد یا وقت تمام شد چیزی جا نماند. با صف خالی، کار زمان‌بندی‌شده هیچ نمی‌کند.
+    schedule(context);
     new Thread(new Runnable() { @Override public void run() {
-      try { if (flush(context)) cancel(context); } finally { if (pending != null) pending.finish(); }
+      try { flush(context, 5000); } finally { if (pending != null) pending.finish(); }
     } }).start();
   }
   static void schedule(Context context) {
@@ -33,34 +37,56 @@ final class Sender {
         .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).setMinimumLatency(15000)
         .setBackoffCriteria(30000, JobInfo.BACKOFF_POLICY_EXPONENTIAL).build());
   }
-  private static void cancel(Context context) { ((JobScheduler) context.getSystemService(Context.JOB_SCHEDULER_SERVICE)).cancel(JOB_ID); }
 
-  /** true یعنی چیزی برای تلاش دوباره نمانده است. */
-  static synchronized boolean flush(Context context) {
-    Store store = new Store(context);
-    JSONArray rows = store.all("queue");
-    for (int i = 0; i < rows.length(); i++) {
-      JSONObject item = rows.optJSONObject(i);
-      if (item == null) continue;
-      if (!store.paired()) return true;
-      String uid = item.optString("uid");
+  static boolean flush(final Context context, long budgetMs) {
+    return flush(context, new Store(context), budgetMs, new Post() {
+      @Override public Reply send(JSONObject body, String token) throws Exception { return post(context, "/api/bank-sms/ingest", body, token); }
+    });
+  }
+
+  /** true یعنی چیزی برای تلاش دوباره نمانده است. بعد از budgetMs پیامک تازه‌ای شروع نمی‌شود و بقیه به نوبت بعد می‌رود. */
+  static synchronized boolean flush(Context context, Store store, long budgetMs, Post post) {
+    long until = System.currentTimeMillis() + budgetMs, after = 0;
+    boolean complete = true;
+    List<String[]> notices = new ArrayList<String[]>();
+    while (true) {
+      // حساب و توکن هر بار با هم خوانده می‌شوند؛ اگر وسط کار حساب عوض شود، پیامک قبلی با توکن تازه نمی‌رود.
+      Store.Session session = store.session();
+      if (session == null) break;
+      Store.Item item = store.next(session.owner, after);
+      if (item == null) break;
+      if (System.currentTimeMillis() > until) { complete = false; break; }
       Reply reply;
-      try { reply = post(context, "/api/bank-sms/ingest", item, store.token()); } catch (Exception e) { return false; }
+      try {
+        reply = post.send(new JSONObject().put("uid", item.uid).put("sender", item.sender).put("text", item.text).put("received_at", item.at), session.token);
+      } catch (Exception e) { complete = false; break; }
       if (reply.code == 401) {
-        store.unpair();
-        Notify.show(context, "pair", "اتصال پیامک بانک قطع شده", "برای ثبت خودکار، گوشی را دوباره به تیم‌پالس وصل کنید.", null);
-        return true;
+        store.dropToken(session.token);
+        int left = store.waiting();
+        Notify.show(context, "pair", "اتصال پیامک بانک قطع شده",
+            (left > 0 ? left + " پیامک نگه داشته شده است. " : "") + "برای ثبت خودکار، گوشی را دوباره به همان حساب وصل کنید.", null);
+        break;
       }
-      if (reply.code == 400) { store.remove("queue", uid); continue; }
-      if (reply.code != 200) return false;
-      store.remove("queue", uid);
-      String title = reply.body.optString("title");
-      if (title.isEmpty() || reply.body.optBoolean("duplicate")) continue;
-      store.last(title);
-      Notify.show(context, uid, title, reply.body.optString("body"),
-          "unreadable".equals(reply.body.optString("status")) ? "/app?bank_sms=1" : "/app?bank_sms=inbox");
+      if (reply.code == 200 || reply.code == 400) {
+        store.remove(item);
+        String title = reply.body.optString("title");
+        if (reply.code == 400) notices.add(new String[] { item.uid, "یک پیامک بانک ثبت نشد", "سرور متنش را نپذیرفت؛ تراکنش را دستی ثبت کنید.", "/app?bank_sms=1" });
+        else if (!title.isEmpty() && !reply.body.optBoolean("duplicate")) {
+          store.last(title);
+          notices.add(new String[] { item.uid, title, reply.body.optString("body"),
+              "unreadable".equals(reply.body.optString("status")) ? "/app?bank_sms=1" : "/app?bank_sms=inbox" });
+        }
+        continue;
+      }
+      complete = false;
+      if (reply.code == 429 || reply.code == 503) break;
+      after = item.id; // خطای سرور روی یک پیامک جلوی بقیه را نگیرد؛ خودش در صف می‌ماند
     }
-    return store.all("queue").length() == 0;
+    if (notices.size() > SINGLE_NOTICES) Notify.show(context, "many", notices.size() + " پیامک بانک رسید", "برداشت‌های روشن ثبت شد؛ بقیه منتظر تأیید شماست.", "/app?bank_sms=inbox");
+    else for (String[] row : notices) Notify.show(context, row[0], row[1], row[2], row[3]);
+    int left = complete ? 0 : store.waiting();
+    if (left >= WARN_AT) Notify.show(context, "waiting", left + " پیامک بانک منتظر اینترنت است", "چیزی پاک نشده؛ با وصل شدن اینترنت فرستاده می‌شود.", null);
+    return complete;
   }
 
   static Reply post(Context context, String path, JSONObject body, String token) throws IOException {

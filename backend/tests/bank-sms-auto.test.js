@@ -134,6 +134,21 @@ test('password messages and texts without an amount leave nothing behind', () =>
   assert.deepEqual([s.inbox().pending.length, s.inbox().recorded.length], [0, 0]);
 });
 
+test('codes worded in other ways are refused by the server too, and an English balance is not an amount', () => {
+  const s = setup();
+  for (const text of ['کد امنیتی: 48213 مبلغ 2,000,000', 'کد یک‌بار مصرف 48213 خرید 2,000,000', 'one-time code 4455 amount 2,000,000', 'PIN 4455 خرید 2,000,000']) {
+    assert.equal(s.send(text).status, 'ignored', text);
+  }
+  assert.equal(s.send('Balance: 12,345,678').status, 'unreadable');
+  assert.equal(s.send('برداشت 1,200,000 ریال\nحساب 1234567890\nکد پیگیری 998877').status, 'recorded');
+});
+
+test('a message that waited for weeks without internet keeps its own day', () => {
+  const s = setup();
+  assert.equal(s.send('حساب1234567890\nبرداشت1,200,000-', { received_at: NOW - 60 * 86400000 }).status, 'recorded');
+  assert.equal(s.doc().expenses.find(row => row.source === 'bank_sms').date_jalali, '1405/08/11');
+});
+
 test('a pairing code works once, expires, and the device can be removed', () => {
   const s = setup();
   assert.throws(() => bank.pairDevice(s.db, s.code, 'x', NOW), { message: 'invalid_pair_code' });
@@ -176,8 +191,12 @@ test('on a real server: pairing, sending, the owner app and other accounts', asy
   };
   const owner = sign({ id: 'owner' });
   const { code } = (await call('POST', '/api/bank-sms/pair-code?workspace=default', owner, {})).body;
-  const { token, account } = (await call('POST', '/api/bank-sms/pair', null, { code, name: 'گوشی' })).body;
+  const { token, account, owner: ownerKey } = (await call('POST', '/api/bank-sms/pair', null, { code, name: 'گوشی' })).body;
   assert.equal(account, 'owner · owner@example.test');
+  // گوشی صف مانده را با این شناسه به حساب خودش محدود می‌کند: برای همان حساب ثابت، برای حساب یا میزکار دیگر متفاوت.
+  assert.equal(ownerKey, bank.ownerKey('owner', 'default'));
+  assert.notEqual(ownerKey, bank.ownerKey('other', 'default'));
+  assert.notEqual(ownerKey, bank.ownerKey('owner', 'second'));
   const message = { uid: uid(OUT), sender: 'BankMellat', text: OUT, received_at: Date.now() };
   assert.equal((await call('POST', '/api/bank-sms/ingest', null, message)).status, 401);
   assert.equal((await call('POST', '/api/bank-sms/ingest', owner, message)).status, 401);

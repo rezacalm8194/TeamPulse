@@ -8,18 +8,46 @@ import java.util.regex.Pattern;
 final class SmsText {
   private SmsText() {}
 
-  private static final String NUM = "[0-9۰-۹٠-٩]";
+  private static final String NUM = "[0-9۰-۹٠-٩]", NUMBER = NUM + "[0-9۰-۹٠-٩,٬،.]*";
+  private static final int FLAGS = Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE;
+  // هر «کد» یا code رمز فرض می‌شود، مگر کدهایی که می‌دانیم بی‌خطرند؛ جمله‌بندی تازه بانک‌ها نباید رمزی را بیرون بفرستد.
   private static final Pattern SECRET = Pattern.compile(
-      "(?<!کا)رمز(?!\\s*ارز)|کد\\s*(?:تایید|تأیید|ورود|فعال)|\\bOTP\\b|password|(?:verification|security|login)\\s+code", Pattern.CASE_INSENSITIVE);
-  private static final Pattern BALANCE = Pattern.compile("(?:مانده|موجودی|موجودي)[^0-9۰-۹٠-٩]{0,25}" + NUM + "[0-9۰-۹٠-٩,٬،.]*[+-]?");
-  private static final Pattern MOVE = Pattern.compile("واریز|واريز|برداشت|خرید|خريد|انتقال|نشست|کسر|كسر|پایا|ساتنا");
-  private static final Pattern AMOUNT = Pattern.compile(NUM + "{1,3}(?:[,٬،]" + NUM + "{3})+|" + NUM + "{5,}");
-  private static final Pattern ACCOUNT = Pattern.compile("مانده|موجودی|موجودي|حساب|کارت|كارت|ریال|ريال|بانک|بانك");
+      "(?<!کا)رمز(?!\\s*ارز)"
+      + "|(?<![\\u0600-\\u06FF])کد(?:های|هاي)?(?![\\u0600-\\u06FF])(?!\\s*(?:ره?گیری|پیگیری|پی\\s+گیری|ارجاع|مرجع|سند|شعبه|پایانه|ترمینال|پذیرنده))"
+      + "|(?:یک|1|۱)\\s*بار\\s*مصرف|(?<![\\u0600-\\u06FF])پین(?![\\u0600-\\u06FF])"
+      + "|password|passcode|one[\\s-]*time|\\b(?:otp|pin|pwd|cvv2?|tac)\\b"
+      + "|(?<!tracking )(?<!reference )(?<!ref )(?<!branch )(?<!terminal )\\bcode\\b", FLAGS);
+  private static final String LABEL = "(?:باقی\\s*)?مانده|موجودی|\\b(?:balance|bal|available|avbl|avl|mandeh?|mojoo?di|mojudi)\\b";
+  private static final String BIG = "(?:" + NUM + "{1,3}(?:[,٬،.]" + NUM + "{3})+|" + NUM + "{5,})";
+  private static final Pattern BALANCE = Pattern.compile("(?:" + LABEL + ")[^0-9۰-۹٠-٩]{0,40}" + NUMBER + "[+-]?", FLAGS);
+  private static final Pattern BALANCE_SAME_LINE = Pattern.compile("(?:" + LABEL + ")[^0-9۰-۹٠-٩\n]{0,40}" + NUMBER + "[+-]?", FLAGS);
+  // «۱۲٬۰۰۰٬۰۰۰ ریال مانده»: عددی که برچسبش بعد از خودش آمده است.
+  private static final Pattern BALANCE_BEFORE = Pattern.compile("[+-]?" + NUMBER + "[+-]?[ \\t]*(?:ریال|تومان|irr|rials?)?[ \\t]*(?:" + LABEL + ")(?![^0-9۰-۹٠-٩]{0,40}" + BIG + ")", FLAGS);
+  private static final Pattern MOVE = Pattern.compile("واریز|برداشت|خرید|انتقال|نشست|کسر|پایا|ساتنا|پرداخت|حواله|دریافت|deposit|withdraw|purchase|transfer|debit|credit", FLAGS);
+  private static final String MONEY = "(?:" + NUM + "{1,3}(?:[,٬،]" + NUM + "{3})+|" + NUM + "{4,})";
+  private static final Pattern AMOUNT = Pattern.compile(MONEY);
+  private static final Pattern SIGNED = Pattern.compile("[+-] ?" + MONEY + "|" + MONEY + "[+-](?!" + NUM + ")");
+  private static final Pattern ACCOUNT = Pattern.compile("مانده|موجودی|حساب|کارت|ریال|بانک|account|balance|bank", FLAGS);
 
-  static boolean isSecret(String body) { return SECRET.matcher(body).find(); }
-  static boolean hasBalance(String body) { return BALANCE.matcher(body).find(); }
+  /** «كد»، «کد‌»، «کـد» و نویسه‌های نامرئی یکسان خوانده شوند تا هیچ‌کدام از فیلتر رد نشود. */
+  static String plain(String body) {
+    return body.replace('ي', 'ی').replace('ى', 'ی').replace('ك', 'ک').replace('أ', 'ا').replace('\u200c', ' ').replace('\u00a0', ' ')
+        .replace('−', '-').replace('–', '-').replace('＋', '+')
+        .replaceAll("[\\u0640\\u064b-\\u065f\\u200b\\u200d-\\u200f\\u202a-\\u202e\\u2060-\\u2069\\ufeff]", "");
+  }
+
+  static boolean isSecret(String body) { return SECRET.matcher(plain(body)).find(); }
+  static boolean hasBalance(String body) { return BALANCE.matcher(plain(body)).find(); }
   /** مانده حساب لازم نیست و از گوشی بیرون نمی‌رود. */
-  static String withoutBalance(String body) { return BALANCE.matcher(body).replaceAll(" ").trim(); }
+  static String withoutBalance(String body) {
+    String text = BALANCE_SAME_LINE.matcher(plain(body)).replaceAll(" ");
+    return BALANCE.matcher(BALANCE_BEFORE.matcher(text).replaceAll(" ")).replaceAll(" ").trim();
+  }
+  /** فقط متنی فرستاده می‌شود که واقعاً شکل تراکنش دارد؛ تبلیغ و اطلاعیه بانک و پیام «فقط مانده» در گوشی می‌ماند. */
+  static boolean isTransaction(String body) {
+    String rest = withoutBalance(body);
+    return AMOUNT.matcher(rest).find() && (MOVE.matcher(rest).find() || SIGNED.matcher(rest).find());
+  }
 
   /** ‎+98، 0098 و 98 و فاصله‌ها یک شماره‌اند؛ نام‌ها بدون توجه به بزرگی حروف. */
   static String sender(String raw) {
@@ -43,8 +71,7 @@ final class SmsText {
   static boolean isPersonalMobile(String raw) { return sender(raw).matches("9[0-9]{9}"); }
 
   static boolean looksLikeBank(String rawSender, String body) {
-    return !isPersonalMobile(rawSender) && !isSecret(body) && MOVE.matcher(body).find()
-        && ACCOUNT.matcher(body).find() && AMOUNT.matcher(body).find();
+    return !isPersonalMobile(rawSender) && !isSecret(body) && isTransaction(body) && ACCOUNT.matcher(plain(body)).find();
   }
 
   /** پیامکی که دوباره برسد یک شناسه می‌گیرد؛ اگر مانده ندارد، دو برداشت هم‌مبلغ با زمان از هم جدا می‌شوند. */

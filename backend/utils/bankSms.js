@@ -107,6 +107,7 @@ const listDevices = (db, accountId, workspaceId) => {
   ensureBankSmsSchema(db);
   return db.prepare('SELECT id,name,created_at,last_seen_at FROM bank_sms_devices WHERE account_id=? AND workspace_id=? ORDER BY last_seen_at DESC').all(accountId, workspaceId);
 };
+const ownerKey = (accountId, workspaceId) => hash(`bank-sms-owner:${accountId}:${workspaceId}`).slice(0, 32);
 const removeDevice = (db, accountId, id) => {
   ensureBankSmsSchema(db);
   return db.prepare('DELETE FROM bank_sms_devices WHERE id=? AND account_id=?').run(String(id), accountId).changes > 0;
@@ -202,7 +203,7 @@ function ingestBankSms(db, device, { uid, sender, text, received_at: receivedAt 
   ensureBankSmsSchema(db);
   const key = clean(uid, 80);
   if (!/^[a-f0-9]{64}$/.test(key) || typeof text !== 'string' || !text.trim() || text.length > 2000) fail('invalid_sms');
-  const received = Number(receivedAt) > now - 30 * 86400000 && Number(receivedAt) < now + 86400000 ? Number(receivedAt) : now;
+  const received = Number(receivedAt) > now - 400 * 86400000 && Number(receivedAt) < now + 86400000 ? Number(receivedAt) : now;
   const storageKey = workspaceStorageKey(device.account_id, device.workspace_id);
   const parsed = parseBankSms(text, tehranToday(received));
   if (parsed.secret) return { status: 'ignored' };
@@ -303,5 +304,5 @@ function deleteBankSmsForAccount(db, accountId) {
   for (const table of ['bank_sms_pair_codes', 'bank_sms_devices', 'bank_sms_items']) db.prepare(`DELETE FROM ${table} WHERE account_id=?`).run(accountId);
 }
 
-module.exports = { ensureBankSmsSchema, createPairCode, pairDevice, deviceByToken, removeDevice, ingestBankSms,
+module.exports = { ensureBankSmsSchema, createPairCode, pairDevice, deviceByToken, removeDevice, ownerKey, ingestBankSms,
   recordBankSmsItem, closeBankSmsItem, bankSmsInbox, deleteBankSmsForAccount, PENDING_TEXT };
