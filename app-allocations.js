@@ -525,6 +525,34 @@ function _fpHasAtMostOneDecimal(num) {
   return Math.abs(num * 10 - Math.round(num * 10)) < 1e-9;
 }
 
+// سود روی خرید سقف طبیعی ۱۰۰ ندارد (کالای ۱۰۰ تومانی که ۲۵۰ فروخته شود = ۱۵۰٪)؛ سقف فقط جلوی اشتباه تایپی را می‌گیرد.
+const MIN_PROFIT_MAX_PCT = 1000;
+const FP_CATEGORY_MAX = 200;
+function _fpCategoryKey(name) {
+  return String(name ?? '').replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/[\u200e\u200f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
+}
+function sanitizeCategoryMargins(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const out = new Map();
+  for (const [name, value] of Object.entries(raw)) {
+    const key = _fpCategoryKey(name);
+    if (!key || key === '__proto__' || out.size >= FP_CATEGORY_MAX) continue;
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > MIN_PROFIT_MAX_PCT) continue;
+    out.set(key, Math.round(value * 10) / 10);
+  }
+  return out.size ? Object.fromEntries(out) : undefined;
+}
+// حداقل سود همین دسته؛ اگر جدا تعیین نشده، عدد عمومی (یا undefined).
+function policyMinMarginFor(policy, category) {
+  const map = policy?.category_margins, key = _fpCategoryKey(category);
+  return key && map && Object.hasOwn(map, key) ? map[key] : policy?.min_margin_pct;
+}
+// هزینه ثابت ماه برای سربه‌سر: عدد تنظیمات وقتی هزینه‌های ثبت‌شده از آن کمتر است (یعنی هنوز کامل ثبت نشده).
+function effectiveFixedCost(recorded, policyValue) {
+  const real = Math.max(0, Number(recorded) || 0), set = Math.max(0, Number(policyValue) || 0);
+  return set > real ? { amount: set, fromPolicy: true } : { amount: real, fromPolicy: false };
+}
+
 function sanitizeFinancePolicy(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
   const out = {};
@@ -537,7 +565,7 @@ function sanitizeFinancePolicy(raw) {
   }
   if (typeof raw.min_margin_pct === 'number' && Number.isFinite(raw.min_margin_pct)) {
     const v = raw.min_margin_pct;
-    if (v >= 0 && v <= 90) {
+    if (v >= 0 && v <= MIN_PROFIT_MAX_PCT) {
       out.min_margin_pct = v === 0 ? 0 : (_fpHasAtMostOneDecimal(v) ? Math.round(v * 10) / 10 : v);
     }
   }
@@ -546,6 +574,8 @@ function sanitizeFinancePolicy(raw) {
   }
   // پیش‌فرض (آخرین قیمت خرید) ذخیره نمی‌شود تا حساب‌های موجود هیچ تغییری نکنند.
   if (raw.cost_method === 'average') out.cost_method = 'average';
+  const categoryMargins = sanitizeCategoryMargins(raw.category_margins);
+  if (categoryMargins) out.category_margins = categoryMargins;
   // فقط حالت سخت‌گیرانه ذخیره می‌شود؛ نبودنش یعنی پیش‌فرض «فقط هشدار».
   if (raw.credit_limit_mode === 'block') out.credit_limit_mode = 'block';
   if (['off', 'block_staff', 'strict'].includes(raw.below_cost_mode)) out.below_cost_mode = raw.below_cost_mode;
@@ -594,11 +624,23 @@ function parseFinancePolicyInput(fields = {}) {
 
   const mm = parseDecimal(fields.min_margin_pct);
   if (!mm.empty) {
-    if (mm.invalid || mm.value < 0 || mm.value > 90) {
+    if (mm.invalid || mm.value < 0 || mm.value > MIN_PROFIT_MAX_PCT) {
       return { ok: false, error: 'invalid_min_margin', field: 'min_margin_pct' };
     }
     out.min_margin_pct = mm.value === 0 ? 0 : (_fpHasAtMostOneDecimal(mm.value) ? Math.round(mm.value * 10) / 10 : mm.value);
   }
+
+  const categories = {};
+  for (const [name, raw] of Object.entries(fields.category_margins || {})) {
+    const cm = parseDecimal(raw);
+    if (cm.empty) continue;
+    if (cm.invalid || cm.value < 0 || cm.value > MIN_PROFIT_MAX_PCT) {
+      return { ok: false, error: 'invalid_category_margin', field: 'category_margins', category: name };
+    }
+    categories[name] = cm.value;
+  }
+  const categoryMargins = sanitizeCategoryMargins(categories);
+  if (categoryMargins) out.category_margins = categoryMargins;
 
   const fc = parseIntAmount(fields.fixed_monthly_cost);
   if (!fc.empty) {
@@ -638,8 +680,8 @@ function priceForProfitPct(cost, pct) {
 // اثر «حداقل سود» روی قیمت فعلی کالاها؛ فقط برای نمایش پیش از ذخیره. rows: { id, label, category, price, cost }
 function financePolicyImpact(rows, policy) {
   const out = { total: 0, belowCost: 0, low: 0, items: [] };
-  const pct = Number(policy?.min_margin_pct) || 0;
   for (const row of rows || []) {
+    const pct = Number(policyMinMarginFor(policy, row?.category)) || 0;
     const price = Number(row?.price) || 0, cost = Number(row?.cost) || 0;
     if (!(price > 0) || !(cost > 0)) continue;
     out.total++;
@@ -676,7 +718,7 @@ function evaluateReplacementFloor({
   const net = Math.max(0, gross - Math.max(0, Number(lineDiscount) || 0) - Math.max(0, Number(invoiceDiscountShare) || 0));
   const totalBaseCost = baseCost * qty;
   const effectiveUnitPrice = net / qty;
-  const minPct = Math.max(0, Math.min(90, Number(minMarginPct) || 0));
+  const minPct = Math.max(0, Math.min(MIN_PROFIT_MAX_PCT, Number(minMarginPct) || 0));
   const floorPrice = minPct > 0 ? Math.round(priceForProfitPct(baseCost, minPct)) : baseCost;
   const totalFloor = priceForProfitPct(totalBaseCost, minPct);
   const belowCost = net + 0.01 < totalBaseCost;
@@ -943,7 +985,7 @@ function calculateProductMargin({ unitCost, sellingPrice = 0, minMarginPct, curr
   if (!Number.isFinite(cost) || cost <= 0) return null;
   const price = Number(sellingPrice);
   const validPrice = Number.isFinite(price) && price > 0 ? price : 0;
-  const hasMinMargin = typeof minMarginPct === 'number' && Number.isFinite(minMarginPct) && minMarginPct >= 0 && minMarginPct < 100;
+  const hasMinMargin = typeof minMarginPct === 'number' && Number.isFinite(minMarginPct) && minMarginPct >= 0 && minMarginPct <= MIN_PROFIT_MAX_PCT;
   const marginPct = validPrice > 0 ? profitOnCostPct(validPrice, cost) : null;
   const rawSuggestedPrice = hasMinMargin ? priceForProfitPct(cost, minMarginPct) : null;
   const step = creditRoundStep(currency);
@@ -966,8 +1008,10 @@ function calculateProductMargin({ unitCost, sellingPrice = 0, minMarginPct, curr
   };
 }
 
-function calculateInvoiceProfit({ lines = [], invoiceDiscount = 0, minMarginPct, currency = 'تومان' } = {}) {
-  const hasMinMargin = typeof minMarginPct === 'number' && Number.isFinite(minMarginPct) && minMarginPct >= 0 && minMarginPct < 100;
+// lines[].minMarginPct (اختیاری): حداقل سود دسته همان کالا. حداقل کل فاکتور، میانگین به نسبت بهای خرید ردیف‌هاست.
+function calculateInvoiceProfit({ lines = [], invoiceDiscount = 0, minMarginPct: defaultMinPct, currency = 'تومان' } = {}) {
+  const validMin = v => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= MIN_PROFIT_MAX_PCT;
+  const lineMins = (Array.isArray(lines) ? lines : []).map(row => validMin(row?.minMarginPct) ? row.minMarginPct : validMin(defaultMinPct) ? defaultMinPct : null);
   const normalized = (Array.isArray(lines) ? lines : []).map((row) => {
     const gross = Number.isFinite(Number(row?.gross)) && Number(row.gross) >= 0 ? Math.round(Number(row.gross)) : 0;
     const lineDiscount = Number.isFinite(Number(row?.discount)) && Number(row.discount) >= 0 ? Math.min(gross, Math.round(Number(row.discount))) : 0;
@@ -997,7 +1041,8 @@ function calculateInvoiceProfit({ lines = [], invoiceDiscount = 0, minMarginPct,
   let pricedRevenue = 0;
   let pricedCost = 0;
 
-  const analyzedLines = normalized.map((row) => {
+  const pricedMins = [];
+  const analyzedLines = normalized.map((row, index) => {
     const netRevenue = Math.max(0, row.eligible - row.invoiceDiscountShare);
     const hasCost = Number.isFinite(row.unitCost) && row.unitCost > 0 && Number.isFinite(row.qty) && row.qty > 0;
     if (!hasCost) {
@@ -1028,7 +1073,8 @@ function calculateInvoiceProfit({ lines = [], invoiceDiscount = 0, minMarginPct,
     const extraSalesPct = lineTotalDiscount > 0 ? calculateDiscountExtraSalesPct(prevMargin, margin) : null;
     const status = profit < 0
       ? 'loss'
-      : (hasMinMargin && marginPct != null && marginPct < minMarginPct - 1e-9 ? 'low' : 'ok');
+      : (lineMins[index] != null && marginPct != null && marginPct < lineMins[index] - 1e-9 ? 'low' : 'ok');
+    pricedMins.push({ pct: lineMins[index], cost });
 
     pricedLineCount++;
     pricedGrossRevenue += row.gross;
@@ -1045,11 +1091,18 @@ function calculateInvoiceProfit({ lines = [], invoiceDiscount = 0, minMarginPct,
       profit,
       margin,
       marginPct,
+      ...(lineMins[index] != null ? { minMarginPct: lineMins[index] } : {}),
       prevMargin,
       extraSalesPct,
       status,
     };
   });
+  const known = pricedMins.filter(row => row.pct != null);
+  const sameMin = known.every(row => row.pct === known[0].pct);
+  const minMarginPct = !known.length ? (validMin(defaultMinPct) ? defaultMinPct : undefined)
+    : sameMin && known.length === pricedMins.length ? known[0].pct
+    : known.length && pricedCost > 0 ? known.reduce((sum, row) => sum + row.pct * row.cost, 0) / pricedCost : known[0].pct;
+  const hasMinMargin = minMarginPct !== undefined;
 
   const totalProfit = pricedLineCount > 0 ? pricedRevenue - pricedCost : null;
   const totalMargin = pricedLineCount > 0
@@ -1893,7 +1946,7 @@ function buildWeeklyFinanceSummary({
     const info = calculateProductMargin({
       unitCost: cost,
       sellingPrice,
-      minMarginPct: cleanPolicy.min_margin_pct,
+      minMarginPct: policyMinMarginFor(cleanPolicy, pt.category),
       currency,
     });
     if (!info) continue;
@@ -3013,6 +3066,10 @@ if (typeof module !== 'undefined' && module.exports) {
     stripFinancePolicyForStaff,
     parseFinancePolicyInput,
     evaluateReplacementFloor,
+    MIN_PROFIT_MAX_PCT,
+    sanitizeCategoryMargins,
+    policyMinMarginFor,
+    effectiveFixedCost,
     financePolicyImpact,
     creditRoundStep,
     roundUpToStep,

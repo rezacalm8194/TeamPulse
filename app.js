@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp13a282b86f';
+const TP_ASSET_V = 'tp19a2d72d18';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpcd1d8bab4f','app-allocations.js':'tp8af91c5203','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp31fab55d3e','app-finance.js':'tp8b1be218c4','app-guide.js':'tpc0e9b90d77','app-ltr.css':'tp3bdfd48c7e','app-partners.js':'tp5a5431a25b','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp0d0cae0788','app-suppliers.js':'tp35bc0a575d','app-todos.js':'tpcc7bf106bc','app.css':'tp6adffc4a89','i18n-en.js':'tp282905962d','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp40f8d2bc08','app-allocations.js':'tp6d2a4a1df0','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp31fab55d3e','app-finance.js':'tpe546d314dc','app-guide.js':'tpc0e9b90d77','app-ltr.css':'tp3bdfd48c7e','app-partners.js':'tp5a5431a25b','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp0d0cae0788','app-suppliers.js':'tp90ecd2a1e1','app-todos.js':'tpcc7bf106bc','app.css':'tp5e3b9d7923','i18n-en.js':'tp282905962d','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -20603,7 +20603,7 @@ async function saveNewPurchase(studentId, reminderId = 0, openChequeAfter = fals
     if (!isStaff && pol.mode === 'strict') {
       const detail = hit.belowCost
         ? `قیمت جایگزینی «${hit.label}» برابر ${fmt(hit.baseCost)} ${_curLabel()} است (زیان جایگزینی: ${fmt(hit.lossTotal)} ${_curLabel()}).`
-        : `سود روی خرید «${hit.label}» (${fa(hit.marginPct)}٪) کمتر از حداقل مجاز (${fa(pol.minMarginPct)}٪) است.`;
+        : `سود روی خرید «${hit.label}» (${fa(hit.marginPct)}٪) کمتر از حداقل مجاز (${fa(hit.policy.minMarginPct)}٪) است.`;
       const ok = await tpConfirm(`🛡 سپر فروش زیر قیمت\n\n${canSeeCost ? detail : 'این فروش زیر کف قیمت مجاز است.'}\n\nآیا مطمئنی می‌خواهی با این قیمت ثبت شود؟`);
       if (!ok) return;
     }
@@ -23462,7 +23462,8 @@ function _financePolicyErrorText(code) {
   const t = _invoiceText;
   return ({
     invalid_money_cost: t('هزینه ماهانه پول باید بین ۰ تا ۲۰ و حداکثر با یک رقم اعشار باشد.', 'Monthly cost of money must be between 0 and 20 with at most one decimal place.'),
-    invalid_min_margin: t('حداقل سود روی خرید باید بین ۰ تا ۹۰ درصد باشد.', 'Minimum acceptable margin must be between 0 and 90 percent.'),
+    invalid_min_margin: t('حداقل سود روی خرید باید بین ۰ تا ۱۰۰۰ درصد باشد.', 'Minimum profit on cost must be between 0 and 1000 percent.'),
+    invalid_category_margin: t('حداقل سود هر دسته باید بین ۰ تا ۱۰۰۰ درصد باشد.', 'Category minimum profit must be between 0 and 1000 percent.'),
     invalid_fixed_cost: t('هزینه ثابت ماهانه باید عدد صحیح صفر یا بیشتر باشد.', 'Fixed monthly cost must be a whole number of 0 or more.'),
     invalid_price_validity: t('بازه اعتبار قیمت تأمین‌کنندگان باید عدد صحیح بین ۱ تا ۳۶۵ روز باشد.', 'Supplier price validity must be a whole number between 1 and 365 days.'),
   })[code] || t('مقدار واردشده نامعتبر است.', 'Entered value is invalid.');
@@ -23472,9 +23473,11 @@ function _belowCostPolicy() {
   const fp = typeof _financePolicy === 'function' ? (_financePolicy() || {}) : {};
   // «block_staff» قدیمی همان قفل است: پرسنل نمی‌تواند ثبت کند و از مدیر تأیید گرفته می‌شود.
   const mode = fp.below_cost_mode === 'block_staff' ? 'strict' : ['off', 'warn', 'strict'].includes(fp.below_cost_mode) ? fp.below_cost_mode : 'warn';
-  const minMarginPct = Math.max(0, Math.min(90, Number(fp.min_margin_pct) || 0));
+  const clampMin = v => Math.max(0, Math.min(MIN_PROFIT_MAX_PCT, Number(v) || 0));
+  const minMarginPct = clampMin(fp.min_margin_pct);
+  const minMarginFor = pt => clampMin(policyMinMarginFor(fp, pt?.category));
   const validityDays = Number(fp.price_validity_days) >= 1 && Number(fp.price_validity_days) <= 365 ? Number(fp.price_validity_days) : 14;
-  return { mode, minMarginPct, validityDays };
+  return { mode, minMarginPct, minMarginFor, validityDays };
 }
 
 function _catalogReplacementInfo(pt) {
@@ -23512,7 +23515,8 @@ function _evaluateSaleLineFloor(type, { unitPrice = 0, quantity = 1, lineDiscoun
   if (!_isTomanCurrency(cur) && cur !== _mainCurrency()) return null;
   const info = _catalogReplacementInfo(type);
   if (!info || !(info.baseCost > 0)) return null;
-  const policy = _belowCostPolicy();
+  const base = _belowCostPolicy();
+  const policy = { ...base, minMarginPct: base.minMarginFor(type) };
   const res = typeof evaluateReplacementFloor === 'function'
     ? evaluateReplacementFloor({
       unitPrice,
@@ -23791,7 +23795,10 @@ const _FP_FIELD_IDS = {
   price_validity_days: 'set-fp-price-validity',
 };
 function _financePolicyFormFields() {
-  return Object.fromEntries(Object.entries(_FP_FIELD_IDS).map(([key, id]) => [key, document.getElementById(id)?.value ?? '']));
+  const fields = Object.fromEntries(Object.entries(_FP_FIELD_IDS).map(([key, id]) => [key, document.getElementById(id)?.value ?? '']));
+  const inputs = [...(document.querySelectorAll?.('[data-fp-category]') || [])];
+  fields.category_margins = Object.fromEntries(inputs.map(el => [el.dataset.fpCategory, el.value]));
+  return fields;
 }
 
 // فقط بررسی و نوشتن در داده؛ ذخیره نهایی با saveFinanceSettings است.
@@ -23802,7 +23809,11 @@ function saveFinancePolicySettings() {
   const parsed = parseFinancePolicyInput(_financePolicyFormFields());
   if (!parsed.ok) {
     if (errEl) errEl.textContent = _financePolicyErrorText(parsed.error);
-    document.getElementById(_FP_FIELD_IDS[parsed.field])?.focus();
+    if (parsed.field === 'category_margins') {
+      const box = document.getElementById('tp-fp-categories');
+      if (box) box.open = true;
+      [...document.querySelectorAll('[data-fp-category]')].find(el => el.dataset.fpCategory === parsed.category)?.focus();
+    } else document.getElementById(_FP_FIELD_IDS[parsed.field])?.focus();
     return false;
   }
   const nextMeta = { ...(_db.meta || {}) };
@@ -23839,6 +23850,45 @@ async function saveFinanceSettings() {
 
 // ── نمایش اثر سیاست مالی پیش از ذخیره (فقط می‌خواند) ──
 let _fpImpactRows = null, _fpPreviewTimer = null;
+function _fpCategoryMarginsHtml(fp) {
+  const t = _invoiceText, counts = new Map();
+  for (const pt of _db?.package_types || []) {
+    if (!pt || pt.archived || pt.deleted_at || pt.item_kind === 'service') continue;
+    const name = _fpCategoryKey(pt.category);
+    if (name) counts.set(name, (counts.get(name) || 0) + 1);
+  }
+  // دسته‌ای که الان کالایی ندارد ولی عدد دارد هم دیده می‌شود تا بتوان پاکش کرد.
+  const map = fp.category_margins || {};
+  for (const name of Object.keys(map)) if (!counts.has(name)) counts.set(name, 0);
+  if (!counts.size) return `<div class="tp-fp-impact-note">${t('برای گذاشتن حداقل سود جدا، اول کالاها را در «کالا و خدمات» دسته‌بندی کن.', 'To set separate limits, first add categories to your products.')}</div>`;
+  const names = [...counts.keys()].sort((a, b) => a.localeCompare(b, 'fa'));
+  const set = Object.keys(map).length;
+  return `<details class="tp-fp-categories" id="tp-fp-categories"${set ? ' open' : ''}>
+    <summary>${t('حداقل سود جدا برای هر دسته', 'Separate minimum per category')}${set ? ` (${fmt(set)})` : ''}</summary>
+    <div class="tp-fp-impact-note">${t('خالی یعنی همان عدد عمومی بالا.', 'Blank means the general number above.')}</div>
+    <div class="tp-fp-cat-list">${names.map(name => `<label><span>${escapeHtml(name)} <small>${fmt(counts.get(name))} ${t('کالا', 'products')}</small></span>
+      <input class="form-input" type="text" inputmode="decimal" data-fp-category="${escapeHtml(name)}" oninput="_fpPreviewSoon()" value="${escapeHtml(_fmtFinancePolicyField(Object.hasOwn(map, name) ? map[name] : '', false))}" placeholder="${t('عدد عمومی', 'General')}"></label>`).join('')}</div>
+  </details>`;
+}
+async function _refreshRecordedFixedCost() {
+  if (!document.getElementById('tp-fp-recorded-cost')) return;
+  try {
+    await Promise.all([_tpEnsureChunk('app-extra.js'), _tpEnsureChunk('app-finance.js')]);
+    await _ensureCompleteBusinessParts(['expenses', 'staff_payments']);
+  } catch (e) { return; }
+  const box = document.getElementById('tp-fp-recorded-cost');
+  if (!box || typeof _managerRecordedCosts !== 'function') return;
+  const amount = Math.round(_managerRecordedCosts().fixed), t = _invoiceText;
+  if (!(amount > 0)) { box.textContent = t('هنوز حقوق یا هزینه‌ای ثبت نشده؛ سربه‌سر با همین عدد حساب می‌شود.', 'No salary or expense recorded yet; break-even uses this number.'); return; }
+  box.innerHTML = `${t('حقوق و میانگین هزینه‌های ثبت‌شده:', 'Salaries and average recorded expenses:')} <b>${fmt(amount)}</b> ${escapeHtml(_curLabel())}
+    <button type="button" class="btn btn-ghost btn-sm" onclick="_useRecordedFixedCost(${amount})">${t('همین را بگذار', 'Use this')}</button>`;
+}
+function _useRecordedFixedCost(amount) {
+  const input = document.getElementById('set-fp-fixed-cost');
+  if (!input) return;
+  input.value = fmt(amount);
+  _settingsMarkDirty();
+}
 function _financeImpactRows() {
   const buys = typeof _lastPurchasePrices === 'function' ? _lastPurchasePrices() : new Map();
   return (_db?.package_types || []).filter(pt => pt && !pt.archived && !pt.deleted_at && pt.item_kind !== 'service').map(pt => ({
@@ -23856,7 +23906,7 @@ function _updateFinancePolicyPreview() {
   const t = _invoiceText, saved = _financePolicy() || {}, fields = _financePolicyFormFields();
   const cur = escapeHtml(_curLabel());
   const check = key => parseFinancePolicyInput({ [key]: fields[key] });
-  const margin = check('min_margin_pct');
+  const margin = parseFinancePolicyInput({ min_margin_pct: fields.min_margin_pct, category_margins: fields.category_margins });
   if (!margin.ok) box.textContent = _financePolicyErrorText(margin.error);
   else {
     if (!_fpImpactRows) _fpImpactRows = _financeImpactRows();
@@ -23906,6 +23956,7 @@ async function _initFinanceSettingsPane() {
   _fpImpactRows = null;
   _updateFinancePolicyPreview();
   void _refreshSettingsVat(true);
+  void _refreshRecordedFixedCost();
   try {
     if (_moduleEnabled('suppliers')) await _ensureCompleteBusinessParts(['purchases']);
     _fpImpactRows = null;
@@ -24026,7 +24077,7 @@ const _TP_SETTINGS_SEARCH_INDEX = [
   { tab: 'workspace', section: 'settings-services', title: 'کالا و خدمات قابل ارائه', path: 'تنظیمات میزکار › هویت و امکانات', keys: 'خدمات کالا کاتالوگ پکیج تکراری' },
   { tab: 'finance', section: 'settings-invoice-card', title: 'اطلاعات و ظاهر فاکتور، لوگو، مالیات و شماره‌گذاری', path: 'تنظیمات میزکار › فروش و مالی', keys: 'فاکتور پیش فاکتور لوگو مهر مالیات ارزش افزوده شماره فاکتور قالب چاپ' },
   { tab: 'finance', section: 'settings-currency-tiers', title: 'ارز اصلی حساب و تیپ‌های قیمتی', path: 'تنظیمات میزکار › فروش و مالی', keys: 'ارز تومان ریال دلار درهم تیپ قیمتی همکاری عمده قیمت' },
-  { tab: 'finance', section: 'settings-fp-price', title: 'حداقل سود، بهای تمام‌شده، سپر فروش زیر قیمت و اعتبار لیست قیمت', path: 'تنظیمات میزکار › فروش و مالی › سود و قیمت', keys: 'سیاست مالی حداقل سود روی خرید بهای تمام شده میانگین موزون آخرین خرید سپر فروش زیر قیمت جایگزینی بازه اعتبار لیست قیمت تامین کنندگان استعلام تخفیف زیان' },
+  { tab: 'finance', section: 'settings-fp-price', title: 'حداقل سود (عمومی و هر دسته)، بهای تمام‌شده، سپر فروش زیر قیمت و اعتبار لیست قیمت', path: 'تنظیمات میزکار › فروش و مالی › سود و قیمت', keys: 'سیاست مالی حداقل سود روی خرید دسته بندی بهای تمام شده میانگین موزون آخرین خرید سپر فروش زیر قیمت جایگزینی بازه اعتبار لیست قیمت تامین کنندگان استعلام تخفیف زیان' },
   { tab: 'finance', section: 'settings-fp-credit', title: 'هزینه پول و سقف اعتبار نسیه', path: 'تنظیمات میزکار › فروش و مالی › نسیه و هزینه پول', keys: 'سیاست مالی نسیه سقف اعتبار قفل هزینه ماهانه پول قسط چک مدت دار تورم وام' },
   { tab: 'finance', section: 'settings-fp-fixed', title: 'هزینه ثابت ماهانه', path: 'تنظیمات میزکار › فروش و مالی › هزینه‌های ماهانه', keys: 'سیاست مالی هزینه ثابت ماهانه اجاره حقوق سربه سر' },
   { tab: 'planning', section: 'settings-locale', title: 'منطقه زمانی، تقویم شمسی/میلادی، زبان و اعداد', path: 'تنظیمات میزکار › برنامه‌ریزی و تقویم', keys: 'منطقه زمانی تقویم شمسی جلالی میلادی زبان فارسی انگلیسی اعداد شهر timezone' },
@@ -25390,7 +25441,7 @@ async function renderSettings() {
           <div class="form-grid">
             <div class="form-group">
               <label class="form-label" for="set-fp-min-margin">${t('حداقل سود روی خرید (٪)', 'Minimum profit on cost (%)')}</label>
-              <input class="form-input" id="set-fp-min-margin" type="text" inputmode="decimal" oninput="_fpPreviewSoon()" value="${escapeHtml(_fmtFinancePolicyField(fp.min_margin_pct, false))}" placeholder="${t('۰ تا ۹۰', '0 to 90')}">
+              <input class="form-input" id="set-fp-min-margin" type="text" inputmode="decimal" oninput="_fpPreviewSoon()" value="${escapeHtml(_fmtFinancePolicyField(fp.min_margin_pct, false))}" placeholder="${t('مثلاً ۳۵', 'e.g. 35')}">
               <div class="tp-desc" style="font-size:12px;color:var(--text2);margin-top:5px;line-height:1.7">${t('درصدی که روی قیمت خرید یا جایگزینی می‌کشی. مثلاً کالای ۲٬۰۰۰٬۰۰۰ با ۳۵٪ می‌شود ۲٬۷۰۰٬۰۰۰.', 'The percent added to the purchase or replacement cost. For example, 2,000,000 with 35% becomes 2,700,000.')}</div>
             </div>
             <div class="form-group">
@@ -25417,6 +25468,7 @@ async function renderSettings() {
               <div class="tp-desc" style="font-size:12px;color:var(--text2);margin-top:5px;line-height:1.7">${t('اگر از آخرین آپدیت قیمت تأمین‌کننده بیشتر از این مدت بگذرد، هشدار به‌روزرسانی قیمت نمایش داده می‌شود.', 'Alerts you to refresh supplier prices once they exceed this age.')}</div>
             </div>
           </div>
+          ${_fpCategoryMarginsHtml(fp)}
           </div>
           <div class="tp-fp-group" id="settings-fp-credit">
           <h4>${t('نسیه و هزینه پول', 'Credit & cost of money')}</h4>
@@ -25443,7 +25495,8 @@ async function renderSettings() {
             <div class="form-group">
               <label class="form-label" for="set-fp-fixed-cost">${t('هزینه ثابت ماهانه', 'Fixed monthly cost')} (${escapeHtml(_curLabel())})</label>
               <input class="form-input" id="set-fp-fixed-cost" type="text" inputmode="numeric" value="${escapeHtml(_fmtFinancePolicyField(fp.fixed_monthly_cost, true))}" placeholder="${t('عدد صحیح (مثلاً ۵۰٬۰۰۰٬۰۰۰)', 'Whole number (e.g. 50,000,000)')}">
-              <div class="tp-desc" style="font-size:12px;color:var(--text2);margin-top:5px;line-height:1.7">${t('فقط برای صاحب حساب نمایش داده می‌شود و پرسنل این عدد را نمی‌بینند.', 'Visible only to the account owner; staff cannot see this number.')}</div>
+              <div class="tp-desc" style="font-size:12px;color:var(--text2);margin-top:5px;line-height:1.7">${t('جمع حقوق، اجاره، قبض‌ها و هزینه‌های هر ماه. «سربه‌سر» اتاق فرمان وقتی هزینه‌های ثبت‌شده از این عدد کمتر باشد، همین را به کار می‌برد. پرسنل این عدد را نمی‌بینند.', 'Total monthly salaries, rent, bills and expenses. The break-even card uses it when recorded costs are lower. Staff cannot see it.')}</div>
+              <div class="tp-fp-impact-note" id="tp-fp-recorded-cost" aria-live="polite"></div>
             </div>
           </div>
           </div>
@@ -51206,7 +51259,7 @@ function _invoiceLineFloorHintHtml(type, row, draft) {
       : `<div class="tp-floor-alert is-danger">🛡 قیمت این ردیف پایین‌تر از کف قیمت مجاز فروشگاه است${locked ? ' (ثبت برای پرسنل قفل شده)' : ''}</div>`;
   } else if (policy.mode !== 'off' && ev.belowMargin) {
     html += canSeeCost
-      ? `<div class="tp-floor-alert is-warn">⚠️ سود روی خرید این ردیف (${fa(ev.marginPct)}٪) کمتر از حداقل مجاز (${fa(policy.minMarginPct)}٪) است</div>`
+      ? `<div class="tp-floor-alert is-warn">⚠️ سود روی خرید این ردیف (${fa(ev.marginPct)}٪) کمتر از حداقل مجاز (${fa(ev.policy.minMarginPct)}٪) است</div>`
       : `<div class="tp-floor-alert is-warn">⚠️ تخفیف این ردیف بیشتر از حد مجاز فروشگاه است</div>`;
   }
   if (ev.isStale) {
@@ -51277,6 +51330,8 @@ function _renderInvoiceProfitSummary(draft, valid) {
   if (!lastBuys || !lastBuys.size) return hideAll();
   const policy = typeof _financePolicy === 'function' ? _financePolicy() : undefined;
   const minMarginPct = policy ? policy.min_margin_pct : undefined;
+  const categoryOf = new Map(policy?.category_margins ? (_db?.package_types || []).map(pt => [String(pt.id), pt.category]) : []);
+  const lineMin = row => policyMinMarginFor(policy, categoryOf.get(String(row.type_id || '')));
   const calcLines = (draft.lines || []).map(row => {
     const qtyTh = invoiceQuantityThousandths(row.quantity, row.unit);
     const qty = qtyTh !== null ? Number(qtyTh) / 1000 : 0;
@@ -51287,6 +51342,7 @@ function _renderInvoiceProfitSummary(draft, valid) {
       discount: Number.isSafeInteger(row.discount) ? row.discount : 0,
       quantity: qty,
       unitCost: buy && buy.price > 0 ? buy.price : null,
+      minMarginPct: lineMin(row),
     };
   });
   const result = calculateInvoiceProfit({
@@ -51320,7 +51376,7 @@ function _renderInvoiceProfitSummary(draft, valid) {
     if (line.status === 'loss') {
       warnHtml = ` · <span class="invoice-margin-warn">${t(`زیان ${fmt(Math.abs(line.profit))} ${currency}`, `Loss ${fmt(Math.abs(line.profit))} ${currency}`)}</span>`;
     } else if (line.status === 'low') {
-      warnHtml = ` · <span class="invoice-margin-warn">${t(`کمتر از حداقل سود (${_fmtMarginPct(minMarginPct)}٪)`, `Below min margin (${_fmtMarginPct(minMarginPct)}%)`)}</span>`;
+      warnHtml = ` · <span class="invoice-margin-warn">${t(`کمتر از حداقل سود (${_fmtMarginPct(line.minMarginPct)}٪)`, `Below min margin (${_fmtMarginPct(line.minMarginPct)}%)`)}</span>`;
     }
     const extraHtml = line.extraSalesPct != null
       ? `<div class="invoice-margin-extra">${t(
@@ -51356,7 +51412,7 @@ function _renderInvoiceProfitSummary(draft, valid) {
   if (result.status === 'loss') {
     statusHint = ` · <span class="invoice-margin-warn">${t('زیان کل فاکتور', 'Net loss on invoice')}</span>`;
   } else if (result.status === 'low') {
-    statusHint = ` · <span class="invoice-margin-warn">${t(`کمتر از حداقل سود (${_fmtMarginPct(minMarginPct)}٪)`, `Below min margin (${_fmtMarginPct(minMarginPct)}%)`)}</span>`;
+    statusHint = ` · <span class="invoice-margin-warn">${t(`کمتر از حداقل سود (${_fmtMarginPct(result.minMarginPct)}٪)`, `Below min margin (${_fmtMarginPct(result.minMarginPct)}%)`)}</span>`;
   }
   const extraTotalHtml = result.totalExtraSalesPct != null
     ? `<div class="invoice-margin-extra">${t(
@@ -52287,7 +52343,7 @@ async function saveInvoiceForm(action) {
       if (!isStaff && pol.mode === 'strict') {
         const detail = hit.belowCost
           ? `قیمت جایگزینی «${hit.label}» برابر ${fmt(hit.baseCost)} ${draft.currency} است (زیان جایگزینی: ${fmt(hit.lossTotal)} ${draft.currency}).`
-          : `سود روی خرید «${hit.label}» (${fa(hit.marginPct)}٪) کمتر از حداقل مجاز (${fa(pol.minMarginPct)}٪) است.`;
+          : `سود روی خرید «${hit.label}» (${fa(hit.marginPct)}٪) کمتر از حداقل مجاز (${fa(hit.policy.minMarginPct)}٪) است.`;
         const ok = await tpConfirm(`🛡 سپر فروش زیر قیمت\n\n${canSeeCost ? detail : 'یکی از ردیف‌های فاکتور زیر کف قیمت مجاز است.'}\n\nآیا مطمئنی می‌خواهی فاکتور قطعی شود؟`);
         if (!ok) return;
       }

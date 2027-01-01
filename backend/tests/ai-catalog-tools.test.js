@@ -112,6 +112,7 @@ test('frontend _buildCatalogAdvisorPayload strips PII and wires both AI tools cl
     _mainCurrency: () => 'تومان',
     _moduleEnabled: () => true,
     _lastPurchasePrices: () => new Map([['1', { price: 1000000, supplier_id: 5 }]]),
+    policyMinMarginFor: p => p?.min_margin_pct,
     _financePolicy: () => ({ min_margin_pct: 20 }),
     _pkgTypePrice: (v) => Math.max(0, Math.round(Number(v) || 0)),
     _pkgTypeItemKindLabel: () => 'کالا',
