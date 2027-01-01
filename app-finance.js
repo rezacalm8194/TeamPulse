@@ -4824,8 +4824,9 @@ function _registerGapHtml(gap, cur) {
     : `<strong class="dreg-gap ${gap < 0 ? 'is-short' : 'is-over'}">${gap < 0 ? 'کسری' : 'اضافه'} ${fmt(Math.abs(gap))} ${escapeHtml(cur)}</strong>`;
 }
 function _registerWhen(row) {
+  // مثل «امروز»، با منطقه زمانی حساب؛ نه ساعت مرورگر.
   const at = new Date(row.closed_at);
-  return Number.isNaN(at.getTime()) ? '' : at.toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' });
+  return Number.isNaN(at.getTime()) ? '' : at.toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit', timeZone: _appTimeZone() });
 }
 
 function _registerCloseHtml(range) {
