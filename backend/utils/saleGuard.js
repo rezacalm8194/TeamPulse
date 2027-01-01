@@ -77,8 +77,7 @@ function assertStaffPriceFloor(data, lines, { discount = 0, currency }) {
       unitPrice: row.unit_price, quantity: row.quantity, lineDiscount: row.discount,
       invoiceDiscountShare: total > 0 ? (net / total) * discount : 0,
       replacementCost: type.replacement_cost, buyPrice: type.buy_price ?? type.purchase_price ?? type.cost_price,
-      // تا «حداقل سود هر دسته» به این پوشه برسد، عدد عمومی ملاک است.
-      minMarginPct: policyMinMarginFor ? policyMinMarginFor(policy, type.category) : policy.min_margin_pct,
+      minMarginPct: policyMinMarginFor(policy, type.category),
     });
     if (check.belowCost || check.belowMargin) refuse('invoice_below_floor', 403, { label: type.label || type.name || '' });
   }

@@ -1130,8 +1130,8 @@ function _refreshServiceCatalogRowMargin(id, price, partnerPrice) {
   const lastBuys = typeof _lastPurchasePrices === 'function' ? _lastPurchasePrices() : new Map();
   const buyInfo = lastBuys.get(String(id));
   const policy = typeof _financePolicy === 'function' ? _financePolicy() : undefined;
-  const minMarginPct = policy ? policy.min_margin_pct : undefined;
   const pt = (PKG_TYPES || []).find(x => String(x.id) === String(id));
+  const minMarginPct = policyMinMarginFor(policy, pt?.category);
   const effectivePrice = price !== undefined ? price : _pkgTypePrice(pt?.price);
   const effectivePartner = partnerPrice !== undefined ? partnerPrice : _pkgTypePrice(pt?.partner_price);
   const state = _serviceCatalogMarginState(id, effectivePrice, buyInfo, minMarginPct, effectivePartner, pt);
@@ -1354,7 +1354,7 @@ async function openServiceProductsCatalog() {
         <div class="svc-orphan-meta" style="font-size:11px;color:var(--text3)">${escapeHtml((g.students || []).slice(0, 4).join('، ') || '—')}${g.students?.length > 4 ? ` و ${fa(g.students.length - 4)} نفر دیگر` : ''}${g.sampleNote ? ` · ${escapeHtml(g.sampleNote)}` : ''}</div>
       </div>`).join('')}
   </div>` : '';
-  const unsetMarginBanner = canFinance && lastBuys.size > 0 && minMarginPct === undefined
+  const unsetMarginBanner = canFinance && lastBuys.size > 0 && minMarginPct === undefined && !policy?.category_margins
     ? `<div class="service-price-margin-banner">${_isTeamGuest()
         ? _invoiceText('حداقل سود قابل قبول در تنظیمات وارد نشده است.', 'Minimum acceptable margin is not set in Settings.')
         : `${_invoiceText('برای دیدن قیمت پیشنهادی کالاها، حداقل سود را', 'To see suggested product prices, set minimum margin')} <button type="button" class="invoice-credit-link" onclick="openFinancePolicySettings()">${_invoiceText('در تنظیمات وارد کن', 'in Settings')}</button>.`
@@ -1364,7 +1364,7 @@ async function openServiceProductsCatalog() {
     const price = _pkgTypePrice(pt.price);
     const hint = _pkgTypeUnitHint(pt);
     const buyInfo = lastBuys.get(String(pt.id));
-    const marginState = canFinance ? _serviceCatalogMarginState(pt.id, price, buyInfo, minMarginPct, _pkgTypePrice(pt.partner_price), pt) : { rowClass: '', html: '' };
+    const marginState = canFinance ? _serviceCatalogMarginState(pt.id, price, buyInfo, policyMinMarginFor(policy, pt.category), _pkgTypePrice(pt.partner_price), pt) : { rowClass: '', html: '' };
     const slowInfo = slowState.byId.get(String(pt.id));
     const slowChip = slowInfo
       ? `<div class="service-price-slow-tag"><span class="service-margin-badge is-slow">${_invoiceText(`کم‌فروش (تقریبی · ${fmt(slowInfo.inactiveDays)} روز)`, `Slow-moving (approx. · ${fmt(slowInfo.inactiveDays)}d)`)}</span></div>`
@@ -10622,6 +10622,43 @@ function _managerDeckAging(ref, currency) {
   return { total, buckets, old, top: debtors.sort((a,b) => b.amount - a.amount).slice(0, 3) };
 }
 
+// حقوق ثابت پرسنل + میانگین هزینه‌های ثبت‌شده سه ماه اخیر؛ اتاق فرمان و تنظیمات «هزینه ثابت ماهانه».
+function _managerRecordedCosts(refJalali = _formatJalali(..._todayJalali())) {
+  const [year, month, day] = Array.isArray(refJalali) ? refJalali : _jalaliParse(refJalali);
+  const currency = _mainCurrency(), ref = _jalaliKey(_formatJalali(year, month, day));
+  const start = offset => _jalaliKey(_formatJalali(..._addMonths(year, month, 1, offset)));
+  const main = row => (row.currency || currency) === currency;
+  const recent = start(-3), thisMonth = start(0);
+  const payroll = (_db.staff_payments || []).filter(main);
+  const linked = new Set(payroll.filter(p => p.expense_id != null).map(p => String(p.expense_id)));
+  const staffIds = new Set(payroll.filter(p => p.id != null).map(p => String(p.id)));
+  // پول کالا در حاشیه سود حساب شده؛ در هزینه ثابت دوباره شمرده نمی‌شود، ولی در میانگین خروج پول می‌ماند.
+  let costs = 0, paid = 0, currentCosts = 0, goods = 0;
+  for (const expense of _db.expenses || []) {
+    const key = _jalaliKey(expense.date_jalali || expense.date);
+    if (!main(expense) || key > ref || key < recent || expense.cheque_handoff ||
+        (expense.cheque && Number(expense.cheque.status) !== 1)) continue;
+    const amount = Number(expense.amount) || 0;
+    const salary = expense.source === 'staff_payment' || linked.has(String(expense.id));
+    if (salary && (linked.has(String(expense.id)) || staffIds.has(String(expense.staff_payment_id)))) continue;
+    if (expense.source === 'supplier_payment') {
+      if (key < thisMonth) goods += amount;
+    } else if (key >= thisMonth) {
+      if (!salary) currentCosts += amount;
+    } else if (salary) paid += amount;
+    else costs += amount;
+  }
+  for (const payment of payroll) {
+    const key = _jalaliKey(payment.date_jalali || payment.date);
+    if (key >= recent && key < thisMonth) paid += Number(payment.amount) || 0;
+  }
+  const salary = (_db.staff || []).filter(s => main(s) && staffIsActive(s) && staffIsPersonnel(s) && s.person_type !== 'partner')
+    .reduce((sum, s) => sum + (Number(s.salary) || 0), 0);
+  const fixed = salary + (costs > 0 ? costs / 3 : currentCosts);
+  const average = (costs + goods + paid) / 3;
+  return { salary, fixed, average };
+}
+
 function _computeManagerCommandDeck(refJalali = _formatJalali(..._todayJalali())) {
   const parts = Array.isArray(refJalali) ? refJalali : _jalaliParse(refJalali);
   const [year, month, day] = parts;
@@ -10638,32 +10675,8 @@ function _computeManagerCommandDeck(refJalali = _formatJalali(..._todayJalali())
     id, title, period, status, value, explanation, details, reason: status === 'incomplete' ? explanation : ''
   });
   const weekly = 'هفتگی', monthly = 'ماهانه';
-  const recent = start(-3);
-  const thisMonth = start(0);
-  const payroll = (_db.staff_payments || []).filter(main);
-  const linked = new Set(payroll.filter(p => p.expense_id != null).map(p => String(p.expense_id)));
-  const staffIds = new Set(payroll.filter(p => p.id != null).map(p => String(p.id)));
-  let costs = 0, paid = 0, currentCosts = 0;
-  for (const expense of _db.expenses || []) {
-    const key = _jalaliKey(expense.date_jalali || expense.date);
-    if (!main(expense) || key > ref || key < recent || expense.cheque_handoff ||
-        (expense.cheque && Number(expense.cheque.status) !== 1)) continue;
-    const amount = Number(expense.amount) || 0;
-    const salary = expense.source === 'staff_payment' || linked.has(String(expense.id));
-    if (salary && (linked.has(String(expense.id)) || staffIds.has(String(expense.staff_payment_id)))) continue;
-    if (key >= thisMonth) {
-      if (!salary) currentCosts += amount;
-    } else if (salary) paid += amount;
-    else costs += amount;
-  }
-  for (const payment of payroll) {
-    const key = _jalaliKey(payment.date_jalali || payment.date);
-    if (key >= recent && key < thisMonth) paid += Number(payment.amount) || 0;
-  }
-  const salary = (_db.staff || []).filter(s => main(s) && staffIsActive(s) && staffIsPersonnel(s) && s.person_type !== 'partner')
-    .reduce((sum, s) => sum + (Number(s.salary) || 0), 0);
-  const fixed = salary + (costs > 0 ? costs / 3 : currentCosts);
-  const average = (costs + paid) / 3;
+  const { salary, fixed: recordedFixed, average } = _managerRecordedCosts(parts);
+  const { amount: fixed, fromPolicy } = effectiveFixedCost(recordedFixed, _financePolicy()?.fixed_monthly_cost);
   const forecast = _cashForecast(28, { refJalali: date, settledOnly: true });
   // پیش‌بینی تأمین‌کننده چک‌های هزینهٔ عادی را در فهرست تعهدها ندارد.
   const commitments = [...forecast.outgoing];
@@ -10703,8 +10716,9 @@ function _computeManagerCommandDeck(refJalali = _formatJalali(..._todayJalali())
   const breakeven = card('breakeven', 'فروش در برابر سربه‌سر', weekly,
     !goal ? 'incomplete' : lag > 15 ? 'danger' : lag > 5 ? 'warn' : 'ok', goal ? current.sales : null,
     !goal ? (fixed > 0 ? 'برای محاسبه، فروش باید سود داشته باشد.' : 'حقوق یا هزینه ماهانه را ثبت کن.')
-      : 'هدف تا امروز ' + money(expected) + ' · سربه‌سر ماه ' + money(goal) + (rate === 100 ? '، برابر هزینه ثابت' : ''),
-    { sales: current.sales, fixed, salary, goal, expected, lag });
+      : 'هدف تا امروز ' + money(expected) + ' · سربه‌سر ماه ' + money(goal) + (rate === 100 ? '، برابر هزینه ثابت' : '')
+        + (fromPolicy ? ' · هزینه ثابت از تنظیمات: ' + money(fixed) + (recordedFixed > 0 ? ' (ثبت‌شده: ' + money(recordedFixed) + ')' : '') : ''),
+    { sales: current.sales, fixed, salary, goal, expected, lag, fixedFromPolicy: fromPolicy, recordedFixed });
   const markup = current.markup;
   const drop = markup === null ? null : Math.max(0, ...[target, previous.markup].filter(n => n != null).map(n => n - markup));
   const profit = card('margin', 'سود روی خرید کالاها', monthly,

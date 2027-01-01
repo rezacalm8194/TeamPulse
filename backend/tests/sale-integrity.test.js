@@ -122,11 +122,9 @@ test('below-cost shield holds for staff on the server, to the last toman, includ
   refused(() => margin.sell([{ quantity: 1, unit_price: 164999 }], { opts: staff }), 'invoice_below_floor', 403);
   margin.sell([{ quantity: 1, unit_price: 165000 }], { opts: staff });
   // حداقل سود دسته بر عدد عمومی مقدم است (تنظیمات ← فروش و مالی)
-  if (shared.policyMinMarginFor) {
   const byCategory = shop(t, { types: [{ ...rice, category: 'خوراکی' }], moves, meta: { finance_policy: { below_cost_mode: 'strict', min_margin_pct: 10, category_margins: { 'خوراکی': 20 } } } });
   refused(() => byCategory.sell([{ quantity: 1, unit_price: 179999 }], { opts: staff }), 'invoice_below_floor', 403);
   byCategory.sell([{ quantity: 1, unit_price: 180000 }], { opts: staff });
-  }
   const warn = shop(t, { types: [rice], moves });
   warn.sell([{ quantity: 3, unit_price: 100000 }], { opts: staff });
 });

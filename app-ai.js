@@ -4077,7 +4077,7 @@ function _buildCatalogAdvisorPayload() {
     const buy = lastBuys.get(String(pt.id))?.price || 0;
     const marginPct = price > 0 && buy > 0 ? Math.round(profitOnCostPct(price, buy)) : null;
     const stat = salesMap.get(String(pt.id)) || { count: 0, total: 0 };
-    const priority = (marginPct != null && marginPct < (minMargin ?? 15) ? 1000 : 0) + stat.count * 10 + (buy > 0 ? 5 : 0) + (price > 0 ? 1 : 0);
+    const priority = (marginPct != null && marginPct < (policyMinMarginFor(policy, pt.category) ?? 15) ? 1000 : 0) + stat.count * 10 + (buy > 0 ? 5 : 0) + (price > 0 ? 1 : 0);
     return { pt, price, buy, marginPct, stat, priority };
   }).sort((a, b) => b.priority - a.priority).slice(0, 40);
 
