@@ -236,7 +236,7 @@ app.get('/api/health', (req, res) => res.json({
   status: 'ok',
   version: '1.0.0',
   client_asset: _clientAssetFromAppJs(),
-  capabilities: { workspaces: true },
+  capabilities: { workspaces: true, shop_server: true },
   // seen_ip: the address the limits use; it should be the visitor's own, not a proxy's.
   ...(staging ? { environment: 'staging', seen_ip: req.ip } : {}),
 }));

@@ -48,7 +48,7 @@ function load({ unsent = false, confirm = true, session = null } = {}) {
   vm.createContext(ctx);
   vm.runInContext(extract('_teamAccessSession'), ctx);
   vm.runInContext(lineOf(/const _TEAM_ACCOUNT_COLORS = \[[^\]]*\];/).replace('const ', 'var '), ctx);
-  for (const name of ['_teamMembershipIsCurrent', '_teamRoleLabel', '_teamAccountColor', '_teamSwitchTo']) vm.runInContext(extract(name), ctx);
+  for (const name of ['_teamMembershipIsCurrent', '_teamRoleLabel', '_teamAccountColor', '_teamWriteSession', '_teamSwitchTo']) vm.runInContext(extract(name), ctx);
   return { ctx, store, calls };
 }
 
@@ -164,7 +164,7 @@ test('entering an employer again starts from the server unless unsent work exist
   assert.equal(store.has(key), false);
   assert.deepEqual(deleted, [key]);
   assert.match(extract('_acceptTeamInviteToken'), /_teamDropStaleLocalCache\(_teamAccessSession\(\)\);/);
-  assert.match(extract('_teamSwitchTo'), /_teamDropStaleLocalCache\(_teamAccessSession\(\)\);/);
+  assert.match(extract('_teamWriteSession'), /_teamDropStaleLocalCache\(_teamAccessSession\(\)\);/);
 });
 
 test('fresh entry: an empty phone cache never hides the employer data coming from the server', () => {

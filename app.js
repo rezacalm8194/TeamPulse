@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp794274aeef';
+const TP_ASSET_V = 'tp2c30bd9801';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp40f8d2bc08','app-allocations.js':'tpa5abad2582','app-banksms.js':'tpe0f873f563','app-extra.js':'tp45cbc576f1','app-finance.js':'tp0bbdf86339','app-guide.js':'tp2b9a7debd0','app-ltr.css':'tp3bdfd48c7e','app-partners.js':'tp5a5431a25b','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp0d0cae0788','app-suppliers.js':'tp90ecd2a1e1','app-todos.js':'tpcc7bf106bc','app.css':'tpe33ae8e3a1','i18n-en.js':'tpaa9fbdac7e','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp40f8d2bc08','app-allocations.js':'tpa5abad2582','app-banksms.js':'tpe0f873f563','app-extra.js':'tp45cbc576f1','app-finance.js':'tp01de2de265','app-guide.js':'tp303d3714ca','app-ltr.css':'tp3bdfd48c7e','app-partners.js':'tp5a5431a25b','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp0d0cae0788','app-suppliers.js':'tp90ecd2a1e1','app-todos.js':'tpcc7bf106bc','app.css':'tpb9540b8388','i18n-en.js':'tpaa9fbdac7e','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -143,11 +143,27 @@ function _tpPrefetchExtra() {
 // بعد از هر نسخه یک بار؛ با «صرفه‌جویی داده» مرورگر انجام نمی‌شود.
 const TP_OFFLINE_CHUNKS = ['app-todos.js', 'app-finance.js', 'app-suppliers.js', 'app-sessions.js', 'app-allocations.js', 'app-ai.js', 'app-partylinks.js', 'app-partners.js', 'app-banksms.js', 'app-guide.js'];
 async function _tpKeepChunksForOffline() {
-  if (!navigator.serviceWorker?.controller || navigator.connection?.saveData || _tpBrowserOffline()) return;
-  for (const file of TP_OFFLINE_CHUNKS) {
-    if (window._tpChunkReady[file]) continue;
-    try { await fetch(_tpChunkSrc(file), { priority: 'low' }); } catch (e) { return; }
+  if (!navigator.serviceWorker || navigator.connection?.saveData || _tpBrowserOffline()) return;
+  try { await _tpStoreAppFiles(['app.js', 'app.css', 'tp-inline-bind.js', 'app-extra.js', ...TP_OFFLINE_CHUNKS]); } catch (e) { /* دفعه بعد */ }
+}
+// همان کشی که sw.js از آن می‌خواند. فایل‌هایی که پیش از فعال شدن سرویس‌ورکر آمده‌اند (اولین باز کردن) در آن نیستند، حتی خود app.js؛
+// بدون این، برنامه‌ای که یک بار باز شده بود در قطعی اصلاً بالا نمی‌آمد. خطا یعنی کامل نشد.
+async function _tpStoreAppFiles(files) {
+  const cache = await caches.open('team-pulse-static-v' + TP_ASSET_V.slice(2));
+  const used = performance.getEntriesByType('resource').map(row => new URL(row.name))
+    .filter(url => url.origin === location.origin && /^\/(?:fonts\/|[\w.-]+\.(?:png|svg|css)$)/.test(url.pathname) && !url.pathname.endsWith('.css')).map(url => url.pathname + url.search);
+  for (const url of new Set(['/app', ...files.map(file => (file.startsWith('/') ? file : _tpFileUrl(file))), ...used])) {
+    if (await cache.match(url)) continue;
+    const response = await fetch(url, { priority: 'low' });
+    if (!response.ok || (url !== '/app' && /text\/html/.test(response.headers.get('content-type') || ''))) {
+      if (used.includes(url)) continue; // عکس و فونت نبود، برنامه باز می‌شود
+      throw new Error('offline_file_missing');
+    }
+    await cache.put(url, response);
   }
+  // بعد از انتشار تازه، صفحه ذخیره‌شده باید فایل‌های همین نسخه را بخواهد.
+  const shell = await cache.match('/app');
+  if (!(await shell.text()).includes(_tpFileUrl('app.js'))) throw new Error('offline_new_version');
 }
 
 // کسی که کار به او سپرده می‌شود: پرسنل یا همکار پروژه‌ای (staffIsPartner). «عضو» فقط طرف حساب پرداختی است.
@@ -4111,7 +4127,10 @@ function _dedupeExactPackages(d) {
     const kept = keptByKey.get(key);
     const createdTime = Date.parse(pkg?.created_at || '') || 0;
     const keptTime = Date.parse(kept?.created_at || '') || 0;
-    const clearlySameSubmission = !!kept && (!createdTime || !keptTime || Math.abs(createdTime - keptTime) <= 2 * 60 * 1000);
+    // شماره زمانی (_tpTimeBasedId) یعنی فروش از مسیری آمده که همان لحظه جلوی ثبت دوباره را گرفته است؛ دو فروش یکسان، مثلاً از دو صندوق،
+    // دو فروش واقعی‌اند. قبلاً هر دستگاه یکی را پاک می‌کرد و بعد از همگام‌سازی هر دو گم می‌شدند.
+    const bothUnique = Number(pkg?.id) > 1e15 && Number(kept?.id) > 1e15;
+    const clearlySameSubmission = !!kept && !bothUnique && (!createdTime || !keptTime || Math.abs(createdTime - keptTime) <= 2 * 60 * 1000);
     if (!clearlySameSubmission) {
       keptByKey.set(key, pkg);
       cleaned.push(pkg);
@@ -14220,6 +14239,32 @@ function _teamRenderAccountIndicator() {
   const icon = btn.querySelector('span');
   if (icon && icon !== nameEl) { icon.textContent = '●'; icon.style.color = color; icon.style.fontSize = '14px'; }
 }
+function _teamWriteSession(target) {
+  const permissions = _normalizeTeamPermissions(target.permissions);
+  localStorage.setItem(TEAM_ACCESS_SESSION_KEY, JSON.stringify({
+    inviteId: target.inviteId || '',
+    email: String(_sbUser?.email || '').trim().toLowerCase(),
+    ownerName: target.ownerName || '',
+    ownerEmail: target.ownerEmail || '',
+    ownerUserId: target.ownerUserId || '',
+    accountId: target.accountId || 'default',
+    businessName: target.businessName || '',
+    staffId: target.staffId || '',
+    roleKey: target.roleKey || 'staff_basic',
+    permissions,
+    instructionFolders: [],
+    acceptedAt: new Date().toISOString(),
+  }));
+  if (target.accountId) _setCurrentAccountId(target.accountId);
+  _teamDropStaleLocalCache(_teamAccessSession());
+  location.hash = permissions.find(p => _SAFE_RESTORE_PAGES.includes(p)) || 'todolist';
+}
+// سرور محلی مغازه فقط داده همان مغازه را دارد؛ همکار حساب شخصی‌ای آنجا ندارد و مستقیم وارد مغازه می‌شود.
+async function _tpJoinShopTeam() {
+  if (!_tpIsShopServer() || _teamAccessSession()) return;
+  const shop = (await _teamFetchMemberships()).find(m => String(m.accountId || 'default') === 'default');
+  if (shop) _teamWriteSession(shop);
+}
 async function _teamSwitchTo(target) {
   if (window._teamSwitching) return;
   window._teamSwitching = true;
@@ -14247,24 +14292,7 @@ async function _teamSwitchTo(target) {
       localStorage.removeItem(TEAM_ACCESS_SESSION_KEY);
       location.hash = '';
     } else {
-      const permissions = _normalizeTeamPermissions(target.permissions);
-      localStorage.setItem(TEAM_ACCESS_SESSION_KEY, JSON.stringify({
-        inviteId: target.inviteId || '',
-        email: String(_sbUser?.email || '').trim().toLowerCase(),
-        ownerName: target.ownerName || '',
-        ownerEmail: target.ownerEmail || '',
-        ownerUserId: target.ownerUserId || '',
-        accountId: target.accountId || 'default',
-        businessName: target.businessName || '',
-        staffId: target.staffId || '',
-        roleKey: target.roleKey || 'staff_basic',
-        permissions,
-        instructionFolders: [],
-        acceptedAt: new Date().toISOString(),
-      }));
-      if (target.accountId) _setCurrentAccountId(target.accountId);
-      _teamDropStaleLocalCache(_teamAccessSession());
-      location.hash = permissions.find(p => _SAFE_RESTORE_PAGES.includes(p)) || 'todolist';
+      _teamWriteSession(target);
     }
     try { sessionStorage.setItem('tp_team_switched_to', targetName); } catch (e) {}
     setTimeout(() => location.reload(), 150);
@@ -24054,6 +24082,7 @@ function _lastBackupTs() {
 }
 function _recordBackupTime(ts) {
   try { localStorage.setItem('tp_last_backup_ts', String(ts)); } catch (e) {}
+  try { localStorage.setItem('tp_backup_at:' + (window._activeDBKey || DB_KEY), String(ts)); } catch (e) {} // فایل همین دستگاه و همین میزکار؛ زمان بالا با پشتیبان دستگاه‌های دیگر یکی می‌شود
   try {
     const el = document.getElementById('last-backup-val');
     if (el && typeof _fmtBackupTime === 'function') el.textContent = _fmtBackupTime(ts);
@@ -25760,6 +25789,7 @@ async function renderSettings() {
           <div class="modal-actions" style="justify-content:flex-start;margin-top:12px">
             <button type="button" class="btn btn-primary" id="offline-prepare-btn" onclick="prepareDeviceForOffline()">📥 آماده‌سازی کامل این دستگاه برای کار آفلاین</button>
             <button type="button" class="btn btn-ghost" onclick="manualBackup()">💾 بکاپ فوری روی سیستم</button>
+            <button type="button" class="btn btn-ghost" onclick="openOfflineMergeReport()">🔀 گزارش ادغام بعد از قطعی اینترنت</button>
           </div>
           <p class="tp-desc" style="font-size:11.5px;color:var(--text3);margin-top:8px;line-height:1.7">
             توصیه مهم: برنامه را به‌صورت PWA نصب کنید، در حالت ناشناس (Incognito) کار نکنید و در روزهای قطعی اینترنت، پایان هر روز یک بکاپ فوری روی سیستم ذخیره کنید.
@@ -35112,8 +35142,12 @@ const _PUBLIC_API_ORIGIN = 'https://teampulse.ir';
 function _tpIsStaging() {
   return window.location?.hostname === 'staging.teampulse.ir';
 }
+// سرور محلی مغازه (backend/lan-server.js) این نشانه را در صفحه می‌گذارد؛ همه درخواست‌ها باید به همان سرور بروند، حتی روی localhost.
+function _tpIsShopServer() {
+  return typeof document !== 'undefined' && !!document.querySelector?.('meta[name="tp-shop-server"]');
+}
 function _tpApiOrigin() {
-  if (_tpIsStaging()) return window.location.origin;
+  if (_tpIsStaging() || _tpIsShopServer()) return window.location.origin;
   try {
     const protocol = String(window.location?.protocol || '');
     const host = String(window.location?.hostname || '');
@@ -35199,6 +35233,7 @@ function _tpBrowserOffline() {
 }
 
 function _tpMarkNetworkFailure() {
+  if (typeof _markOfflineEpisode === 'function') _markOfflineEpisode();
   window._serverPollFailStreak = Math.min(6, (window._serverPollFailStreak || 0) + 2);
 }
 
@@ -35303,6 +35338,7 @@ async function _authOpenOffline(saved) {
   _sbSession = { token: saved?.token || 'offline' };
   _tpEnterOfflineSession();
   await _authOnSuccess();
+  _updateOfflineStatusBanner(); // حالا داده این حساب هست: فاکتورهای موقت هم شمرده می‌شوند
   return true;
 }
 
@@ -35318,6 +35354,8 @@ function _tpEnterOfflineSession() {
     const top = document.querySelector('.topbar');
     if (top) top.after(bar); else document.body.prepend(bar);
   }
+  _updateOfflineStatusBanner();
+  _watchOfflineBanner();
   if (!window._tpOfflineOnlineBound) {
     window._tpOfflineOnlineBound = true;
     window.addEventListener('online', () => { window._tpOfflineRetryAt = 0; void _tpResumeOfflineSession(); });
@@ -35329,6 +35367,7 @@ function _tpLeaveOfflineSession() {
   window._tpOfflineSession = false;
   clearTimeout(window._tpOfflineTimer);
   document.getElementById('tp-offline-bar')?.remove();
+  _updateOfflineStatusBanner();
 }
 
 function _tpScheduleOfflineResume(delay) {
@@ -35602,7 +35641,7 @@ async function _apiFetch(path, opts = {}) {
       _tpMarkNetworkFailure();
       const isNetwork = error?.name === 'TypeError' || /Failed to fetch|NetworkError|Load failed|network/i.test(String(error?.message || ''));
       const publicUrl = _PUBLIC_API_ORIGIN + path;
-      if (!staging && !isNetwork && url !== publicUrl) {
+      if (!staging && !_tpIsShopServer() && !isNetwork && url !== publicUrl) {
         try {
           return await fetch(publicUrl, { cache: 'no-store', ...fetchOpts, headers, ...(ctrl ? { signal: ctrl.signal } : {}) });
         } catch (fallbackError) {
@@ -36848,6 +36887,316 @@ function _writeDurableBusinessDeltaQueue(list) {
   if (typeof _updateOfflineStatusBanner === 'function') _updateOfflineStatusBanner();
 }
 
+// ── گزارش ادغام بعد از قطعی اینترنت (۱۴۰۵/۱۰/۱۱) ───────────────────────────
+// وقتی این دستگاه مدتی آفلاین بوده و حالا وصل شده، پیش از فرستادن صف و پیش از گرفتن تغییرات سرور، ثبت‌های این دستگاه با آنچه
+// دستگاه‌های دیگر در همان مدت ثبت کرده‌اند مقایسه می‌شود. این کد فقط گزارش می‌سازد: نه ردیفی را عوض می‌کند، نه جلوی همگام‌سازی را
+// می‌گیرد؛ قاعده ادغام همان است که بود. چون فقط دستگاهِ برگشته از قطعی مقایسه می‌کند، هر تداخل یک بار گزارش می‌شود.
+const _OFFLINE_EPISODE_MIN_MS = 10 * 60 * 1000;
+const _OFFLINE_REPORT_KEYS = ['students', 'packages', 'payments', 'purchases', 'invoices', 'expenses'];
+const _OFFLINE_REPORT_FIELDS = {
+  students: [['name', 'نام', 'First name'], ['lname', 'نام خانوادگی', 'Last name'], ['phone', 'تلفن', 'Phone'], ['credit_limit', 'سقف اعتبار', 'Credit limit'], ['archived', 'بایگانی', 'Archived']],
+  packages: [['type_label', 'کالا', 'Item'], ['quantity', 'تعداد', 'Quantity'], ['unit_price', 'قیمت واحد', 'Unit price'], ['total_amount', 'مبلغ', 'Amount'], ['start_date', 'تاریخ', 'Date'], ['payment_due_date', 'سررسید', 'Due date']],
+  payments: [['amount', 'مبلغ', 'Amount'], ['method', 'روش دریافت', 'Receipt method'], ['date_jalali', 'تاریخ', 'Date']],
+  purchases: [['total_amount', 'مبلغ', 'Amount'], ['date_jalali', 'تاریخ', 'Date'], ['due_date', 'سررسید', 'Due date']],
+  expenses: [['title', 'عنوان', 'Title'], ['amount', 'مبلغ', 'Amount'], ['date_jalali', 'تاریخ', 'Date']],
+  invoices: [['customer_name', 'مشتری', 'Customer'], ['total_amount', 'مبلغ', 'Amount'], ['date_jalali', 'تاریخ', 'Date'], ['status', 'وضعیت', 'Status']],
+};
+
+function _offlineEpisodeKey() { return 'tp_offline_episode:' + (window._activeDBKey || DB_KEY || 'local'); }
+function _offlineReportsKey() { return 'tp_offline_reports:' + (window._activeDBKey || DB_KEY || 'local'); }
+
+function _readOfflineJson(key) {
+  try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch (_) { return null; }
+}
+function _writeOfflineJson(key, value) {
+  try { if (value == null) localStorage.removeItem(key); else localStorage.setItem(key, JSON.stringify(value)); } catch (_) {}
+}
+function _readOfflineReports() {
+  const list = _readOfflineJson(_offlineReportsKey());
+  return Array.isArray(list) ? list : [];
+}
+
+// آخرین زمانی که هر بخش از سرور گرفته شده، همان لحظه قطع شدن یخ می‌زند؛ بعد از وصل شدن جلو می‌رود و دیگر معلوم نیست چه چیزی تازه است.
+function _markOfflineEpisode() {
+  if (!_sbUser || _readOfflineJson(_offlineEpisodeKey())) return;
+  const business = _tpReadSyncState().business || {};
+  _writeOfflineJson(_offlineEpisodeKey(), { startedAt: Date.now(),
+    since: Object.fromEntries(_OFFLINE_REPORT_KEYS.map(key => [key, Number(business[key]?.since) || 0])) });
+}
+
+// online: سرور همین حالا جواب داده است. صف خالی یا قطعی کوتاه یعنی چیزی برای مقایسه نیست.
+async function _captureOfflineChanges({ online = false } = {}) {
+  if (window._offlineCaptureInFlight) return window._offlineCaptureInFlight;
+  const episode = _readOfflineJson(_offlineEpisodeKey());
+  if (!episode || !_sbUser || !_sbSession?.token || _tpBrowserOffline()) return;
+  const queue = _readDurableBusinessDeltaQueue().filter(entry => _OFFLINE_REPORT_KEYS.includes(entry?.collection));
+  if (!queue.length || Date.now() - Number(episode.startedAt) < _OFFLINE_EPISODE_MIN_MS) {
+    if (online) _writeOfflineJson(_offlineEpisodeKey(), null);
+    return;
+  }
+  const run = (async () => {
+    const workspace = _offlineEpisodeKey();
+    const mine = {};
+    for (const entry of queue) {
+      const part = mine[entry.collection] ||= { rows: [], deleted: [] };
+      if (entry.operation === 'delete') part.deleted.push(String(entry.id));
+      else part.rows.push(_cloneData((_db?.[entry.collection] || []).find(row => String(row?.id) === String(entry.id)) || entry.item));
+    }
+    // پیش از اولین دریافت از سرور عکس گرفته می‌شود: ردیفی که همین حالا عیناً روی دستگاه هست، تغییر تازه دیگران نیست.
+    const known = Object.fromEntries(_OFFLINE_REPORT_KEYS.map(key => [key, new Map((_db?.[key] || []).filter(row => row?.id != null).map(row => [String(row.id), row]))]));
+    const theirs = {};
+    let serverTime = 0;
+    let partial = false;
+    for (const key of _OFFLINE_REPORT_KEYS) {
+      const since = Number(episode.since?.[key]) || _tpLocalEditTime(episode.startedAt);
+      const fetched = await _fetchChangedRows(key, since);
+      if (!fetched) return; // اینترنت هنوز پایدار نیست؛ نشانه می‌ماند و بار بعد دوباره امتحان می‌شود
+      partial ||= fetched.partial;
+      serverTime ||= fetched.serverTime;
+      theirs[key] = { since, rows: fetched.rows.filter(row => !known[key].has(String(row.id)) || _offlineRowsDiffer(known[key].get(String(row.id)), row)) };
+    }
+    if (_offlineEpisodeKey() !== workspace) return;
+    const report = _buildOfflineReport({ mine, theirs, products: _db?.package_types || [], isAnonymous: id => _isAnonymousStudent((_db?.students || []).find(row => String(row.id) === String(id))) });
+    if (report.rows.length || report.products.length || report.customers.length) {
+      _writeOfflineJson(_offlineReportsKey(), [{ ...report, partial, from: episode.startedAt, to: Date.now(), serverTime, pending: true }, ..._readOfflineReports()].slice(0, 3));
+    }
+    _writeOfflineJson(_offlineEpisodeKey(), null);
+  })();
+  window._offlineCaptureInFlight = run;
+  try { await run; } catch (error) {
+    console.warn('[TeamPulse] offline report skipped:', error?.message || error);
+    _writeOfflineJson(_offlineEpisodeKey(), null);
+  } finally { window._offlineCaptureInFlight = null; }
+}
+
+// null یعنی ارتباط برقرار نشد. بخشی که این کاربر به آن دسترسی ندارد، خالی حساب می‌شود.
+async function _fetchChangedRows(key, since) {
+  const owner = _teamAccessSession()?.ownerUserId || _sbUser.id;
+  const rows = [];
+  let cursor = null, serverTime = 0, pages = 0;
+  do {
+    const response = await _apiFetch('/api/data/' + owner + '/' + key + _workspaceQuery() + '&changed_since=' + Math.max(0, Math.floor(since)) + '&limit=500' + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
+    if (!response.ok) {
+      if (response.status === 403 || response.status === 404) return { rows, serverTime, partial: true };
+      return null;
+    }
+    const payload = await response.json();
+    if (!Array.isArray(payload?.items) || payload.server_time == null) return { rows, serverTime, partial: true };
+    serverTime ||= Number(payload.server_time) || 0;
+    rows.push(...payload.items.filter(row => row?.id != null));
+    cursor = payload.next_cursor || null;
+    pages += 1;
+  } while (cursor && pages < 10);
+  return { rows, serverTime, partial: !!cursor };
+}
+
+// زمان‌ها و نشانه‌های داخلی، تغییر واقعی سند نیستند.
+function _offlineRowsDiffer(a, b) {
+  const skip = new Set(['updated_at', 'field_times', 'last_activity_at']);
+  const blank = value => value == null || value === '' || value === false || (Array.isArray(value) && !value.length);
+  return [...new Set([...Object.keys(a || {}), ...Object.keys(b || {})])].some(key => !skip.has(key) &&
+    JSON.stringify(a?.[key]) !== JSON.stringify(b?.[key]) && !(blank(a?.[key]) && blank(b?.[key])));
+}
+
+function _offlinePick(key, row) {
+  return Object.fromEntries(_OFFLINE_REPORT_FIELDS[key].map(([field]) => [field, row?.[field] ?? '']));
+}
+
+// فقط محاسبه؛ به _db و شبکه دست نمی‌زند.
+function _buildOfflineReport({ mine, theirs, products = [], isAnonymous = () => false }) {
+  const rows = [];
+  for (const key of _OFFLINE_REPORT_KEYS) {
+    const other = new Map((theirs[key]?.rows || []).map(row => [String(row.id), row]));
+    for (const row of mine[key]?.rows || []) {
+      const their = other.get(String(row.id));
+      if (their && _offlineRowsDiffer(row, their)) rows.push({ key, id: row.id, kind: 'edit', mine: _offlinePick(key, row), theirs: _offlinePick(key, their), student_id: row.student_id ?? null });
+    }
+    for (const id of mine[key]?.deleted || []) {
+      const their = other.get(id);
+      if (their) rows.push({ key, id: their.id, kind: 'deleted', mine: {}, theirs: _offlinePick(key, their), student_id: their.student_id ?? null });
+    }
+  }
+  const own = key => new Set([...(mine[key]?.rows || []).map(row => String(row.id)), ...(mine[key]?.deleted || [])]);
+  // ویرایش یک سند قدیمی، سند تازه نیست؛ فقط آنچه در همین مدت ساخته شده شمرده می‌شود.
+  const fresh = key => {
+    const ids = own(key), since = (theirs[key]?.since || 0) - 10 * 60 * 1000;
+    return (theirs[key]?.rows || []).filter(row => !ids.has(String(row.id)) && !(Date.parse(row.created_at || '') < since));
+  };
+  const created = key => (mine[key]?.rows || []);
+  const provisional = created('invoices').filter(row => row.status === 'draft' && row.offline_pending_finalize === true);
+
+  const tracked = new Map(products.filter(row => row.track_stock === true).map(row => [String(row.id), row.label || '']));
+  const stock = new Map();
+  const addStock = (side, typeId, out, amount) => {
+    const id = String(typeId ?? '');
+    if (!tracked.has(id) || !amount) return;
+    if (!stock.has(id)) stock.set(id, { id, label: tracked.get(id), mine: { out: 0, in: 0 }, theirs: { out: 0, in: 0 } });
+    const row = stock.get(id)[side];
+    row[out ? 'out' : 'in'] = Math.round((row[out ? 'out' : 'in'] + amount) * 1000) / 1000;
+  };
+  const addDocs = (side, sales, buys) => {
+    for (const row of sales) { const qty = Number(row.quantity ?? 1) || 0; addStock(side, row.type_id, qty >= 0, Math.abs(qty)); }
+    for (const row of buys) if (row.status !== 'cancelled') for (const item of row.items || []) addStock(side, item?.type_id, false, Number(item?.qty) || 0);
+  };
+  addDocs('mine', [...created('packages'), ...provisional.flatMap(row => row.lines || [])], created('purchases'));
+  addDocs('theirs', fresh('packages'), fresh('purchases'));
+  const touched = side => side.in > 0 || side.out > 0;
+
+  const people = new Map();
+  const addMoney = (side, field, row, amount) => {
+    const id = String(row.student_id ?? '');
+    if (!id || isAnonymous(id)) return;
+    if (!people.has(id)) people.set(id, { id, mine: { sales: 0, receipts: 0, docs: 0 }, theirs: { sales: 0, receipts: 0, docs: 0 } });
+    const entry = people.get(id)[side];
+    entry.docs += 1;
+    entry[field] += Number(amount) || 0;
+  };
+  for (const [side, pick] of [['mine', created], ['theirs', fresh]]) {
+    for (const row of pick('packages')) addMoney(side, 'sales', row, row.total_amount);
+    for (const row of pick('payments')) addMoney(side, 'receipts', row, row.amount);
+  }
+  for (const row of provisional) addMoney('mine', 'sales', row, row.total_amount);
+  return {
+    rows: rows.slice(0, 60),
+    products: [...stock.values()].filter(row => touched(row.mine) && touched(row.theirs)).slice(0, 60),
+    customers: [...people.values()].filter(row => row.mine.docs && row.theirs.docs).slice(0, 60),
+  };
+}
+
+// بعد از خالی شدن صف، نسخه‌ای که واقعاً در سرور مانده پرسیده می‌شود؛ حدس از روی ساعت دستگاه‌ها گفته نمی‌شود.
+async function _finishOfflineReport() {
+  const reports = _readOfflineReports();
+  const report = reports[0];
+  if (!report?.pending || window._offlineFinishInFlight || _tpBrowserOffline() || _readDurableBusinessDeltaQueue().length) return;
+  window._offlineFinishInFlight = true;
+  const storage = _offlineReportsKey();
+  try {
+    const same = (a, b) => Object.keys(b).every(field => String(a?.[field] ?? '') === String(b[field] ?? ''));
+    for (const key of new Set(report.rows.map(row => row.key))) {
+      // بدون زمان سرور نمی‌شود دقیق پرسید؛ همان نسخه دستگاه دیگر فرض نمی‌شود و نتیجه «نامعلوم» می‌ماند.
+      const fetched = report.serverTime ? await _fetchChangedRows(key, report.serverTime - 1) : { rows: [] };
+      if (!fetched) return;
+      const latest = new Map(fetched.rows.map(row => [String(row.id), _offlinePick(key, row)]));
+      for (const row of report.rows.filter(item => item.key === key)) {
+        const gone = Object.prototype.hasOwnProperty.call(_db?._deletedItems?.[key] || {}, String(row.id));
+        row.final = gone ? {} : latest.get(String(row.id)) || row.theirs;
+        row.winner = gone ? 'deleted' : !report.serverTime || (row.kind === 'edit' && same(row.mine, row.theirs)) ? 'unknown' : same(row.final, row.mine) && row.kind !== 'deleted' ? 'mine' : same(row.final, row.theirs) ? 'theirs' : 'merged';
+      }
+    }
+    if (_offlineReportsKey() !== storage) return;
+    delete report.pending;
+    _writeOfflineJson(storage, reports);
+    _updateOfflineStatusBanner();
+  } catch (error) { console.warn('[TeamPulse] offline report result:', error?.message || error); }
+  finally { window._offlineFinishInFlight = false; }
+}
+
+function _offlineReportCount(report) {
+  return report ? report.rows.length + report.products.length + report.customers.length : 0;
+}
+
+function _unseenOfflineReport() {
+  if (!_teamPerm('payments')) return null;
+  return _readOfflineReports().find(report => !report.pending && !report.seen) || null;
+}
+
+function _offlineReportSections(report) {
+  const t = _invoiceText;
+  const num = value => fmt(Number(value) || 0);
+  const money = value => _moneyLabel(value, _mainCurrency());
+  const names = { students: t('مشتری', 'Customer'), packages: t('فروش', 'Sale'), payments: t('دریافت', 'Receipt'), purchases: t('خرید', 'Purchase'), invoices: t('فاکتور', 'Invoice'), expenses: t('هزینه', 'Expense') };
+  const student = id => (_db.students || []).find(row => String(row.id) === String(id));
+  const person = id => [student(id)?.name, student(id)?.lname].filter(Boolean).join(' ') || t('مشتری', 'Customer') + ' ' + id;
+  const show = value => value === true ? t('بله', 'Yes') : value === false || value === '' || value == null ? '—' : typeof value === 'number' ? num(value) : String(value);
+  const move = side => [side.out ? `${t('فروش', 'sold')} ${num(side.out)}` : '', side.in ? `${t('ورود', 'in')} ${num(side.in)}` : ''].filter(Boolean).join(' · ');
+  const sums = side => [side.sales ? `${t('فروش', 'sales')} ${money(side.sales)}` : '', side.receipts ? `${t('دریافت', 'receipts')} ${money(side.receipts)}` : ''].filter(Boolean).join(' · ') || `${num(side.docs)} ${t('سند', 'record(s)')}`;
+  const result = { mine: t('نسخه این دستگاه ماند', 'This device’s version was kept'), theirs: t('نسخه دستگاه دیگر ماند', 'The other device’s version was kept'),
+    merged: t('هر دو تغییر با هم ادغام شد', 'Both changes were merged'), deleted: t('این سند حذف شده است', 'This record is deleted'), unknown: t('نسخه نهایی معلوم نشد؛ سند را باز کن و ببین', 'Final version unknown; open the record to check') };
+  const mineLabel = t('این دستگاه', 'This device'), theirLabel = t('دستگاه دیگر', 'Other device');
+  return [
+    { title: t('یک سند در دو دستگاه عوض شده', 'Same record changed on two devices'), items: report.rows.map(row => {
+      const base = row.key === 'students' ? person(row.id) : [row.student_id != null ? person(row.student_id) : '', row.theirs.type_label || row.theirs.title || ''].filter(Boolean).join(' · ');
+      const changed = _OFFLINE_REPORT_FIELDS[row.key].filter(([field]) => row.kind === 'edit' && String(row.mine[field] ?? '') !== String(row.theirs[field] ?? ''));
+      return { head: [names[row.key], base].filter(Boolean).join(' · '), alert: row.winner !== 'merged',
+        lines: [...(row.kind === 'deleted' ? [t('این دستگاه حذف کرده و دستگاه دیگر ویرایش کرده است.', 'Deleted on this device and edited on the other one.')]
+          : changed.length ? changed.map(([field, faName, enName]) => `${t(faName, enName)}: ${mineLabel} ${show(row.mine[field])} · ${theirLabel} ${show(row.theirs[field])}`) : [t('جزئیات دیگر این سند فرق دارد.', 'Other details differ.')]), result[row.winner] || result.unknown],
+        ...(row.key === 'students' || row.student_id != null ? { student: row.key === 'students' ? row.id : row.student_id } : {}) };
+    }) },
+    { title: t('کالایی که هر دو دستگاه برایش سند زده‌اند', 'Products recorded on both devices'), items: report.products.map(row => {
+      const now = Number((_db.package_types || []).find(item => String(item.id) === row.id)?.stock_qty) || 0;
+      return { head: row.label, alert: now < 0, lines: [`${mineLabel}: ${move(row.mine)}`, `${theirLabel}: ${move(row.theirs)}`,
+        now < 0 ? `⚠️ ${t('موجودی منفی شده', 'Stock is negative')}: ${num(now)}` : `${t('موجودی الان', 'Stock now')}: ${num(now)}`] };
+    }) },
+    { title: t('مشتری‌ای که هر دو دستگاه برایش سند زده‌اند', 'Customers recorded on both devices'), items: report.customers.map(row => {
+      const balance = _canViewFinanceMargin() ? _resolveStudentFinanceSummary(row.id)?.balance : null;
+      return { head: person(row.id), student: row.id, lines: [`${mineLabel}: ${sums(row.mine)}`, `${theirLabel}: ${sums(row.theirs)}`,
+        ...(Number.isFinite(Number(balance)) && balance != null ? [`${t('مانده الان', 'Balance now')}: ${money(Math.abs(balance))}${balance < 0 ? ' ' + t('بستانکار', 'credit') : ''}`] : [])] };
+    }) },
+  ].filter(section => section.items.length);
+}
+
+function _offlineReportHead(report) {
+  const t = _invoiceText;
+  const at = ms => DateService.fromInstantTime(new Date(ms));
+  return t(`آفلاین از ${at(report.from)} تا ${at(report.to)}`, `Offline from ${at(report.from)} to ${at(report.to)}`);
+}
+
+async function openOfflineMergeReport() {
+  const report = _unseenOfflineReport() || _readOfflineReports().find(row => !row.pending);
+  const t = _invoiceText;
+  if (!_teamPerm('payments')) return;
+  if (!report) return showToast(t('گزارشی نیست؛ بعد از قطعی، ثبت هم‌زمانی با دستگاه دیگر پیدا نشده است', 'No report: nothing overlapped with another device'), 'info');
+  try { await _ensureCompleteBusinessParts(['students', 'packages', 'payments']); } catch (_) {}
+  const waiting = _offlineProvisionalInvoices().length;
+  openModal(t('گزارش ادغام بعد از قطعی اینترنت', 'Merge report after the outage'), `
+    <p class="tp-field-hint">${escapeHtml(_offlineReportHead(report))}</p>
+    <p>${t('همه سندهای تازه هر دو دستگاه ثبت شده‌اند. این موارد هم‌زمان بوده‌اند؛ موجودی، مانده و نسخه نهایی را بررسی کن.', 'New records from both devices are all saved. These overlapped; check the stock, balances and final versions.')}</p>
+    ${waiting ? `<p class="tp-credit-limit is-over">${t(`${fa(waiting)} فاکتور موقت هنوز قطعی نشده و در موجودی و مانده زیر نیامده است.`, `${waiting} provisional invoice(s) are not finalized, so they are not in the stock and balances below.`)}</p>` : ''}
+    ${report.partial ? `<p class="tp-field-hint">${t('همه تغییرات خوانده نشد؛ این فهرست ممکن است کامل نباشد.', 'Not every change could be read; this list may be incomplete.')}</p>` : ''}
+    ${_offlineReportSections(report).map(section => `<section class="detail-section"><h3>${section.title} (${fa(section.items.length)})</h3>
+      ${section.items.map(item => `<div class="offline-result${item.alert ? ' is-failed' : ''}"><div><strong>${escapeHtml(item.head)}</strong>${item.lines.map((line, i) =>
+        (item.alert && i === item.lines.length - 1 ? `<span>${escapeHtml(line)}</span>` : `<small>${escapeHtml(line)}</small>`)).join('')}</div>
+        ${item.student != null && /^\d+$/.test(String(item.student)) ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openStudentDetail(${Number(item.student)})">${t('پرونده', 'Open')}</button>` : ''}</div>`).join('')}</section>`).join('')}`,
+  [{ label: t('بررسی شد', 'Reviewed'), cls: 'btn-primary', action: 'dismissOfflineMergeReport()' },
+    { label: t('📋 کپی گزارش', '📋 Copy report'), cls: 'btn-ghost', action: 'copyOfflineMergeReport()' },
+    { label: t('بستن', 'Close'), cls: 'btn-ghost', action: 'closeModal()' }], { fullPage: true });
+}
+
+function dismissOfflineMergeReport() {
+  const open = _unseenOfflineReport();
+  if (open) _writeOfflineJson(_offlineReportsKey(), _readOfflineReports().map(report => (report.to === open.to ? { ...report, seen: true } : report)));
+  closeModal();
+  _updateOfflineStatusBanner();
+}
+
+// دستگاه همکار گزارش خودش را نشان می‌دهد؛ با کپی برای مدیر فرستاده می‌شود.
+async function copyOfflineMergeReport() {
+  const report = _unseenOfflineReport() || _readOfflineReports().find(row => !row.pending);
+  if (!report) return;
+  const text = [_invoiceText('گزارش ادغام بعد از قطعی اینترنت', 'Merge report after the outage'), _offlineReportHead(report),
+    ..._offlineReportSections(report).flatMap(section => ['', section.title, ...section.items.map(item => `- ${item.head}: ${item.lines.join(' | ')}`)])].join('\n');
+  try { await navigator.clipboard.writeText(text); showToast(_invoiceText('گزارش کپی شد ✓', 'Report copied ✓'), 'success'); }
+  catch (_) { showToast(_invoiceText('کپی انجام نشد', 'Copy failed'), 'error'); }
+}
+
+// ── یادآور بکاپ روزانه در قطعی ──
+// سندی که هنوز به سرور نرسیده فقط روی همین دستگاه است. اگر از روز قبل مانده، یا ساعت از ۱۷ گذشته و بکاپی بعد از آن گرفته نشده، یادآوری می‌شود.
+function _offlineBackupDue({ offline = false, now = Date.now(), dayMinutes = _appNowMinutes() } = {}) {
+  if (!offline) return false;
+  const last = Number(_readOfflineJson('tp_backup_at:' + (window._activeDBKey || DB_KEY || 'local'))) || 0;
+  const waiting = _readDurableBusinessDeltaQueue().map(entry => Number(entry?.enqueuedAt) || 0).filter(at => at > last);
+  return waiting.length > 0 && (dayMinutes >= 17 * 60 || waiting.some(at => at < now - dayMinutes * 60000));
+}
+
+// روزی یک بار؛ نوار بالا تا گرفتن بکاپ می‌ماند.
+function _remindOfflineBackup() {
+  const key = 'tp_offline_backup_reminded:' + (window._activeDBKey || DB_KEY || 'local');
+  const today = _todayJalaliStr();
+  if (_readOfflineJson(key) === today) return;
+  _writeOfflineJson(key, today);
+  _tpShowActionToast(_invoiceText('ثبت‌های آفلاین فقط روی همین دستگاه است؛ بکاپ امروز را بگیر', 'Offline records are only on this device; take today’s backup'), _invoiceText('💾 بکاپ فوری', '💾 Back up now'), () => { void manualBackup(); }, 15000);
+}
+
 const _OFFLINE_ACCOUNTING_PARTS = [
   'students', 'package_types', 'packages', 'payments', 'invoices',
   'purchases', 'expenses', 'financial_accounts', 'suppliers',
@@ -36858,6 +37207,11 @@ function _getOfflinePendingCount() {
   const biz = typeof _readDurableBusinessDeltaQueue === 'function' ? _readDurableBusinessDeltaQueue().length : 0;
   const todo = typeof _readDurableTodoDeltaQueue === 'function' ? _readDurableTodoDeltaQueue().length : 0;
   return biz + todo;
+}
+
+function _offlineQueueAge() {
+  const at = [..._readDurableBusinessDeltaQueue(), ..._readDurableTodoDeltaQueue()].map(entry => Number(entry?.enqueuedAt) || 0).filter(Boolean);
+  return at.length ? Date.now() - Math.min(...at) : 0;
 }
 
 async function _getOfflineStorageStatus() {
@@ -36890,9 +37244,14 @@ async function _requestPersistentStorage() {
   }
 }
 
-function _tpOfflineBannerModel({ offline = false, pendingCount = 0 } = {}) {
+// شمارش صف پایین‌تر از دکمه «قطعی‌سازی» است: فاکتور موقت تا کلیک کاربر رسمی نمی‌شود.
+function _tpOfflineBannerModel({ offline = false, pendingCount = 0, provisionalCount = 0, reportCount = 0, backupDue = false } = {}) {
   const n = Math.max(0, Number(pendingCount) || 0);
   const numText = typeof fa === 'function' ? fa(n) : String(n);
+  const waiting = Math.max(0, Number(provisionalCount) || 0);
+  const waitingText = typeof fa === 'function' ? fa(waiting) : String(waiting);
+  const overlaps = Math.max(0, Number(reportCount) || 0);
+  const report = overlaps > 0 ? { reportLabel: '🔀 مشاهده گزارش ادغام' } : {};
   if (offline) {
     return {
       visible: true,
@@ -36900,29 +37259,68 @@ function _tpOfflineBannerModel({ offline = false, pendingCount = 0 } = {}) {
       title: n > 0
         ? `📡 حالت آفلاین فعال است · ${numText} سند روی این دستگاه ذخیره شده (در انتظار اینترنت)`
         : '📡 حالت آفلاین فعال است · تغییرات روی این دستگاه ذخیره می‌شوند',
-      hint: 'کش مرورگر را پاک نکنید',
+      hint: (waiting > 0 ? `${waitingText} فاکتور موقت منتظر شماره رسمی · ` : '') + (backupDue ? '⚠️ از ثبت‌های آخر هنوز بکاپ نگرفته‌ای' : 'کش مرورگر را پاک نکنید'),
       showBackup: true,
+      ...(backupDue ? { backupDue: true } : {}),
+    };
+  }
+  if (waiting > 0) {
+    return {
+      visible: true,
+      tone: 'finalize',
+      title: `📡 ${waitingText} فاکتور موقت آفلاین هنوز شماره رسمی ندارد`,
+      hint: n > 0 ? `در حال ارسال ${numText} سند به سرور` : 'موجودی و بدهی آن‌ها بعد از قطعی‌سازی ثبت می‌شود',
+      showBackup: false,
+      finalizeLabel: `✅ قطعی‌سازی و شماره‌گذاری رسمی ${waitingText} فاکتور آفلاین`,
+      ...report,
     };
   }
   if (n > 0) {
     return {
       visible: true,
       tone: 'syncing',
-      title: `🔄 اینترنت وصل شد · در حال ارسال ${numText} سند به سرور...`,
+      title: `🔄 در حال ارسال ${numText} سند به سرور...`,
       hint: '',
       showBackup: false,
+      ...report,
+    };
+  }
+  if (overlaps > 0) {
+    return {
+      visible: true,
+      tone: 'report',
+      title: `🔀 در مدت قطعی، ${typeof fa === 'function' ? fa(overlaps) : overlaps} مورد هم‌زمان در دستگاه دیگری هم ثبت شده`,
+      hint: 'موجودی، مانده و نسخه نهایی را بررسی کن',
+      showBackup: false,
+      ...report,
     };
   }
   return { visible: false, tone: 'online', title: '', hint: '', showBackup: false };
 }
 
-function _updateOfflineStatusBanner() {
-  const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
-  const pendingCount = _getOfflinePendingCount();
-  const model = _tpOfflineBannerModel({ offline, pendingCount });
+function _watchOfflineBanner() {
+  window._tpOfflineBannerTimer ||= setInterval(() => { if (_tpBrowserOffline() || window._tpOfflineSession || _getOfflinePendingCount()) _updateOfflineStatusBanner(); }, 10 * 60 * 1000);
+}
 
-  if (offline || pendingCount > 0) window._tpHadOfflinePending = true;
-  else if (window._tpHadOfflinePending) {
+function _updateOfflineStatusBanner() {
+  const pendingCount = _getOfflinePendingCount();
+  // مرورگر گاهی خود را آنلاین می‌داند ولی سایت در دسترس نیست (اینترنت محدود)؛ سندِ مانده روی دستگاه همان‌قدر بکاپ می‌خواهد.
+  const offline = (typeof navigator !== 'undefined' && navigator.onLine === false) || !!window._tpOfflineSession ||
+    (pendingCount > 0 && (window._serverPollFailStreak || 0) >= 2 && _offlineQueueAge() > 20000);
+  if (offline) _markOfflineEpisode();
+  const backupDue = _offlineBackupDue({ offline });
+  // در کار عادیِ آنلاین هر ثبت چند لحظه در صف است؛ فقط صفی گفته می‌شود که از قطعی مانده یا بیشتر از ۲۰ ثانیه نرفته باشد.
+  const waitingSync = !offline && pendingCount > 0 && (!!window._tpHadOfflinePending || _offlineQueueAge() > 20000);
+  clearTimeout(window._tpOfflineQueueTimer);
+  if (!offline && pendingCount > 0 && !waitingSync) window._tpOfflineQueueTimer = setTimeout(_updateOfflineStatusBanner, 21000);
+  const model = _tpOfflineBannerModel({ offline, pendingCount: offline || waitingSync ? pendingCount : 0, provisionalCount: _offlineProvisionalInvoices().length,
+    reportCount: _offlineReportCount(_unseenOfflineReport()), backupDue });
+  if (backupDue) _remindOfflineBackup();
+  _syncInvoiceOfflineButton();
+
+  // فقط قطعی واقعی؛ اینترنتِ کند «اسناد آفلاین» نمی‌سازد.
+  if (pendingCount > 0 && offline) window._tpHadOfflinePending = true;
+  else if (!pendingCount && window._tpHadOfflinePending) {
     window._tpHadOfflinePending = false;
     if (typeof showToast === 'function') showToast('✅ همه اسناد آفلاین با سرور همگام شدند', 'success');
   }
@@ -36936,12 +37334,18 @@ function _updateOfflineStatusBanner() {
     bar.hidden = true;
     bar.classList.remove('is-syncing');
     bar.innerHTML = '';
+    bar.dataset.html = '';
     return model;
   }
   bar.hidden = false;
+  document.getElementById('tp-offline-bar')?.remove(); // نوار قدیمی همین حرف را می‌زند
   bar.classList.toggle('is-syncing', model.tone === 'syncing');
-  bar.innerHTML = `<div class="tp-offline-banner-text"><strong>${escapeHtml(model.title)}</strong>${model.hint ? `<span class="tp-offline-banner-hint">· ${escapeHtml(model.hint)}</span>` : ''}</div>` +
-    (model.showBackup ? `<div class="tp-offline-banner-actions"><button type="button" class="btn btn-ghost btn-sm" onclick="manualBackup()">💾 بکاپ فوری</button></div>` : '');
+  const html = `<div class="tp-offline-banner-text"><strong>${escapeHtml(model.title)}</strong>${model.hint ? `<span class="tp-offline-banner-hint">· ${escapeHtml(model.hint)}</span>` : ''}</div>` +
+    (model.showBackup ? `<div class="tp-offline-banner-actions"><button type="button" class="btn ${model.backupDue ? 'btn-primary' : 'btn-ghost'} btn-sm" onclick="manualBackup()">💾 بکاپ فوری</button></div>` : '') +
+    (model.finalizeLabel || model.reportLabel ? `<div class="tp-offline-banner-actions">${model.reportLabel ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openOfflineMergeReport()">${escapeHtml(model.reportLabel)}</button>` : ''}
+      ${model.finalizeLabel ? `<button type="button" class="btn btn-primary btn-sm" onclick="finalizeOfflineInvoices()">${escapeHtml(model.finalizeLabel)}</button>` : ''}</div>` : '');
+  // با هر همگام‌سازی صدا زده می‌شود؛ نوشتن دوباره همان متن، دکمه را زیر انگشت کاربر عوض می‌کرد.
+  if (bar.dataset.html !== html) bar.innerHTML = bar.dataset.html = html;
   return model;
 }
 
@@ -36958,12 +37362,12 @@ async function _fillOfflineReadinessStatus() {
     } else if (status.persisted) {
       persistEl.innerHTML = '<span style="color:var(--green);font-weight:700">محافظت‌شده ✓</span>';
     } else {
-      persistEl.innerHTML = '<span style="color:var(--amber)">عادی (نصب PWA یا زدن دکمه آماده‌سازی توصیه می‌شود)</span>';
+      persistEl.innerHTML = '<span style="color:var(--amber)">عادی (با نصب برنامه روی دستگاه، مرورگر آن را محافظت می‌کند)</span>';
     }
   }
   if (readyEl) {
     let ts = 0;
-    try { ts = Number(localStorage.getItem('tp_offline_prepared_at') || 0); } catch (_) {}
+    try { ts = Number(localStorage.getItem('tp_offline_prepared_at:' + (window._activeDBKey || DB_KEY)) || 0); } catch (_) {}
     if (ts > 0 && typeof _fmtBackupTime === 'function') {
       readyEl.innerHTML = `<span style="color:var(--green)">آماده · آخرین بررسی: ${escapeHtml(_fmtBackupTime(ts))}</span>`;
     } else {
@@ -36979,21 +37383,28 @@ async function prepareDeviceForOffline() {
     if (typeof showToast === 'function') showToast('برای دریافت اولیه اطلاعات، اتصال اینترنت لازم است', 'error');
     return { ok: false, reason: 'offline' };
   }
+  if (_tpIsShopServer()) {
+    showToast('این دستگاه به سرور مغازه وصل است و بدون اینترنت هم کار می‌کند؛ آماده‌سازی لازم نیست', 'info');
+    return { ok: true, reason: 'shop_server' };
+  }
   if (btn) { btn.disabled = true; btn.textContent = '⏳ در حال آماده‌سازی دستگاه...'; }
   if (readyEl) readyEl.textContent = 'در حال دریافت فایل‌ها و بخش‌های حسابداری...';
   try {
-    if (typeof _tpKeepChunksForOffline === 'function') await _tpKeepChunksForOffline();
-    if (typeof _ensureCompleteBusinessParts === 'function') {
-      await _ensureCompleteBusinessParts(_OFFLINE_ACCOUNTING_PARTS.filter(k => k !== 'todos'));
-    }
-    if (typeof _ensureOptionalPart === 'function') {
-      for (const part of ['stock_moves', 'sale_returns', 'register_closings']) {
-        try { await _ensureOptionalPart(part); } catch (_) {}
-      }
-    }
+    if (!('caches' in window) || !navigator.serviceWorker) throw new Error('offline_unsupported');
+    await _tpStoreAppFiles(['app.js', ...Object.keys(TP_FILE_V), '/zxing-barcode.min.js']);
+    // دریافت صفحه‌به‌صفحه با قطع شدن اینترنت بی‌صدا نیمه‌کاره می‌ماند؛ فقط نتیجه واقعی هر بخش ملاک «آماده» است.
+    const paged = _OFFLINE_ACCOUNTING_PARTS.filter(key => BUSINESS_PAGINATED_KEYS.includes(key));
+    await _ensureCompleteBusinessParts(paged);
+    // بقیه بخش‌ها (صندوق و حساب‌ها، انبار، پرسنل و…) در یک درخواست
+    const others = [...new Set([..._OFFLINE_ACCOUNTING_PARTS, 'register_closings', ...(window._tpAvailableParts || [])])].filter(key => !BUSINESS_PAGINATED_KEYS.includes(key) && !key.startsWith('_'));
+    const loaded = await _ensureDocumentParts(others);
+    const missing = others.filter(key => !_tpPartLoaded(key) && window._tpAvailableParts?.has(key) !== false);
+    if (!loaded || missing.length || !paged.every(_businessPartCompleteAndFresh)) throw new Error('offline_data_missing');
+    // نرخ مالیات و پروفایل‌های فاکتور برای فاکتور موقت آفلاین
+    if (typeof _loadInvoiceProfiles === 'function') await _loadInvoiceProfiles(true);
     const persisted = await _requestPersistentStorage();
     const now = Date.now();
-    try { localStorage.setItem('tp_offline_prepared_at', String(now)); } catch (_) {}
+    try { localStorage.setItem('tp_offline_prepared_at:' + (window._activeDBKey || DB_KEY), String(now)); } catch (_) {}
     await _fillOfflineReadinessStatus();
     _updateOfflineStatusBanner();
     if (typeof showToast === 'function') {
@@ -37002,7 +37413,10 @@ async function prepareDeviceForOffline() {
     return { ok: true, persisted, preparedAt: now };
   } catch (e) {
     if (readyEl) readyEl.textContent = 'آماده‌سازی ناتمام ماند؛ دوباره تلاش کنید';
-    if (typeof showToast === 'function') showToast('برخی بخش‌ها دریافت نشد؛ دوباره امتحان کنید', 'error');
+    if (typeof showToast === 'function') showToast(
+      e?.message === 'offline_new_version' ? 'نسخه تازه برنامه آمده؛ صفحه را یک بار تازه کن و دوباره بزن'
+        : e?.message === 'offline_unsupported' ? 'این مرورگر نمی‌تواند برنامه را آفلاین نگه دارد؛ با کروم یا برنامه نصب‌شده امتحان کن'
+          : 'همه چیز دریافت نشد و دستگاه هنوز آماده قطعی نیست؛ اینترنت را بررسی کن و دوباره بزن', 'error');
     return { ok: false, error: e?.message || 'failed' };
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = '📥 آماده‌سازی کامل این دستگاه برای کار آفلاین'; }
@@ -37435,6 +37849,7 @@ async function _syncToServer(conflictAttempt = 0) {
         break;
       }
       window._serverSyncQueued = false;
+      if (typeof _captureOfflineChanges === 'function') await _captureOfflineChanges();
       result = await _syncToServerOnce(conflictAttempt);
       if (result?.ok) successfulResult = result;
       if (result?.status === 409 || _fullSyncConflictPendingMatchesCurrentData()) {
@@ -39015,6 +39430,7 @@ async function _loadFromServer(options = {}) {
     window._tpHydratingFromServer = true;
     try {
       window._tpServerPayloadSeen = false;
+      if (typeof _captureOfflineChanges === 'function') await _captureOfflineChanges();
       const loaded = await _loadFromServerImpl(options);
       // Set only once the answer is applied; until then whole-document saves wait.
       if (window._tpServerPayloadSeen) window._tpServerAnswered = true;
@@ -39317,6 +39733,10 @@ async function _pollServerStatus({ fromResume = false } = {}) {
     window._serverTodoKey = status.todo_key || null;
     const responseHighWater = _todoSafeNumericId(status.todo_id_high_water);
     if (responseHighWater) _applyTodoIdHighWater(responseHighWater);
+    if (typeof _captureOfflineChanges === 'function') {
+      await _captureOfflineChanges({ online: true });
+      void _finishOfflineReport();
+    }
     let caughtUp = false;
     if (status.part_hashes) {
       window._tpHydratingFromServer = true;
@@ -39514,6 +39934,7 @@ function _refreshUiAfterServerLoad(updated, opts = {}) {
   // desktop could hold fresh _db with a stale screen until the next change.
   if (updated) {
     window._pendingServerUiRefresh = true;
+    if (typeof _updateOfflineStatusBanner === 'function') _updateOfflineStatusBanner();
     if (typeof _checkOpenTodoDraftConflict === 'function') _checkOpenTodoDraftConflict();
     if (typeof _refreshOpenStudentDetailIfVisible === 'function') _refreshOpenStudentDetailIfVisible();
   }
@@ -39622,6 +40043,8 @@ function _bindAppActivityTracking() {
     _scheduleServerResumeSync(800);
   });
   if (typeof _updateOfflineStatusBanner === 'function') _updateOfflineStatusBanner();
+  // برنامه‌ای که چند روز آفلاین باز مانده، رویدادی ندارد که یادآور بکاپ پایان روز را نشان دهد.
+  _watchOfflineBanner();
   if (typeof _requestPersistentStorage === 'function') void _requestPersistentStorage();
 }
 
@@ -41196,6 +41619,7 @@ async function _authOnSuccess() {
     catch(e) { localStorage.removeItem(TEAM_PENDING_INVITE_KEY); showToast(e.message || 'دعوت‌نامه معتبر نیست', 'error'); }
   }
   window._teamOwnerDataReady = false;
+  await _tpJoinShopTeam();
   const teamSessionAtStart = _teamAccessSession();
   if (teamSessionAtStart) {
     await _ensureTeamAccessOwner();
@@ -46633,6 +47057,7 @@ async function manualBackup() {
   const result = await window.api.backup.manual();
   if (result && result.ok) {
     _recordBackupTime(Date.now());
+    _updateOfflineStatusBanner();
     showToast('پشتیبان ذخیره شد ✓', 'success');
   } else {
     showToast('پشتیبان‌گیری لغو شد');
@@ -48972,13 +49397,13 @@ async function _tpSearchBuildIndex(todosOnly = false) {
     if (typeof _moduleEnabled !== 'function' || _moduleEnabled('invoices')) {
       for (const inv of (_db && _db.invoices) || []) {
         if (!inv || inv.deleted_at) continue;
-        const num = String(inv.invoice_number || inv.number || inv.id || '').trim();
+        const num = String(inv.invoice_number || inv.number || inv.offline_number || inv.id || '').trim();
         const custName = stuMap.get(String(inv.student_id)) || inv.customer_name || '';
         const amt = Number(inv.total_amount ?? inv.total) || 0;
         const cur = typeof _moneyCurrency === 'function' ? _moneyCurrency(inv.currency) : 'تومان';
         const d = inv.date_jalali ? (typeof DateService !== 'undefined' ? DateService.disp(inv.date_jalali) : inv.date_jalali) : '';
         const amtTxt = moneyVisible && amt > 0 ? `${fmt(amt)} ${cur}` : '';
-        const fields = _tpSearchHayFields([num, custName, String(amt || ''), inv.date_jalali, d, inv.internal_note, 'فاکتور'].filter(Boolean).join(' '));
+        const fields = _tpSearchHayFields([num, inv.offline_number, custName, String(amt || ''), inv.date_jalali, d, inv.internal_note, 'فاکتور'].filter(Boolean).join(' '));
         invoices.push({
           kind: 'invoice',
           id: inv.id,
@@ -50022,7 +50447,8 @@ function _invoiceStatus(status) {
 }
 
 function _invoiceDocumentLabel(row) {
-  if (!row.number) return _invoiceStatus(row.status);
+  if (!row.number) return row.status === 'draft' && row.offline_pending_finalize === true && /^OFF-\d{8}-\d{4,10}$/.test(row.offline_number || '')
+    ? _invoiceText('فاکتور موقت', 'Provisional invoice') + ' ' + row.offline_number : _invoiceStatus(row.status);
   if (row.status === 'quote') return _invoiceStatus('quote') + ' ' + fmt(row.number);
   return _invoiceNumber(row.number);
 }
@@ -50653,8 +51079,10 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
     <p id="invoice-error" role="alert"></p>`, [
     { label: t('ذخیره پیش‌نویس', 'Save draft'), cls: 'btn-ghost', action: "saveInvoiceForm('draft')" },
     ...(_invoiceSourceQuote ? [] : [{ label: t('ثبت پیش‌فاکتور', 'Issue quote'), cls: 'btn-ghost', action: "saveInvoiceForm('quote')" }]),
-    { label: t('قطعی‌کردن', 'Finalize'), cls: 'btn-primary', action: "saveInvoiceForm('final')" },
+    { label: t('قطعی‌کردن', 'Finalize'), cls: 'btn-primary invoice-final-btn', action: "saveInvoiceForm('final')" },
+    { label: t('📡 ذخیره و چاپ فاکتور موقت آفلاین', '📡 Save and print offline invoice'), cls: 'btn-primary invoice-offline-btn', action: "saveInvoiceForm('offline')" },
   ], { fullPage: true, overlayClass: 'invoice-form-modal' });
+  _syncInvoiceOfflineButton();
   const total = document.createElement('output');
   total.id = 'invoice-total';
   total.setAttribute('aria-live', 'polite');
@@ -52118,9 +52546,9 @@ function _renderInvoiceCreditLimit() {
 }
 
 // دلیل استثنای مدیر؛ رشته خالی یعنی منصرف شد و به فرم برگشت.
-async function _askCreditOverride(state) {
+async function _askCreditOverride(state, label = '') {
   const t = _invoiceText;
-  const message = `${_creditBreakdownParts(state).join('\n')}\n${t('بیشتر از سقف', 'Above the limit')}: ${_moneyLabel(state.over, _mainCurrency())}`;
+  const message = `${label ? label + '\n' : ''}${_creditBreakdownParts(state).join('\n')}\n${t('بیشتر از سقف', 'Above the limit')}: ${_moneyLabel(state.over, _mainCurrency())}`;
   for (;;) {
     const answer = await _tpDialog({
       title: t('این نسیه از سقف اعتبار مشتری بیشتر است', 'This sale is above the customer’s credit limit'), message,
@@ -52525,7 +52953,7 @@ async function _requestInvoiceAction(action, input) {
   const result = await response.json();
   // سقف اعتبار را سرور با آخرین داده می‌سنجد؛ اگر استثنای مدیر لازم باشد، دلیل پرسیده و همان درخواست دوباره فرستاده می‌شود.
   if (result.error === 'invoice_credit_override_required' && result.credit && !input.credit_override) {
-    const reason = await _askCreditOverride(result.credit);
+    const reason = await _askCreditOverride(result.credit, input.offline_number ? [input.offline_number, input.customer_name].filter(Boolean).join(' · ') : '');
     if (!reason) throw new Error('invoice_credit_cancelled');
     return _requestInvoiceAction(action, { ...input, credit_override: { reason } });
   }
@@ -52545,6 +52973,11 @@ function _invoiceError(error) {
     invoice_return_serials_required: t(`سریال دستگاه‌های برگشتی «${d.label}» را به تعداد مرجوعی انتخاب کنید.`, `Select the serials of the returned ${d.label}.`),
     invoice_return_resold: t(`دستگاه با سریال «${d.serial}» بعد از مرجوعی دوباره فروخته شده؛ این مرجوعی قابل لغو نیست.`, `Serial ${d.serial} was sold again after this return, so the return cannot be cancelled.`),
     offline: t('اتصال لازم است. می‌توانید پیش‌نویس را ذخیره کنید.', 'Connect to continue. You can save a draft.'),
+    network_unavailable: t('ارتباط با سرور برقرار نشد. اینترنت را بررسی کن و دوباره بزن.', 'Could not reach the server. Check the connection and try again.'),
+    shop_sync_failed: t('سرور مغازه نتوانست اطلاعات را با سایت یکی کند. صفحه سرور مغازه را روی کامپیوتر اصلی ببین و دوباره بزن.', 'The shop server could not sync with the site. Check its page on the main computer and try again.'),
+    cloud_too_old: t('سایت هنوز به نسخه تازه نرسیده؛ فعلاً این فاکتور را مدیر قطعی کند.', 'The site is not updated yet; ask the owner to finalize this invoice for now.'),
+    invalid_invoice_customer: t('این مشتری در سرور پیدا نشد یا بایگانی شده است.', 'This customer was not found on the server or is archived.'),
+    invalid_invoice_product: t('یکی از کالاهای این فاکتور در سرور پیدا نشد.', 'A product on this invoice was not found on the server.'),
     invoice_return_too_many: t('تعداد مرجوعی از تعداد باقی‌مانده این قلم بیشتر است. شاید روی دستگاه دیگری مرجوعی ثبت شده؛ فاکتور را دوباره باز کنید.', 'More than what is left to return on this line. Reopen the invoice.'),
     invalid_invoice_return_line: t('دست‌کم تعداد مرجوعی یک قلم را وارد کنید.', 'Enter a return quantity for at least one item.'),
     invalid_invoice_quantity: t('تعداد مرجوعی معتبر نیست.', 'Check the return quantity.'),
@@ -52600,11 +53033,17 @@ function _dropCancelledReturnRows(invoice) {
   }
 }
 
-async function _acceptInvoiceAction(result) {
+async function _acceptInvoiceAction(result, { reload = true } = {}) {
   const invoice = result.invoice;
   if (!invoice) return;
   const updated = [invoice, result.source_quote].filter(Boolean);
   _db.invoices = (_db.invoices || []).filter(row => !updated.some(item => item.id === row.id)).concat(updated);
+  // نسخه موقتِ همین فاکتور که هنوز در صف ارسال مانده، نباید روی فاکتور رسمی برگردد.
+  if (typeof _readDurableBusinessDeltaQueue === 'function') {
+    const queue = _readDurableBusinessDeltaQueue();
+    const rest = queue.filter(entry => entry?.collection !== 'invoices' || entry.operation === 'delete' || !updated.some(item => String(item.id) === String(entry.id)));
+    if (rest.length !== queue.length) _writeDurableBusinessDeltaQueue(rest);
+  }
   _db._nextId ||= {};
   for (const [key, nextId] of Object.entries(result.nextIds || {})) {
     _db._nextId[key] = Math.max(Number(_db._nextId[key]) || 1, nextId);
@@ -52628,11 +53067,147 @@ async function _acceptInvoiceAction(result) {
     warehouse_id: invoice.warehouse_id, reason: 'sale', date_jalali: invoice.date_jalali, refCreatedAt: invoice.finalized_at || invoice.created_at,
     note: invoice.status === 'void' ? 'ابطال فاکتور' : '', ...(invoice.status === 'void' && invoice.returns?.length ? { skipSerials: invoiceReturnedSerials(invoice) } : {}) });
   if (invoice.status === 'void') stockMoves.push(..._undoInvoiceReturnStock(invoice, 'ابطال فاکتور'));
-  await _reloadBusinessFirstPagesFromServer(invoice.status === 'quote' ? ['invoices'] : ['invoices', 'packages', 'payments', 'reminders']);
+  if (reload) await _reloadBusinessFirstPagesFromServer(invoice.status === 'quote' ? ['invoices'] : ['invoices', 'packages', 'payments', 'reminders']);
   _save(false, { scheduleServerSync: false });
   if (stockMoves.length) _save(true, { urgent: true });
-  await _refreshInvoiceList();
+  if (reload) await _refreshInvoiceList();
   if (invoice.status !== 'quote' && typeof _registerNudge === 'function') _registerNudge();
+}
+
+// ── فاکتور موقت آفلاین (۱۴۰۵/۱۰/۱۱) ─────────────────────────────────────────
+// همان ردیف پیش‌نویس است با offline_pending_finalize و offline_number. شماره رسمی، فروش، بدهی، دریافت و حرکت انبار را
+// فقط سرور هنگام قطعی‌کردن می‌سازد؛ اینجا هیچ‌کدام ساخته نمی‌شود، وگرنه بعد از وصل شدن اینترنت دو بار ثبت می‌شدند.
+// شناسه ردیف همان کلید تکرار سرور است: فرستادن دوباره همان فاکتور، فاکتور دوم نمی‌سازد.
+function _isOfflineProvisional(row) {
+  return row?.status === 'draft' && row.offline_pending_finalize === true;
+}
+
+function _offlineProvisionalInvoices() {
+  if (typeof _db === 'undefined' || !_moduleEnabled('invoices') || !_teamPerm('payments')) return [];
+  return (_db?.invoices || []).filter(row => _isOfflineProvisional(row) && /^[\w-]+$/.test(row.id))
+    .sort((a, b) => String(a.offline_at || a.created_at || '').localeCompare(String(b.offline_at || b.created_at || '')));
+}
+
+// شماره از شناسه یکتای خود فاکتور درمی‌آید، نه از شمارنده؛ پس دو دستگاه آفلاین به هم کاری ندارند.
+function _offlineInvoiceNumber(id) {
+  const [year, month, day] = todayJalali();
+  const prefix = `OFF-${year}${String(month).padStart(2, '0')}${String(day).padStart(2, '0')}-`;
+  const used = new Set((_db.invoices || []).map(row => row.offline_number).filter(Boolean));
+  let code = [...String(id)].reduce((hash, char) => (Math.imul(hash, 31) + char.charCodeAt(0)) >>> 0, 7) % 900000;
+  while (used.has(prefix + (100000 + code))) code = (code + 1) % 900000;
+  return prefix + (100000 + code);
+}
+
+function _offlineProvisionalLabel() {
+  return _invoiceText('شماره موقت آفلاین (در انتظار ثبت شماره رسمی)', 'Offline provisional number (official number pending)');
+}
+
+// کالا و سریالی که در فاکتورهای موقت دیگر به مشتری داده شده ولی هنوز از موجودی کم نشده است.
+function _offlineReservedLines(exceptId, warehouseId = '') {
+  return _offlineProvisionalInvoices().filter(row => row.id !== exceptId && String(row.warehouse_id || '') === String(warehouseId || ''))
+    .flatMap(row => row.lines || []);
+}
+
+function _offlineInvoicePaid(invoice) {
+  return invoice.payment_method === 'چک' && Number(invoice.cheque?.status || 0) !== 1 ? 0 : Number(invoice.initial_payment) || 0;
+}
+
+// ردیف موقت مالیات و خالص هر قلم و مشخصات فروشگاه را ندارد؛ فقط برای چاپ حساب می‌شود و ذخیره نمی‌شود.
+function _offlineInvoicePrintRow(invoice) {
+  const lines = (invoice.lines || []).map(row => ({ ...row, discount: Number(row.discount) || 0,
+    gross: Number(invoiceLineGross(row.quantity, row.unit_price, row.unit)) || 0 }));
+  const amounts = invoiceLineAmounts(lines, Number(invoice.discount) || 0, Number(invoice.tax_rate) || 0);
+  const { name, phone, address, footer } = _thermalReceiptBrand();
+  return { ...invoice, branding: invoice.branding || { name, phone, address, footer }, lines: lines.map((row, i) => ({ ...row, ...amounts.rows[i] })) };
+}
+
+// سرور در دسترس نبود؛ نه اینکه فاکتور را رد کرده باشد. پاسخ غیر JSON یعنی صفحه خطای درگاه.
+function _invoiceNetworkError(error) {
+  return ['offline', 'network_unavailable'].includes(error?.message) || error?.name === 'SyntaxError';
+}
+
+// آفلاین: دکمه موقت جای «قطعی‌کردن» را می‌گیرد. fallback: مرورگر خود را آنلاین می‌داند ولی سرور جواب نداد؛ هر دو دکمه دیده می‌شوند.
+function _syncInvoiceOfflineButton(fallback = false) {
+  const form = document.querySelector('.invoice-form-modal');
+  if (!form) return;
+  form.classList.toggle('is-offline', navigator.onLine === false);
+  if (fallback) form.classList.add('can-save-offline');
+}
+
+// فقط با کلیک کاربر اجرا می‌شود؛ هیچ فاکتوری خودکار قطعی نمی‌شود.
+async function finalizeOfflineInvoices(onlyId = '') {
+  if (_invoiceSubmitting || !_moduleEnabled('invoices') || !_teamPerm('payments')) return;
+  const t = _invoiceText;
+  const waiting = _offlineProvisionalInvoices().filter(row => !onlyId || row.id === onlyId);
+  if (!waiting.length) return;
+  if (navigator.onLine === false) {
+    return showToast(t('برای گرفتن شماره رسمی، اول به اینترنت وصل شو', 'Connect to the internet to get official numbers'), 'error');
+  }
+  _invoiceSubmitting = true;
+  const workspace = window._activeDBKey || '';
+  const sameWorkspace = () => (window._activeDBKey || '') === workspace;
+  const results = [];
+  let changed = false;
+  try {
+    const ok = await tpConfirm(t(`${fa(waiting.length)} فاکتور موقت به‌ترتیب ثبت، قطعی می‌شود و شماره رسمی می‌گیرد. موجودی، بدهی و دریافت هم همین حالا ثبت می‌شود.`,
+      `${waiting.length} provisional invoice(s) will be finalized in order and get official numbers. Stock, debt and receipts are recorded now.`),
+    { okText: t('قطعی‌کردن', 'Finalize'), cancelText: t('بازگشت', 'Back') });
+    if (!ok || !sameWorkspace()) return;
+    showToast(t('در حال گرفتن شماره رسمی…', 'Getting official numbers…'), 'info');
+    // مشتری یا کالایی که همان روزها آفلاین ساخته شده باید پیش از فاکتورش به سرور برسد.
+    await _syncToServer();
+    let lost = false;
+    for (const { id, offline_number: number, customer_name: customer } of waiting) {
+      if (!sameWorkspace()) break;
+      const row = (_db.invoices || []).find(item => item.id === id);
+      const head = { id, name: [number, customer].filter(Boolean).join(' · ') };
+      if (!row) continue;
+      if (row.status !== 'draft') { results.push({ ...head, ok: true, text: _invoiceDocumentLabel(row) }); continue; }
+      if (lost) { results.push({ ...head, text: t('فرستاده نشد؛ اینترنت قطع شد. دوباره امتحان کن.', 'Not sent; the connection was lost. Try again.') }); continue; }
+      let result;
+      try {
+        result = await _requestInvoiceAction('final', row);
+      } catch (error) {
+        lost = _invoiceNetworkError(error);
+        if (error.message === 'invoice_tax_changed') await _loadInvoiceProfiles(true);
+        results.push({ ...head, text: _invoiceError(error) });
+        continue;
+      }
+      if (!sameWorkspace()) break;
+      changed = true;
+      const invoice = result.invoice;
+      // فاکتور در سرور ثبت شده؛ خطای به‌روزرسانی همین دستگاه نباید «ناموفق» گزارش شود.
+      try { await _acceptInvoiceAction(result, { reload: false }); } catch (error) { console.warn('[TeamPulse] offline invoice accept:', error?.message || error); }
+      if (invoice.id !== id) {
+        results.push({ ...head, text: t(`پیش‌فاکتور این فروش قبلاً به ${_invoiceDocumentLabel(invoice)} تبدیل شده است. اگر همان فروش است، این موقت را حذف کن.`,
+          `This quote was already converted to ${_invoiceDocumentLabel(invoice)}. If it is the same sale, delete this provisional invoice.`) });
+        continue;
+      }
+      const differs = Number(invoice.total_amount) !== Number(row.total_amount);
+      results.push({ ...head, ok: true, text: _invoiceDocumentLabel(invoice) + (differs
+        ? ` · ⚠️ ${t('مبلغ با رسید موقت فرق دارد', 'total differs from the provisional receipt')}: ${_moneyLabel(invoice.total_amount, invoice.currency)}` : '') });
+    }
+  } finally { _invoiceSubmitting = false; }
+  if (!sameWorkspace()) return;
+  if (changed) {
+    try { await _reloadBusinessFirstPagesFromServer(['invoices', 'packages', 'payments', 'reminders']); } catch (_) { /* همگام‌سازی بعدی می‌آورد */ }
+  }
+  _updateOfflineStatusBanner();
+  await _refreshInvoiceList();
+  _showOfflineFinalizeResults(results);
+}
+
+function _showOfflineFinalizeResults(results) {
+  if (!results.length) return;
+  const t = _invoiceText;
+  const done = results.filter(row => row.ok).length;
+  openModal(t('نتیجه قطعی‌سازی فاکتورهای آفلاین', 'Offline invoices result'), `
+    <p><strong>${t(`${fa(done)} از ${fa(results.length)} فاکتور شماره رسمی گرفت`, `${done} of ${results.length} got an official number`)}</strong></p>
+    ${results.map(row => `<div class="offline-result${row.ok ? ' is-ok' : ' is-failed'}">
+      <div><strong>${escapeHtml(row.name)}</strong><span>${row.ok ? '✅' : '⛔'} ${escapeHtml(row.text)}</span></div>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="openInvoiceDetail('${row.id}')">${t('مشاهده', 'View')}</button></div>`).join('')}
+    ${done < results.length ? `<p class="tp-field-hint">${t('فاکتورهای ناموفق موقت مانده‌اند و چیزی از آن‌ها ثبت نشده است. مشکل را برطرف کن و دوباره بزن.', 'Failed invoices are still provisional and nothing was recorded for them. Fix the problem and try again.')}</p>` : ''}`,
+  [{ label: t('فهرست فاکتورها', 'Invoices list'), cls: 'btn-primary', action: 'openInvoices()' }, { label: t('بستن', 'Close'), cls: 'btn-ghost', action: 'closeModal()' }]);
 }
 
 function _invoiceFormError(message, field) {
@@ -52709,6 +53284,9 @@ function _focusInvoiceCustomer() {
 
 async function saveInvoiceForm(action) {
   if (_invoiceSubmitting || !_moduleEnabled('invoices') || !_teamPerm('payments')) return;
+  // «offline» همه بررسی‌های قطعی‌کردن را دارد، ولی فقط روی همین دستگاه ذخیره می‌شود.
+  let offline = action === 'offline';
+  if (offline) action = 'final';
   // تا تنظیم مالیات نرسیده، مبلغ نهایی قطعی نیست؛ پیش از ثبت یک بار دیگر گرفته می‌شود.
   if (action !== 'draft' && typeof _invoiceTaxRate === 'function' && _invoiceTaxRate() === undefined) {
     await _loadInvoiceProfiles(true);
@@ -52736,6 +53314,14 @@ async function saveInvoiceForm(action) {
       if (field('error')) field('error').dataset.serialError = '1';
       return _invoiceFormError(serialBlockErr);
     }
+  }
+  const reserved = offline ? _offlineReservedLines(draft.id, draft.warehouse_id) : [];
+  if (offline) {
+    const twin = draft.source_quote_id && _offlineProvisionalInvoices().find(row => row.id !== draft.id && row.source_quote_id === draft.source_quote_id);
+    if (twin) return _invoiceFormError(_invoiceText(`برای این پیش‌فاکتور قبلاً «${_invoiceDocumentLabel(twin)}» ذخیره شده است.`, `${_invoiceDocumentLabel(twin)} was already saved for this quote.`));
+    const taken = new Set(reserved.flatMap(row => row.serials || []).map(value => String(value).toLowerCase()));
+    const serial = draft.lines.flatMap(row => row.serials || []).find(value => taken.has(String(value).toLowerCase()));
+    if (serial) return _invoiceFormError(_invoiceText(`سریال «${serial}» در یک فاکتور موقت دیگر فروخته شده است.`, `Serial ${serial} is already on another provisional invoice.`));
   }
   const unchecked = action === 'draft' ? null : items.find(item => item.classList.contains('invoice-photo-check'));
   if (unchecked) {
@@ -52767,10 +53353,12 @@ async function saveInvoiceForm(action) {
     }
   }
   if (action === 'final' && typeof _findInsufficientStockLines === 'function') {
-    const invShort = _findInsufficientStockLines(draft.lines, draft.warehouse_id || '');
+    const invShort = !reserved.length ? _findInsufficientStockLines(draft.lines, draft.warehouse_id || '')
+      : _findInsufficientStockLines([...draft.lines, ...reserved], draft.warehouse_id || '').filter(item => draft.lines.some(line => String(line.type_id) === String(item.type_id)));
     if (invShort.length) {
       const first = invShort[0];
-      return _invoiceFormError(`موجودی «${first.label}» در این انبار کافی نیست (موجودی: ${fa(first.avail)}، درخواست: ${fa(first.reqQty)} ${first.unit}).`, field('lines'));
+      const reservedNote = reserved.some(line => String(line.type_id) === String(first.type_id)) ? '، با احتساب فاکتورهای موقت آفلاین' : '';
+      return _invoiceFormError(`موجودی «${first.label}» در این انبار کافی نیست (موجودی: ${fa(first.avail)}، درخواست: ${fa(first.reqQty)} ${first.unit}${reservedNote}).`, field('lines'));
     }
   }
   if (action === 'final' && typeof _findBelowCostLines === 'function') {
@@ -52808,10 +53396,11 @@ async function saveInvoiceForm(action) {
     try { walkIn = await _askWalkInInvoice(draft, totals.total_amount); } finally { _invoiceSubmitting = false; }
     if (!walkIn || _invoiceEditingId !== draft.id || !field('customer')) return; // پنجره بسته شد: فرم دست‌نخورده می‌ماند
     if (walkIn === 'customer') return _focusInvoiceCustomer();
-    if (walkIn === 'round') return applyInvoiceRoundOff() ? saveInvoiceForm('final') : undefined; // با قیمت تازه همه بررسی‌ها دوباره انجام می‌شود
+    if (walkIn === 'round') return applyInvoiceRoundOff() ? saveInvoiceForm(offline ? 'offline' : 'final') : undefined; // با قیمت تازه همه بررسی‌ها دوباره انجام می‌شود
     if (walkIn === 'quote') {
       if (draft.source_quote_id) { _clearOpenInvDraft(); return openInvoiceDetail(draft.source_quote_id); }
       action = 'quote';
+      offline = false; // پیش‌فاکتور شماره سرور می‌خواهد؛ آفلاین پیش‌نویس می‌ماند
       draft.initial_payment = 0;
       setInvoiceInitialShare(0);
     }
@@ -52836,8 +53425,21 @@ async function saveInvoiceForm(action) {
   } else if (action !== 'draft') {
     delete draft.cheque;
   }
+  if (offline) {
+    const unpaid = totals.total_amount - _offlineInvoicePaid(draft);
+    if (unpaid > 0 && draft.currency === _mainCurrency()) {
+      // نسیه فاکتورهای موقت دیگر همین مشتری هنوز در بدهی‌اش نیامده است.
+      const waiting = _offlineProvisionalInvoices().filter(row => row.id !== draft.id && row.currency === draft.currency && String(row.student_id) === draft.student_id)
+        .reduce((sum, row) => sum + Math.max(0, Number(row.total_amount || 0) - _offlineInvoicePaid(row)), 0);
+      _invoiceSubmitting = true;
+      let credit;
+      try { credit = await _guardCreditLimit(draft.student_id, unpaid + waiting); } finally { _invoiceSubmitting = false; }
+      if (!credit.ok || _invoiceEditingId !== draft.id || !field('customer')) return;
+      if (credit.override) draft.credit_override = credit.override;
+    }
+  }
   // پرسش مشتری گذری خودش تأیید است؛ فقط چک، چون جزئیاتش باید دیده شود، دوباره پرسیده می‌شود.
-  if (action === 'final' && (!walkIn || draft.payment_method === 'چک')) {
+  if (action === 'final' && (!walkIn || offline || draft.payment_method === 'چک')) {
     _invoiceSubmitting = true;
     try {
       const isPendingCheque = draft.payment_method === 'چک' && draft.initial_payment > 0 && Number(draft.cheque?.status || 0) !== 1;
@@ -52847,9 +53449,12 @@ async function saveInvoiceForm(action) {
         : '';
       const noAccNote = draft.initial_payment > 0 && !isPendingCheque && !draft.account_id && (_db.financial_accounts || []).length > 0
         ? ' · ' + _invoiceText('بدون اتصال به حساب مالی', 'No financial account linked') : '';
-      const confirmed = await tpConfirm(_invoiceText('فاکتور قطعی برای', 'Finalize invoice for') + ' ' +
-        [customer?.name, customer?.lname].filter(Boolean).join(' ') + ' · ' + _moneyLabel(totals.total_amount, draft.currency) + chequeNote + noAccNote,
-        { okText: _invoiceText('قطعی‌کردن', 'Finalize'), cancelText: _invoiceText('بازگشت', 'Back') });
+      const offlineNote = !offline ? '' : '\n' + _invoiceText('شماره رسمی ندارد و موجودی، بدهی و دریافت آن فقط بعد از «قطعی‌سازی» با اینترنت ثبت می‌شود.',
+        'It has no official number; stock, debt and the receipt are recorded only after you finalize it online.')
+        + (_invoiceTaxRate() === undefined ? '\n⚠️ ' + _invoiceText('تنظیم مالیات روی این دستگاه نیست؛ اگر فروشگاه مالیات می‌گیرد، این مبلغ بدون مالیات است.', 'The VAT setting is not on this device; if the shop charges VAT, this total excludes it.') : '');
+      const confirmed = await tpConfirm((offline ? _invoiceText('فاکتور موقت آفلاین برای', 'Save an offline provisional invoice for') : _invoiceText('فاکتور قطعی برای', 'Finalize invoice for')) + ' ' +
+        [customer?.name, customer?.lname].filter(Boolean).join(' ') + ' · ' + _moneyLabel(totals.total_amount, draft.currency) + chequeNote + noAccNote + offlineNote,
+        { okText: offline ? _invoiceText('ذخیره و چاپ', 'Save and print') : _invoiceText('قطعی‌کردن', 'Finalize'), cancelText: _invoiceText('بازگشت', 'Back') });
       if (!confirmed || _invoiceEditingId !== draft.id || !field('customer')) return;
     } finally { _invoiceSubmitting = false; }
   }
@@ -52861,8 +53466,20 @@ async function saveInvoiceForm(action) {
   Object.assign(draft, totals, { created_at: previous?.created_at || now, updated_at: now,
     created_by: previous?.created_by || _sbUser?.id,
     customer_name: [customer?.name, customer?.lname].filter(Boolean).join(' ') });
+  if (offline || previous?.offline_pending_finalize === true) {
+    // رسید با همین شماره دست مشتری است؛ ویرایش شماره را عوض نمی‌کند و تا قطعی شدن، موقت می‌ماند.
+    Object.assign(draft, { offline_pending_finalize: true, offline_number: previous?.offline_number || _offlineInvoiceNumber(draft.id), offline_at: previous?.offline_at || now });
+  }
   _db.invoices = _db.invoices.filter(row => row.id !== draft.id).concat(draft);
-  _save(true, { urgent: action === 'draft' });
+  if (offline) _enqueueDurableBusinessDelta('invoices', draft, 'upsert');
+  _save(true, { urgent: offline || action === 'draft' });
+  if (offline) {
+    _clearOpenInvDraft();
+    await _refreshInvoiceList();
+    showToast(_invoiceText(`${_invoiceDocumentLabel(draft)} روی این دستگاه ذخیره شد ✓`, `${_invoiceDocumentLabel(draft)} saved on this device ✓`), 'success');
+    window._tpPendingModalBack = { label: _invoiceText('بازگشت به فاکتور', 'Back to invoice'), fn: () => openInvoiceDetail(draft.id) };
+    return printInvoiceThermalReceipt(draft.id);
+  }
   if (action === 'draft') {
     _clearOpenInvDraft();
     await _refreshInvoiceList();
@@ -52885,6 +53502,10 @@ async function saveInvoiceForm(action) {
       invalid_invoice_discount: 'discount', invalid_invoice_cheque: 'cheque-sayad_id',
       invalid_invoice_cheque_sayad: 'cheque-sayad_id', duplicate_invoice_cheque_sayad: 'cheque-sayad_id',
       invalid_invoice_cheque_due: 'cheque-due', invalid_invoice_cheque_cleared: 'cheque-cleared' };
+    if (action === 'final' && typeof _invoiceNetworkError === 'function' && _invoiceNetworkError(error)) {
+      _syncInvoiceOfflineButton(true);
+      return _invoiceFormError(_invoiceText('سرور در دسترس نیست و فاکتور شماره رسمی نگرفت. می‌توانی «📡 ذخیره و چاپ فاکتور موقت آفلاین» را بزنی.', 'The server is unreachable, so there is no official number yet. You can save and print an offline provisional invoice.'));
+    }
     _invoiceFormError(_invoiceError(error), byError[error.message] ? field(byError[error.message]) : null);
   } finally { _invoiceSubmitting = false; }
 }
@@ -53019,8 +53640,16 @@ async function openInvoiceDetail(id) {
   const hasTax = Number(invoice.tax_amount || 0) > 0;
   const canVoid = invoice.status === 'final' && !_teamAccessSession() && _sbUser?.id;
   const actions = [];
+  const provisional = _isOfflineProvisional(invoice);
+  if (_teamPerm('payments') && provisional) {
+    actions.push({ label: `✅ ${t('قطعی‌سازی و گرفتن شماره رسمی', 'Finalize and get official number')}`, cls: 'btn-primary', action: `finalizeOfflineInvoices('${id}')` });
+  }
   if (_teamPerm('payments') && invoice.status === 'draft') {
-    actions.push({ label: t('ویرایش', 'Edit'), cls: 'btn-primary', action: `openInvoiceForm('${id}')` });
+    actions.push({ label: t('ویرایش', 'Edit'), cls: provisional ? 'btn-ghost' : 'btn-primary', action: `openInvoiceForm('${id}')` });
+  }
+  if (_teamPerm('payments') && provisional) {
+    actions.push({ label: `🖨 ${t('چاپ و اشتراک', 'Print and share')}`, cls: 'btn-ghost', action: `openInvoiceExport('${id}')` });
+    actions.push({ label: `🧾 ${t('چاپ فیش', 'Thermal receipt')}`, cls: 'btn-ghost', action: `printInvoiceThermalReceipt('${id}')` });
   }
   const openQuote = _isOpenQuote(invoice);
   if (_teamPerm('payments') && openQuote) {
@@ -53060,7 +53689,7 @@ async function openInvoiceDetail(id) {
     </div>
   </details>`;
   openModal(_invoiceDocumentLabel(invoice), `
-    <p>${escapeHtml(invoice.customer_name || '')} · ${invoice.quote_closed_at ? t('پیش‌فاکتور بسته‌شده', 'Closed quote') : _invoiceStatus(invoice.status)}${openQuote ? _quoteAgeHtml(invoice) : ''}${invoice.profile_label ? ` · <span class="invoice-profile-tag">${escapeHtml(invoice.profile_label)}</span>` : ''}</p>
+    <p>${escapeHtml(invoice.customer_name || '')} · ${invoice.quote_closed_at ? t('پیش‌فاکتور بسته‌شده', 'Closed quote') : provisional ? `<span class="invoice-state invoice-state-offlinepending">${t('📡 موقت آفلاین · در انتظار شماره رسمی', '📡 Offline · official number pending')}</span>` : _invoiceStatus(invoice.status)}${openQuote ? _quoteAgeHtml(invoice) : ''}${invoice.profile_label ? ` · <span class="invoice-profile-tag">${escapeHtml(invoice.profile_label)}</span>` : ''}</p>
     <p>${_invoiceDisplayDate(invoice.date_jalali) || '—'}${invoice.due_date_jalali ? ` · ${t('سررسید', 'Due date')} ${_invoiceDisplayDate(invoice.due_date_jalali)}` : ''}</p>
     ${(invoice.lines || []).map((row, i) => `<div class="detail-row"><span>${escapeHtml(row.name || '')} × ${_invoiceQuantityLabel(row)}
       ${typeof _serialLineMetaText === 'function' && _serialLineMetaText(row) ? `<small style="display:block">${escapeHtml(_serialLineMetaText(row))}</small>` : ''}
@@ -53073,6 +53702,9 @@ async function openInvoiceDetail(id) {
     ${Number(invoice.discount || 0) > 0 ? amountRow(t('تخفیف کل', 'Invoice discount'), invoice.discount) : ''}
     ${hasTax || invoice.tax_rate || invoice.tax_exempt ? amountRow(_invoiceTaxLabel(invoice.tax_rate), invoice.tax_amount || 0) : ''}
     ${amountRow(t('مبلغ نهایی', 'Final total'), invoice.total_amount, 'is-final-total')}
+    ${provisional ? `${Number(invoice.initial_payment) > 0 ? amountRow(t('دریافت اولیه (هنوز ثبت نشده)', 'Initial receipt (not recorded yet)'), invoice.initial_payment) : ''}
+      <p class="tp-field-hint">${t('تا وقتی قطعی نشود، موجودی انبار، بدهی مشتری، دریافت و گزارش فروش عوض نمی‌شود.', 'Stock, customer debt, receipts and sales reports do not change until it is finalized.')}</p>` : ''}
+    ${invoice.status === 'final' && invoice.offline_number ? `<p class="tp-field-hint">${t('شماره رسید موقت آفلاین', 'Offline receipt number')}: <bdi dir="ltr">${escapeHtml(invoice.offline_number)}</bdi></p>` : ''}
     ${invoice.status === 'final' ? (
       (Number(coverage.settled || 0) > 0 || hasBalance ? amountRow(t('وصول قطعی', 'Settled receipts'), coverage.settled) : '') +
       (Number(coverage.pending || 0) > 0 ? amountRow(t('چک در جریان', 'Pending cheques'), coverage.pending) : '') +
@@ -53421,7 +54053,9 @@ async function deleteInvoice(id) {
     return;
   }
   const label = _invoiceDocumentLabel(invoice);
-  const confirmMsg = isDraft
+  const confirmMsg = _isOfflineProvisional(invoice)
+    ? t(`«${label}» حذف شود؟ اگر رسیدش را به مشتری داده‌ای، این فروش دیگر جایی ثبت نمی‌ماند.`, `Delete "${label}"? If the customer has its receipt, this sale will not be recorded anywhere.`)
+    : isDraft
     ? t(`«${label}» حذف شود؟`, `Delete "${label}"?`)
     : invoice.status === 'final'
       ? t(`«${label}» به‌طور کامل حذف شود؟ اقلام این فاکتور از فروش‌ها پاک می‌شود و دریافت‌های ثبت‌شده به‌صورت اعتبار در حساب مشتری باقی می‌ماند.`,
@@ -53668,18 +54302,31 @@ function _matchInvoiceProfileForCustomer(studentId, profiles) {
 
 async function _loadInvoiceProfiles(force = false) {
   const ws = window._activeDBKey || '';
-  if (!force && _invoiceProfilesCache.workspace === ws && Array.isArray(_invoiceProfilesCache.profiles) && _invoiceProfilesCache.profiles.length) {
+  if (!force && !_invoiceProfilesCache.offline && _invoiceProfilesCache.workspace === ws && Array.isArray(_invoiceProfilesCache.profiles) && _invoiceProfilesCache.profiles.length) {
     return _invoiceProfilesCache.profiles;
   }
   try {
     const res = await _requestInvoiceAction('profiles', {});
     const profiles = Array.isArray(res?.profiles) ? res.profiles : [];
     _invoiceProfilesCache = { workspace: ws, profiles, tax_rate: Number(res?.tax_rate) || 0 };
+    try { localStorage.setItem('tp_invoice_profiles:' + ws, JSON.stringify({ profiles: _invoiceProfileCacheList(profiles), tax_rate: _invoiceProfilesCache.tax_rate })); } catch (_) {}
     _syncInvoiceTaxRow();
     return profiles;
   } catch (_) {
-    return [];
+    return _restoreInvoiceProfiles(ws);
   }
+}
+
+// آفلاین، آخرین نرخ مالیات و پروفایل‌هایی که این دستگاه از سرور گرفته به کار می‌آید؛ وگرنه فاکتور موقت بدون مالیات چاپ می‌شد.
+function _restoreInvoiceProfiles(ws) {
+  if (_invoiceProfilesCache.workspace === ws && _invoiceProfilesCache.tax_rate !== undefined) return _invoiceProfilesCache.profiles || [];
+  try {
+    const saved = JSON.parse(localStorage.getItem('tp_invoice_profiles:' + ws) || 'null');
+    if (!saved || !Array.isArray(saved.profiles)) return [];
+    _invoiceProfilesCache = { workspace: ws, profiles: saved.profiles, tax_rate: Number(saved.tax_rate) || 0, offline: true };
+    _syncInvoiceTaxRow();
+    return saved.profiles;
+  } catch (_) { return []; }
 }
 
 function _invoiceProfileCacheList(profiles) {
@@ -54234,13 +54881,15 @@ async function saveInvoiceBranding() {
 }
 
 function _invoicePublicView(invoice, coverage, logo = '') {
-  if (!invoice || !['quote', 'final', 'void'].includes(invoice.status)) return null;
+  const provisional = invoice?.status === 'draft' && invoice.offline_pending_finalize === true;
+  if (!invoice || (!provisional && !['quote', 'final', 'void'].includes(invoice.status))) return null;
   const brand = invoice.branding || {};
   const t = _invoiceText;
   const money = value => _moneyLabel(value || 0, invoice.currency);
   return {
     lang: _getAppLanguage() === 'en' ? 'en' : 'fa',
     title: _invoiceDocumentLabel(invoice), voided: invoice.status === 'void',
+    ...(provisional ? { provisional: _offlineProvisionalLabel() } : {}),
     template: brand.template,
     amountWords: brand.template?.amount_words && _getAppLanguage() !== 'en' &&
       ['تومان', 'ریال'].includes(invoice.currency) && Number.isSafeInteger(invoice.total_amount) && invoice.total_amount >= 0 && invoice.total_amount < 1e15
@@ -54283,6 +54932,11 @@ function _invoicePublicView(invoice, coverage, logo = '') {
       ...(invoice.tax_rate || invoice.tax_exempt ? [[_invoiceTaxLabel(invoice.tax_rate), money(invoice.tax_amount || 0)]] : []),
       [t('مبلغ نهایی', 'Final total'), money(invoice.total_amount)],
       ...(() => {
+        if (provisional) {
+          const paid = _offlineInvoicePaid(invoice), cheque = Number(invoice.initial_payment || 0) - paid;
+          return [[t('دریافت‌شده', 'Received'), money(paid)], ...(cheque > 0 ? [[t('چک در جریان', 'Pending cheques'), money(cheque)]] : []),
+            [t('مانده', 'Balance'), money(Number(invoice.total_amount || 0) - paid)]];
+        }
         if (invoice.status !== 'final') return [];
         const activeReturns = (invoice.returns || []).filter(r => r && !r.cancelled_at);
         const totalReturned = activeReturns.reduce((s, r) => s + Number(r.amount || 0), 0);
@@ -54335,7 +54989,7 @@ function _invoiceDocumentHtml(view, paper) {
 *{box-sizing:border-box}body{max-width:${is58 ? '50mm' : narrow ? '72mm' : '185mm'};margin:0 auto;padding:${is58 ? '4px' : '10px'};font:${is58 ? '9.5px' : narrow ? '10px' : '13px'}/${is58 ? '1.4' : '1.5'} Tahoma,Arial,sans-serif;color:#111;background:white;overflow-wrap:anywhere}h1{font-size:1.55em;margin:0 0 6px}header{border-bottom:1px solid;padding-block:6px;break-inside:avoid}header img{max-width:90px;max-height:65px;object-fit:contain}header p{margin:2px 0}.void{font-size:2em;color:#a00000;font-weight:bold;border:2px solid;text-align:center}table{width:100%;border-collapse:collapse;margin-top:8px}thead{display:table-header-group}tr{break-inside:avoid;page-break-inside:avoid}th,td{border-bottom:1px solid #bbb;padding:5px;text-align:start;vertical-align:top}th{background:#eee;overflow-wrap:normal}th:first-child{width:38%}td.quantity,td.price,td.discount,td.net,.sums strong,bdi{white-space:nowrap}.closing{break-inside:avoid;page-break-inside:avoid}.sums{border-top:2px solid;margin-top:9px;padding-top:5px}.sums div{display:flex;justify-content:space-between;gap:8px}.description{white-space:pre-wrap}${narrow ? stacked : `@media screen and (max-width:480px){${stacked}}`}@media print{body{padding:0;max-width:none}}${customStyle}
 </style></head><body>
 <header>${view.logo ? `<img alt="" src="${e(view.logo)}">` : ''}<h1>${e(template?.title || view.title)}</h1>${template?.title && template.title !== view.title ? `<p>${e(view.title)}</p>` : ''}
-${view.voided ? `<div class="void">${e(view.voidLabel)}</div>` : ''}
+${view.voided ? `<div class="void">${e(view.voidLabel)}</div>` : ''}${view.provisional ? `<p style="border:2px dashed;padding:4px;text-align:center"><strong>${e(view.provisional)}</strong></p>` : ''}
 ${view.merchant.map(([label, value, ltr]) => `<p>${label ? e(label) + ': ' : ''}${ltr ? `<bdi dir="ltr">${e(value)}</bdi>` : e(value)}</p>`).join('')}
 <p><strong>${e(view.customer)}</strong></p>${(view.buyer || []).map(([label, value]) => `<p>${e(label)}: <bdi dir="ltr">${e(value)}</bdi></p>`).join('')}<p>${e(view.dateLabel)} ${e(view.date)}</p>
 ${view.due ? `<p>${e(view.dueLabel)} ${e(view.due)}</p>` : ''}</header>
@@ -54350,7 +55004,7 @@ ${view.footer ? `<p class="description">${e(view.footer)}</p>` : ''}${signatures
 }
 
 function _invoicePublicText(view) {
-  return [view.title, view.voided && view.voidLabel, ...view.merchant.map(([label, value]) => label ? label + ': ' + value : value), view.customer,
+  return [view.title, view.voided && view.voidLabel, view.provisional, ...view.merchant.map(([label, value]) => label ? label + ': ' + value : value), view.customer,
     ...(view.buyer || []).map(row => row.join(': ')),
     view.date && view.dateLabel + ' ' + view.date, view.due && view.dueLabel + ' ' + view.due,
     ...view.lines.map(row => '- ' + row.name + ': ' + row.quantity + ' × ' + row.price +
@@ -54367,8 +55021,9 @@ function _invoiceExportLinks() {
 
 async function openInvoiceExport(id) {
   if (!_teamPerm('payments')) return;
-  const invoice = (_db.invoices || []).find(row => row.id === id);
-  if (!invoice || invoice.status === 'draft') return;
+  const stored = (_db.invoices || []).find(row => row.id === id);
+  if (!stored || (stored.status === 'draft' && !_isOfflineProvisional(stored))) return;
+  const invoice = stored.status === 'draft' ? _offlineInvoicePrintRow(stored) : stored;
   let logo = '';
   try { if (invoice.branding?.logo_hash) ({ logo } = await _requestInvoiceAction('logo', { id })); } catch {}
   const coverage = _invoiceCoverage(invoice);
@@ -54514,7 +55169,8 @@ async function _loadThermalReceiptExtras(data) {
   const settings = _receiptSettings();
   if (!student || _isAnonymousStudent(student)) return;
   if (settings.show_customer_phone !== false) data.customerPhone = _tpPhoneCanonical(student.phone).split('، ')[0] || '';
-  if (settings.show_balance === false || !_canViewFinanceMargin()) return;
+  // این فروش هنوز در بدهی مشتری نیست؛ مانده کل بدون آن گمراه‌کننده است.
+  if (data.provisional || settings.show_balance === false || !_canViewFinanceMargin()) return;
   try { await _ensureCompleteBusinessParts(_FINANCE_DECISION_PARTS); } catch { return; }
   if (!_FINANCE_DECISION_PARTS.every(key => _businessPartCompleteAndFresh(key))) return;
   if ((window._activeDBKey || '') !== ws) return;
@@ -54588,6 +55244,7 @@ body{margin:0 auto;max-width:${is58 ? '52mm' : '74mm'};padding:${is58 ? '4px' : 
   ${brand.phone ? `<p><bdi dir="ltr">${e(brand.phone)}</bdi></p>` : ''}
   ${brand.address ? `<p>${e(brand.address)}</p>` : ''}
 </div>
+${data.provisional ? `<div class="rc-box" style="text-align:center;font-weight:700">${e(data.provisional)}</div>` : ''}
 <div class="rc-meta">
   ${receiptNo ? `<div><span>شماره فیش:</span><strong dir="ltr">${e(receiptNo)}</strong></div>` : ''}
   <div><span>تاریخ:</span><span>${e(data.date || '')}${data.time ? ' · ' + e(data.time) : ''}</span></div>
@@ -54622,6 +55279,7 @@ function _thermalReceiptPlainText(data) {
     brand.name,
     brand.phone ? `تلفن: ${brand.phone}` : '',
     data.receiptNo ? `فیش: ${_formatReceiptNo(data.receiptNo)}` : '',
+    data.provisional || '',
     data.date ? `تاریخ: ${data.date}${data.time ? ' ' + data.time : ''}` : '',
     data.customer ? `مشتری: ${data.customer}` : '',
     '──────────',
@@ -54824,6 +55482,7 @@ function _renderThermalReceiptCanvas(data, paper = '80') {
   if (brand.address) rowList.push({ type: 'center', text: brand.address });
   rowList.push({ type: 'hr' });
   if (receiptNo) rowList.push({ type: 'pair', right: 'شماره فیش:', left: receiptNo });
+  if (data.provisional) rowList.push({ type: 'center', text: data.provisional });
   if (data.date) rowList.push({ type: 'pair', right: 'تاریخ:', left: `${data.date}${data.time ? ' · ' + data.time : ''}` });
   if (data.customer) rowList.push({ type: 'pair', right: 'مشتری:', left: data.customer });
   if (data.customerPhone) rowList.push({ type: 'pair', right: 'تلفن مشتری:', left: data.customerPhone });
@@ -55547,8 +56206,11 @@ function shareInvoiceQuick(id, channel = 'wa') {
 }
 
 function printInvoiceThermalReceipt(invoiceId) {
-  const inv = (_db.invoices || []).find(x => x.id === invoiceId);
-  if (!inv) { showToast('فاکتور پیدا نشد', 'error'); return; }
+  const stored = (_db.invoices || []).find(x => x.id === invoiceId);
+  if (!stored) { showToast('فاکتور پیدا نشد', 'error'); return; }
+  const provisional = stored.status === 'draft' && stored.offline_pending_finalize === true;
+  const inv = provisional ? _offlineInvoicePrintRow(stored) : stored;
+  const pendingCheque = provisional ? Number(inv.initial_payment || 0) - _offlineInvoicePaid(inv) : 0;
   const cov = typeof _invoiceCoverage === 'function' ? _invoiceCoverage(inv) : { settled: 0 };
   const fallbackBrand = _thermalReceiptBrand();
   const invBrand = inv.branding && (inv.branding.name || inv.branding.phone || inv.branding.address || inv.branding.footer)
@@ -55561,7 +56223,8 @@ function printInvoiceThermalReceipt(invoiceId) {
       }
     : undefined;
   openThermalReceiptModal({
-    receiptNo: inv.number || inv.id,
+    receiptNo: inv.number || inv.offline_number || inv.id,
+    ...(provisional ? { provisional: _offlineProvisionalLabel() } : {}),
     installments: inv.installments,
     ...(invBrand ? { brand: invBrand } : {}),
     // فاکتور تاریخ را در date_jalali دارد؛ قبلاً inv.date خوانده می‌شد و روی چاپ دوباره، تاریخ امروز می‌آمد.
@@ -55580,8 +56243,8 @@ function printInvoiceThermalReceipt(invoiceId) {
     ...(inv.tax_rate || inv.tax_exempt ? { tax: Number(inv.tax_amount || 0), taxLabel: _invoiceTaxLabel(inv.tax_rate) } : {}),
     ...(cov.returned ? { returned: cov.returned } : {}),
     total: Number(inv.total_amount || 0) - (cov.returned || 0),
-    paid: Number(cov.settled || 0),
-    publicNote: [inv.description, cov.returned > 0 ? `مرجوعی: ${fmt(cov.returned)} ${inv.currency} از جمع کم شده` : ''].filter(Boolean).join(' · '),
+    paid: provisional ? _offlineInvoicePaid(inv) : Number(cov.settled || 0),
+    publicNote: [inv.description, pendingCheque > 0 ? `چک دریافت‌شده (وصول‌نشده): ${fmt(pendingCheque)} ${inv.currency}` : '', cov.returned > 0 ? `مرجوعی: ${fmt(cov.returned)} ${inv.currency} از جمع کم شده` : ''].filter(Boolean).join(' · '),
   });
 }
 

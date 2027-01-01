@@ -8809,6 +8809,16 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
 .invoice-state-partial, .invoice-state-unpaid { color: var(--amber); }
 .invoice-state-cheque, .invoice-state-quote { color: var(--blue); }
 .invoice-state-void { text-decoration: line-through; }
+.invoice-state-offlinepending { color: #fb923c; background: rgba(249, 115, 22, 0.12); font-weight: 700; white-space: normal; }
+body.light .invoice-state-offlinepending { color: #c2570c; }
+.invoice-offline-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding-block: 9px; padding-inline: 14px; background: rgba(249, 115, 22, 0.12); border-block: 1px solid rgba(249, 115, 22, 0.35); font-size: 12.5px; }
+.invoice-offline-bar small { display: block; color: var(--text2); }
+.invoice-form-modal:not(.is-offline):not(.can-save-offline) .invoice-offline-btn, .invoice-form-modal.is-offline .invoice-final-btn { display: none; }
+.offline-result { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-block: 9px; border-block-end: 1px solid var(--border); }
+.offline-result > div { display: flex; flex-direction: column; gap: 2px; min-inline-size: 0; overflow-wrap: anywhere; }
+.offline-result small { color: var(--text2); font-size: 12px; line-height: 1.7; }
+.offline-result.is-ok span { color: var(--green); }
+.offline-result.is-failed span { color: var(--red); }
 @media (max-width: 600px) {
   .sales-filters { flex-wrap: wrap; }
   .sales-filters .form-select { flex: 1 1 92px; }

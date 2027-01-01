@@ -99,31 +99,81 @@ test('_getOfflineStorageStatus and _requestPersistentStorage handle supported an
   assert.equal(persistCalled, 1);
 });
 
-test('prepareDeviceForOffline hydrates chunks and business parts without triggering full PUT sync', async () => {
-  const calls = [];
-  const store = new Map();
+function prepareContext({ files = async () => {}, docs = true, complete = true, loaded = true } = {}) {
+  const calls = [], store = new Map(), toasts = [];
+  const navigator = { onLine: true, serviceWorker: {}, storage: { persisted: async () => false, persist: async () => true } };
   const ctx = vm.createContext({
-    navigator: { onLine: true, storage: { persisted: async () => false, persist: async () => true } },
+    navigator, window: { caches: {}, _activeDBKey: 'ws1', _tpAvailableParts: new Set(['financial_accounts', 'stock_moves']) }, DB_KEY: 'db', TP_FILE_V: { 'app-finance.js': 'x' },
     document: { getElementById: () => null },
     localStorage: { setItem: (k, v) => store.set(k, v), getItem: k => store.get(k) || null },
-    _OFFLINE_ACCOUNTING_PARTS: ['students', 'payments', 'packages', 'todos'],
-    _tpKeepChunksForOffline: async () => { calls.push('chunks'); },
+    _OFFLINE_ACCOUNTING_PARTS: ['students', 'payments', 'packages', 'todos'], BUSINESS_PAGINATED_KEYS: ['students', 'payments', 'packages'],
+    _tpIsShopServer: () => false,
+    _tpStoreAppFiles: async list => { calls.push(['files', list]); await files(); },
     _ensureCompleteBusinessParts: async parts => { calls.push(['parts', parts]); },
-    _ensureOptionalPart: async p => { calls.push(['opt', p]); },
-    _fillOfflineReadinessStatus: async () => { calls.push('fill'); },
-    _updateOfflineStatusBanner: () => { calls.push('banner'); },
+    _ensureDocumentParts: async parts => { calls.push(['docs', parts]); return docs; },
+    _tpPartLoaded: () => loaded, _businessPartCompleteAndFresh: () => complete,
+    _fillOfflineReadinessStatus: async () => {}, _updateOfflineStatusBanner: () => {},
     _forceNextServerSync: () => { throw new Error('must never force full PUT sync'); },
-    showToast: () => {},
+    showToast: (text, kind) => toasts.push([kind, text]),
   });
-  vm.runInContext(extractFn(appJs, '_requestPersistentStorage'), ctx);
-  vm.runInContext(extractFn(appJs, 'prepareDeviceForOffline'), ctx);
+  vm.runInContext(extractFn(appJs, '_requestPersistentStorage') + '\n' + extractFn(appJs, 'prepareDeviceForOffline'), ctx);
+  return { ctx, calls, store, toasts };
+}
 
+test('prepareDeviceForOffline stores the app, every accounting part and the accounts, without a full PUT', async () => {
+  const { ctx, calls, store, toasts } = prepareContext();
   const res = await ctx.prepareDeviceForOffline();
   assert.equal(res.ok, true);
   assert.equal(res.persisted, true);
-  assert.ok(calls.includes('chunks'));
-  assert.ok(calls.some(c => Array.isArray(c) && c[0] === 'parts' && c[1].includes('payments')));
-  assert.ok(Number(store.get('tp_offline_prepared_at')) > 0);
+  const plain = name => JSON.parse(JSON.stringify(calls.find(call => call[0] === name)[1]));
+  assert.ok(plain('files').includes('app.js') && plain('files').includes('app-finance.js'));
+  assert.deepEqual(plain('parts'), ['students', 'payments', 'packages']);
+  for (const key of ['financial_accounts', 'stock_moves', 'todos', 'register_closings']) assert.ok(plain('docs').includes(key), key);
+  assert.ok(Number(store.get('tp_offline_prepared_at:ws1')) > 0); // برای همین حساب، نه کل دستگاه
+  assert.equal(toasts[0][0], 'success');
+});
+
+test('a half-finished preparation is never reported as ready', async () => {
+  for (const broken of [{ files: async () => { throw new TypeError('Failed to fetch'); } }, { docs: false }, { complete: false }, { loaded: false }]) {
+    const { ctx, store, toasts } = prepareContext(broken);
+    assert.equal((await ctx.prepareDeviceForOffline()).ok, false);
+    assert.equal(store.size, 0);
+    assert.deepEqual([toasts.length, toasts[0][0]], [1, 'error']);
+  }
+});
+
+test('an ordinary online save shows neither the sync bar nor the «offline records synced» message', () => {
+  const toasts = [], bar = { hidden: true, classList: { toggle() {}, remove() {} }, dataset: {} };
+  let queue = [];
+  const navigator = { onLine: true };
+  const ctx = vm.createContext({ navigator, window: {}, fa: String, escapeHtml: String, clearTimeout() {}, setTimeout: () => 1, Date, Math,
+    document: { getElementById: id => (id === 'tp-offline-banner' ? bar : null) }, showToast: text => toasts.push(text),
+    _readDurableBusinessDeltaQueue: () => queue, _readDurableTodoDeltaQueue: () => [], _markOfflineEpisode() {}, _offlineBackupDue: () => false,
+    _offlineProvisionalInvoices: () => [], _offlineReportCount: () => 0, _unseenOfflineReport: () => null, _syncInvoiceOfflineButton() {} });
+  for (const name of ['_tpOfflineBannerModel', '_getOfflinePendingCount', '_offlineQueueAge', '_updateOfflineStatusBanner']) vm.runInContext(extractFn(appJs, name), ctx);
+  queue = [{ id: 1, enqueuedAt: Date.now() }]; ctx._updateOfflineStatusBanner();
+  assert.equal(bar.hidden, true);
+  queue = []; ctx._updateOfflineStatusBanner();
+  assert.deepEqual(toasts, []);
+  // قطعی واقعی
+  navigator.onLine = false; queue = [{ id: 1, enqueuedAt: Date.now() }]; ctx._updateOfflineStatusBanner();
+  navigator.onLine = true; ctx._updateOfflineStatusBanner();
+  assert.match(bar.innerHTML, /در حال ارسال 1 سند/);
+  queue = []; ctx._updateOfflineStatusBanner();
+  assert.deepEqual([bar.hidden, toasts.length], [true, 1]);
+  // مرورگر آنلاین است ولی سند مدتی است نمی‌رود
+  queue = [{ id: 2, enqueuedAt: Date.now() - 60000 }]; ctx._updateOfflineStatusBanner();
+  assert.equal(bar.hidden, false);
+  // اینترنت کند بود، نه قطع: بعد از رسیدن سند، نوار بی‌صدا می‌رود
+  queue = []; ctx._updateOfflineStatusBanner();
+  assert.deepEqual([bar.hidden, toasts.length], [true, 1]);
+  queue = [{ id: 2, enqueuedAt: Date.now() - 60000 }];
+  // و اگر سایت اصلاً جواب نمی‌دهد (مرورگر خود را آنلاین می‌داند)، مثل قطعی با دکمه بکاپ گفته می‌شود
+  ctx.window._serverPollFailStreak = 3; ctx._updateOfflineStatusBanner();
+  assert.match(bar.innerHTML, /حالت آفلاین فعال است · 1 سند[\s\S]*manualBackup\(\)/);
+  // باز کردن برنامه در قطعی، بدون هیچ ثبت تازه
+  queue = []; ctx.window._serverPollFailStreak = 0; ctx.window._tpOfflineSession = true; ctx._updateOfflineStatusBanner();
+  assert.match(bar.innerHTML, /حالت آفلاین فعال است/);
 });
 
 test('Offline banner HTML, logical CSS, and guide topic are properly wired', () => {
