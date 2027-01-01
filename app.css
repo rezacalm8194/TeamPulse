@@ -2698,8 +2698,30 @@ body.light-theme .settings-tab { color: #3f485e; }
   .tp-settings-nav-item .tp-nav-chev { display: inline; }
   .tp-settings-shell.is-mobile-menu .tp-settings-content { display: none; }
   .tp-settings-shell.is-mobile-detail .tp-settings-nav { display: none; }
-  .tp-settings-shell.is-mobile-detail .tp-settings-mobile-back { display: inline-flex; }
+  .tp-settings-shell.is-mobile-detail .tp-settings-mobile-back { display: inline-flex; position: absolute; inset-block-start: 0; inset-inline-end: 0; margin: 0; min-block-size: 36px; font-size: 12.5px; color: var(--text2); background: transparent; }
+  /* در گوشی جست‌وجو و میزکار فقط بالای فهرست تنظیمات‌اند، نه بالای هر بخش */
+  .tp-settings-topbar:has(+ .tp-settings-shell.is-mobile-detail) { display: none; }
+  .tp-settings-content { position: relative; }
+  .tp-settings-pane-head { min-block-size: 36px; align-items: center; }
+  .tp-settings-pane-head h2 { font-size: 18px; margin: 0; padding-inline-end: 112px; }
+  .tp-settings-crumb, .tp-settings-pane-head p { display: none; }
 }
+
+/* ── حساب و امنیت: ردیف‌های ساده ── */
+.acct-row { display: flex; align-items: center; gap: 12px; min-block-size: 54px; padding-block: 7px; border-block-end: 1px solid var(--border); }
+#account-completion ~ .acct-row { border-block-end: 0; }
+.acct-state { display: grid; place-items: center; flex: 0 0 22px; block-size: 22px; border-radius: 50%; font-size: 12px; font-weight: 800; color: var(--amber); background: rgba(251,191,36,.14); }
+.acct-state.is-ok { color: var(--green); background: rgba(62,207,142,.14); }
+.acct-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-inline-size: 0; font-size: 13.5px; color: var(--text); overflow-wrap: anywhere; }
+.acct-text small { font-size: 11.5px; color: var(--text2); }
+.acct-warn { color: var(--amber); font-size: 12px; }
+.acct-progress { font-size: 12.5px; color: var(--text2); margin-block-end: 4px; }
+.acct-switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: 1; min-block-size: 40px; font-size: 13.5px; color: var(--text); cursor: pointer; }
+.acct-switch input { appearance: none; -webkit-appearance: none; position: relative; flex: 0 0 42px; inline-size: 42px; block-size: 24px; margin: 0; border-radius: 99px; background: var(--border2); cursor: pointer; transition: background .15s; }
+.acct-switch input::after { content: ''; position: absolute; inset-block-start: 3px; inset-inline-start: 3px; inline-size: 18px; block-size: 18px; border-radius: 50%; background: #fff; transition: inset-inline-start .15s; }
+.acct-switch input:checked { background: var(--accent); }
+.acct-switch input:checked::after { inset-inline-start: 21px; }
+.acct-switch input:focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; }
 
 /* ── Tooltip help icon ──────────────────────────────────── */
 .help-ic {
@@ -3925,6 +3947,15 @@ body.light mark { background: rgba(251,191,36,.5); }
 .stat-card.is-clickable:hover { border-color:var(--red); transform:translateY(-1px); }
 .stu-quick-receipt { padding-block:4px; padding-inline:9px; font-size:11.5px; white-space:nowrap; }
 .stu-quick-stmt { padding-block:4px; padding-inline:7px; font-size:12px; min-inline-size:30px; }
+.finance-dash-tools { display:flex; align-items:center; gap:6px; }
+.finance-mom-note { margin-block-start:8px; font-size:11px; color:var(--text2); }
+.finance-receivable-row { display:flex; align-items:center; gap:10px; inline-size:100%; min-block-size:48px; padding-block:6px; padding-inline:0; border:0; border-block-end:1px solid var(--border); background:transparent; color:var(--text); font:inherit; font-size:13px; text-align:start; }
+button.finance-receivable-row { cursor:pointer; }
+.finance-receivable-row > span { display:flex; flex-direction:column; gap:2px; flex:1; min-inline-size:0; }
+.finance-receivable-row small { font-size:11px; color:var(--text2); }
+.finance-receivable-row b { font-size:15px; white-space:nowrap; }
+.finance-receivable-row i { color:var(--text2); font-style:normal; }
+.finance-receivable-row + .finance-alerts-empty { padding-block:10px 0; }
 .finance-section-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
 .finance-section-head h3{margin:0;font-size:13px;font-weight:700}
 .finance-alerts,.finance-trend{padding:14px 16px}
@@ -4061,6 +4092,20 @@ body.light mark { background: rgba(251,191,36,.5); }
   .account-tabs-toolbar .payments-segmented{gap:3px;padding:3px}
   .account-tabs-toolbar .payments-segmented button{padding-block:6px;padding-inline:4px;font-size:11px;min-width:0}
   .finance-panel,.finance-alerts,.finance-trend{padding:12px}
+  /* گوشی: اول مانده خالص، بعد درآمد و هزینه، بعد دکمه‌های ثبت */
+  .finance-overview { display:flex; flex-direction:column; }
+  .finance-overview .finance-dash-head { align-items:center; margin-block-end:8px; }
+  .finance-overview .finance-quick-actions { order:3; margin-block:12px 0; }
+  .finance-overview .finance-mom-note { order:2; }
+  .finance-overview .finance-qa-btn { min-block-size:44px; font-size:13px; }
+  .finance-overview .stat-sub { color:var(--text2); }
+  .finance-overview .finance-kpi-btn.is-net { order:-1; grid-column:1 / -1; }
+  .finance-dashboard .finance-overview .finance-kpi-btn.is-net .stat-value { font-size:24px !important; }
+  .finance-overview .finance-kpi-btn.is-accounts { grid-column:1 / -1; min-block-size:0; }
+  .finance-overview .finance-kpi-btn.is-empty { display:flex; align-items:center; justify-content:space-between; min-block-size:40px; padding-block:4px; padding-inline:2px; border-color:transparent; background:transparent; }
+  .finance-overview .finance-kpi-btn.is-empty .stat-value { display:none; }
+  .finance-overview .finance-kpi-btn.is-empty .stat-sub { color:var(--accent2); }
+  .finance-overview .finance-kpi-btn.is-empty :is(.stat-label,.stat-sub) { margin:0; }
   .finance-tools-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
 .bs-option {
@@ -13194,8 +13239,8 @@ label.fin-lock-line { cursor: pointer; align-items: flex-start; }
     color: var(--text3);
   }
   .tp-search-open-btn svg { flex: 0 0 auto; color: var(--text2); }
-  .tp-search-open-label {
-    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  .tp-search-open-btn .tp-search-open-label {
+    display: inline; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
 
   /* ── برجسته‌سازی و یک‌دست کردن همه دکمه‌های شناور موبایل (گرادیان + کادر جداکننده + سایه رنگی) ── */
@@ -14059,3 +14104,30 @@ html[dir="ltr"] .finance-nav-more.is-prev::before { content: '‹'; }
 .serial-lookup-card { border: 1px solid var(--border); border-radius: 10px; padding-block: 10px; padding-inline: 12px; background: var(--bg2); display: flex; flex-direction: column; gap: 6px; }
 .serial-lookup-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .serial-lookup-meta { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--text2); }
+
+/* ── نوار وضعیت هوشمند آفلاین و صف همگام‌سازی ── */
+.tp-offline-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding-block: 8px;
+  padding-inline: 16px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  background: rgba(245, 158, 11, 0.14);
+  border-block-end: 1px solid rgba(245, 158, 11, 0.35);
+  color: var(--text);
+}
+.tp-offline-banner[hidden] { display: none; }
+.tp-offline-banner.is-syncing {
+  background: rgba(124, 106, 247, 0.12);
+  border-block-end-color: rgba(124, 106, 247, 0.35);
+}
+.tp-offline-banner-text { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.tp-offline-banner-hint { font-size: 11.5px; color: var(--text2); }
+.tp-offline-banner-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+@media (max-width: 600px) {
+  .tp-offline-banner { padding-block: 7px; padding-inline: 12px; font-size: 12px; }
+}

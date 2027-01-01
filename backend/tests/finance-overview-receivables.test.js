@@ -123,3 +123,39 @@ test('finance overview & receivables CSS uses 4-col desktop / 2-col mobile KPI g
   const snippet = appCss.slice(idx, idx + 1400);
   assert.doesNotMatch(snippet, /margin-left:|margin-right:|padding-left:|padding-right:/);
 });
+
+test('month-to-date compares equal day ranges, and a finished month compares whole months', () => {
+  const run = (today, payments, lastDay = '1405/10/30') => {
+    const parse = s => String(s).split('/').map(Number);
+    const ctx = vm.createContext({
+      _db: { payments, expenses: [{ amount: 5, date_jalali: '1405/09/11' }, { amount: 50, date_jalali: '1405/09/12' }, { amount: 7, date_jalali: '1405/10/02' }] },
+      _jalaliParse: parse, _todayJalaliStr: () => today, _mainCurrency: () => 'IRT', fa: String,
+      DateService: {
+        isGregorian: () => false, currentMonth: () => ({ y: 1405, m: 10 }), shiftMonth: (m, d) => ({ y: m.y, m: m.m + d }),
+        monthRange: () => ['1405/10/01', lastDay], inMonth: (s, m) => parse(s)[0] === m.y && parse(s)[1] === m.m, monthName: m => (m === 10 ? 'دی' : 'آذر'),
+      },
+    });
+    vm.runInContext(extractFn(extraJs, '_dashboardMonthToDate'), ctx);
+    return JSON.parse(JSON.stringify(ctx._dashboardMonthToDate()));
+  };
+  const payments = [
+    { amount: 72, date_jalali: '1405/10/03' }, { amount: 60, date_jalali: '1405/09/05' },
+    { amount: 500, date_jalali: '1405/09/20' }, { amount: 9, currency: 'USD', date_jalali: '1405/09/05' },
+  ];
+  assert.deepEqual(run('1405/10/11', payments), { income: 72, previousIncome: 60, expense: 7, previousExpense: 5, label: '۱ تا 11 دی نسبت به ۱ تا 11 آذر' });
+  const whole = run('1405/10/30', payments);
+  assert.equal(whole.previousIncome, 560);
+  assert.equal(whole.label, 'دی نسبت به آذر');
+});
+
+test('open receivables are named beside the alerts, so "nothing urgent" never contradicts the badge', () => {
+  const run = (debt, count, allowed = true) => {
+    const ctx = vm.createContext({ fa: String, fmt: String, _teamPerm: () => allowed });
+    vm.runInContext(extractFn(extraJs, '_dashboardReceivableRowHtml'), ctx);
+    return ctx._dashboardReceivableRowHtml(debt, count);
+  };
+  assert.match(run(784, 30), /openFinanceDestination\('receivables'\)[\s\S]*طلب باز مشتریان[\s\S]*30 یادآوری پرداخت باز[\s\S]*784/);
+  assert.match(run(0, 3), /3 یادآوری پرداخت باز/);
+  assert.equal(run(0, 0), '');
+  assert.doesNotMatch(run(784, 30, false), /<button/);
+});

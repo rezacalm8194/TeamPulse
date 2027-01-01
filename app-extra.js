@@ -5212,6 +5212,29 @@ function _dashboardAccountsSummary() {
   return { count: accounts.length, totalBalance };
 }
 
+// درصد تغییر باید روزهای برابر را بسنجد: ۱۱ روز این ماه با ۱۱ روز اول ماه قبل، نه با کل آن.
+function _dashboardMonthToDate() {
+  const gregorian = DateService.isGregorian();
+  const dayOf = value => {
+    const p = _jalaliParse(value || '');
+    if (!p || p.length !== 3 || p.some(isNaN)) return 0;
+    return gregorian ? jalaliToGregorian(p[0], p[1], p[2])[2] : p[2];
+  };
+  const month = DateService.currentMonth(), before = DateService.shiftMonth(month, -1);
+  const day = dayOf(_todayJalaliStr());
+  const whole = day >= dayOf(DateService.monthRange(month)[1]);
+  const sum = (rows, ym) => (rows || []).reduce((total, row) =>
+    DateService.inMonth(row.date_jalali, ym) && (whole || dayOf(row.date_jalali) <= day) ? total + Number(row.amount || 0) : total, 0);
+  const main = _mainCurrency();
+  const payments = (_db.payments || []).filter(p => (p.currency || main) === main);
+  const span = ym => whole ? DateService.monthName(ym.m) : `${day > 1 ? `۱ تا ${fa(day)}` : fa(day)} ${DateService.monthName(ym.m)}`;
+  return {
+    income: sum(payments, month), previousIncome: sum(payments, before),
+    expense: sum(_db.expenses, month), previousExpense: sum(_db.expenses, before),
+    label: `${span(month)} نسبت به ${span(before)}`,
+  };
+}
+
 function _dashboardMomDeltaHtml(current, previous, invertColor = false) {
   const prev = Number(previous || 0);
   const cur = Number(current || 0);
@@ -5219,7 +5242,7 @@ function _dashboardMomDeltaHtml(current, previous, invertColor = false) {
   const pct = Math.round(((cur - prev) / prev) * 100);
   const positiveGood = invertColor ? pct <= 0 : pct >= 0;
   const cls = positiveGood ? 'is-good' : 'is-bad';
-  return `<span class="finance-mom ${cls}" title="نسبت به ماه قبل">${pct >= 0 ? '▲' : '▼'} ${fa(Math.abs(pct))}٪</span>`;
+  return `<span class="finance-mom ${cls}" title="نسبت به همین روزهای ماه قبل">${pct >= 0 ? '▲' : '▼'} ${fa(Math.abs(pct))}٪</span>`;
 }
 
 function _dashboardQuickActionsHtml() {
@@ -5228,11 +5251,35 @@ function _dashboardQuickActionsHtml() {
   const canSms = canPay || (typeof _teamCan !== 'function' || _teamCan('dashboard'));
   const hasInv = typeof _moduleEnabled === 'function' && _moduleEnabled('invoices');
   const btns = [];
-  if (canPay) btns.push(`<button type="button" class="finance-qa-btn is-income" onclick="openGeneralPaymentModal()"><span>💳</span><b>+ دریافت</b></button>`);
-  if (canPay) btns.push(`<button type="button" class="finance-qa-btn is-sale" onclick="${hasInv ? 'openInvoiceForm()' : 'openGeneralPurchaseModal()'}"><span>🧾</span><b>${hasInv ? '+ فاکتور' : '+ فروش'}</b></button>`);
-  if (canExp) btns.push(`<button type="button" class="finance-qa-btn is-expense" onclick="openExpenseForm()"><span>💸</span><b>+ هزینه</b></button>`);
-  if (canSms) btns.push(`<button type="button" class="finance-qa-btn is-sms" onclick="openBankSms()"><span>📩</span><b>پیامک بانک</b></button>`);
+  if (canPay) btns.push(`<button type="button" class="finance-qa-btn is-income" onclick="openGeneralPaymentModal()"><b>+ دریافت</b></button>`);
+  if (canExp) btns.push(`<button type="button" class="finance-qa-btn is-expense" onclick="openExpenseForm()"><b>+ هزینه</b></button>`);
+  // در گوشی این دو زیر ⋮ بالای کارت‌اند (_dashboardMoreMenuHtml)، مگر کاربر دریافت و هزینه را نداشته باشد.
+  const fold = canPay || canExp ? ' mob-hide' : '';
+  if (canPay) btns.push(`<button type="button" class="finance-qa-btn is-sale${fold}" onclick="${hasInv ? 'openInvoiceForm()' : 'openGeneralPurchaseModal()'}"><b>${hasInv ? '+ فاکتور' : '+ فروش'}</b></button>`);
+  if (canSms) btns.push(`<button type="button" class="finance-qa-btn is-sms${fold}" onclick="openBankSms()"><b>پیامک بانک</b></button>`);
   return btns.length ? `<div class="finance-quick-actions" aria-label="ثبت سریع مالی">${btns.join('')}</div>` : '';
+}
+
+function _dashboardMoreMenuHtml() {
+  const canPay = _teamPerm('payments');
+  const items = [
+    ...(canPay ? [_moduleEnabled('invoices') ? ['+ فاکتور', 'openInvoiceForm()'] : ['+ فروش', 'openGeneralPurchaseModal()']] : []),
+    ...(canPay || _teamCan('dashboard') ? [['پیامک بانک', 'openBankSms()']] : []),
+    ['سود و زیان', "openProfitLossReport('this_month')"],
+  ];
+  // نام‌ها داخل خود دکمه هم هست تا «نشانم بده» راهنما پیدایشان کند.
+  return `<div class="row-menu exp-topbar-more">
+      <button type="button" class="row-menu-btn" onclick="toggleRowMenu(event,'finance-dash-menu')" aria-haspopup="menu" title="کارهای بیشتر">⋮<span class="exp-topbar-more-names">${items.map(([label]) => label).join('، ')}</span></button>
+      <div class="row-menu-panel" id="finance-dash-menu">${items.map(([label, action]) => `<div class="row-menu-item" role="menuitem" onclick="${action}">${label}</div>`).join('')}</div>
+    </div>`;
+}
+
+// طلب باز و تعداد یادآوری‌ها کنار پیگیری‌هاست تا «مورد فوری نیست» با نشان مطالبات ناهمخوان دیده نشود.
+function _dashboardReceivableRowHtml(netDebt, reminders) {
+  if (!(netDebt > 0) && !(reminders > 0)) return '';
+  const body = `<span>${netDebt > 0 ? `طلب باز مشتریان${reminders > 0 ? `<small>${fa(reminders)} یادآوری پرداخت باز</small>` : ''}` : `${fa(reminders)} یادآوری پرداخت باز`}</span>${netDebt > 0 ? `<b>${fmt(netDebt)}</b>` : ''}`;
+  if (!_teamPerm('reminders') && !_teamPerm('payments')) return `<div class="finance-receivable-row">${body}</div>`;
+  return `<button type="button" class="finance-receivable-row" onclick="openFinanceDestination('receivables')">${body}<i aria-hidden="true">‹</i></button>`;
 }
 
 function _dashboardDebtorRowHtml(d) {
@@ -5306,8 +5353,8 @@ async function _paintDashboard(syncing) {
   const selectedTrendMonth = financialTrend[selectedTrendIndex];
   const trendMax = Math.max(1,...financialTrend.flatMap(m=>[m.income,m.expense,Math.abs(m.profit)]));
   const financialTrendHtml = financialTrend.map((m, index) => {
-    const incomeHeight=Math.max(m.income?8:0,Math.round(m.income/trendMax*68));
-    const expenseHeight=Math.max(m.expense?8:0,Math.round(m.expense/trendMax*68));
+    const incomeHeight=Math.max(m.income?2:0,Math.round(m.income/trendMax*68));
+    const expenseHeight=Math.max(m.expense?2:0,Math.round(m.expense/trendMax*68));
     const profitColor=m.profit>=0?'var(--green)':'var(--red)';
     return `<button type="button" class="finance-trend-col ${index===selectedTrendIndex?'is-active':''}" onclick="selectDashboardTrendMonth(${index})" aria-pressed="${index===selectedTrendIndex?'true':'false'}" aria-label="${escapeHtml(m.label)}"><span class="finance-trend-bars"><span class="finance-trend-bar is-income" style="height:${incomeHeight}px"></span><span class="finance-trend-bar is-expense" style="height:${expenseHeight}px"></span></span><span class="finance-trend-label">${escapeHtml(incomeMonthNames[m.jm-1])}</span><span class="finance-trend-profit" style="color:${profitColor}">${m.profit>=0?'+':''}${fmt(m.profit)}</span></button>`;
   }).join('');
@@ -5339,46 +5386,49 @@ async function _paintDashboard(syncing) {
   updateTopbarActions(forecast?.totals.outgoing > 0
     ? `<button type="button" class="finance-commit-badge" onclick="openDashboardCommitments()">تعهدات ۳۰ روز ${fmt(forecast.totals.outgoing)}</button>`
     : '');
-  const prevMonthIdx = trendYear * 12 + (trendMonth - 1) - 1;
-  const previousMonthIncome = incomeTrendMap.get(`${Math.floor(prevMonthIdx / 12)}-${(prevMonthIdx % 12) + 1}`) || 0;
+  const toDate = _dashboardMonthToDate();
+  const incomeDelta = _dashboardMomDeltaHtml(toDate.income, toDate.previousIncome, false);
+  const expenseDelta = _dashboardMomDeltaHtml(toDate.expense, toDate.previousExpense, true);
+  const expenseDeltaPercent = toDate.previousExpense > 0 ? Math.round((toDate.expense - toDate.previousExpense) / toDate.previousExpense * 100) : 0;
   const acctSummary = _dashboardAccountsSummary();
 
   const html = `<div class="finance-dashboard">
-  <section class="finance-panel">
+  <section class="finance-panel finance-overview">
   <div class="finance-dash-head">
     <div>
       <h3 class="finance-dash-title">وضعیت مالی</h3>
       <div class="finance-dash-period">${escapeHtml(currentMonthLabel||'ماه جاری')}${syncing ? '<span class="finance-dash-syncing"> · در حال به‌روزرسانی…</span>' : ''}</div>
     </div>
-    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-      ${(typeof _teamCan !== 'function' || _teamCan('payments')) ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openFinanceDestination('cheques')">🧾 چک‌ها${typeof _pendingChequesCount === 'function' && _pendingChequesCount() ? ` <span class="badge">${fa(_pendingChequesCount())}</span>` : ''}</button>` : ''}
-      <button type="button" class="btn btn-ghost btn-sm" onclick="openProfitLossReport('this_month')">📊 سود و زیان</button>
+    <div class="finance-dash-tools">
+      <button type="button" class="btn btn-ghost btn-sm mob-hide" onclick="openProfitLossReport('this_month')">سود و زیان</button>
+      ${_dashboardMoreMenuHtml()}
     </div>
   </div>
   ${_dashboardQuickActionsHtml()}
   ${_financeImportUndoBanner()}
   <div class="stats-row finance-dashboard-stats" aria-label="خلاصه مالی ماه جاری">
     <button type="button" class="stat-card s-green finance-kpi-btn" onclick="openFinanceDestination('income')">
-      <div class="stat-label"><span>درآمد</span>${_dashboardMomDeltaHtml(currentMonthIncome, previousMonthIncome, false)}</div>
+      <div class="stat-label"><span>درآمد</span>${incomeDelta}</div>
       <div class="stat-value">${fmt(currentMonthIncome||0)}</div>
-      <div class="stat-sub">${escapeHtml(currentMonthLabel||'ماه جاری')} · دریافت مشتریان</div>
+      <div class="stat-sub">دریافت از مشتریان</div>
     </button>
     <button type="button" class="stat-card s-red finance-kpi-btn" onclick="openFinanceDestination('expense')">
-      <div class="stat-label"><span>هزینه</span>${_dashboardMomDeltaHtml(currentMonthExpenses, previousMonthExpenses, true)}</div>
+      <div class="stat-label"><span>هزینه</span>${expenseDelta}</div>
       <div class="stat-value">${fmt(currentMonthExpenses||0)}</div>
       <div class="stat-sub">${topExpenseCategory?`بیشترین: ${escapeHtml(topExpenseCategory[0])}`:'بدون هزینه ثبت‌شده'}</div>
     </button>
-    <button type="button" class="stat-card ${monthlyCashProfit>=0?'s-accent':'s-red'} finance-kpi-btn" onclick="openFinanceDestination('income')">
+    <button type="button" class="stat-card ${monthlyCashProfit>=0?'s-accent':'s-red'} finance-kpi-btn is-net" onclick="openFinanceDestination('income')">
       <div class="stat-label"><span>مانده خالص</span></div>
       <div class="stat-value">${fmt(monthlyCashProfit)}</div>
-      <div class="stat-sub">${netDebt > 0 ? `طلب باز مشتریان: ${fmt(netDebt)}` : 'درآمد دریافت‌شده − هزینه پرداخت‌شده'}</div>
+      <div class="stat-sub">درآمد منهای هزینه این ماه</div>
     </button>
-    <button type="button" class="stat-card s-blue finance-kpi-btn" onclick="openFinancialAccounts()">
+    <button type="button" class="stat-card s-blue finance-kpi-btn is-accounts${acctSummary.count ? '' : ' is-empty'}" onclick="openFinancialAccounts()">
       <div class="stat-label"><span>موجودی حساب‌ها</span></div>
       <div class="stat-value">${acctSummary.count ? fmt(acctSummary.totalBalance) : '—'}</div>
-      <div class="stat-sub">${acctSummary.count ? `${fa(acctSummary.count)} حساب فعال · بانک و صندوق` : 'کلیک برای تعریف حساب مالی'}</div>
+      <div class="stat-sub">${acctSummary.count ? `${fa(acctSummary.count)} حساب فعال · بانک و صندوق` : '+ تعریف حساب بانک یا صندوق'}</div>
     </button>
   </div>
+  ${incomeDelta || expenseDelta ? `<div class="finance-mom-note">مقایسه ${escapeHtml(toDate.label)}</div>` : ''}
   </section>
 
   <section class="finance-panel finance-alerts" aria-label="پیگیری‌های مالی">
@@ -5386,9 +5436,10 @@ async function _paintDashboard(syncing) {
       <h3>پیگیری‌های مالی</h3>
       ${financialAlerts.length ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openDashboardAllAlerts()">مشاهده همه${financialAlerts.length>visibleAlerts.length?` (${fa(financialAlerts.length)})`:''}</button>` : ''}
     </div>
+    ${_dashboardReceivableRowHtml(netDebt, upcomingReminders)}
     ${visibleAlerts.length
       ? visibleAlerts.map(item => _dashboardAlertRowHtml(item, financialAlerts.indexOf(item))).join('')
-      : '<div class="finance-alerts-empty">✓ مورد مالی فوری برای پیگیری نیست</div>'}
+      : '<div class="finance-alerts-empty">✓ مورد فوری نیست</div>'}
   </section>
 
   <section class="finance-panel finance-trend" aria-label="روند مالی">
@@ -5418,7 +5469,7 @@ async function _paintDashboard(syncing) {
     </summary>
     <div class="finance-fold-body">
       <div class="detail-row"><span class="detail-key">هزینه ${escapeHtml(currentMonthLabel||'ماه جاری')}</span><span class="detail-val" style="color:var(--red)">${fmt(currentMonthExpenses||0)} ${_curLabel()}</span></div>
-      <div class="detail-row"><span class="detail-key">تغییر نسبت به ماه قبل</span><span class="detail-val" style="color:${expenseChangePercent>0?'var(--red)':'var(--green)'}">${previousMonthExpenses?`${expenseChangePercent>=0?'▲':'▼'} ${fa(Math.abs(expenseChangePercent))}٪`:'—'}</span></div>
+      <div class="detail-row"><span class="detail-key">${escapeHtml(toDate.label)}</span><span class="detail-val" style="color:${expenseDeltaPercent>0?'var(--red)':'var(--green)'}">${toDate.previousExpense?`${expenseDeltaPercent>=0?'▲':'▼'} ${fa(Math.abs(expenseDeltaPercent))}٪`:'—'}</span></div>
       ${expenseBreakdown.map(([category, amount]) => `<div class="detail-row"><span class="detail-key">${escapeHtml(category)}</span><span class="detail-val">${fmt(amount)} ${_curLabel()}</span></div>`).join('')}
       <div class="finance-fold-actions"><button class="btn btn-ghost btn-sm" onclick="openExpenseManager()">مدیریت هزینه‌ها</button></div>
     </div>
