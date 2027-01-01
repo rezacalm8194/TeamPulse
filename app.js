@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpec5aacaf5c';
+const TP_ASSET_V = 'tp4b9423c100';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp40f8d2bc08','app-allocations.js':'tpa5abad2582','app-banksms.js':'tpe0f873f563','app-extra.js':'tp45cbc576f1','app-finance.js':'tp0bbdf86339','app-guide.js':'tpef920f3101','app-ltr.css':'tp3bdfd48c7e','app-partners.js':'tp5a5431a25b','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp0d0cae0788','app-suppliers.js':'tp90ecd2a1e1','app-todos.js':'tpcc7bf106bc','app.css':'tp0dc4c55717','i18n-en.js':'tpaa9fbdac7e','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp40f8d2bc08','app-allocations.js':'tpa5abad2582','app-banksms.js':'tpe0f873f563','app-extra.js':'tpde692ba8a3','app-finance.js':'tp0bbdf86339','app-guide.js':'tp484d56baf7','app-ltr.css':'tp3bdfd48c7e','app-partners.js':'tp5a5431a25b','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp0d0cae0788','app-suppliers.js':'tp90ecd2a1e1','app-todos.js':'tpcc7bf106bc','app.css':'tpe9ddaccbbc','i18n-en.js':'tp436e31b2c4','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -148,6 +148,26 @@ async function _tpKeepChunksForOffline() {
     if (window._tpChunkReady[file]) continue;
     try { await fetch(_tpChunkSrc(file), { priority: 'low' }); } catch (e) { return; }
   }
+}
+
+// همان کشی که sw.js از آن می‌خواند. فایل‌هایی که پیش از فعال شدن سرویس‌ورکر آمده‌اند (اولین باز کردن) در آن نیستند، حتی خود app.js؛
+// بدون این، برنامه‌ای که یک بار باز شده بود در قطعی اصلاً بالا نمی‌آمد. خطا یعنی کامل نشد.
+async function _tpStoreAppFiles(files) {
+  const cache = await caches.open('team-pulse-static-v' + TP_ASSET_V.slice(2));
+  const used = performance.getEntriesByType('resource').map(row => new URL(row.name))
+    .filter(url => url.origin === location.origin && /^\/(?:fonts\/|[\w.-]+\.(?:png|svg|css)$)/.test(url.pathname) && !url.pathname.endsWith('.css')).map(url => url.pathname + url.search);
+  for (const url of new Set(['/app', ...files.map(file => (file.startsWith('/') ? file : _tpFileUrl(file))), ...used])) {
+    if (await cache.match(url)) continue;
+    const response = await fetch(url, { priority: 'low' });
+    if (!response.ok || (url !== '/app' && /text\/html/.test(response.headers.get('content-type') || ''))) {
+      if (used.includes(url)) continue; // عکس و فونت نبود، برنامه باز می‌شود
+      throw new Error('offline_file_missing');
+    }
+    await cache.put(url, response);
+  }
+  // بعد از انتشار تازه، صفحه ذخیره‌شده باید فایل‌های همین نسخه را بخواهد.
+  const shell = await cache.match('/app');
+  if (!(await shell.text()).includes(_tpFileUrl('app.js'))) throw new Error('offline_new_version');
 }
 
 // کسی که کار به او سپرده می‌شود: پرسنل یا همکار پروژه‌ای (staffIsPartner). «عضو» فقط طرف حساب پرداختی است.
@@ -24174,6 +24194,11 @@ function _settingsConfirmLeave() {
   return true;
 }
 
+// کادر تا وقتی خود کاربر لمسش نکند فقط‌خواندنی است؛ وگرنه مرورگر گوشی با باز شدن تنظیمات فوکوس و کیبورد را به آن می‌داد.
+function _tpSettingsSearchArm(input, lock = false) {
+  input.readOnly = lock;
+}
+
 function _tpSettingsSearch(rawQuery) {
   const box = document.getElementById('tp-settings-search-results');
   if (!box) return;
@@ -25248,7 +25273,7 @@ async function renderSettings() {
         <h2>${title}</h2>
         <p>${desc}</p>
       </div>
-      <span class="tp-settings-scope">${scope}</span>
+      ${scope ? `<span class="tp-settings-scope">${scope}</span>` : ''}
     </div>`;
 
   const html = `
@@ -25257,8 +25282,8 @@ async function renderSettings() {
   <div class="tp-settings-topbar">
     <form class="tp-settings-search-wrap" role="search" autocomplete="off" onsubmit="event.preventDefault()">
       <input type="search" id="tp-settings-search" name="tp-settings-query" class="tp-settings-search-input" autocomplete="off"
-        placeholder="🔍 جست‌وجوی تنظیمات (مثلاً سقف اعتبار، ارز، فاکتور، پشتیبان، اعلان…)"
-        aria-label="جست‌وجوی تنظیمات" oninput="_tpSettingsSearch(this.value)">
+        placeholder="جست‌وجوی تنظیمات…" aria-label="جست‌وجوی تنظیمات" oninput="_tpSettingsSearch(this.value)"
+        readonly onpointerdown="_tpSettingsSearchArm(this)" onkeydown="_tpSettingsSearchArm(this)" onblur="_tpSettingsSearchArm(this, true)">
       <div id="tp-settings-search-results" class="tp-settings-search-results" hidden></div>
     </form>
     <button type="button" class="btn btn-ghost btn-sm" onclick="openWorkspacesModal()" title="تعویض یا مدیریت میزکار">میزکار: ${wsLabel} ▾</button>
@@ -25281,15 +25306,12 @@ async function renderSettings() {
     </nav>
 
     <div class="tp-settings-content" id="tp-settings-content">
-      <button type="button" class="tp-settings-mobile-back" onclick="_tpSettingsMobileBack()">› بازگشت به فهرست تنظیمات</button>
+      <button type="button" class="tp-settings-mobile-back" onclick="_tpSettingsMobileBack()">همه تنظیمات</button>
 
       <div class="settings-pane ${_settingsActiveTab==='account'?'active':''}" id="pane-account">
-        ${paneHead('تنظیمات من', 'حساب و امنیت', 'اطلاعات هویتی، شماره بازیابی، حریم خصوصی و رمز ورود شما.', 'دامنه: حساب من')}
+        ${paneHead('تنظیمات من', 'حساب و امنیت', 'اطلاعات هویتی، شماره بازیابی، حریم خصوصی و رمز ورود شما.', '')}
         <div class="detail-section" style="border-color:rgba(124,106,247,.35)">
           <h3>👤 هویت و اطلاعات تماس</h3>
-          <p style="font-size:12.5px;color:var(--text2);line-height:1.8;margin-bottom:14px">
-            حساب واردشده: <strong style="direction:ltr;display:inline-block;color:var(--text)">${escapeHtml(_sbUser?.email || '')}</strong>
-          </p>
           ${_recoveryPhoneSectionHtml()}
           ${_discoverableHtml()}
           <div class="tp-desc" style="margin-top:12px;padding:10px 12px;border-radius:9px;background:rgba(251,191,36,.08);border:1px solid rgba(251,191,36,.22);font-size:12px;color:var(--text2);line-height:1.8">
@@ -25749,6 +25771,23 @@ async function renderSettings() {
           <p class="tp-desc" style="font-size:12.5px;color:var(--text2);margin-bottom:10px">کالاها، قیمت‌ها و موجودی اول دوره، مشتریان و تأمین‌کنندگان با مانده حساب، چک‌های وصول‌نشده، و موجودی بانک و صندوق را از هلو، محک، سپیدار یا اکسل منتقل کن. هر ورود پیش‌نمایش دارد و تا ۳ روز روی همین دستگاه قابل برگرداندن است.</p>
           <div class="modal-actions" style="justify-content:flex-start"><button class="btn btn-primary" onclick="openMigrationWizardModal()">🚀 انتقال از نرم‌افزار قبلی</button></div>
         </div>` : ''}
+        <div class="detail-section" id="settings-offline-readiness">
+          <h3>📡 آمادگی کار آفلاین (قطعی اینترنت)</h3>
+          <p class="tp-desc" style="font-size:12.5px;color:var(--text2);line-height:1.8;margin-bottom:10px">
+            در صورت قطعی چندروزه اینترنت، فروش، دریافت، هزینه، خرید و گزارش‌ها روی همین دستگاه ذخیره می‌شوند و پس از وصل شدن اینترنت خودکار با سرور همگام می‌شوند.
+          </p>
+          <div class="detail-row"><span class="detail-key">محافظت حافظه مرورگر (جلوگیری از پاک شدن خودکار)</span><span class="detail-val" id="offline-persist-val">در حال بررسی...</span></div>
+          <div class="detail-row"><span class="detail-key">اسناد در انتظار ارسال به سرور</span><span class="detail-val" id="offline-pending-count">${fa(_getOfflinePendingCount())} مورد</span></div>
+          <div class="detail-row"><span class="detail-key">وضعیت آماده بودن دستگاه</span><span class="detail-val" id="offline-ready-status">آماده بررسی</span></div>
+          <div class="modal-actions" style="justify-content:flex-start;margin-top:12px">
+            <button type="button" class="btn btn-primary" id="offline-prepare-btn" onclick="prepareDeviceForOffline()">📥 آماده‌سازی کامل این دستگاه برای کار آفلاین</button>
+            <button type="button" class="btn btn-ghost" onclick="manualBackup()">💾 بکاپ فوری روی سیستم</button>
+          </div>
+          <p class="tp-desc" style="font-size:11.5px;color:var(--text3);margin-top:8px;line-height:1.7">
+            توصیه مهم: برنامه را به‌صورت PWA نصب کنید، در حالت ناشناس (Incognito) کار نکنید و در روزهای قطعی اینترنت، پایان هر روز یک بکاپ فوری روی سیستم ذخیره کنید.
+          </p>
+        </div>
+
         <div class="detail-section">
           <h3>درباره و پشتیبان‌گیری</h3>
           <div class="tp-desc" style="margin:0 0 12px;padding:10px 12px;background:rgba(62,207,142,.08);border:1px solid rgba(62,207,142,.24);border-radius:10px;font-size:12.5px;color:var(--text2);line-height:1.8">
@@ -25890,6 +25929,7 @@ async function savePkgTypesOrder() {
 }
 
 async function loadStorageQuota() {
+  void _fillOfflineReadinessStatus();
   const el = document.getElementById('storage-quota');
   if (!el || !_sbSession?.token) return;
   try {
@@ -36775,6 +36815,7 @@ function _writeDurableTodoDeltaQueue(list) {
   } catch (e) {
     console.warn('[TeamPulse] durable todo-delta queue write failed:', e.message);
   }
+  if (typeof _updateOfflineStatusBanner === 'function') _updateOfflineStatusBanner();
 }
 
 function _businessDeltaQueueKey() {
@@ -36825,6 +36866,185 @@ function _writeDurableBusinessDeltaQueue(list) {
       window._durableDeltaQuotaWarned = true;
       showToast('فضای ذخیره‌سازی مرورگر پر است؛ برای امنیت ثبت‌ها، به اینترنت وصل شوید تا همگام‌سازی انجام شود', 'error');
     }
+  }
+  if (typeof _updateOfflineStatusBanner === 'function') _updateOfflineStatusBanner();
+}
+
+const _OFFLINE_ACCOUNTING_PARTS = [
+  'students', 'package_types', 'packages', 'payments', 'invoices',
+  'purchases', 'expenses', 'financial_accounts', 'suppliers',
+  'reminders', 'sale_returns', 'stock_moves', 'todos',
+];
+
+function _getOfflinePendingCount() {
+  const biz = typeof _readDurableBusinessDeltaQueue === 'function' ? _readDurableBusinessDeltaQueue().length : 0;
+  const todo = typeof _readDurableTodoDeltaQueue === 'function' ? _readDurableTodoDeltaQueue().length : 0;
+  return biz + todo;
+}
+
+function _offlineQueueAge() {
+  const at = [..._readDurableBusinessDeltaQueue(), ..._readDurableTodoDeltaQueue()].map(entry => Number(entry?.enqueuedAt) || 0).filter(Boolean);
+  return at.length ? Date.now() - Math.min(...at) : 0;
+}
+
+async function _getOfflineStorageStatus() {
+  const st = typeof navigator !== 'undefined' ? navigator.storage : null;
+  if (!st) return { supported: false, persisted: null, usageBytes: 0, quotaBytes: 0 };
+  let persisted = null;
+  let usageBytes = 0;
+  let quotaBytes = 0;
+  try {
+    if (typeof st.persisted === 'function') persisted = !!(await st.persisted());
+  } catch (_) {}
+  try {
+    if (typeof st.estimate === 'function') {
+      const est = await st.estimate();
+      usageBytes = Number(est?.usage || 0) || 0;
+      quotaBytes = Number(est?.quota || 0) || 0;
+    }
+  } catch (_) {}
+  return { supported: true, persisted, usageBytes, quotaBytes };
+}
+
+async function _requestPersistentStorage() {
+  const st = typeof navigator !== 'undefined' ? navigator.storage : null;
+  if (!st || typeof st.persist !== 'function') return false;
+  try {
+    if (typeof st.persisted === 'function' && await st.persisted()) return true;
+    return !!(await st.persist());
+  } catch (_) {
+    return false;
+  }
+}
+
+function _tpOfflineBannerModel({ offline = false, pendingCount = 0 } = {}) {
+  const n = Math.max(0, Number(pendingCount) || 0);
+  const numText = typeof fa === 'function' ? fa(n) : String(n);
+  if (offline) {
+    return {
+      visible: true,
+      tone: 'offline',
+      title: n > 0
+        ? `📡 حالت آفلاین فعال است · ${numText} سند روی این دستگاه ذخیره شده (در انتظار اینترنت)`
+        : '📡 حالت آفلاین فعال است · تغییرات روی این دستگاه ذخیره می‌شوند',
+      hint: 'کش مرورگر را پاک نکنید',
+      showBackup: true,
+    };
+  }
+  if (n > 0) {
+    return {
+      visible: true,
+      tone: 'syncing',
+      title: `🔄 در حال ارسال ${numText} سند به سرور...`,
+      hint: '',
+      showBackup: false,
+    };
+  }
+  return { visible: false, tone: 'online', title: '', hint: '', showBackup: false };
+}
+
+function _updateOfflineStatusBanner() {
+  const pendingCount = _getOfflinePendingCount();
+  const offline = (typeof navigator !== 'undefined' && navigator.onLine === false) || !!window._tpOfflineSession ||
+    (pendingCount > 0 && (window._serverPollFailStreak || 0) >= 2 && _offlineQueueAge() > 20000);
+  // در کار عادیِ آنلاین هر ثبت چند لحظه در صف است؛ فقط صفی گفته می‌شود که از قطعی مانده یا بیشتر از ۲۰ ثانیه نرفته باشد.
+  const waitingSync = !offline && pendingCount > 0 && (!!window._tpHadOfflinePending || _offlineQueueAge() > 20000);
+  clearTimeout(window._tpOfflineQueueTimer);
+  if (!offline && pendingCount > 0 && !waitingSync) window._tpOfflineQueueTimer = setTimeout(_updateOfflineStatusBanner, 21000);
+  const model = _tpOfflineBannerModel({ offline, pendingCount: offline || waitingSync ? pendingCount : 0 });
+
+  // فقط قطعی واقعی؛ اینترنتِ کند «اسناد آفلاین» نمی‌سازد.
+  if (pendingCount > 0 && offline) window._tpHadOfflinePending = true;
+  else if (!pendingCount && window._tpHadOfflinePending) {
+    window._tpHadOfflinePending = false;
+    if (typeof showToast === 'function') showToast('✅ همه اسناد آفلاین با سرور همگام شدند', 'success');
+  }
+
+  const pendingEl = document.getElementById('offline-pending-count');
+  if (pendingEl) pendingEl.textContent = `${fa(pendingCount)} مورد`;
+
+  const bar = document.getElementById('tp-offline-banner');
+  if (!bar) return model;
+  if (!model.visible) {
+    bar.hidden = true;
+    bar.classList.remove('is-syncing');
+    bar.innerHTML = '';
+    bar.dataset.html = '';
+    return model;
+  }
+  bar.hidden = false;
+  document.getElementById('tp-offline-bar')?.remove();
+  bar.classList.toggle('is-syncing', model.tone === 'syncing');
+  const html = `<div class="tp-offline-banner-text"><strong>${escapeHtml(model.title)}</strong>${model.hint ? `<span class="tp-offline-banner-hint">· ${escapeHtml(model.hint)}</span>` : ''}</div>` +
+    (model.showBackup ? `<div class="tp-offline-banner-actions"><button type="button" class="btn btn-ghost btn-sm" onclick="manualBackup()">💾 بکاپ فوری</button></div>` : '');
+  if (bar.dataset.html !== html) bar.innerHTML = bar.dataset.html = html;
+  return model;
+}
+
+async function _fillOfflineReadinessStatus() {
+  const persistEl = document.getElementById('offline-persist-val');
+  const pendingEl = document.getElementById('offline-pending-count');
+  const readyEl = document.getElementById('offline-ready-status');
+  if (pendingEl) pendingEl.textContent = `${fa(_getOfflinePendingCount())} مورد`;
+  if (!persistEl && !readyEl) return;
+  const status = await _getOfflineStorageStatus();
+  if (persistEl) {
+    if (!status.supported || status.persisted === null) {
+      persistEl.textContent = 'نامشخص در این مرورگر';
+    } else if (status.persisted) {
+      persistEl.innerHTML = '<span style="color:var(--green);font-weight:700">محافظت‌شده ✓</span>';
+    } else {
+      persistEl.innerHTML = '<span style="color:var(--amber)">عادی (با نصب برنامه روی دستگاه، مرورگر آن را محافظت می‌کند)</span>';
+    }
+  }
+  if (readyEl) {
+    let ts = 0;
+    try { ts = Number(localStorage.getItem('tp_offline_prepared_at:' + (window._activeDBKey || DB_KEY)) || 0); } catch (_) {}
+    if (ts > 0 && typeof _fmtBackupTime === 'function') {
+      readyEl.innerHTML = `<span style="color:var(--green)">آماده · آخرین بررسی: ${escapeHtml(_fmtBackupTime(ts))}</span>`;
+    } else {
+      readyEl.textContent = 'هنوز آماده‌سازی کامل انجام نشده';
+    }
+  }
+}
+
+async function prepareDeviceForOffline() {
+  const btn = document.getElementById('offline-prepare-btn');
+  const readyEl = document.getElementById('offline-ready-status');
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    if (typeof showToast === 'function') showToast('برای دریافت اولیه اطلاعات، اتصال اینترنت لازم است', 'error');
+    return { ok: false, reason: 'offline' };
+  }
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ در حال آماده‌سازی دستگاه...'; }
+  if (readyEl) readyEl.textContent = 'در حال دریافت فایل‌ها و بخش‌های حسابداری...';
+  try {
+    if (!('caches' in window) || !navigator.serviceWorker) throw new Error('offline_unsupported');
+    await _tpStoreAppFiles(['app.js', ...Object.keys(TP_FILE_V), '/zxing-barcode.min.js']);
+    // دریافت صفحه‌به‌صفحه با قطع شدن اینترنت بی‌صدا نیمه‌کاره می‌ماند؛ فقط نتیجه واقعی هر بخش ملاک «آماده» است.
+    const paged = _OFFLINE_ACCOUNTING_PARTS.filter(key => BUSINESS_PAGINATED_KEYS.includes(key));
+    await _ensureCompleteBusinessParts(paged);
+    const others = [...new Set([..._OFFLINE_ACCOUNTING_PARTS, 'register_closings', ...(window._tpAvailableParts || [])])].filter(key => !BUSINESS_PAGINATED_KEYS.includes(key) && !key.startsWith('_'));
+    const loaded = await _ensureDocumentParts(others);
+    const missing = others.filter(key => !_tpPartLoaded(key) && window._tpAvailableParts?.has(key) !== false);
+    if (!loaded || missing.length || !paged.every(_businessPartCompleteAndFresh)) throw new Error('offline_data_missing');
+    const persisted = await _requestPersistentStorage();
+    const now = Date.now();
+    try { localStorage.setItem('tp_offline_prepared_at:' + (window._activeDBKey || DB_KEY), String(now)); } catch (_) {}
+    await _fillOfflineReadinessStatus();
+    _updateOfflineStatusBanner();
+    if (typeof showToast === 'function') {
+      showToast(persisted ? '✅ دستگاه کاملاً برای کار آفلاین آماده و محافظت شد' : '✅ اطلاعات برای کار آفلاین روی دستگاه ذخیره شد', 'success');
+    }
+    return { ok: true, persisted, preparedAt: now };
+  } catch (e) {
+    if (readyEl) readyEl.textContent = 'آماده‌سازی ناتمام ماند؛ دوباره تلاش کنید';
+    if (typeof showToast === 'function') showToast(
+      e?.message === 'offline_new_version' ? 'نسخه تازه برنامه آمده؛ صفحه را یک بار تازه کن و دوباره بزن'
+        : e?.message === 'offline_unsupported' ? 'این مرورگر نمی‌تواند برنامه را آفلاین نگه دارد؛ با کروم یا برنامه نصب‌شده امتحان کن'
+          : 'همه چیز دریافت نشد و دستگاه هنوز آماده قطعی نیست؛ اینترنت را بررسی کن و دوباره بزن', 'error');
+    return { ok: false, error: e?.message || 'failed' };
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '📥 آماده‌سازی کامل این دستگاه برای کار آفلاین'; }
   }
 }
 
@@ -39431,11 +39651,17 @@ function _bindAppActivityTracking() {
       _scheduleServerResumeSync(0);
     }
   });
-  window.addEventListener('offline', () => { _tpMarkNetworkFailure(); });
+  window.addEventListener('offline', () => {
+    _tpMarkNetworkFailure();
+    if (typeof _updateOfflineStatusBanner === 'function') _updateOfflineStatusBanner();
+  });
   window.addEventListener('online', () => {
     window._serverPollFailStreak = 0;
+    if (typeof _updateOfflineStatusBanner === 'function') _updateOfflineStatusBanner();
     _scheduleServerResumeSync(800);
   });
+  if (typeof _updateOfflineStatusBanner === 'function') _updateOfflineStatusBanner();
+  if (typeof _requestPersistentStorage === 'function') void _requestPersistentStorage();
 }
 
 function _nextServerPollDelay() {
@@ -40541,10 +40767,12 @@ async function _doOtpLogin() {
 function _discoverableHtml() {
   if (!_sbUser?.id || (typeof _teamAccessSession === 'function' && _teamAccessSession())) return '';
   const on = _sbUser.discoverable !== false;
-  return `<label style="display:flex;align-items:flex-start;gap:8px;margin-top:12px;font-size:12px;color:var(--text2);line-height:1.9;cursor:pointer">
-    <input type="checkbox" id="security-discoverable" ${on ? 'checked' : ''} onchange="_saveDiscoverable(this.checked)" style="margin-top:4px">
-    <span>کسب‌وکارهایی که شماره یا ایمیل تأییدشده‌ی من را دارند، ببینند در تیم‌پالس عضوم (تا بتوانند صورتحساب‌هایم را مستقیم بفرستند؛ هر درخواستی را خودم می‌پذیرم یا رد می‌کنم).</span>
-  </label>`;
+  const hint = 'کسب‌وکارهایی که شماره یا ایمیل تأییدشده‌ی من را دارند، می‌بینند در تیم‌پالس عضوم تا بتوانند صورتحساب‌هایم را مستقیم بفرستند. هر درخواستی را خودم می‌پذیرم یا رد می‌کنم.';
+  return `<div class="acct-row">
+    <label class="acct-switch"><span>نمایش عضویت من به کسب‌وکارها</span>
+      <input type="checkbox" role="switch" id="security-discoverable" ${on ? 'checked' : ''} onchange="_saveDiscoverable(this.checked)"></label>
+    ${typeof window.tpHint === 'function' ? window.tpHint(hint) : ''}
+  </div>`;
 }
 
 // ایمیل پرونده‌ی مشتری (اختیاری): برای تطبیق در «مشتریان عضو تیم‌پالس» و فرستادن صورتحساب.
@@ -40576,27 +40804,24 @@ function _accountCompletionHtml() {
   const phone = _sbUser.phone || '';
   const verified = !!(phone && _sbUser.phone_verified);
   const rows = [
-    { ok: !!_sbUser.email, label: 'ایمیل حساب', val: _sbUser.email ? `<span dir="ltr">${escapeHtml(_sbUser.email)}</span>` : 'ثبت نشده' },
+    { ok: !!_sbUser.email, label: 'ایمیل', val: _sbUser.email ? `<span dir="ltr">${escapeHtml(_sbUser.email)}</span>` : 'ثبت نشده' },
     { ok: verified, label: 'شماره تماس', val: phone
-        ? `<span dir="ltr">${escapeHtml(phone)}</span> — ${verified ? 'تأیید شده' : '<span style="color:var(--yellow,#fbbf24)">هنوز تأیید نشده</span>'}`
-        : 'ثبت نشده' },
+        ? `<span dir="ltr">${escapeHtml(phone)}</span>${verified ? '' : ' <span class="acct-warn">هنوز تأیید نشده</span>'}`
+        : 'ثبت نشده',
+      act: phone ? `<button type="button" class="btn btn-ghost btn-sm" id="phone-change-toggle" aria-label="تغییر شماره تماس" onclick="_togglePhoneChange()">تغییر</button>` : '' },
   ];
   if (!team) {
     const g = !!_sbUser.google_connected;
-    rows.push({ ok: g, label: 'حساب گوگل', val: g
-      ? (_sbUser.google_email ? `وصل به <span dir="ltr">${escapeHtml(_sbUser.google_email)}</span>` : 'وصل است')
-      : `وصل نیست <button type="button" class="btn btn-ghost btn-sm" style="margin-inline-start:6px" onclick="_connectGoogleAccount()">اتصال حساب گوگل</button>` });
+    rows.push({ ok: g, label: 'حساب گوگل',
+      val: g ? (_sbUser.google_email ? `<span dir="ltr">${escapeHtml(_sbUser.google_email)}</span>` : 'وصل است') : 'وصل نیست',
+      act: g ? '' : `<button type="button" class="btn btn-ghost btn-sm" onclick="_connectGoogleAccount()">اتصال</button>` });
   }
+  // حساب کامل فقط ردیف‌های ساده است؛ شمارنده وقتی می‌آید که چیزی مانده باشد.
   const done = rows.filter(r => r.ok).length;
-  const all = done === rows.length;
-  return `<div id="account-completion" style="margin:4px 0 14px;padding:12px 14px;border:1px solid ${all ? 'rgba(52,211,153,.35)' : 'rgba(251,191,36,.35)'};border-radius:12px;background:var(--bg3)">
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
-      <strong style="font-size:13px">${all ? '✅ حساب کامل است' : '🧩 تکمیل حساب کاربری'}</strong>
-      <span style="font-size:11px;color:var(--text3)">${fa(done)} از ${fa(rows.length)}</span>
-    </div>
-    <div style="height:5px;border-radius:4px;background:var(--border2);overflow:hidden;margin-bottom:10px"><div style="height:100%;width:${Math.round(done * 100 / rows.length)}%;background:${all ? 'var(--green)' : 'var(--accent,#7c6af7)'}"></div></div>
-    ${rows.map(r => `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;line-height:2;color:var(--text2)">
-      <span>${r.ok ? '✅' : '⚪'}</span><span style="color:var(--text3);min-width:78px">${r.label}</span><span>${r.val}</span></div>`).join('')}
+  return `<div id="account-completion">
+    ${done < rows.length ? `<div class="acct-progress">تکمیل حساب: ${fa(done)} از ${fa(rows.length)}</div>` : ''}
+    ${rows.map(r => `<div class="acct-row"><span class="acct-state${r.ok ? ' is-ok' : ''}" role="img" aria-label="${r.ok ? 'انجام شده' : 'ناقص'}">${r.ok ? '✓' : '!'}</span>
+      <span class="acct-text"><small>${r.label}</small><span>${r.val}</span></span>${r.act || ''}</div>`).join('')}
   </div>`;
 }
 
@@ -40606,10 +40831,8 @@ function _recoveryPhoneSectionHtml() {
   // حساب گوگلی با شماره‌ی تأییدنشده رمزی نمی‌داند؛ سرور بدون رمز هم می‌پذیرد.
   const passOptional = !!(_sbUser?.google_connected && !verified);
   const formOpen = !phone;
-  return `<h3 style="font-size:14px">📱 شماره تماس و تکمیل حساب</h3>
-    ${_accountCompletionHtml()}
+  return `${_accountCompletionHtml()}
     ${phone && !verified ? _phoneVerifyHtml() : ''}
-    ${phone ? `<button type="button" class="btn btn-ghost btn-sm" id="phone-change-toggle" style="margin-top:8px" onclick="_togglePhoneChange()">✏️ ${verified ? 'تغییر شماره تماس' : 'شماره اشتباه است؟ تغییرش بده'}</button>` : ''}
     <form id="phone-change-form" onsubmit="event.preventDefault()" style="${formOpen ? '' : 'display:none;'}margin-top:8px">
       ${_tpAutofillUserHtml()}
       <div class="form-grid">

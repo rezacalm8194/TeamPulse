@@ -57,3 +57,10 @@ test('browser password autofill cannot drop the account email into the settings 
   }
   assert.equal(n, 3);
 });
+
+test('the settings search cannot take focus and open the keyboard by itself on a phone', () => {
+  const app = read('app.js');
+  const input = app.match(/<input type="search" id="tp-settings-search"[\s\S]*?>\n?/)[0];
+  assert.match(input, /readonly onpointerdown="_tpSettingsSearchArm\(this\)" onkeydown="_tpSettingsSearchArm\(this\)"/);
+  assert.match(read('app.css'), /\.tp-settings-topbar:has\(\+ \.tp-settings-shell\.is-mobile-detail\) \{ display: none; \}/);
+});
