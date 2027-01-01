@@ -179,3 +179,14 @@ test('the module is served, precached by version and reachable from the app', ()
   assert.match(read('scripts/precompress-assets.js'), /'app-banksms\.js'/);
   assert.match(read('backend/server.js'), /app\.post\('\/app\/share-sms'/);
 });
+
+test('who sent it: same-amount debt first, then a name in the message, then someone who paid this amount before', () => {
+  const people = [{ id: 1, name: 'علی', lname: 'رضایی', balance: 0 }, { id: 2, name: 'سارا', lname: 'کریمی', balance: 0 }, { id: 3, name: 'نیما', lname: 'راد', balance: 250000 }];
+  const c = vm.createContext({ window: {}, console, _studentsForFinance: () => people, _mainCurrency: () => 'تومان', _isTomanCurrency: () => true, _moneyCurrency: v => v || 'تومان',
+    _jalaliKey: v => Number(String(v).replace(/\D/g, '')), _isPaymentReminder: () => true, _tpSearchNormalize: v => String(v).replace(/\s+/g, ' ').trim(),
+    _db: { reminders: [], payments: [{ student_id: 1, amount: 250000, date_jalali: '1405/09/01' }, { student_id: 9, amount: 250000, date_jalali: '1405/09/02' }] } });
+  vm.runInContext(read('app-banksms.js'), c);
+  const ids = text => JSON.parse(JSON.stringify(c._bankSmsPeople({ toman: 250000, currency: 'تومان', text }).rows)).map(row => row.sid);
+  assert.deepEqual(ids('واریز 2,500,000 از سارا کریمی'), [3, 2, 1]);
+  assert.deepEqual(ids(''), [3, 1]);
+});

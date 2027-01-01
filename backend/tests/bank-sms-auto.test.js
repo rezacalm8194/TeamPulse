@@ -42,7 +42,7 @@ test('a clear withdrawal from a known account becomes an expense at once and onl
   const before = loadWorkspaceMeta(s.db, 'owner').etag;
   const result = s.send(OUT);
   assert.equal(result.status, 'recorded');
-  assert.match(result.title, /۱,۲۰۰,۰۰۰ ریال/);
+  assert.match(result.title, /۱۲۰,۰۰۰ تومان/);
   const added = s.doc().expenses.filter(row => row.source === 'bank_sms');
   assert.equal(added.length, 1);
   assert.equal(added[0].amount, 120000);
@@ -68,7 +68,9 @@ test('the message text is never stored', () => {
 
 test('a deposit always waits for the owner', () => {
   const s = setup();
-  assert.equal(s.send(IN).status, 'pending');
+  const sent = s.send(IN);
+  assert.equal(sent.status, 'pending');
+  assert.equal(sent.title, 'واریز ۲۵۰,۰۰۰ تومان؛ از طرف کی بود؟');
   assert.equal(s.doc().payments.length, 1);
   assert.equal(s.doc().expenses.length, 1);
   const [item] = s.inbox().pending;
