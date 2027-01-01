@@ -283,6 +283,7 @@ function deleteAccountRows(db, accountId, { deleteWorkspaceDocumentsForAccount }
   } catch (error) {
     if (error && error.code !== 'MODULE_NOT_FOUND') throw error;
   }
+  require('./bankSms').deleteBankSmsForAccount(db, accountId);
   try {
     require('../routes/partyLinks').deletePartyLinksForAccount(db, accountId);
   } catch (error) {

@@ -1,7 +1,7 @@
 // ثبت دریافت یا هزینه از روی پیامک بانک (۱۴۰۵/۰۹/۲۵).
 // کاربر متن را می‌چسباند یا از برنامه‌ی پیامک به اشتراک می‌گذارد؛ نوع تراکنش را خودش
 // انتخاب می‌کند و فرم معمولی دریافت/هزینه با مبلغ، تاریخ و حساب پر باز می‌شود.
-// متن پیامک فقط در همین دستگاه خوانده می‌شود: نه ذخیره می‌شود و نه به سرور می‌رود.
+// متنی که اینجا چسبانده یا به اشتراک گذاشته شود فقط در همین دستگاه خوانده می‌شود: نه ذخیره می‌شود و نه به سرور می‌رود.
 
 const BANK_SMS_SHARE_CACHE = 'team-pulse-shared-sms';
 const BANK_SMS_SHARE_KEY = '/__shared-bank-sms';
@@ -148,6 +148,7 @@ async function openBankSms(text = '', note = '') {
   }
   _bankSms = { parsed: null, amount: 0, unit: 'rial', unitPicked: false, amountPicked: false, accountPicked: null, ready: false };
   openModal('📩 ثبت از پیامک بانک', `
+    ${_bankInboxAllowed() ? '<button type="button" class="btn btn-ghost btn-sm bank-sms-auto" onclick="openBankSmsInbox()">⚡ ثبت خودکار و پیامک‌های منتظر</button>' : ''}
     ${note ? `<p class="bank-sms-warn">${escapeHtml(note)}</p>` : ''}
     <div class="form-group">
       <label class="form-label" for="bank-sms-text">متن پیامک</label>
@@ -353,6 +354,9 @@ function _bankSmsOpenPayment(state, studentId, reminder) {
   // سررسید انتخاب‌شده بعد از ذخیره بسته می‌شود؛ مثل «ثبت دریافت» در بُرد جلسات.
   window._tpPayTargetReminder = reminder
     ? { sid: studentId, reminderId: reminder.id, due: reminder.due_date_jalali, at: Date.now() } : null;
+  // واریزی که از گوشی رسیده، بعد از ذخیره همین فرم از فهرست منتظر بیرون می‌رود.
+  window._tpBankSmsTarget = state.inboxId
+    ? { id: state.inboxId, sid: studentId, amount: state.toman, key: state.parsed.accountTail, at: Date.now() } : null;
   const linked = reminder?.package_id != null && (_db.packages || []).some(row => String(row.id) === String(reminder.package_id))
     ? reminder.package_id : null;
   openAddPayment(studentId, linked, state.currency || 'تومان', state.toman);
@@ -397,3 +401,274 @@ async function _tpOpenSharedBankSms() {
   } catch (e) {}
   return openBankSms(text, text ? '' : 'متن پیامک نرسید؛ آن را کپی کنید و اینجا بچسبانید.');
 }
+
+// ── ثبت خودکار با نسخه اندروید (۱۴۰۵/۱۰/۱۱) ─────────────────────────────────────
+// گوشی پیامک بانک را به سرور می‌دهد (backend/utils/bankSms.js). برداشت روشن خودش هزینه می‌شود؛
+// واریز و موردهای مشکوک اینجا منتظر تأیید می‌مانند.
+let _bankInbox = null;
+const BANK_INBOX_REASON = {
+  unknown_account: 'این برداشت از کدام حساب است؟ بعد از این خودش شناخته می‌شود.',
+  maybe_recorded: 'همین مبلغ نزدیک همین تاریخ قبلاً از همین حساب ثبت شده است.',
+  cheque: 'این پیامک درباره چک است؛ اگر چک را اینجا ثبت کرده‌اید، همان‌جا وصولش کنید و این را رد کنید.',
+  locked: 'تاریخ این پیامک در دوره مالی قفل‌شده است.',
+  currency: 'ارز اصلی شما تومان یا ریال نیست؛ دستی ثبت کنید.',
+  unclear: 'نوع تراکنش از متن پیامک روشن نبود.',
+};
+
+function _bankInboxAllowed() {
+  return !(typeof _isTeamGuest === 'function' && _isTeamGuest()) && !!_sbSession?.token;
+}
+
+async function _bankInboxCall(path, method = 'GET', body = null) {
+  const response = await _apiFetch('/api/bank-sms' + path + _workspaceQuery(), { method, ...(body ? { body: JSON.stringify(body) } : {}) });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw Object.assign(new Error(payload.error || 'bank_sms_failed'), { code: payload.error || '' });
+  return payload;
+}
+
+function _bankInboxError(error) {
+  const text = {
+    finance_period_locked: 'تاریخ این پیامک در دوره مالی قفل‌شده است',
+    unsupported_currency: 'ارز اصلی شما تومان یا ریال نیست؛ دستی ثبت کنید',
+    account_not_found: 'این حساب هنوز به سرور نرسیده؛ چند لحظه بعد دوباره بزنید',
+    item_already_done: 'این مورد قبلاً ثبت شده است',
+  }[error?.code] || 'انجام نشد؛ اینترنت را بررسی کنید و دوباره بزنید';
+  showToast(text, 'error');
+}
+
+async function openBankSmsInbox() {
+  if (!_bankInboxAllowed()) {
+    showToast('ثبت خودکار فقط برای صاحب حساب و بعد از ورود است', 'error');
+    return;
+  }
+  const state = _bankInbox = { pending: [], recorded: [], devices: [], code: null };
+  openModal('⚡ ثبت خودکار پیامک بانک', '<div id="bank-inbox" aria-live="polite"><p class="tp-field-hint">در حال دریافت…</p></div>',
+    [{ label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' }]);
+  try {
+    await Promise.all([_ensureCompleteBusinessParts(['expenses']), _ensureDocumentParts(['financial_accounts', 'account_transfers'])]);
+  } catch (e) {}
+  await _bankInboxReload(state);
+}
+
+async function _bankInboxReload(state = _bankInbox) {
+  if (!state) return;
+  try {
+    Object.assign(state, await _bankInboxCall('/inbox'));
+    state.failed = false;
+  } catch (e) { state.failed = true; }
+  if (_bankInbox === state) _bankInboxRender();
+}
+
+// ثبتِ سرور باید همین حالا روی این دستگاه هم دیده شود، نه در نوبت بعدی همگام‌سازی.
+async function _bankInboxPull() {
+  try { await _pollServerStatus({ fromResume: true }); } catch (e) {}
+  if (currentPage === 'expenses' || currentPage === 'dashboard' || currentPage === 'transactions') renderPage();
+}
+
+const _bankInboxItem = id => [...(_bankInbox?.pending || []), ...(_bankInbox?.recorded || [])].find(row => row.id === id);
+function _bankInboxHead(row) {
+  const toman = _bankSmsToman(row.amount, row.unit);
+  const source = [row.bank ? 'بانک ' + row.bank : '', row.account_tail ? 'حساب …' + fa(row.account_tail) : ''].filter(Boolean).join(' · ');
+  const label = row.kind === 'in' ? 'واریز' : row.kind === 'out' ? 'برداشت' : 'تراکنش';
+  return `<div class="bank-inbox-head"><b>${label} ${fmt(toman)} <small>${_curShort()}</small></b>
+    <span class="bank-sms-meta">${DateService.disp(row.date_jalali)}${source ? ' · ' + escapeHtml(source) : ''}</span></div>`;
+}
+
+// واریزی که هم‌مبلغ یک برداشتِ خودکار است، بیشتر وقت‌ها جابه‌جایی بین حساب‌های خود کاربر است.
+function _bankInboxTwin(row) {
+  const amount = _bankSmsToman(row.amount, row.unit);
+  const day = _jalaliDayNum(row.date_jalali);
+  return (_db.expenses || []).find(item => item.source === 'bank_sms' && item.bank_sms_review && Number(item.amount) === amount &&
+    Math.abs(_jalaliDayNum(item.date_jalali) - day) <= 1) || null;
+}
+function _bankInboxAccountOf(row) {
+  const found = (_db.financial_accounts || []).filter(item => (item.sms_tails || []).includes(row.account_key));
+  return found.length === 1 ? found[0] : null;
+}
+
+function _bankInboxPendingHtml(row) {
+  const accounts = _db.financial_accounts || [];
+  const buttons = [];
+  let extra = '';
+  if (row.kind !== 'out') {
+    buttons.push(`<button type="button" class="btn btn-primary btn-sm" onclick="_bankInboxReceipt('${row.id}')">💰 دریافت از مشتری</button>`);
+    const twin = _bankInboxTwin(row);
+    if (twin) extra += `<p class="tp-field-hint">برداشتی با همین مبلغ هم ثبت شده؛ اگر پول را بین حساب‌های خودتان جابه‌جا کرده‌اید:</p>`;
+    if (twin) buttons.push(`<button type="button" class="btn btn-ghost btn-sm" onclick="_bankInboxTransfer('${row.id}','${twin.id}')">🔄 انتقال بین حساب‌های خودم</button>`);
+  }
+  if (row.kind !== 'in') {
+    const known = _bankInboxAccountOf(row);
+    if (accounts.length) {
+      extra += `<select class="form-select" id="bank-inbox-acc-${row.id}" aria-label="حساب مالی">${known ? '' : '<option value="">کدام حساب؟</option>'}${accounts.map(item =>
+        `<option value="${escapeHtml(String(item.id))}" ${known === item ? 'selected' : ''}>${escapeHtml(item.name || '')}</option>`).join('')}</select>`;
+      buttons.push(`<button type="button" class="btn ${row.kind ? 'btn-primary' : 'btn-ghost'} btn-sm" onclick="_bankInboxRecord('${row.id}')">🧾 ثبت هزینه</button>`);
+    } else {
+      extra += '<p class="bank-sms-warn">اول حساب بانکی خود را بسازید تا برداشت از آن کم شود.</p>';
+      buttons.push('<button type="button" class="btn btn-primary btn-sm" onclick="openFinancialAccounts()">ساخت حساب</button>');
+    }
+  }
+  buttons.push(`<button type="button" class="btn btn-ghost btn-sm" onclick="_bankInboxDismiss('${row.id}')">لازم نیست</button>`);
+  return `<div class="bank-sms-card">${_bankInboxHead(row)}
+    ${BANK_INBOX_REASON[row.reason] ? `<p class="tp-field-hint">${BANK_INBOX_REASON[row.reason]}</p>` : ''}${extra}
+    <div class="bank-inbox-actions">${buttons.join('')}</div></div>`;
+}
+
+function _bankInboxRecordedHtml(row) {
+  const expense = (_db.expenses || []).find(item => String(item.id) === String(row.expense_id));
+  if (!expense || !expense.bank_sms_review) return '';
+  const account = (_db.financial_accounts || []).find(item => String(item.id) === String(expense.account_id));
+  return `<div class="bank-sms-card">${_bankInboxHead(row)}<p class="tp-field-hint">از «${escapeHtml(account?.name || '')}» کم شده است.</p>
+    <div class="bank-inbox-actions"><button type="button" class="btn btn-primary btn-sm" onclick="_bankInboxEdit('${expense.id}')">نوشتن دسته و شرح</button>
+    ${(_db.financial_accounts || []).length > 1 ? `<button type="button" class="btn btn-ghost btn-sm" onclick="_bankInboxPickTransfer('${row.id}')">به حساب خودم رفته</button>` : ''}</div></div>`;
+}
+
+function _bankInboxRender() {
+  const root = document.getElementById('bank-inbox');
+  const state = _bankInbox;
+  if (!root || !state) return;
+  if (state.failed) {
+    root.innerHTML = '<p class="bank-sms-warn">فهرست از سرور نرسید؛ این بخش اینترنت لازم دارد.</p><button type="button" class="btn btn-ghost btn-sm" onclick="_bankInboxReload()">تلاش دوباره</button>';
+    return;
+  }
+  const review = state.recorded.map(_bankInboxRecordedHtml).filter(Boolean);
+  const list = state.pending.length || review.length ? `
+    ${state.pending.length ? `<div class="bank-sms-question">منتظر تأیید شما (${fa(state.pending.length)})</div>${state.pending.map(_bankInboxPendingHtml).join('')}` : ''}
+    ${review.length ? `<div class="bank-sms-question">خودکار ثبت شد؛ دسته‌اش مانده (${fa(review.length)})</div>${review.join('')}` : ''}`
+    : state.devices.length ? '<p class="tp-field-hint">چیزی منتظر شما نیست.</p>' : '';
+  root.innerHTML = list + _bankInboxDevicesHtml(state);
+}
+
+function _bankInboxDevicesHtml(state) {
+  const android = /Android/i.test(navigator.userAgent);
+  const pkg = 'ir.teampulse.app' + (_tpIsStaging() ? '.staging' : '');
+  const code = state.code ? `
+    <div class="bank-sms-card"><div class="bank-sms-amount" dir="ltr">${state.code.slice(0, 4)}-${state.code.slice(4)}</div>
+      <p class="tp-field-hint">این کد ۱۰ دقیقه اعتبار دارد. در گوشی، برنامه اندروید تیم‌پالس را باز کنید و همین کد را بنویسید.</p>
+      ${android ? `<a class="btn btn-primary" href="intent://pair?code=${state.code}#Intent;scheme=teampulse;package=${pkg};end">وصل کردن همین گوشی</a>` : ''}</div>` : '';
+  return `<div class="bank-sms-question">گوشی‌های وصل‌شده</div>
+    ${state.devices.length ? state.devices.map(row => `<div class="bank-inbox-device"><span>📱 ${escapeHtml(row.name)}</span>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="_bankInboxUnpair('${escapeHtml(row.id)}')">قطع اتصال</button></div>`).join('')
+      : '<p class="tp-field-hint">با برنامه اندروید تیم‌پالس، پیامک بانک همان لحظه ثبت می‌شود: برداشت خودکار، واریز با تأیید شما. آیفون این اجازه را به هیچ برنامه‌ای نمی‌دهد.</p>'}
+    ${android && state.devices.length ? `<a class="btn btn-ghost" href="intent://settings#Intent;scheme=teampulse;package=${pkg};end">فرستنده‌های بانک در همین گوشی</a>` : ''}
+    ${code || '<button type="button" class="btn btn-ghost" onclick="_bankInboxPairCode()">+ وصل کردن گوشی اندروید</button>'}
+    <p class="tp-field-hint">فقط پیامک فرستنده‌هایی که خودتان اضافه کنید فرستاده می‌شود. پیامک رمز فرستاده نمی‌شود، متن پیامک روی سرور خوانده می‌شود ولی ذخیره نمی‌شود.</p>`;
+}
+
+async function _bankInboxPairCode() {
+  const state = _bankInbox;
+  try { state.code = (await _bankInboxCall('/pair-code', 'POST', {})).code; } catch (e) { return _bankInboxError(e); }
+  if (_bankInbox === state) _bankInboxRender();
+}
+
+async function _bankInboxUnpair(id) {
+  if (!await tpConfirm('اتصال این گوشی قطع شود؟ پیامک‌های بعدی دیگر خودکار ثبت نمی‌شود.')) return;
+  try { await _bankInboxCall('/devices/' + encodeURIComponent(id), 'DELETE'); } catch (e) { return _bankInboxError(e); }
+  await openBankSmsInbox();
+}
+
+async function _bankInboxRecord(id) {
+  if (_bankInbox?.busy) return;
+  const accountId = document.getElementById('bank-inbox-acc-' + id)?.value || '';
+  if (!accountId) { showToast('حساب را انتخاب کنید', 'error'); return; }
+  const state = _bankInbox;
+  state.busy = true;
+  try {
+    const result = await _bankInboxCall('/items/' + id + '/record', 'POST', { account_id: accountId });
+    showToast(result.recorded > 1 ? `${fa(result.recorded)} برداشت این حساب ثبت شد ✓` : 'برداشت ثبت شد ✓', 'success');
+  } catch (e) { _bankInboxError(e); }
+  state.busy = false;
+  await _bankInboxPull();
+  await _bankInboxReload(state);
+}
+
+async function _bankInboxStatus(id, status) {
+  await _bankInboxCall('/items/' + id + '/status', 'POST', { status });
+}
+async function _bankInboxDismiss(id) {
+  try { await _bankInboxStatus(id, 'ignored'); } catch (e) { return _bankInboxError(e); }
+  const state = _bankInbox;
+  await _bankInboxReload(state);
+  _tpShowActionToast('از فهرست کنار رفت', 'بازگردانی', async () => {
+    try { await _bankInboxStatus(id, 'pending'); } catch (e) { return _bankInboxError(e); }
+    await _bankInboxReload(state);
+  }, 6000);
+}
+
+function _bankInboxEdit(expenseId) {
+  closeModal();
+  openExpenseForm(Number(expenseId));
+}
+
+async function _bankInboxReceipt(id) {
+  const row = _bankInboxItem(id);
+  if (!row) return;
+  const main = _mainCurrency();
+  if (main !== 'تومان' && main !== 'ریال') { showToast(BANK_INBOX_REASON.currency, 'error'); return; }
+  const account = _bankInboxAccountOf(row);
+  const state = _bankSms = { toman: _bankSmsToman(row.amount, row.unit), currency: main, dateText: row.date_jalali,
+    accountId: account ? String(account.id) : '', parsed: { accountTail: row.account_key }, inboxId: id };
+  try { await _ensureCompleteBusinessParts(['students', 'packages', 'payments', 'reminders']); } catch (e) {}
+  if (_bankSms === state && document.getElementById('bank-inbox')) _bankSmsPickCustomer(state);
+}
+
+// بعد از ذخیره دریافت (savePayment): همان واریز از فهرست منتظر بیرون می‌رود و حسابش به خاطر سپرده می‌شود.
+function _bankSmsReceiptSaved({ studentId, amount, accountId }) {
+  const target = window._tpBankSmsTarget;
+  window._tpBankSmsTarget = null;
+  if (!target || String(target.sid) !== String(studentId) || Number(target.amount) !== Number(amount) || Date.now() - target.at > 30 * 60 * 1000) return;
+  _bankSms = { parsed: { accountTail: target.key } };
+  _bankSmsRememberAccount(accountId);
+  void _bankInboxStatus(target.id, 'done').catch(() => showToast('دریافت ثبت شد؛ ولی این واریز هنوز در فهرست پیامک‌ها مانده است', 'info'));
+}
+
+function _bankInboxPickTransfer(id) {
+  const row = _bankInboxItem(id);
+  const expense = row && (_db.expenses || []).find(item => String(item.id) === String(row.expense_id));
+  if (!expense) return;
+  const others = (_db.financial_accounts || []).filter(item => String(item.id) !== String(expense.account_id));
+  openModal('🔄 پول به کدام حساب خودتان رفته؟', `<div class="bank-sms-card">${_bankInboxHead(row)}</div>
+    <p class="tp-field-hint">این برداشت از هزینه‌ها برداشته و «انتقال بین حساب‌ها» ثبت می‌شود.</p>
+    <select class="form-select" id="bank-inbox-to" aria-label="حساب مقصد">${others.map(item => `<option value="${escapeHtml(String(item.id))}">${escapeHtml(item.name || '')}</option>`).join('')}</select>`, [
+    { label: 'ثبت انتقال', cls: 'btn-primary', action: `_bankInboxSaveTransfer('${expense.id}')` },
+    { label: 'بازگشت', cls: 'btn-ghost', action: 'openBankSmsInbox()' },
+  ]);
+}
+function _bankInboxSaveTransfer(expenseId) {
+  const to = document.getElementById('bank-inbox-to')?.value;
+  if (to && _bankInboxToTransfer(expenseId, to)) void openBankSmsInbox();
+}
+
+async function _bankInboxTransfer(id, expenseId) {
+  const row = _bankInboxItem(id);
+  const expense = (_db.expenses || []).find(item => String(item.id) === String(expenseId));
+  if (!row || !expense) return;
+  const account = _bankInboxAccountOf(row);
+  if (!account || String(account.id) === String(expense.account_id)) {
+    const out = _bankInbox.recorded.find(item => String(item.expense_id) === String(expenseId));
+    return out ? _bankInboxPickTransfer(out.id) : undefined;
+  }
+  if (!_bankInboxToTransfer(expenseId, account.id)) return;
+  try { await _bankInboxStatus(id, 'done'); } catch (e) { _bankInboxError(e); }
+  await _bankInboxReload();
+}
+
+// هزینه‌ی خودکار به انتقال تبدیل می‌شود؛ پول از جمع هزینه‌ها بیرون می‌رود ولی موجودی حساب مبدأ عوض نمی‌شود.
+function _bankInboxToTransfer(expenseId, toAccountId) {
+  const expense = (_db.expenses || []).find(item => String(item.id) === String(expenseId));
+  if (!expense) return false;
+  if (window._financeLockStopsAny?.([['expenses', expense, null], ['account_transfers', null, { date_jalali: expense.date_jalali }]])) return false;
+  const now = new Date().toISOString();
+  _db.account_transfers = _db.account_transfers || [];
+  _db.account_transfers.push({ id: _nextId('account_transfers'), from_account_id: expense.account_id, to_account_id: Number(toAccountId) || toAccountId,
+    amount: expense.amount, date_jalali: expense.date_jalali, note: expense.description || '', created_at: now, updated_at: now });
+  _db.expenses = _db.expenses.filter(item => item !== expense);
+  _recordDeletedItems('expenses', expense.id);
+  if (typeof _enqueueDurableBusinessDelta === 'function') _enqueueDurableBusinessDelta('expenses', expense, 'delete');
+  _save();
+  if (expense.bank_sms_id) void _bankInboxStatus(expense.bank_sms_id, 'done').catch(() => {});
+  showToast('انتقال بین حساب‌ها ثبت شد ✓', 'success');
+  return true;
+}
+
+// سرور هم متن پیامک را با همین خواننده می‌خواند.
+if (typeof module !== 'undefined' && module.exports) module.exports = { parseBankSms };

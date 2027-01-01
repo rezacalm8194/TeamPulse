@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <color name="brand">#FF7C6AF7</color>
+  <color name="icon_bg">#FF020423</color>
+  <style name="App" parent="@android:style/Theme.Material.Light.NoActionBar">
+    <item name="android:colorPrimary">@color/brand</item>
+    <item name="android:colorAccent">@color/brand</item>
+    <item name="android:statusBarColor">#FF5B4BD6</item>
+  </style>
+  <style name="Launch" parent="App">
+    <item name="android:windowBackground">@color/icon_bg</item>
+    <item name="android:statusBarColor">@color/icon_bg</item>
+  </style>
+</resources>
