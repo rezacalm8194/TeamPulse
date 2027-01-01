@@ -2145,6 +2145,7 @@ function saveAccountTransfer() {
     updated_at: now,
   });
   _save();
+  if (typeof _registerNudge === 'function') _registerNudge();
   showToast('انتقال بین حساب‌ها ثبت شد ✓', 'success');
   if (currentPage === 'transactions') { closeModal(); renderFinancialTransactions(); }
   else {
@@ -2159,6 +2160,7 @@ async function deleteAccountTransfer(id) {
   if (typeof _recordDeletedItems === 'function') _recordDeletedItems('account_transfers', id);
   _db.account_transfers = (_db.account_transfers || []).filter(t => String(t.id) !== String(id));
   _save();
+  if (typeof _registerNudge === 'function') _registerNudge();
   showToast('انتقال حذف شد', 'error');
   if (currentPage === 'transactions') renderFinancialTransactions();
   else openAccountTransfer();

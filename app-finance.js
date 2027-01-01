@@ -4956,6 +4956,31 @@ async function deleteRegisterClose(id) {
     openRegisterClosings();
   } });
 }
+// همان لحظه‌ای که سندی نقد یک روز بسته‌شده را عوض کند. هر تغییر یک بار گفته می‌شود؛ آخرین عدد گفته‌شده روی همین دستگاه می‌ماند.
+// همکاری که کسری را نمی‌بیند فقط خبردار می‌شود، بدون مبلغ.
+async function _registerLateNotice() {
+  const sees = _canSeeRegisterGap();
+  if (sees) { try { await Promise.all([_ensureDocumentParts(_REGISTER_CLOSE_DOCS), _ensureCompleteBusinessParts(['payments', 'expenses'])]); } catch (e) { /* آفلاین */ } }
+  const ready = _registerCashReady();
+  for (const range of ['today', 'yesterday']) {
+    const key = _registerDayKey(range);
+    const row = _registerClosingsOf(key)[0];
+    if (!row) continue;
+    const changed = ready ? _registerGap(row).changed
+      : _registerCashMoves((d, doc) => _jalaliKey(d) === key && String(doc?.created_at || '') > String(row.closed_at || '')).net;
+    const store = `tp_register_late:${row.id}:${ready ? 'all' : 'seen'}`;
+    let told = 0;
+    try { told = Number(localStorage.getItem(store)) || 0; } catch (e) { /* فقط یادآوری تکراری */ }
+    if (changed === told) continue;
+    try { localStorage.setItem(store, String(changed)); } catch (e) { /* همان */ }
+    if (!changed) continue;
+    const day = range === 'today' ? 'امروز' : 'دیروز';
+    const text = sees && ready
+      ? `⚠️ نقد صندوق ${day} ${fmt(Math.abs(changed))} ${_moneyCurrency(row.currency)} ${changed > 0 ? 'بیشتر' : 'کمتر'} از زمان بستن است (ساعت ${_registerWhen(row)} بسته شد).`
+      : `⚠️ صندوق ${day} ساعت ${_registerWhen(row)} بسته شده و بعد از آن پول نقد ثبت شد. لازم است دوباره شمرده شود.`;
+    _tpShowActionToast(text, 'دیدن صندوق', () => openDailyRegisterModal(range), 9000)?.classList?.add('tp-undo-long');
+  }
+}
 // خط‌های بستن برای متن کپی و فیش چاپی
 function _registerCloseLines(range) {
   const row = ['today', 'yesterday'].includes(range) ? _registerClosingsOf(_registerDayKey(range))[0] : null;

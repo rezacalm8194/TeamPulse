@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp5f1e5aefc1';
+const TP_ASSET_V = 'tpff955a46e7';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp40f8d2bc08','app-allocations.js':'tp6d2a4a1df0','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp285fd74b15','app-finance.js':'tpf6646d7f6c','app-guide.js':'tp2ecd43dc87','app-ltr.css':'tp3bdfd48c7e','app-partners.js':'tp5a5431a25b','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp0d0cae0788','app-suppliers.js':'tp90ecd2a1e1','app-todos.js':'tpcc7bf106bc','app.css':'tpdc1a9ef9ec','i18n-en.js':'tp3d8a1c4629','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp40f8d2bc08','app-allocations.js':'tp6d2a4a1df0','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp31fab55d3e','app-finance.js':'tpe546d314dc','app-guide.js':'tp5fd8aed387','app-ltr.css':'tp3bdfd48c7e','app-partners.js':'tp5a5431a25b','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp0d0cae0788','app-suppliers.js':'tp90ecd2a1e1','app-todos.js':'tpcc7bf106bc','app.css':'tp55d70fc3fc','i18n-en.js':'tp3d8a1c4629','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -7434,7 +7434,7 @@ window.api = {
         const row={id:pkgId,student_id:id,type_id:pkg.type_id,staff_id:pkg.staff_id||null,total_amount:pkg.total_amount||0,initial_cost:pkg.initial_cost||0,repeat_months:pkg.repeat_months||0,start_date:startDate,payment_due_date:_packagePaymentDueDate(pkg),note:pkg.note||'',created_at:createdAt,..._packageDeferPersist(pkg)};
         _db.packages.push(row);
         _enqueueDurableBusinessDelta('packages', row, 'upsert');
-        if(pkg.current_payment>0){_db.payments.push({id:_nextId('payments'),package_id:pkgId,student_id:id,amount:pkg.current_payment,currency:_mainCurrency(),date_jalali:p.date||'',method:'کارت',note:'پرداخت اولیه',created_at:new Date().toISOString()});}
+        if(pkg.current_payment>0){if(typeof _registerNudge==='function')_registerNudge();_db.payments.push({id:_nextId('payments'),package_id:pkgId,student_id:id,amount:pkg.current_payment,currency:_mainCurrency(),date_jalali:p.date||'',method:'کارت',note:'پرداخت اولیه',created_at:new Date().toISOString()});}
         _createRepeatReminder(id,pkgId,pkg,p.date);
       });
       if (Number(p.wallet)) window.api.wallet.adjust({ student_id: id, delta: Number(p.wallet), date: p.date || '', note: 'موجودی اولیه' });
@@ -7782,7 +7782,7 @@ window.api = {
       }
       const next = r.repeat_months>0 ? _nextFuturePaymentReminderDate(r.due_date_jalali,r.repeat_months) : '';
       if(r.repeat_months>0&&!next)return _P({ok:false,error:'تاریخ سررسید یادآوری معتبر نیست'});
-      if(p.record_payment&&p.amount>0){_db.payments.push({id:_nextId('payments'),package_id:r.package_id||null,student_id:r.student_id,amount:p.amount,currency:_mainCurrency(),date_jalali:p.date||r.due_date_jalali,method:'',note:'پرداخت از طریق یادآوری: '+r.title,created_at:new Date().toISOString()});}
+      if(p.record_payment&&p.amount>0){if(typeof _registerNudge==='function')_registerNudge();_db.payments.push({id:_nextId('payments'),package_id:r.package_id||null,student_id:r.student_id,amount:p.amount,currency:_mainCurrency(),date_jalali:p.date||r.due_date_jalali,method:'',note:'پرداخت از طریق یادآوری: '+r.title,created_at:new Date().toISOString()});}
       const pkg = r.package_id ? _db.packages.find(x=>String(x.id)===String(r.package_id)) : null;
       if(r.repeat_months>0){
         r.due_date_jalali=next;
@@ -36533,8 +36533,24 @@ function _writeDurableBusinessDeltaQueue(list) {
   }
 }
 
+// بعد از بستن صندوق، اگر سند پولی تازه‌ای نقد همان روز را عوض کند، همان لحظه گفته می‌شود (_registerLateNotice در app-finance.js).
+// چند سند پشت سر هم (دریافت و تخفیف و…) یک بار بررسی می‌شوند؛ آفلاین یا بدون دسترسی بی‌صدا رد می‌شود.
+function _registerNudge() {
+  clearTimeout(window._registerNudgeTimer);
+  window._registerNudgeTimer = setTimeout(async () => {
+    try {
+      if (!_teamPerm('payments') && !_teamCan('dashboard')) return;
+      await _ensureOptionalPart('register_closings');
+      if (!_db?.register_closings?.length) return;
+      await _tpEnsureChunk('app-finance.js');
+      await window._registerLateNotice?.();
+    } catch (e) { /* در «صندوق امروز» دیده می‌شود */ }
+  }, 1200);
+}
+
 function _enqueueDurableBusinessDelta(collection, item, operation = 'upsert') {
   if (!collection || !item || item.id == null) return;
+  if (['payments', 'expenses', 'loans'].includes(String(collection)) && typeof _registerNudge === 'function') _registerNudge();
   const id = String(item.id);
   const op = String(operation || 'upsert');
   const list = _readDurableBusinessDeltaQueue().filter(row =>
@@ -52066,6 +52082,7 @@ async function _acceptInvoiceAction(result) {
   _save(false, { scheduleServerSync: false });
   if (stockMoves.length) _save(true, { urgent: true });
   await _refreshInvoiceList();
+  if (invoice.status !== 'quote' && typeof _registerNudge === 'function') _registerNudge();
 }
 
 function _invoiceFormError(message, field) {

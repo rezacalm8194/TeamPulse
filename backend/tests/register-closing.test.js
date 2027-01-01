@@ -130,6 +130,46 @@ test('staff counts blind: no expected amount, no gap; documents after a blind cl
   assert.equal(runtime().run("_registerCloseHtml('month')"), '');
 });
 
+test('cash recorded after closing is announced at once, one time per change, and without amounts for a blind cashier', async () => {
+  const closing = { id: 'rc1', date_jalali: DAY, opening: 0, counted: 325, expected: 325, closed_at: '2027-01-01T10:00:00.000Z' };
+  const start = (opts = {}) => {
+    const t = runtime({ data: { ...DATA(), register_closings: [{ ...closing, ...opts.row }] }, ...opts });
+    const store = {}, told = [];
+    Object.assign(t.c, { localStorage: { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; } }, _ensureDocumentParts: async () => {}, _ensureCompleteBusinessParts: async () => {},
+      _tpShowActionToast: (text, label, go) => told.push([text, go]) });
+    return { ...t, told };
+  };
+  const late = (id, amount, extra) => ({ id, amount, account_id: 1, method: 'نقدی', date_jalali: DAY, created_at: '2027-01-01T11:00:00.000Z', ...extra });
+  const t = start();
+  await t.c._registerLateNotice();
+  assert.equal(t.told.length, 0, 'nothing changed, nothing said');
+  t.data.payments.push(late(90, 500, { account_id: 2 }));
+  await t.c._registerLateNotice();
+  assert.equal(t.told.length, 0, 'a bank receipt is not cash');
+  t.data.payments.push(late(91, 80));
+  await t.c._registerLateNotice();
+  await t.c._registerLateNotice();
+  assert.equal(t.told.length, 1);
+  assert.match(t.told[0][0], /نقد صندوق امروز 80 تومان بیشتر/);
+  t.told[0][1]();
+  assert.deepEqual(t.calls.opened, ['today']);
+  t.data.expenses.push(late(92, 100));
+  await t.c._registerLateNotice();
+  assert.match(t.told[1][0], /20 تومان کمتر/);
+  t.data.payments.pop(); t.data.expenses.pop();
+  await t.c._registerLateNotice();
+  assert.equal(t.told.length, 2, 'back to the counted state is silent');
+
+  const cashier = start({ perms: ['payments'], ready: false, row: { expected: null } });
+  cashier.data.payments.push(late(91, 80));
+  await cashier.c._registerLateNotice();
+  assert.equal(cashier.told.length, 1);
+  assert.doesNotMatch(cashier.told[0][0], /80|تومان|کسری/);
+
+  assert.match(app, /\['payments', 'expenses', 'loans'\]\.includes\(String\(collection\)\)[^\n]*_registerNudge\(\)/);
+  assert.match(app, /invoice\.status !== 'quote' && typeof _registerNudge/);
+});
+
 test('the collection is registered everywhere a stored collection must be', () => {
   for (const name of ['_SYNC_ID_COLLECTION_KEYS = new Set([', 'function _freshData() {', 'function _mergeLocalPendingChangesIntoOwnerData(']) assert.match(app.slice(app.indexOf(name), app.indexOf(name) + 9000), /register_closings/, name);
   assert.match(app, /_ensureOptionalPart\('register_closings'\)/);
