@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpde91dbe744';
+const TP_ASSET_V = 'tp8e5e9cf2b7';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpcd1d8bab4f','app-allocations.js':'tpc2d5bc99e1','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tpf683cce035','app-finance.js':'tp72cbbbbb8b','app-guide.js':'tp5a5e3e9a08','app-ltr.css':'tp3bdfd48c7e','app-partners.js':'tp5a5431a25b','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp0d0cae0788','app-suppliers.js':'tp31d8ff4e77','app-todos.js':'tpcc7bf106bc','app.css':'tp49a02aa77d','i18n-en.js':'tp98237321c5','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpcd1d8bab4f','app-allocations.js':'tp7540bc56e5','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tpf683cce035','app-finance.js':'tp72cbbbbb8b','app-guide.js':'tpfd2b3db0e7','app-ltr.css':'tp3bdfd48c7e','app-partners.js':'tp5a5431a25b','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp0d0cae0788','app-suppliers.js':'tp31d8ff4e77','app-todos.js':'tpcc7bf106bc','app.css':'tpc8d068909b','i18n-en.js':'tp282905962d','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -12525,12 +12525,13 @@ function _tpMarkLocalPartWhole(key) {
     localStorage.setItem(_tpLocalWholeKey(), JSON.stringify(map));
   } catch (e) {}
 }
-function _tpLocalPartsWhole(keys) {
+// exact: برای عددی که با چند ردیف جامانده غلط می‌شود؛ بدون آن تا ۵٪ کمبود (حذف‌های محلی) پذیرفته است.
+function _tpLocalPartsWhole(keys, { exact = false } = {}) {
   try {
     const map = JSON.parse(localStorage.getItem(_tpLocalWholeKey()) || '{}') || {};
     const parts = keys.filter(key => BUSINESS_PAGINATED_KEYS.includes(key));
     return parts.some(key => _db?.[key]?.length) && parts.every(key =>
-      Number.isInteger(map[key]) && (_db?.[key]?.length || 0) >= map[key] * 0.95);
+      Number.isInteger(map[key]) && (_db?.[key]?.length || 0) >= map[key] * (exact ? 1 : 0.95));
   } catch (e) { return false; }
 }
 async function _ensureCompleteBusinessParts(collections = []) {
@@ -23380,13 +23381,8 @@ async function _clearAllAccountData() {
   }
 }
 
-async function saveLocaleSettings() {
-  META.timezone = document.getElementById('set-timezone')?.value || META.timezone;
-  META.calendarType = document.getElementById('set-calendar-type')?.value || 'jalali';
-  META.appLanguage = document.getElementById('set-app-language')?.value || 'fa';
-  META.language = META.appLanguage === 'en' ? 'en-US' : 'fa-IR';
-  META.numberLang = document.getElementById('set-number-lang')?.value || 'fa';
-  META.location = document.getElementById('set-location')?.value.trim() || '';
+// ارز اصلی با «ذخیره تغییرات» بخش فروش و مالی ذخیره می‌شود، نه با منطقه و تقویم.
+async function _applyMainCurrencyChoice() {
   // ۱۴۰۵/۰۹/۲۰: ارز اصلی حساب — مبلغ‌های قبلی تبدیل نمی‌شوند، پس عوض کردنش تأیید می‌خواهد
   const _newCur = document.getElementById('set-main-currency')?.value || '';
   const _oldCur = _mainCurrency();
@@ -23396,8 +23392,17 @@ async function saveLocaleSettings() {
       META.mainCurrency = _newCur;
     }
   }
+}
+
+async function saveLocaleSettings() {
+  META.timezone = document.getElementById('set-timezone')?.value || META.timezone;
+  META.calendarType = document.getElementById('set-calendar-type')?.value || 'jalali';
+  META.appLanguage = document.getElementById('set-app-language')?.value || 'fa';
+  META.language = META.appLanguage === 'en' ? 'en-US' : 'fa-IR';
+  META.numberLang = document.getElementById('set-number-lang')?.value || 'fa';
+  META.location = document.getElementById('set-location')?.value.trim() || '';
   const regional = {};
-  for (const key of ['timezone', 'calendarType', 'appLanguage', 'language', 'numberLang', 'location', 'mainCurrency']) {
+  for (const key of ['timezone', 'calendarType', 'appLanguage', 'language', 'numberLang', 'location']) {
     if (META[key] !== undefined) regional[key] = META[key];
   }
   _db.meta = { ..._db.meta, ...regional };
@@ -23452,7 +23457,8 @@ function _financePolicyErrorText(code) {
 
 function _belowCostPolicy() {
   const fp = typeof _financePolicy === 'function' ? (_financePolicy() || {}) : {};
-  const mode = ['off', 'warn', 'block_staff', 'strict'].includes(fp.below_cost_mode) ? fp.below_cost_mode : 'warn';
+  // «block_staff» قدیمی همان قفل است: پرسنل نمی‌تواند ثبت کند و از مدیر تأیید گرفته می‌شود.
+  const mode = fp.below_cost_mode === 'block_staff' ? 'strict' : ['off', 'warn', 'strict'].includes(fp.below_cost_mode) ? fp.below_cost_mode : 'warn';
   const minMarginPct = Math.max(0, Math.min(90, Number(fp.min_margin_pct) || 0));
   const validityDays = Number(fp.price_validity_days) >= 1 && Number(fp.price_validity_days) <= 365 ? Number(fp.price_validity_days) : 14;
   return { mode, minMarginPct, validityDays };
@@ -23762,30 +23768,29 @@ async function _tpOpenPriceImportFor(supplierId) {
   if (typeof openSupplierPrices === 'function') openSupplierPrices(Number(supplierId));
 }
 
+const _FP_FIELD_IDS = {
+  money_cost_monthly_pct: 'set-fp-money-cost',
+  min_margin_pct: 'set-fp-min-margin',
+  fixed_monthly_cost: 'set-fp-fixed-cost',
+  cost_method: 'set-fp-cost-method',
+  credit_limit_mode: 'set-fp-credit-mode',
+  below_cost_mode: 'set-fp-below-cost-mode',
+  price_validity_days: 'set-fp-price-validity',
+};
+function _financePolicyFormFields() {
+  return Object.fromEntries(Object.entries(_FP_FIELD_IDS).map(([key, id]) => [key, document.getElementById(id)?.value ?? '']));
+}
+
+// فقط بررسی و نوشتن در داده؛ ذخیره نهایی با saveFinanceSettings است.
 function saveFinancePolicySettings() {
-  if (typeof _isTeamGuest === 'function' && _isTeamGuest()) return;
+  if (typeof _isTeamGuest === 'function' && _isTeamGuest()) return false;
   const errEl = document.getElementById('set-fp-error');
   if (errEl) errEl.textContent = '';
-  const fields = {
-    money_cost_monthly_pct: document.getElementById('set-fp-money-cost')?.value ?? '',
-    min_margin_pct: document.getElementById('set-fp-min-margin')?.value ?? '',
-    fixed_monthly_cost: document.getElementById('set-fp-fixed-cost')?.value ?? '',
-    cost_method: document.getElementById('set-fp-cost-method')?.value ?? '',
-    credit_limit_mode: document.getElementById('set-fp-credit-mode')?.value ?? '',
-    below_cost_mode: document.getElementById('set-fp-below-cost-mode')?.value ?? '',
-    price_validity_days: document.getElementById('set-fp-price-validity')?.value ?? '',
-  };
-  const parsed = parseFinancePolicyInput(fields);
+  const parsed = parseFinancePolicyInput(_financePolicyFormFields());
   if (!parsed.ok) {
     if (errEl) errEl.textContent = _financePolicyErrorText(parsed.error);
-    const idMap = {
-      money_cost_monthly_pct: 'set-fp-money-cost',
-      min_margin_pct: 'set-fp-min-margin',
-      fixed_monthly_cost: 'set-fp-fixed-cost',
-      price_validity_days: 'set-fp-price-validity',
-    };
-    document.getElementById(idMap[parsed.field])?.focus();
-    return;
+    document.getElementById(_FP_FIELD_IDS[parsed.field])?.focus();
+    return false;
   }
   const nextMeta = { ...(_db.meta || {}) };
   if (parsed.value) {
@@ -23796,16 +23801,110 @@ function saveFinancePolicySettings() {
     delete META.finance_policy;
   }
   _db.meta = nextMeta;
-  _save();
-  showToast(_invoiceText('سیاست مالی ذخیره شد ✓', 'Financial policy saved ✓'), 'success');
-  renderSettings();
+  return true;
+}
+
+// ۱۴۰۵/۱۰/۱۱: یک ذخیره برای کل «فروش و مالی»؛ دو دکمه جدا تغییرات کارت دیگر را بی‌خبر پاک می‌کرد.
+async function saveFinanceSettings() {
+  if (typeof _isTeamGuest === 'function' && _isTeamGuest()) return;
+  const btns = [...document.querySelectorAll('[data-finance-save]')];
+  if (btns.some(btn => btn.disabled)) return;
+  if (!saveFinancePolicySettings()) return;
+  btns.forEach(btn => { btn.disabled = true; });
+  try {
+    await _applyMainCurrencyChoice();
+    if (META.mainCurrency !== undefined) _db.meta = { ..._db.meta, mainCurrency: META.mainCurrency };
+    _save();
+    _settingsClearDirty();
+    applyMetaToUI();
+    showToast(_invoiceText('تنظیمات فروش و مالی ذخیره شد ✓', 'Sales & finance settings saved ✓'), 'success');
+    await renderSettings();
+  } finally {
+    btns.forEach(btn => { btn.disabled = false; });
+  }
+}
+
+// ── نمایش اثر سیاست مالی پیش از ذخیره (فقط می‌خواند) ──
+let _fpImpactRows = null, _fpPreviewTimer = null;
+function _financeImpactRows() {
+  const buys = typeof _lastPurchasePrices === 'function' ? _lastPurchasePrices() : new Map();
+  return (_db?.package_types || []).filter(pt => pt && !pt.archived && !pt.deleted_at && pt.item_kind !== 'service').map(pt => ({
+    id: pt.id, label: String(pt.label || 'کالا'), category: _pkgTypeCategory(pt.category),
+    price: _pkgTypePrice(pt.price), cost: _catalogBaseCost(pt, buys.get(String(pt.id))),
+  }));
+}
+function _fpPreviewSoon() {
+  clearTimeout(_fpPreviewTimer);
+  _fpPreviewTimer = setTimeout(_updateFinancePolicyPreview, 200);
+}
+function _updateFinancePolicyPreview() {
+  const box = document.getElementById('tp-fp-impact');
+  if (!box || typeof financePolicyImpact !== 'function') return;
+  const t = _invoiceText, saved = _financePolicy() || {}, fields = _financePolicyFormFields();
+  const cur = escapeHtml(_curLabel());
+  const check = key => parseFinancePolicyInput({ [key]: fields[key] });
+  const margin = check('min_margin_pct');
+  if (!margin.ok) box.textContent = _financePolicyErrorText(margin.error);
+  else {
+    if (!_fpImpactRows) _fpImpactRows = _financeImpactRows();
+    const now = financePolicyImpact(_fpImpactRows, margin.value || {}), before = financePolicyImpact(_fpImpactRows, saved);
+    const flagged = now.low + now.belowCost, was = before.low + before.belowCost;
+    const open = !!box.querySelector('details')?.open;
+    const note = text => `<div class="tp-fp-impact-note">${text}</div>`;
+    if (!now.total) box.textContent = t('هنوز کالایی با قیمت خرید و فروش نداری؛ بعد از ثبت قیمت خرید، اثر این عدد اینجا دیده می‌شود.', 'No product has both a cost and a sale price yet; the effect will appear here once costs are recorded.');
+    else {
+      box.innerHTML = `<div>${t('از', 'Of')} <b>${fmt(now.total)}</b> ${t('کالای دارای قیمت خرید و فروش:', 'products with cost and price:')}
+          <b class="${now.low ? 'is-warn' : ''}">${fmt(now.low)}</b> ${t('زیر حداقل سود', 'below the minimum profit')} · <b class="${now.belowCost ? 'is-bad' : ''}">${fmt(now.belowCost)}</b> ${t('زیر قیمت خرید یا جایگزینی', 'below cost')}</div>`
+        + (flagged !== was ? note(t(`با تنظیم ذخیره‌شده: ${fmt(was)} کالا. با ذخیره این عدد: ${fmt(flagged)} کالا.`, `Saved setting: ${fmt(was)}. After saving: ${fmt(flagged)}.`)) : '')
+        + (flagged > now.total / 2 ? note(t('⚠️ بیشتر کالاها زیر این حد هستند و هنگام فروش مدام هشدار می‌آید؛ شاید این عدد زیاد باشد.', '⚠️ Most products are below this limit, so warnings will be constant; the number may be too high.')) : '')
+        + (fields.below_cost_mode === 'off' && flagged ? note(t('سپر فروش خاموش است؛ هنگام فروش این کالاها هشداری نمی‌آید.', 'The shield is off, so no warning appears when selling these.')) : '')
+        + (flagged ? `<details${open ? ' open' : ''}><summary>${t('دیدن کالاها', 'Show products')}</summary><div class="tp-fp-impact-list">${now.items.slice(0, 30).map(row =>
+          `<div><span>${escapeHtml(row.label)}</span><span>${fmt(row.price)} ← <b>${fmt(row.floor)}</b> ${cur}</span></div>`).join('')}</div>${now.items.length > 30 ? note(t(`و ${fmt(now.items.length - 30)} کالای دیگر`, `and ${fmt(now.items.length - 30)} more`)) : ''}
+          ${note(t('عدد اول قیمت فروش فعلی و عدد دوم کمترین قیمت مجاز است. اینجا قیمتی عوض نمی‌شود.', 'First: current price. Second: lowest allowed price. Nothing is changed here.'))}</details>` : '');
+    }
+  }
+  const moneyBox = document.getElementById('tp-fp-money-example');
+  if (!moneyBox) return;
+  const money = check('money_cost_monthly_pct'), rate = money.value?.money_cost_monthly_pct;
+  if (!money.ok) moneyBox.textContent = _financePolicyErrorText(money.error);
+  else if (!(rate > 0)) moneyBox.textContent = t('با نوشتن هزینه ماهانه پول، قیمت فروش یک‌ماهه و سه‌ماهه اینجا حساب می‌شود.', 'Enter the monthly cost of money to see one- and three-month prices here.');
+  else {
+    const at = days => calculateDeferredSale({ principal: 10000000, monthlyRatePct: rate, days, currency: _mainCurrency() });
+    const one = at(30), three = at(90);
+    moneyBox.innerHTML = `${t('فروش نقدی', 'A cash sale of')} ${fmt(10000000)} ${cur} ← ${t('یک‌ماهه', 'one month')} <b>${fmt(one.suggestedTotal)}</b> · ${t('سه‌ماهه', 'three months')} <b>${fmt(three.suggestedTotal)}</b> (${_fmtMarginPct(three.markupPct)}${t('٪ بیشتر از نقد', '% above cash')})`;
+  }
+}
+async function _refreshSettingsVat(force = false) {
+  if (!document.getElementById('settings-vat-status')) return;
+  await _loadInvoiceProfiles(force);
+  const el = document.getElementById('settings-vat-status');
+  if (!el) return;
+  const rate = _invoiceTaxRate(), t = _invoiceText;
+  el.classList.toggle('is-on', rate > 0);
+  el.textContent = t('مالیات بر ارزش افزوده: ', 'VAT: ') + (rate === undefined ? t('نامشخص (اتصال به سرور لازم است)', 'unknown (needs a connection)') : rate > 0 ? _fmtPct2(rate) + t('٪', '%') : t('خاموش', 'off'));
+}
+function _fmtPct2(n) {
+  const s = String(Math.round(Number(n) * 100) / 100);
+  return _getAppLanguage() === 'en' ? s : faDigits(s.replace('.', '٫'));
+}
+// با باز شدن تب «فروش و مالی»
+async function _initFinanceSettingsPane() {
+  if (!document.getElementById('tp-fp-impact') && !document.getElementById('settings-vat-status')) return;
+  _fpImpactRows = null;
+  _updateFinancePolicyPreview();
+  void _refreshSettingsVat(true);
+  try {
+    if (_moduleEnabled('suppliers')) await _ensureCompleteBusinessParts(['purchases']);
+    _fpImpactRows = null;
+    _updateFinancePolicyPreview();
+  } catch (e) { /* آفلاین: با قیمت‌های روی خود کالا */ }
 }
 
 async function openFinancePolicySettings() {
   if (typeof _isTeamGuest === 'function' && _isTeamGuest()) return;
   closeModal();
-  _settingsActiveTab = 'business';
-  try { localStorage.setItem('tp_settings_tab', 'business'); } catch (e) {}
+  _settingsActiveTab = 'finance';
+  try { localStorage.setItem('tp_settings_tab', 'finance'); } catch (e) {}
   if (currentPage !== 'settings') {
     currentPage = 'settings';
     location.hash = 'settings';
@@ -23813,7 +23912,7 @@ async function openFinancePolicySettings() {
   } else {
     await renderSettings();
   }
-  switchSettingsTab('business', 'settings-finance-policy');
+  switchSettingsTab('finance', 'settings-finance-policy');
 }
 
 const SAMPLE_PKG_TYPES = [
@@ -23914,7 +24013,9 @@ const _TP_SETTINGS_SEARCH_INDEX = [
   { tab: 'workspace', section: 'settings-services', title: 'کالا و خدمات قابل ارائه', path: 'تنظیمات میزکار › هویت و امکانات', keys: 'خدمات کالا کاتالوگ پکیج تکراری' },
   { tab: 'finance', section: 'settings-invoice-card', title: 'اطلاعات و ظاهر فاکتور، لوگو، مالیات و شماره‌گذاری', path: 'تنظیمات میزکار › فروش و مالی', keys: 'فاکتور پیش فاکتور لوگو مهر مالیات ارزش افزوده شماره فاکتور قالب چاپ' },
   { tab: 'finance', section: 'settings-currency-tiers', title: 'ارز اصلی حساب و تیپ‌های قیمتی', path: 'تنظیمات میزکار › فروش و مالی', keys: 'ارز تومان ریال دلار درهم تیپ قیمتی همکاری عمده قیمت' },
-  { tab: 'finance', section: 'settings-finance-policy', title: 'سیاست مالی، سقف اعتبار نسیه، بهای تمام‌شده و حداقل سود', path: 'تنظیمات میزکار › فروش و مالی', keys: 'سیاست مالی نسیه سقف اعتبار قفل بهای تمام شده میانگین موزون آخرین خرید سود هزینه پول هزینه ثابت' },
+  { tab: 'finance', section: 'settings-fp-price', title: 'حداقل سود، بهای تمام‌شده، سپر فروش زیر قیمت و اعتبار لیست قیمت', path: 'تنظیمات میزکار › فروش و مالی › سود و قیمت', keys: 'سیاست مالی حداقل سود روی خرید بهای تمام شده میانگین موزون آخرین خرید سپر فروش زیر قیمت جایگزینی بازه اعتبار لیست قیمت تامین کنندگان استعلام تخفیف زیان' },
+  { tab: 'finance', section: 'settings-fp-credit', title: 'هزینه پول و سقف اعتبار نسیه', path: 'تنظیمات میزکار › فروش و مالی › نسیه و هزینه پول', keys: 'سیاست مالی نسیه سقف اعتبار قفل هزینه ماهانه پول قسط چک مدت دار تورم وام' },
+  { tab: 'finance', section: 'settings-fp-fixed', title: 'هزینه ثابت ماهانه', path: 'تنظیمات میزکار › فروش و مالی › هزینه‌های ماهانه', keys: 'سیاست مالی هزینه ثابت ماهانه اجاره حقوق سربه سر' },
   { tab: 'planning', section: 'settings-locale', title: 'منطقه زمانی، تقویم شمسی/میلادی، زبان و اعداد', path: 'تنظیمات میزکار › برنامه‌ریزی و تقویم', keys: 'منطقه زمانی تقویم شمسی جلالی میلادی زبان فارسی انگلیسی اعداد شهر timezone' },
   { tab: 'planning', section: 'settings-occasions', title: 'دسته‌های مناسبت‌ها و تولدها', path: 'تنظیمات میزکار › برنامه‌ریزی و تقویم', keys: 'مناسبت تعطیلات تولد سالگرد تقویم' },
   { tab: 'planning', section: 'settings-todo-forms', title: 'فرم‌های کار و الگوها', path: 'تنظیمات میزکار › برنامه‌ریزی و تقویم', keys: 'فرم کار الگو فیلد الزامی' },
@@ -23930,6 +24031,10 @@ function _settingsMarkDirty() {
   _settingsDirty = true;
   const bar = document.getElementById('tp-settings-dirty-bar');
   if (bar) bar.hidden = false;
+  const finance = _settingsActiveTab === 'finance' && !!document.getElementById('settings-finance-policy');
+  const save = document.getElementById('tp-settings-dirty-save'), text = document.getElementById('tp-settings-dirty-text');
+  if (save) save.style.display = finance ? '' : 'none';
+  if (text) text.textContent = finance ? '● تغییرات ذخیره‌نشده دارید.' : '● تغییرات ذخیره‌نشده دارید — برای ثبت، دکمه «ذخیره» همین بخش را بزنید.';
 }
 function _settingsClearDirty() {
   _settingsDirty = false;
@@ -23954,7 +24059,7 @@ function _tpSettingsSearch(rawQuery) {
   const box = document.getElementById('tp-settings-search-results');
   if (!box) return;
   const norm = s => String(s || '')
-    .replace(/[يى]/g, 'ی').replace(/ك/g, 'ک')
+    .replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').replace(/[أإ]/g, 'ا').replace(/[\u064B-\u0652\u0654]/g, '')
     .replace(/[\u200c\u200d]+/g, ' ')
     .replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
     .toLowerCase().trim();
@@ -24040,6 +24145,7 @@ let _settingsActiveTab = 'account';
 
 function switchSettingsTab(tab, sectionId) {
   const target = _resolveSettingsTabTarget(tab, sectionId);
+  const discarded = target.tab !== _settingsActiveTab && _settingsDirty;
   if (target.tab !== _settingsActiveTab && !_settingsConfirmLeave()) return;
   _settingsActiveTab = target.tab;
   try { localStorage.setItem('tp_settings_tab', _settingsActiveTab); } catch (e) {}
@@ -24048,6 +24154,9 @@ function switchSettingsTab(tab, sectionId) {
       history.replaceState(null, '', '#settings/' + _settingsActiveTab);
     }
   } catch (e) {}
+  // «بدون ذخیره خارج شوید» یعنی عدد ذخیره‌نشده نباید در صفحه بماند و با ذخیره بخش دیگری ثبت شود.
+  if (discarded) { void renderSettings().then(() => switchSettingsTab(tab, sectionId)); return; }
+  if (_settingsActiveTab === 'finance') void _initFinanceSettingsPane();
   document.querySelectorAll('.settings-tab, .tp-settings-nav-item').forEach(el => {
     const on = el.dataset.tab === _settingsActiveTab;
     el.classList.toggle('active', on);
@@ -24812,6 +24921,12 @@ function _teamSettingsHtml() {
     </details>`;
 }
 
+// مرورگر ایمیلِ رمز ذخیره‌شده را در نزدیک‌ترین کادر متنیِ بیرون از فرم می‌نویسد (مثلاً جست‌وجوی تنظیمات).
+// فرم‌های رمز این کادر پنهان را دارند تا ایمیل همین‌جا بماند.
+function _tpAutofillUserHtml() {
+  return `<input type="text" name="username" autocomplete="username" value="${escapeHtml(_sbUser?.email || '')}" readonly tabindex="-1" aria-hidden="true" style="display:none">`;
+}
+
 async function _changeOwnPassword() {
   const currentPassword = document.getElementById('security-current-password')?.value || '';
   const newPassword = document.getElementById('security-new-password')?.value || '';
@@ -24890,12 +25005,15 @@ async function renderSettings() {
         <div class="detail-section" style="border-color:rgba(124,106,247,.35)">
           <h3>🔐 تغییر رمز عبور</h3>
           <p style="font-size:11px;color:var(--text3);margin-bottom:12px;direction:ltr;text-align:right">${escapeHtml(_sbUser?.email || '')}</p>
+          <form onsubmit="event.preventDefault()">
+          ${_tpAutofillUserHtml()}
           <div class="form-grid">
             <div class="form-group"><label class="form-label" for="security-current-password">رمز فعلی</label><input class="form-input" id="security-current-password" type="password" autocomplete="current-password"></div>
             <div class="form-group"><label class="form-label" for="security-new-password">رمز جدید</label><input class="form-input" id="security-new-password" type="password" autocomplete="new-password" minlength="8" placeholder="حداقل ۸ کاراکتر"></div>
             <div class="form-group"><label class="form-label" for="security-confirm-password">تکرار رمز جدید</label><input class="form-input" id="security-confirm-password" type="password" autocomplete="new-password" minlength="8"></div>
           </div>
-          <div class="modal-actions" style="justify-content:flex-start;margin-top:12px"><button class="btn btn-primary" id="security-change-password-btn" onclick="_changeOwnPassword()">تغییر رمز عبور</button></div>
+          <div class="modal-actions" style="justify-content:flex-start;margin-top:12px"><button type="button" class="btn btn-primary" id="security-change-password-btn" onclick="_changeOwnPassword()">تغییر رمز عبور</button></div>
+          </form>
           <div style="height:1px;background:var(--border);margin:20px 0"></div>
           ${_recoveryPhoneSectionHtml()}
           ${_discoverableHtml()}
@@ -25018,12 +25136,12 @@ async function renderSettings() {
   ${checklistHtml}
 
   <div class="tp-settings-topbar">
-    <div class="tp-settings-search-wrap">
-      <input type="search" id="tp-settings-search" class="tp-settings-search-input" autocomplete="off"
+    <form class="tp-settings-search-wrap" role="search" autocomplete="off" onsubmit="event.preventDefault()">
+      <input type="search" id="tp-settings-search" name="tp-settings-query" class="tp-settings-search-input" autocomplete="off"
         placeholder="🔍 جست‌وجوی تنظیمات (مثلاً سقف اعتبار، ارز، فاکتور، پشتیبان، اعلان…)"
         aria-label="جست‌وجوی تنظیمات" oninput="_tpSettingsSearch(this.value)">
       <div id="tp-settings-search-results" class="tp-settings-search-results" hidden></div>
-    </div>
+    </form>
     <button type="button" class="btn btn-ghost btn-sm" onclick="openWorkspacesModal()" title="تعویض یا مدیریت میزکار">میزکار: ${wsLabel} ▾</button>
   </div>
 
@@ -25065,6 +25183,8 @@ async function renderSettings() {
             <span>🔐 امنیت حساب و رمز عبور</span>
             <span style="font-size:12px;color:var(--accent2)">تغییر رمز ▾</span>
           </summary>
+          <form onsubmit="event.preventDefault()">
+          ${_tpAutofillUserHtml()}
           <div class="form-grid" style="margin-top:14px">
             <div class="form-group">
               <label class="form-label" for="security-current-password">رمز عبور فعلی</label>
@@ -25080,8 +25200,9 @@ async function renderSettings() {
             </div>
           </div>
           <div class="modal-actions" style="justify-content:flex-start;margin-top:12px">
-            <button class="btn btn-primary" id="security-change-password-btn" onclick="_changeOwnPassword()">تغییر رمز عبور</button>
+            <button type="button" class="btn btn-primary" id="security-change-password-btn" onclick="_changeOwnPassword()">تغییر رمز عبور</button>
           </div>
+          </form>
         </details>
       </div>
 
@@ -25224,6 +25345,7 @@ async function renderSettings() {
         ${_moduleEnabled('invoices') && !_teamAccessSession() ? `<div class="detail-section settings-invoice-card" id="settings-invoice-card">
           <div class="settings-invoice-card-main">
             <div class="settings-card-title">🧾 ${_invoiceText('اطلاعات و ظاهر فاکتور', 'Invoice information & layout')}</div>
+            <div class="settings-vat-status" id="settings-vat-status" aria-live="polite">${_invoiceText('مالیات بر ارزش افزوده: …', 'VAT: …')}</div>
             <p class="tp-desc settings-invoice-card-desc">${_invoiceText('نام و لوگوی کسب‌وکار، مشخصات قانونی، اطلاعات بانکی (شماره حساب، کارت، شبا)، مالیات بر ارزش افزوده، متن پایین فاکتور، قالب چاپ و شماره‌گذاری.', 'Business identity & logo, legal IDs, bank details, VAT, footer terms, print layout and numbering.')}</p>
           </div>
           <button type="button" class="btn btn-primary btn-sm" onclick="openInvoiceBranding()">${_invoiceText('تنظیم اطلاعات فاکتور', 'Configure invoice')}</button>
@@ -25242,9 +25364,6 @@ async function renderSettings() {
               <div><button type="button" class="btn btn-ghost" onclick="openPriceTiers()">🏷 مدیریت تیپ‌های قیمتی</button></div>
             </div>
           </div>
-          <div class="modal-actions" style="justify-content:flex-start;margin-top:12px">
-            <button type="button" class="btn btn-primary" onclick="saveLocaleSettings()">ذخیره ارز اصلی</button>
-          </div>
         </div>
 
         ${!_isTeamGuest() ? (() => {
@@ -25252,23 +25371,25 @@ async function renderSettings() {
           const t = _invoiceText;
           return `<div class="detail-section" id="settings-finance-policy">
           <h3>💼 ${t('سیاست مالی', 'Financial policy')}</h3>
-          <p class="tp-desc" style="font-size:12.5px;color:var(--text2);margin-bottom:12px;line-height:1.8">${t('سه عدد اول برای سنجش فروش مدت‌دار و تحلیل مالی حساب به کار می‌روند. خالی گذاشتن هر فیلد یعنی «تنظیم نشده» (نه صفر).', 'The first three numbers are used for deferred-sale pricing and financial analysis. Leaving a field blank means unset, not zero.')}</p>
+          <p class="tp-desc" style="font-size:12.5px;color:var(--text2);margin-bottom:12px;line-height:1.8">${t('خالی گذاشتن هر عدد یعنی «تنظیم نشده» (نه صفر).', 'Leaving a number blank means unset, not zero.')}</p>
+          <div class="tp-fp-group" id="settings-fp-price">
+          <h4>${t('سود و قیمت', 'Profit & price')}</h4>
           <div class="form-grid">
             <div class="form-group">
-              <label class="form-label" for="set-fp-money-cost">${t('هزینه ماهانه پول (٪)', 'Monthly cost of money (%)')}</label>
-              <input class="form-input" id="set-fp-money-cost" type="text" inputmode="decimal" value="${escapeHtml(_fmtFinancePolicyField(fp.money_cost_monthly_pct, false))}" placeholder="${t('۰ تا ۲۰ (مثلاً ۴)', '0 to 20 (e.g. 4)')}">
-              <div class="tp-desc" style="font-size:12px;color:var(--text2);margin-top:5px;line-height:1.7">${t('اگر این پول یک ماه دستت نباشد، چند درصد ضرر می‌کنی؟ (سود وام یا تورم)', 'If you wait one month for this money, what percent do you lose? (loan interest or inflation)')}</div>
-            </div>
-            <div class="form-group">
               <label class="form-label" for="set-fp-min-margin">${t('حداقل سود روی خرید (٪)', 'Minimum profit on cost (%)')}</label>
-              <input class="form-input" id="set-fp-min-margin" type="text" inputmode="decimal" value="${escapeHtml(_fmtFinancePolicyField(fp.min_margin_pct, false))}" placeholder="${t('۰ تا ۹۰', '0 to 90')}">
+              <input class="form-input" id="set-fp-min-margin" type="text" inputmode="decimal" oninput="_fpPreviewSoon()" value="${escapeHtml(_fmtFinancePolicyField(fp.min_margin_pct, false))}" placeholder="${t('۰ تا ۹۰', '0 to 90')}">
               <div class="tp-desc" style="font-size:12px;color:var(--text2);margin-top:5px;line-height:1.7">${t('درصدی که روی قیمت خرید یا جایگزینی می‌کشی. مثلاً کالای ۲٬۰۰۰٬۰۰۰ با ۳۵٪ می‌شود ۲٬۷۰۰٬۰۰۰.', 'The percent added to the purchase or replacement cost. For example, 2,000,000 with 35% becomes 2,700,000.')}</div>
             </div>
             <div class="form-group">
-              <label class="form-label" for="set-fp-fixed-cost">${t('هزینه ثابت ماهانه', 'Fixed monthly cost')} (${escapeHtml(_curLabel())})</label>
-              <input class="form-input" id="set-fp-fixed-cost" type="text" inputmode="numeric" value="${escapeHtml(_fmtFinancePolicyField(fp.fixed_monthly_cost, true))}" placeholder="${t('عدد صحیح (مثلاً ۵۰٬۰۰۰٬۰۰۰)', 'Whole number (e.g. 50,000,000)')}">
-              <div class="tp-desc" style="font-size:12px;color:var(--text2);margin-top:5px;line-height:1.7">${t('فقط برای صاحب حساب نمایش داده می‌شود و پرسنل این عدد را نمی‌بینند.', 'Visible only to the account owner; staff cannot see this number.')}</div>
+              <label class="form-label" for="set-fp-below-cost-mode">🛡 ${t('سپر فروش زیر قیمت جایگزینی', 'Below replacement-cost shield')}</label>
+              <select class="form-select" id="set-fp-below-cost-mode" onchange="_updateFinancePolicyPreview()">
+                <option value="warn"${(fp.below_cost_mode || 'warn') === 'warn' ? ' selected' : ''}>${t('هشدار فوری نشان بده (پیش‌فرض)', 'Show instant warning (default)')}</option>
+                <option value="strict"${['block_staff', 'strict'].includes(fp.below_cost_mode) ? ' selected' : ''}>${t('برای پرسنل قفل کن؛ از مدیر تأیید بگیر', 'Block staff; ask the owner to confirm')}</option>
+                <option value="off"${fp.below_cost_mode === 'off' ? ' selected' : ''}>${t('خاموش', 'Off')}</option>
+              </select>
+              <div class="tp-desc" style="font-size:12px;color:var(--text2);margin-top:5px;line-height:1.7">${t('جلوی فروش زیر آخرین قیمت تأمین‌کننده (قیمت جایگزینی) یا زیر حداقل سود روی خرید را می‌گیرد تا با تخفیف دچار زیان نشوی.', 'Prevents selling below latest supplier replacement cost or minimum margin.')}</div>
             </div>
+            <div class="form-group full"><div class="tp-fp-impact" id="tp-fp-impact" aria-live="polite"></div></div>
             <div class="form-group">
               <label class="form-label" for="set-fp-cost-method">${t('روش محاسبه بهای تمام‌شده کالا', 'Product cost method')}</label>
               <select class="form-select" id="set-fp-cost-method">
@@ -25277,6 +25398,22 @@ async function renderSettings() {
               </select>
               <div class="tp-desc" style="font-size:12px;color:var(--text2);margin-top:5px;line-height:1.7">${t('اگر یک کالا را با چند قیمت می‌خری، «میانگین موزون» قیمت خریدهایی را که هنوز در انبار مانده به نسبت تعداد حساب می‌کند.', 'If you buy the same product at different prices, weighted average prices remaining stock in proportion to quantity.')}</div>
             </div>
+            <div class="form-group">
+              <label class="form-label" for="set-fp-price-validity">⏰ ${t('بازه اعتبار لیست قیمت تأمین‌کنندگان (روز)', 'Supplier price list validity (days)')}</label>
+              <input class="form-input" id="set-fp-price-validity" type="text" inputmode="numeric" value="${escapeHtml(fp.price_validity_days ? fa(fp.price_validity_days) : '')}" placeholder="${t('پیش‌فرض: ۱۴ روز (۱ تا ۳۶۵)', 'Default: 14 days (1 to 365)')}">
+              <div class="tp-desc" style="font-size:12px;color:var(--text2);margin-top:5px;line-height:1.7">${t('اگر از آخرین آپدیت قیمت تأمین‌کننده بیشتر از این مدت بگذرد، هشدار به‌روزرسانی قیمت نمایش داده می‌شود.', 'Alerts you to refresh supplier prices once they exceed this age.')}</div>
+            </div>
+          </div>
+          </div>
+          <div class="tp-fp-group" id="settings-fp-credit">
+          <h4>${t('نسیه و هزینه پول', 'Credit & cost of money')}</h4>
+          <div class="form-grid">
+            <div class="form-group">
+              <label class="form-label" for="set-fp-money-cost">${t('هزینه ماهانه پول (٪)', 'Monthly cost of money (%)')}</label>
+              <input class="form-input" id="set-fp-money-cost" type="text" inputmode="decimal" oninput="_fpPreviewSoon()" value="${escapeHtml(_fmtFinancePolicyField(fp.money_cost_monthly_pct, false))}" placeholder="${t('۰ تا ۲۰ (مثلاً ۴)', '0 to 20 (e.g. 4)')}">
+              <div class="tp-desc" style="font-size:12px;color:var(--text2);margin-top:5px;line-height:1.7">${t('اگر این پول یک ماه دستت نباشد، چند درصد ضرر می‌کنی؟ (سود وام یا تورم)', 'If you wait one month for this money, what percent do you lose? (loan interest or inflation)')}</div>
+            </div>
+            <div class="form-group full"><div class="tp-fp-impact" id="tp-fp-money-example" aria-live="polite"></div></div>
             <div class="form-group full">
               <label class="form-label" for="set-fp-credit-mode">${t('وقتی نسیه از سقف اعتبار مشتری رد شد', 'When a sale goes above the customer credit limit')}</label>
               <select class="form-select" id="set-fp-credit-mode" onchange="_updateFpCreditExample()">
@@ -25285,25 +25422,21 @@ async function renderSettings() {
               </select>
               <div id="tp-fp-credit-example" class="tp-fp-example"></div>
             </div>
+          </div>
+          </div>
+          <div class="tp-fp-group" id="settings-fp-fixed">
+          <h4>${t('هزینه‌های ماهانه', 'Monthly costs')}</h4>
+          <div class="form-grid">
             <div class="form-group">
-              <label class="form-label" for="set-fp-below-cost-mode">🛡 ${t('سپر فروش زیر قیمت جایگزینی', 'Below replacement-cost shield')}</label>
-              <select class="form-select" id="set-fp-below-cost-mode">
-                <option value="warn"${(fp.below_cost_mode || 'warn') === 'warn' ? ' selected' : ''}>${t('هشدار فوری نشان بده (پیش‌فرض)', 'Show instant warning (default)')}</option>
-                <option value="block_staff"${fp.below_cost_mode === 'block_staff' ? ' selected' : ''}>${t('برای پرسنل قفل کن؛ مدیر با هشدار ثبت کند', 'Block staff; warn owner')}</option>
-                <option value="strict"${fp.below_cost_mode === 'strict' ? ' selected' : ''}>${t('برای پرسنل قفل کن؛ مدیر با تأیید صریح ثبت کند', 'Block staff; require owner confirmation')}</option>
-                <option value="off"${fp.below_cost_mode === 'off' ? ' selected' : ''}>${t('خاموش', 'Off')}</option>
-              </select>
-              <div class="tp-desc" style="font-size:12px;color:var(--text2);margin-top:5px;line-height:1.7">${t('جلوی فروش زیر آخرین قیمت تأمین‌کننده (قیمت جایگزینی) یا زیر حداقل سود روی خرید را می‌گیرد تا با تخفیف دچار زیان نشوی.', 'Prevents selling below latest supplier replacement cost or minimum margin.')}</div>
+              <label class="form-label" for="set-fp-fixed-cost">${t('هزینه ثابت ماهانه', 'Fixed monthly cost')} (${escapeHtml(_curLabel())})</label>
+              <input class="form-input" id="set-fp-fixed-cost" type="text" inputmode="numeric" value="${escapeHtml(_fmtFinancePolicyField(fp.fixed_monthly_cost, true))}" placeholder="${t('عدد صحیح (مثلاً ۵۰٬۰۰۰٬۰۰۰)', 'Whole number (e.g. 50,000,000)')}">
+              <div class="tp-desc" style="font-size:12px;color:var(--text2);margin-top:5px;line-height:1.7">${t('فقط برای صاحب حساب نمایش داده می‌شود و پرسنل این عدد را نمی‌بینند.', 'Visible only to the account owner; staff cannot see this number.')}</div>
             </div>
-            <div class="form-group">
-              <label class="form-label" for="set-fp-price-validity">⏰ ${t('بازه اعتبار لیست قیمت تأمین‌کنندگان (روز)', 'Supplier price list validity (days)')}</label>
-              <input class="form-input" id="set-fp-price-validity" type="text" inputmode="numeric" value="${escapeHtml(fp.price_validity_days ? fa(fp.price_validity_days) : '')}" placeholder="${t('پیش‌فرض: ۱۴ روز (۱ تا ۳۶۵)', 'Default: 14 days (1 to 365)')}">
-              <div class="tp-desc" style="font-size:12px;color:var(--text2);margin-top:5px;line-height:1.7">${t('اگر از آخرین آپدیت قیمت تأمین‌کننده بیشتر از این مدت بگذرد، هشدار به‌روزرسانی قیمت نمایش داده می‌شود.', 'Alerts you to refresh supplier prices once they exceed this age.')}</div>
-            </div>
+          </div>
           </div>
           <p id="set-fp-error" class="tp-fp-error" role="alert"></p>
           <div class="modal-actions" style="justify-content:flex-start;margin-top:12px">
-            <button type="button" class="btn btn-primary" onclick="saveFinancePolicySettings()">${t('ذخیره سیاست مالی', 'Save financial policy')}</button>
+            <button type="button" class="btn btn-primary" data-finance-save onclick="saveFinanceSettings()">${t('ذخیره تغییرات', 'Save changes')}</button>
           </div>
         </div>`;
         })() : ''}
@@ -25540,8 +25673,11 @@ async function renderSettings() {
       </div>
 
       <div class="tp-settings-dirty-bar" id="tp-settings-dirty-bar" role="status" hidden>
-        <span>● تغییرات ذخیره‌نشده دارید — برای ثبت، دکمه «ذخیره» همین بخش را بزنید.</span>
-        <button type="button" class="btn btn-ghost btn-sm" onclick="_settingsDiscardChanges()">لغو تغییرات</button>
+        <span id="tp-settings-dirty-text"></span>
+        <span class="tp-settings-dirty-actions">
+          <button type="button" class="btn btn-primary btn-sm" id="tp-settings-dirty-save" data-finance-save style="display:none" onclick="saveFinanceSettings()">ذخیره تغییرات</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="_settingsDiscardChanges()">لغو تغییرات</button>
+        </span>
       </div>
     </div>
   </div>
@@ -25551,16 +25687,17 @@ async function renderSettings() {
   if (settingsContent) {
     settingsContent.addEventListener('input', (e) => {
       const t = e.target;
-      if (!t || t.type === 'password' || t.id === 'tp-settings-search') return;
+      if (!t || t.type === 'password' || t.autocomplete === 'username' || t.id === 'tp-settings-search') return;
       _settingsMarkDirty();
     });
     settingsContent.addEventListener('change', (e) => {
       const t = e.target;
-      if (!t || t.type === 'password' || t.id === 'tp-settings-search' || t.id === 'set-voice-lang') return;
+      if (!t || t.type === 'password' || t.autocomplete === 'username' || t.id === 'tp-settings-search' || t.id === 'set-voice-lang') return;
       _settingsMarkDirty();
     });
   }
   _updateFpCreditExample();
+  if (_settingsActiveTab === 'finance') void _initFinanceSettingsPane();
   loadVersionsList();
   loadStorageQuota();
   initPkgTypesDragDrop();
@@ -26055,11 +26192,11 @@ function _balePaySectionHtml() {
       <div class="form-grid">
         <div class="form-group full">
           <label class="form-label" for="bale-bot-token">توکن بازو (Bot Token)</label>
-          <input class="form-input" id="bale-bot-token" type="password" autocomplete="off" dir="ltr" placeholder="از BotFather">
+          <input class="form-input" id="bale-bot-token" type="password" autocomplete="new-password" dir="ltr" placeholder="از BotFather">
         </div>
         <div class="form-group full">
           <label class="form-label" for="bale-provider-token">توکن پرداخت کیف‌پولی (Provider Token)</label>
-          <input class="form-input" id="bale-provider-token" type="password" autocomplete="off" dir="ltr" placeholder="خالی = حالت تست WALLET-TEST">
+          <input class="form-input" id="bale-provider-token" type="password" autocomplete="new-password" dir="ltr" placeholder="خالی = حالت تست WALLET-TEST">
         </div>
       </div>
       <div class="modal-actions" style="justify-content:flex-start;margin-top:14px;gap:8px;flex-wrap:wrap">
@@ -33232,24 +33369,16 @@ function _financeToolLiveMeta() {
     totalBal = accounts.reduce((s, a) => s + Number(a.opening_balance || 0), 0);
   }
   const txCount = (_db.payments || []).length + (_db.expenses || []).filter(e => e.source !== 'staff_payment').length + (_db.staff_payments || []).length;
-  const budgetCount = (_db.financial_budgets || []).length;
   const pendingCheques = typeof _pendingChequesCount === 'function' ? _pendingChequesCount() : 0;
-  // کوتاه نوشته شده تا در کارت‌های دوستونه گوشی ۳۶۰ پیکسلی کامل خوانده شود
+  // فقط جایی که نام ابزار کافی نیست؛ کوتاه، تا در دو ستون گوشی ۳۶۰ پیکسلی کامل خوانده شود
   return {
-    'ثبت از پیامک بانک': 'ثبت سریع از پیامک',
-    'اتاق فرمان ۵ عددی مدیر': 'گزارش شنبه صبح',
+    'اتاق فرمان ۵ عددی مدیر': '۵ عدد مهم مدیر',
     'حساب‌های مالی': accounts.length ? `${fa(accounts.length)} حساب · ${fmt(totalBal)} ${_curShort()}` : 'بانک، کارت‌خوان و صندوق',
     'چک‌ها': pendingCheques ? `${fa(pendingCheques)} چک در جریان` : 'دریافتی و پرداختی',
     'تراکنش‌ها': txCount ? `${fa(txCount)} تراکنش` : 'دریافت‌ها و پرداخت‌ها',
     'مرکز گزارش‌ها': 'فروش، بدهی و انبار',
-    'گزارش سود و زیان': 'سود و زیان و چاپ',
-    'حقوق و پرسنل': 'پرداخت حقوق و فیش',
     'دارایی‌ها و ارزش خالص': 'چه داریم و چه بدهکاریم',
-    'بودجه‌بندی': budgetCount ? `${fa(budgetCount)} بودجه فعال` : 'سقف هزینه ماهانه',
-    'پیش‌بینی نقدینگی': 'موجودی ماه‌های بعد',
-    '۵ تصمیم مهم این هفته': 'پیشنهادهای هوشمند',
-    'بستن سال مالی': 'بایگانی و گزارش پایان سال',
-    'گزارش تغییرات مالی': typeof _financeLockDate === 'function' && _financeLockDate() ? `🔒 قفل تا ${_financeLockDay()}` : 'چه کسی چه چیزی را عوض کرد',
+    'گزارش تغییرات مالی': typeof _financeLockDate === 'function' && _financeLockDate() ? `🔒 قفل تا ${_financeLockDay()}` : '',
   };
 }
 // آیکون‌های خطی «ابزارهای مالی»، هم‌سبک نوار بالای مالی
@@ -33280,6 +33409,80 @@ function _canImportFinance() {
   return _teamPerm('payments') && _teamPerm('dashboard');
 }
 
+// نام کوتاه دکمه‌ها؛ نام کامل، عنوان خود صفحه‌هاست
+const _FINANCE_TOOL_SHORT = {
+  'اتاق فرمان ۵ عددی مدیر': 'اتاق فرمان',
+  'صندوق امروز (گزارش روزانه)': 'صندوق امروز',
+  'ورود داده‌های مالی از اکسل': 'ورود از اکسل',
+  'پروژه‌ها و گروه‌های حساب': 'پروژه‌ها و گروه‌ها',
+  'گزارش سود و زیان': 'سود و زیان',
+  '۵ تصمیم مهم این هفته': '۵ تصمیم هفته',
+};
+const _FINANCE_TOOL_GROUPS = [
+  ['daily', 'روزانه', ['صندوق امروز (گزارش روزانه)', 'ثبت از پیامک بانک', 'حساب‌های مالی', 'چک‌ها', 'تراکنش‌ها']],
+  ['reports', 'گزارش‌ها', ['اتاق فرمان ۵ عددی مدیر', 'مرکز گزارش‌ها', 'گزارش سود و زیان', 'دارایی‌ها و ارزش خالص', 'تحلیل فروش و کالاهای راکد']],
+  ['planning', 'برنامه‌ریزی', ['بودجه‌بندی', 'پیش‌بینی نقدینگی', '۵ تصمیم مهم این هفته']],
+  ['control', 'مدیریت و کنترل', ['حقوق و پرسنل', 'پروژه‌ها و گروه‌های حساب', 'ورود داده‌های مالی از اکسل', 'گزارش تغییرات مالی', 'بستن سال مالی']],
+];
+// چک‌ها و تراکنش‌ها تب نوار مالی‌اند؛ فقط وقتی همه تب‌ها در عرض صفحه جا نشده‌اند اینجا هم می‌آیند.
+function _financeTabsAllVisible() {
+  const bar = document.querySelector('#content .finance-nav-main');
+  return !!bar && bar.clientWidth > 0 && bar.scrollWidth <= bar.clientWidth + 4;
+}
+
+// ── وضعیت زنده روی «صندوق امروز» و «بودجه‌بندی» ──
+// فقط می‌خواند. بستن صندوق جایی ثبت نمی‌شود، پس فروش باز امروز گفته می‌شود، نه «بسته شده».
+function _registerToolStatus() {
+  const scope = _dailyRegisterDatePredicate('today');
+  const open = _dailyRegisterOpenSales(scope);
+  if (open.rows.length) return { text: `${fa(open.rows.length)} فروش باز`, level: open.undecided ? 1 : 0 };
+  const sold = (_db.packages || []).some(p => p && !p.opening_balance && !p.sale_return && scope.match(p.start_date || p.date_jalali || p.date));
+  return sold ? { text: 'فروش باز ندارد', level: 0 } : null;
+}
+// از بودجه ماه و سال جاری، آن که وضعش بدتر است.
+function _budgetToolStatus() {
+  const found = [];
+  for (const b of _currentBudgets()) {
+    const actual = _budgetActual(b.year, b.month);
+    const monthly = !!Number(b.month);
+    const limit = Number(b.expense_limit) || 0;
+    const over = Object.entries(b.category_limits || {}).filter(([k, max]) => Number(max) > 0 && (actual.categories[k] || 0) > Number(max)).length;
+    if (limit > 0 && actual.expenses > limit) found.push({ text: monthly ? 'از سقف این ماه گذشت' : 'از سقف امسال گذشت', level: 2 });
+    else if (over) found.push({ text: `${fa(over)} دسته از سقف گذشت`, level: 2 });
+    // رو به پایین گرد می‌شود تا پیش از رسیدن به سقف ۱۰۰٪ دیده نشود
+    else if (limit > 0) { const pct = Math.max(0, Math.floor(actual.expenses / limit * 100)); found.push({ text: monthly ? `${fa(pct)}٪ سقف این ماه` : `${fa(pct)}٪ سقف امسال`, level: pct >= 80 ? 1 : 0 }); }
+  }
+  return found.sort((x, y) => y.level - x.level)[0] || null;
+}
+// بعد از باز شدن پنجره پر می‌شود تا باز شدنش کند نشود؛ با داده ناقص عددی نشان داده نمی‌شود.
+async function _fillFinanceToolStatus(overlay) {
+  const workspace = window._activeDBKey;
+  const live = () => overlay.isConnected && workspace === window._activeDBKey;
+  const jobs = [
+    ['صندوق امروز (گزارش روزانه)', 'app-finance.js', ['students', 'packages', 'payments', 'invoices', 'reminders'], _teamPerm('payments'), _registerToolStatus],
+    ['بودجه‌بندی', 'app-extra.js', ['expenses'], _teamCan('dashboard') && !!(_db.financial_budgets || []).length, _budgetToolStatus],
+  ];
+  for (const [label, file, parts, allowed, read] of jobs) {
+    const slot = [...overlay.querySelectorAll('.finance-tool')].find(btn => btn.dataset.tool === label)?.querySelector('.finance-tool-text');
+    if (!allowed || !slot) continue;
+    const fresh = () => parts.every(key => _businessPartCompleteAndFresh(key));
+    // اول داده تازه سرور؛ نسخه دستگاه فقط وقتی سرور نرسید و هیچ ردیفی کم نیست.
+    const ready = () => fresh() || _tpLocalPartsWhole(parts, { exact: true });
+    try {
+      await _tpEnsureChunk(file);
+      if (!fresh()) { try { await _ensureCompleteBusinessParts(parts); } catch (_) { /* آفلاین */ } }
+      await new Promise(resolve => setTimeout(resolve, 0));
+      if (!live()) return;
+      const status = ready() ? read() : null;
+      if (!status) continue;
+      let small = slot.querySelector('small');
+      if (!small) { small = document.createElement('small'); slot.appendChild(small); }
+      small.textContent = status.text;
+      small.className = ['', 'is-warn', 'is-over'][status.level];
+    } catch (_) { /* آفلاین: همان نام ابزار کافی است */ }
+  }
+}
+
 function openFinanceTools() {
   document.getElementById('finance-tools-sheet')?.remove();
   const overlay=document.createElement('div');overlay.id='finance-tools-sheet';overlay.className='bottom-sheet-overlay';
@@ -33289,31 +33492,32 @@ function openFinanceTools() {
   }
   if (_canImportFinance()) tools.splice(1, 0, ['excel', 'ورود داده‌های مالی از اکسل', () => openFinanceImportModal()]);
   const meta = _financeToolLiveMeta();
-  const tierOf = label => {
-    if (['حساب‌های مالی', 'صندوق امروز (گزارش روزانه)', 'ثبت از پیامک بانک', 'تراکنش‌ها', 'ورود داده‌های مالی از اکسل'].includes(label)) return 'cash';
-    if (['چک‌ها', 'پروژه‌ها و گروه‌های حساب', 'حقوق و پرسنل'].includes(label)) return 'obligations';
-    if (label === 'بستن سال مالی' || label === 'گزارش تغییرات مالی') return 'period';
-    return 'reports';
-  };
-  const indexed = tools.map((t, idx) => ({ icon: t[0], label: t[1], fn: t[2], idx, sub: meta[t[1]] || '', tier: tierOf(t[1]) }));
-  const groups = [
-    ['cash', 'حساب‌ها و جریان وجه'],
-    ['obligations', 'مطالبات و تعهدات'],
-    ['reports', 'تحلیل و گزارش'],
-    ['period', 'دوره و کنترل'],
-  ].map(([key, title]) => {
-    const items = indexed.filter(x => x.tier === key);
-    if (!items.length) return '';
-    return `<div class="finance-tools-group">
-      <div class="finance-tools-group-title">${title}</div>
-      <div class="finance-tools-grid${items.length === 1 ? ' is-single' : ''}">${items.map(item =>
-        `<button type="button" class="finance-tool${item.icon === 'deck' ? ' manager-deck-tool' : ''}${item.icon === 'flag' ? ' is-caution' : ''}" data-tool-idx="${item.idx}"><span class="finance-tool-ic">${_financeToolIcon(item.icon)}</span><span class="finance-tool-text"><b>${item.label}</b>${item.sub ? `<small>${escapeHtml(item.sub)}</small>` : ''}</span></button>`
-      ).join('')}</div>
-    </div>`;
-  }).join('');
-  overlay.innerHTML=`<div class="bottom-sheet" role="dialog" aria-modal="true" aria-label="ابزارهای مالی"><div class="bottom-sheet-handle"></div><div class="bs-head"><div class="bs-title">ابزارهای مالی</div><button type="button" class="bs-close" aria-label="بستن" title="بستن">×</button></div>${groups}</div>`;
+  const asTabs = _financeTabsAllVisible() ? ['چک‌ها', 'تراکنش‌ها'] : [];
+  const placed = new Set(_FINANCE_TOOL_GROUPS.flatMap(g => g[2]));
+  const shown = _FINANCE_TOOL_GROUPS.map(([key, title, labels]) => {
+    const own = labels.map(label => tools.findIndex(t => t[1] === label)).filter(idx => idx >= 0 && !asTabs.includes(tools[idx][1]));
+    // ابزار تازه‌ای که هنوز گروه ندارد گم نشود
+    if (key === 'control') tools.forEach((t, idx) => { if (!placed.has(t[1])) own.push(idx); });
+    return { title, own };
+  }).filter(g => g.own.length);
+  const groups = shown.map(({ title, own }) => `<section class="finance-tools-group">
+      <h3 class="finance-tools-group-title">${title}</h3>
+      <div class="finance-tools-grid">${own.map(idx => {
+        const [icon, label] = tools[idx];
+        const sub = meta[label] || '';
+        return `<button type="button" class="finance-tool${icon === 'flag' ? ' is-caution' : ''}" data-tool-idx="${idx}" data-tool="${escapeHtml(label)}"><span class="finance-tool-ic">${_financeToolIcon(icon)}</span><span class="finance-tool-text"><b>${_FINANCE_TOOL_SHORT[label] || label}</b>${sub ? `<small>${escapeHtml(sub)}</small>` : ''}</span></button>`;
+      }).join('')}</div>
+    </section>`).join('');
+  overlay.innerHTML=`<div class="bottom-sheet" role="dialog" aria-modal="true" aria-label="ابزارهای مالی"><div class="bottom-sheet-handle"></div><div class="bs-head"><div class="bs-title">ابزارهای مالی</div><button type="button" class="bs-close" aria-label="بستن" title="بستن">×</button></div><div class="finance-tools-body" data-groups="${shown.length}">${groups}</div></div>`;
   overlay.querySelector('.bs-close')?.addEventListener('click', () => overlay.remove());
   overlay.addEventListener('click',e=>{if(e.target===overlay)overlay.remove();});
+  document.addEventListener('keydown', function onEsc(e) {
+    if (!overlay.isConnected) { document.removeEventListener('keydown', onEsc); return; }
+    if (e.key !== 'Escape' || e.defaultPrevented) return;
+    e.preventDefault();
+    document.removeEventListener('keydown', onEsc);
+    overlay.remove();
+  });
   document.body.appendChild(overlay);
   overlay.querySelectorAll('.finance-tool').forEach(btn=>{
     const idx = Number(btn.dataset.toolIdx);
@@ -33327,6 +33531,7 @@ function openFinanceTools() {
       }
     });
   });
+  setTimeout(() => { if (overlay.isConnected) _fillFinanceToolStatus(overlay); }, 260);
   requestAnimationFrame(()=>overlay.classList.add('open'));
 }
 function setContent(html) {
@@ -40067,7 +40272,8 @@ function _recoveryPhoneSectionHtml() {
     ${_accountCompletionHtml()}
     ${phone && !verified ? _phoneVerifyHtml() : ''}
     ${phone ? `<button type="button" class="btn btn-ghost btn-sm" id="phone-change-toggle" style="margin-top:8px" onclick="_togglePhoneChange()">✏️ ${verified ? 'تغییر شماره تماس' : 'شماره اشتباه است؟ تغییرش بده'}</button>` : ''}
-    <div id="phone-change-form" style="${formOpen ? '' : 'display:none;'}margin-top:8px">
+    <form id="phone-change-form" onsubmit="event.preventDefault()" style="${formOpen ? '' : 'display:none;'}margin-top:8px">
+      ${_tpAutofillUserHtml()}
       <div class="form-grid">
         <div class="form-group">
           <label class="form-label" for="security-phone">${phone ? 'شماره تماس جدید' : 'شماره تماس'}</label>
@@ -40086,7 +40292,7 @@ function _recoveryPhoneSectionHtml() {
         <button type="button" class="btn btn-primary btn-sm" onclick="_confirmPhoneChange()">تأیید و ذخیره شماره</button>
       </div>
       <div style="font-size:11px;color:var(--text3);line-height:1.8;margin-top:8px">${phone ? 'شماره‌ی فعلی تا وقتی کد شماره‌ی جدید را نزنی عوض نمی‌شود.' : 'با تأیید شماره، ورود با کد پیامکی و بازیابی رمز فعال می‌شود.'}</div>
-    </div>
+    </form>
 `;
 }
 
@@ -48808,6 +49014,7 @@ const _TP_SHORTCUT_DEFS = [
   { id: 'todo', group: 'کارها و مشتریان', label: '✅ ثبت کار جدید', desc: 'باز کردن پنجره ثبت کار سریع', combo: { alt: true, code: 'KeyT' } },
   { id: 'customer', group: 'کارها و مشتریان', label: '👤 ثبت مشتری جدید', desc: 'باز کردن فرم افزودن مشتری', combo: { alt: true, code: 'KeyC' } },
   { id: 'save_session', group: 'کارها و مشتریان', label: '💾 ذخیره جلسه', desc: 'در پنجره ثبت یا ویرایش جلسه، جلسه را فوری ذخیره می‌کند (Ctrl+Enter هم همیشه کار می‌کند)', combo: { ctrl: true, code: 'KeyS' } },
+  { id: 'assistant', group: 'عمومی', label: '✨ دستیار هوشمند', desc: 'رفتن مستقیم به صفحه دستیار هوشمند و آماده کردن کادر گفتگو', combo: { alt: true, code: 'Space' } },
   { id: 'search', group: 'عمومی', label: '🔍 جستجوی سراسری', desc: 'جستجو در مشتریان، کالاها، فاکتورها و کارها', combo: { ctrl: true, code: 'KeyK' }, fixed: true },
   { id: 'help', group: 'عمومی', label: '⌨️ راهنمای کلیدهای میانبر', desc: 'نمایش و تغییر کلیدهای میانبر (یا کلید ? بیرون از کادر متن)', combo: { alt: true, code: 'Slash' }, fixed: true },
 ];
@@ -48858,7 +49065,7 @@ function _shortcutCodeLabel(code) {
   if (/^Key[A-Z]$/.test(s)) return s.slice(3);
   if (/^Digit[0-9]$/.test(s)) return s.slice(5);
   if (/^F([1-9]|1[0-2])$/.test(s)) return s;
-  const map = { Enter: 'Enter', Slash: '/', Backslash: '\\', BracketLeft: '[', BracketRight: ']', Semicolon: ';', Comma: ',', Period: '.', Minus: '-', Equal: '=' };
+  const map = { Enter: 'Enter', Space: 'Space', Slash: '/', Backslash: '\\', BracketLeft: '[', BracketRight: ']', Semicolon: ';', Comma: ',', Period: '.', Minus: '-', Equal: '=' };
   return map[s] || s;
 }
 
@@ -48957,6 +49164,19 @@ async function _runShortcutAction(id) {
   if (id === 'save_session') {
     const btn = document.querySelector('.session-editor-modal.open .modal-actions .btn-primary, .session-editor-modal .modal-actions .btn-primary, .session-editor-modal .modal-footer .btn-primary');
     if (btn && !btn.disabled) btn.click();
+    return;
+  }
+  if (id === 'assistant') {
+    if (typeof _tpSearchUi !== 'undefined' && _tpSearchUi?.open && typeof _tpSearchClose === 'function') _tpSearchClose();
+    if (document.getElementById('modals')?.children.length && typeof closeModal === 'function') closeModal();
+    if (typeof _tpEnsureChunk === 'function') {
+      try { await _tpEnsureChunk('app-guide.js'); } catch (_) {}
+    }
+    if (typeof _homeNavigate === 'function') _homeNavigate('tutorial');
+    setTimeout(() => {
+      const inp = document.getElementById('tp-guide-q');
+      if (inp) inp.focus();
+    }, 80);
     return;
   }
 }
@@ -53419,6 +53639,7 @@ async function saveInvoiceBranding() {
     }
     _invoiceBrandState = null;
     closeModal();
+    void _refreshSettingsVat();
     showToast(isNew ? t('پروفایل فاکتور ذخیره شد', 'Invoice profile saved') : t('اطلاعات فاکتور ذخیره شد', 'Invoice information saved'), 'success');
   } catch (error) {
     const messages = {

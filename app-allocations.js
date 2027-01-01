@@ -635,6 +635,24 @@ function priceForProfitPct(cost, pct) {
   return (Number(cost) || 0) * (100 + (Number(pct) || 0)) / 100;
 }
 
+// اثر «حداقل سود» روی قیمت فعلی کالاها؛ فقط برای نمایش پیش از ذخیره. rows: { id, label, category, price, cost }
+function financePolicyImpact(rows, policy) {
+  const out = { total: 0, belowCost: 0, low: 0, items: [] };
+  const pct = Number(policy?.min_margin_pct) || 0;
+  for (const row of rows || []) {
+    const price = Number(row?.price) || 0, cost = Number(row?.cost) || 0;
+    if (!(price > 0) || !(cost > 0)) continue;
+    out.total++;
+    const floor = Math.round(priceForProfitPct(cost, pct));
+    const below = price + 0.01 < cost;
+    if (!below && price + 0.01 >= priceForProfitPct(cost, pct)) continue;
+    if (below) out.belowCost++; else out.low++;
+    out.items.push({ id: row.id, label: row.label, price, cost, pct, floor, below });
+  }
+  out.items.sort((a, b) => b.floor / b.price - a.floor / a.price);
+  return out;
+}
+
 function evaluateReplacementFloor({
   unitPrice = 0,
   quantity = 1,
@@ -2868,6 +2886,7 @@ if (typeof module !== 'undefined' && module.exports) {
     stripFinancePolicyForStaff,
     parseFinancePolicyInput,
     evaluateReplacementFloor,
+    financePolicyImpact,
     creditRoundStep,
     roundUpToStep,
     shouldShowCreditCalc,
