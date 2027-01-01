@@ -2676,6 +2676,48 @@ function addJalaliMonths(dateJalali, months) {
   return `${y}/${String(m).padStart(2, '0')}/${String(d).padStart(2, '0')}`;
 }
 
+// سریال‌های یک حرکت انبار برای رساندن سند به حالت تازه: وقتی تعداد سند بیشتر می‌شود سریال‌های تازه‌اش، و وقتی
+// کم یا حذف می‌شود همان سریال‌هایی که سند گرفته بود و دیگر ندارد. existing: حرکت‌های قبلی همین سند.
+function docMoveSerials(existing, wantedSerials, delta) {
+  const held = new Map();
+  let net = 0;
+  for (const move of existing || []) {
+    const change = Number(move?.delta) || 0;
+    net += change;
+    for (const serial of parseSerialList(move?.serials)) {
+      const key = serial.toLowerCase();
+      const old = held.get(key);
+      if (old && old.sign !== Math.sign(change)) held.delete(key);
+      else held.set(key, { serial, sign: Math.sign(change) });
+    }
+  }
+  const wanted = parseSerialList(wantedSerials);
+  const reducing = Math.abs(net) > 1e-6 && Math.sign(net) !== Math.sign(Number(delta) || 0);
+  if (!reducing) return wanted.filter(serial => !held.has(serial.toLowerCase()));
+  const keep = new Set(wanted.map(serial => serial.toLowerCase()));
+  return [...held].filter(([key]) => !keep.has(key)).map(([, row]) => row.serial);
+}
+
+// سریال‌هایی که از این فاکتور برگشته‌اند؛ lineIndex خالی یعنی همه ردیف‌ها. مرجوعی لغوشده حساب نیست.
+function invoiceReturnedSerials(invoice, lineIndex = null) {
+  return parseSerialList((invoice?.returns || []).filter(entry => !entry.cancelled_at)
+    .flatMap(entry => (entry.lines || []).filter(row => lineIndex === null || row.line === lineIndex).flatMap(row => parseSerialList(row.serials))));
+}
+
+// سریال‌های یک ردیف فاکتور که هنوز نزد مشتری است.
+function invoiceReturnableSerials(invoice, lineIndex) {
+  const gone = new Set(invoiceReturnedSerials(invoice, lineIndex).map(serial => serial.toLowerCase()));
+  return parseSerialList(invoice?.lines?.[lineIndex]?.serials).filter(serial => !gone.has(serial.toLowerCase()));
+}
+
+// سریال‌های مرجوعی: اگر همه باقی‌مانده برگردد انتخاب لازم نیست؛ وگرنه باید دقیقاً به تعداد انتخاب شود. null یعنی انتخاب درست نیست.
+function pickReturnSerials(left, quantity, picked) {
+  if (left.length <= quantity) return left;
+  const keys = new Set(left.map(serial => serial.toLowerCase()));
+  const chosen = parseSerialList(picked);
+  return chosen.length === quantity && chosen.every(serial => keys.has(serial.toLowerCase())) ? chosen : null;
+}
+
 function computeSerialInventory(moves, typeId, { warehouseId = '' } = {}) {
   if (typeId == null || typeId === '') return { available: [], sold: [], bySerial: new Map() };
   const targetId = String(typeId);
@@ -2689,17 +2731,20 @@ function computeSerialInventory(moves, typeId, { warehouseId = '' } = {}) {
   });
   filtered.sort((a, b) => (a.ts === b.ts ? a.index - b.index : a.ts < b.ts ? -1 : 1));
   const bySerial = new Map();
+  // اگر یک سریال دو بار فروخته شده باشد (فروش تکی هم‌زمان)، با برگشت یکی از آن دو هنوز نزد مشتری دیگر است.
+  const onHand = new Map();
   for (const { m, serials } of filtered) {
     const delta = Number(m.delta) || 0;
     const wh = m.warehouse_id || 'main';
     for (const serial of serials) {
       const key = serial.toLowerCase();
       const prev = bySerial.get(key) || { serial, type_id: m.type_id, status: 'in_stock', warehouse_id: wh };
+      if (delta) onHand.set(key, Math.min(1, (onHand.get(key) ?? (delta < 0 ? 1 : 0)) + Math.sign(delta)));
       if (delta > 0) {
         bySerial.set(key, {
           ...prev,
           serial,
-          status: 'in_stock',
+          status: onHand.get(key) > 0 ? 'in_stock' : 'sold',
           warehouse_id: wh,
           in_date: m.date_jalali || prev.in_date || '',
           in_ref_type: m.ref_type || prev.in_ref_type || '',
@@ -2724,6 +2769,80 @@ function computeSerialInventory(moves, typeId, { warehouseId = '' } = {}) {
     sold: all.filter(x => x.status === 'sold'),
     bySerial,
   };
+}
+
+// فروش‌هایی که با هم نمی‌خوانند و مدیر باید تعیین تکلیف کند: یک سریال نزد دو مشتری، یا فروش بیش از موجودی.
+// چیزی ذخیره نمی‌شود؛ با مرجوعی، حذف یا اصلاح موجودی، مورد خودش از فهرست می‌رود.
+// فروش بیش از موجودی فقط اگر آخرین فروشش از sinceIso تازه‌تر باشد می‌آید تا منفی‌های قدیمی فهرست را پر نکنند.
+function saleConflicts(data = {}, { sinceIso = '' } = {}) {
+  const types = new Map((data.package_types || []).filter(Boolean).map(row => [String(row.id), row]));
+  const packages = (data.packages || []).filter(row => row && !row.invoice_id && !row.sale_return);
+  const invoices = (data.invoices || []).filter(row => row?.status === 'final');
+  const fromPackage = row => ({ kind: 'package', id: row.id, student_id: row.student_id, staff_id: row.staff_id ?? null, date: row.start_date || '', number: null, at: String(row.created_at || '') });
+  const fromInvoice = row => ({ kind: 'invoice', id: row.id, student_id: row.student_id, staff_id: null, date: row.date_jalali || '', number: row.number, at: String(row.finalized_at || row.created_at || '') });
+  const byTime = (a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0);
+  const label = id => types.get(String(id))?.label || '';
+  const out = [];
+
+  const holders = new Map();
+  const hold = (typeId, serials, sale) => {
+    for (const serial of serials) {
+      const key = String(typeId) + '|' + serial.toLowerCase();
+      const row = holders.get(key) || { type_id: typeId, serial, sales: [] };
+      row.sales.push(sale);
+      holders.set(key, row);
+    }
+  };
+  for (const row of packages) if (row.serials?.length) hold(row.type_id, parseSerialList(row.serials), fromPackage(row));
+  for (const invoice of invoices) {
+    if (!(invoice.lines || []).some(line => line?.serials?.length)) continue;
+    const state = invoiceReturnState(invoice);
+    invoice.lines.forEach((line, i) => {
+      const left = invoiceReturnableSerials(invoice, i);
+      // مرجوعی قدیمی سریال نداشت؛ وقتی معلوم نیست کدام برگشته، تهمت فروش تکراری زده نمی‌شود.
+      if (left.length && left.length <= state[i].remaining) hold(line.type_id, left, fromInvoice(invoice));
+    });
+  }
+  const serialTypes = new Set();
+  for (const row of holders.values()) {
+    if (row.sales.length < 2) continue;
+    serialTypes.add(String(row.type_id));
+    out.push({ kind: 'serial', type_id: row.type_id, label: label(row.type_id), serial: row.serial, sales: row.sales.sort(byTime) });
+  }
+
+  const balances = new Map();
+  for (const move of data.stock_moves || []) {
+    const id = String(move?.type_id ?? '');
+    if (types.get(id)?.track_stock !== true || serialTypes.has(id)) continue;
+    const key = id + '|' + (move.warehouse_id || 'main');
+    const row = balances.get(key) || { type_id: move.type_id, warehouse_id: move.warehouse_id || 'main', units: 0, moves: [] };
+    row.units += Math.round((Number(move.delta) || 0) * 1000);
+    row.moves.push(move);
+    balances.set(key, row);
+  }
+  for (const row of balances.values()) {
+    if (row.units >= 0) continue;
+    const docs = { package: packages, invoice: invoices };
+    const sales = [];
+    let units = 0;
+    const moves = row.moves.map((move, i) => ({ move, i })).sort((a, b) => {
+      const x = String(a.move.created_at || ''), y = String(b.move.created_at || '');
+      return x < y ? -1 : x > y ? 1 : a.i - b.i;
+    });
+    for (const { move } of moves) {
+      const delta = Math.round((Number(move.delta) || 0) * 1000);
+      units += delta;
+      if (units >= 0) { sales.length = 0; continue; }
+      if (delta >= 0 || !docs[move.ref_type]) continue;
+      const doc = docs[move.ref_type].find(item => String(item.id) === String(move.ref_id));
+      if (doc && !sales.some(sale => sale.kind === move.ref_type && String(sale.id) === String(doc.id))) {
+        sales.push({ ...(move.ref_type === 'package' ? fromPackage(doc) : fromInvoice(doc)), at: String(move.created_at || '') });
+      }
+    }
+    if (!sales.length || sales[sales.length - 1].at < sinceIso) continue;
+    out.push({ kind: 'stock', type_id: row.type_id, label: label(row.type_id), warehouse_id: row.warehouse_id, short: -row.units / 1000, sales: sales.slice(-5) });
+  }
+  return out;
 }
 
 function validateSerialSaleSelection(pt, moves, requestedQty, selectedInput, { warehouseId = '' } = {}) {
@@ -2851,6 +2970,13 @@ function searchSerialHistory(query, data = {}) {
       }
     }
   }
+  // دستگاهی که برگشته و در انبار است گارانتی فعال ندارد؛ با فروش بعدی، گارانتی تازه می‌گیرد.
+  for (const row of results.values()) {
+    if (row.status !== 'in_stock' || !row.warranty_until) continue;
+    row.returned = true;
+    row.warranty_months = 0;
+    row.warranty_until = '';
+  }
   return [...results.values()];
 }
 
@@ -2874,6 +3000,7 @@ if (typeof module !== 'undefined' && module.exports) {
     normalizeInvoiceTaxRate,
     warehouseList, warehouseBalance, warehouseHasStock, warehouseTransferPlan, warehouseOpening,
     normalizeExpiryDate, normalizeBatchNo, computeExpiryLots, classifyExpiryLots, nextFefoLot, expiryAlertsSummary, evaluateExpirySaleStock,
+    saleConflicts, docMoveSerials, invoiceReturnedSerials, invoiceReturnableSerials, pickReturnSerials,
     normalizeSerial, parseSerialList, addJalaliMonths, computeSerialInventory, validateSerialSaleSelection, searchSerialHistory,
     invoiceTaxAmount, invoiceLineAmounts,
     customerTaxIds,

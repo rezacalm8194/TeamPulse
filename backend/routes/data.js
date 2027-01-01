@@ -619,6 +619,8 @@ function sanitizeDataForTeamMember(data, grant) {
   const seesPartners = permissions.includes('staff');
   if (Array.isArray(clean.staff)) clean.staff = clean.staff.map(row => hidePartnerFields(row, { ownIds: ownStaffIds, canSee: seesPartners }));
   if (Array.isArray(clean.partner_jobs)) clean.partner_jobs = seesPartners ? clean.partner_jobs.filter(row => !ownStaffIds.has(String(row?.staff_id))) : [];
+  // شمارش صندوق: کسری و «باید باشد» فقط برای کسی که مدیریت مالی دارد.
+  if (Array.isArray(clean.register_closings) && !permissions.includes('dashboard')) clean.register_closings = clean.register_closings.map(row => ({ ...row, expected: null }));
   clean.team_members = (Array.isArray(data.team_members) ? data.team_members : []).filter(member =>
     String(member?.email || '').trim().toLowerCase() === memberEmail &&
     member?.status !== 'حذف‌شده'
@@ -1104,21 +1106,24 @@ router.post('/:accountId/invoice-actions', auth, async (req, res) => {
   }
   try {
     const result = await withPersistLock(workspace.storageKey, () =>
-      transactInvoice(db, workspace.storageKey, req.user.id, action, req.body, { recordStock: !isOwner, canRefund: isOwner, isStaff: !isOwner })); // پول پس دادن فقط با مدیر
-    // A teammate may have finalized this invoice: the owner's app needs those stock moves
-    // before it records or reverses anything for it.
+      transactInvoice(db, workspace.storageKey, req.user.id, action, req.body, { canRefund: isOwner, isStaff: !isOwner })); // پول پس دادن فقط با مدیر
+    // The server records every invoice's stock in the same transaction. The owner's app needs
+    // those moves, or it would record or reverse the same invoice a second time.
     const stockRefInvoice = result.invoice || result.deleted_invoice;
     if (isOwner && ['final', 'void'].includes(stockRefInvoice?.status)) {
       const { stock_moves: moves } = loadDocumentParts(db, workspace.storageKey, ['stock_moves']).data;
+      const typeIds = new Set((stockRefInvoice.lines || []).map(row => String(row.type_id)));
       const returnIds = new Set((stockRefInvoice.returns || []).map(row => String(row.id)));
       result.stock_moves = (moves || []).filter(row => (row?.ref_type === 'invoice' && String(row.ref_id) === String(stockRefInvoice.id)) ||
-        (row?.ref_type === 'invoice_return' && returnIds.has(String(row.ref_id))));
+        (row?.ref_type === 'invoice_return' && returnIds.has(String(row.ref_id))) ||
+        (row?.ref_type === 'warehouse_opening' && typeIds.has(String(row.type_id))));
     }
     return res.json(result);
   } catch (error) {
     if (!error.status) logger.error('invoice_action_failed', { error });
     return res.status(error.status || 500).json({ error: error.status ? error.message : 'invoice_action_failed',
-      ...(error.status && error.credit ? { credit: error.credit } : {}) });
+      ...(error.status && error.credit ? { credit: error.credit } : {}),
+      ...(error.status && error.detail ? { detail: error.detail } : {}) });
   }
 });
 router.get('/:accountId/todos/stats', auth, async (req, res) => {

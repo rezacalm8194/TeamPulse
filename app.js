@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp8e5e9cf2b7';
+const TP_ASSET_V = 'tpe0edb45faa';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpcd1d8bab4f','app-allocations.js':'tp7540bc56e5','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tpf683cce035','app-finance.js':'tp72cbbbbb8b','app-guide.js':'tpfd2b3db0e7','app-ltr.css':'tp3bdfd48c7e','app-partners.js':'tp5a5431a25b','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp0d0cae0788','app-suppliers.js':'tp31d8ff4e77','app-todos.js':'tpcc7bf106bc','app.css':'tpc8d068909b','i18n-en.js':'tp282905962d','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpcd1d8bab4f','app-allocations.js':'tp8af91c5203','app-banksms.js':'tp1b19c5a14a','app-extra.js':'tp31fab55d3e','app-finance.js':'tp8b1be218c4','app-guide.js':'tpc0e9b90d77','app-ltr.css':'tp3bdfd48c7e','app-partners.js':'tp5a5431a25b','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp0d0cae0788','app-suppliers.js':'tp35bc0a575d','app-todos.js':'tpcc7bf106bc','app.css':'tp6adffc4a89','i18n-en.js':'tp282905962d','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -74,6 +74,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'openDailyRegisterModal', 'copyDailyRegisterReport', 'printDailyRegisterReport',
   '_partyTxDocumentHtml', '_partyTxFilename', 'setPartyTxPeriod', 'applyPartyTxCustomPeriod',
   'openMigrationWizardModal', 'openPartyImportModal', 'undoLastMigrationImport', 'dismissMigrationUndo',
+  'openSaleConflicts',
   'openSelectiveBackupImport'
 ].forEach(name => _tpLazyFor('app-finance.js', name));
 [
@@ -2220,6 +2221,8 @@ function _syncStockForRef(refType, refId, lines, opts = {}) {
     meta.set(key, { id, exp, batch, serials: mergedSerials });
   }
   const existing = new Map();
+  const docMoves = new Map();
+  const skipSerials = new Set((opts.skipSerials || []).map(s => s.toLowerCase()));
   for (const m of d.stock_moves || []) {
     if (!m || m.ref_type !== String(refType) || String(m.ref_id) !== String(refId)) continue;
     const id = String(m.type_id);
@@ -2227,13 +2230,14 @@ function _syncStockForRef(refType, refId, lines, opts = {}) {
     const batch = normBatch(m.batch_no);
     const key = slotKey(id, exp, batch);
     existing.set(key, _stockQty((existing.get(key) || 0) + (Number(m.delta) || 0)));
-    if (!meta.has(key)) meta.set(key, { id, exp, batch, serials: normSerials(m.serials) });
+    docMoves.set(key, [...(docMoves.get(key) || []), m]);
+    if (!meta.has(key)) meta.set(key, { id, exp, batch, serials: [] });
   }
   const refTime = opts.refCreatedAt ? Date.parse(opts.refCreatedAt) : NaN;
   const previous = (d.stock_moves || []).find(m => m.ref_type === refType && String(m.ref_id) === String(refId));
   const moves = [];
   for (const key of new Set([...wanted.keys(), ...existing.keys()])) {
-    const { id, exp, batch, serials } = meta.get(key);
+    const { id, exp, batch, serials: wantedSerials } = meta.get(key);
     const pt = d.package_types.find(t => String(t.id) === id);
     if (!pt || pt.track_stock !== true) continue;
     const had = existing.has(key);
@@ -2244,6 +2248,8 @@ function _syncStockForRef(refType, refId, lines, opts = {}) {
     const diff = _stockQty(target - (existing.get(key) || 0));
     if (!diff) continue;
     const reason = had && !target ? 'void_return' : (opts.reason || 'adjust');
+    const serials = (typeof docMoveSerials === 'function' ? docMoveSerials(docMoves.get(key), wantedSerials, diff) : wantedSerials)
+      .filter(s => !skipSerials.has(s.toLowerCase()));
     const move = _recordStockMove(id, diff, {
       warehouse_id: previous ? previous.warehouse_id : opts.warehouse_id,
       ...(exp ? { expiry_date: exp } : {}),
@@ -3882,7 +3888,7 @@ function _freshData() {
     sales_history:[],
     lost_demand:[],
     sale_returns:[],
-    families:[], students:[], packages:[], payments:[], purchases:[], invoices:[], sessions:[], expenses:[], expense_reminders:[], financial_accounts:[], loans:[],account_transfers:[], fiscal_year_closings:[], financial_budgets:[], assets:[],
+    families:[], students:[], packages:[], payments:[], purchases:[], invoices:[], sessions:[], expenses:[], expense_reminders:[], financial_accounts:[], loans:[],account_transfers:[], fiscal_year_closings:[], financial_budgets:[], assets:[], register_closings:[],
     wallet_tx:[], reminders:[], key_events:[], topics:[],
     staff_roles:[{id:1,label:'طراحی کاور'}],
     staff:[], staff_payments:[], staff_reminders:[], staff_adjustments:[], staff_monthly:[], partner_jobs:[],
@@ -3955,7 +3961,7 @@ function _migrate(d) {
   d._deletedItems = d._deletedItems && typeof d._deletedItems === 'object' ? d._deletedItems : {};
   ['families','students','packages','payments','purchases','invoices','sessions','expenses','expense_reminders','financial_accounts','loans','account_transfers','fiscal_year_closings','financial_budgets','wallet_tx','reminders','key_events','topics',
    'staff','staff_payments','staff_reminders','staff_adjustments','staff_monthly',
-   'instructions','guide_categories','guide_items','case_forms','todos','staff_role_entries','team_members','team_invites','lost_demand','sales_history','stock_moves','partner_jobs','assets','sale_returns'].forEach(k=>{if(!d[k])d[k]=[];});
+   'instructions','guide_categories','guide_items','case_forms','todos','staff_role_entries','team_members','team_invites','lost_demand','sales_history','stock_moves','partner_jobs','register_closings','assets','sale_returns'].forEach(k=>{if(!d[k])d[k]=[];});
   d.staff_roles = d.staff_roles?.length ? d.staff_roles : [{id:1,label:'طراحی کاور'}];
   if (!d.meta.staff_personnel_role_renamed_v1) {
     let renamed = false;
@@ -5067,7 +5073,7 @@ const _SYNC_ID_COLLECTION_KEYS = new Set([
   'key_events','topics','staff','staff_payments','staff_reminders','staff_adjustments',
   'staff_monthly','partner_jobs','instructions','guide_categories','guide_items','case_forms','todos',
   'staff_role_entries','team_members','team_invites','package_types','staff_roles','lost_demand','sales_history',
-  'assets','sale_returns','goals','goal_achievements','habits','habit_logs','todo_history','todo_calendar_events','stock_moves'
+  'assets','register_closings','sale_returns','goals','goal_achievements','habits','habit_logs','todo_history','todo_calendar_events','stock_moves'
 ]);
 
 function _isSyncIdCollection(key, value) {
@@ -7008,6 +7014,7 @@ function _packagesUpdateRow(p) {
     quantity: qty.quantity,
     unit_price: qty.unit_price,
     currency: qty.currency,
+    ...(Array.isArray(p.serials) ? { serials: p.serials } : {}),
     ...(p.credit_override ? { credit_override: p.credit_override } : {}),
     repeat_months: p.repeat_months ?? pkg.repeat_months,
     start_date: p.start_date ?? pkg.start_date,
@@ -7427,7 +7434,7 @@ window.api = {
         const row={id:pkgId,student_id:id,type_id:pkg.type_id,staff_id:pkg.staff_id||null,total_amount:pkg.total_amount||0,initial_cost:pkg.initial_cost||0,repeat_months:pkg.repeat_months||0,start_date:startDate,payment_due_date:_packagePaymentDueDate(pkg),note:pkg.note||'',created_at:createdAt,..._packageDeferPersist(pkg)};
         _db.packages.push(row);
         _enqueueDurableBusinessDelta('packages', row, 'upsert');
-        if(pkg.current_payment>0){_db.payments.push({id:_nextId('payments'),package_id:pkgId,student_id:id,amount:pkg.current_payment,currency:_mainCurrency(),date_jalali:p.date||'',method:'کارت',note:'پرداخت اولیه',created_at:new Date().toISOString()});}
+        if(pkg.current_payment>0){if(typeof _registerNudge==='function')_registerNudge();_db.payments.push({id:_nextId('payments'),package_id:pkgId,student_id:id,amount:pkg.current_payment,currency:_mainCurrency(),date_jalali:p.date||'',method:'کارت',note:'پرداخت اولیه',created_at:new Date().toISOString()});}
         _createRepeatReminder(id,pkgId,pkg,p.date);
       });
       if (Number(p.wallet)) window.api.wallet.adjust({ student_id: id, delta: Number(p.wallet), date: p.date || '', note: 'موجودی اولیه' });
@@ -7775,7 +7782,7 @@ window.api = {
       }
       const next = r.repeat_months>0 ? _nextFuturePaymentReminderDate(r.due_date_jalali,r.repeat_months) : '';
       if(r.repeat_months>0&&!next)return _P({ok:false,error:'تاریخ سررسید یادآوری معتبر نیست'});
-      if(p.record_payment&&p.amount>0){_db.payments.push({id:_nextId('payments'),package_id:r.package_id||null,student_id:r.student_id,amount:p.amount,currency:_mainCurrency(),date_jalali:p.date||r.due_date_jalali,method:'',note:'پرداخت از طریق یادآوری: '+r.title,created_at:new Date().toISOString()});}
+      if(p.record_payment&&p.amount>0){if(typeof _registerNudge==='function')_registerNudge();_db.payments.push({id:_nextId('payments'),package_id:r.package_id||null,student_id:r.student_id,amount:p.amount,currency:_mainCurrency(),date_jalali:p.date||r.due_date_jalali,method:'',note:'پرداخت از طریق یادآوری: '+r.title,created_at:new Date().toISOString()});}
       const pkg = r.package_id ? _db.packages.find(x=>String(x.id)===String(r.package_id)) : null;
       if(r.repeat_months>0){
         r.due_date_jalali=next;
@@ -7933,6 +7940,7 @@ window.api = {
       // دارایی‌ها دستی ثبت شده‌اند؛ اگر صفحه‌شان باز نشده باشد هم باید در فایل باشند.
       if (!_tpPartLoaded('assets')) await _ensureOptionalPart('assets');
       if (!_tpPartLoaded('partner_jobs')) await _ensureOptionalPart('partner_jobs');
+      if (!_tpPartLoaded('register_closings')) await _ensureOptionalPart('register_closings');
       // Build filename with date AND time
       const now = new Date();
       const [jy,jm,jd] = _todayJalali();
@@ -12520,18 +12528,23 @@ function _tpMarkLocalPartWhole(key) {
   try {
     const map = JSON.parse(localStorage.getItem(_tpLocalWholeKey()) || '{}') || {};
     const count = Array.isArray(_db?.[key]) ? _db[key].length : 0;
-    if (map[key] === count) return;
     map[key] = count;
+    map['@' + key] = Date.now();
     localStorage.setItem(_tpLocalWholeKey(), JSON.stringify(map));
   } catch (e) {}
 }
-// exact: برای عددی که با چند ردیف جامانده غلط می‌شود؛ بدون آن تا ۵٪ کمبود (حذف‌های محلی) پذیرفته است.
+// exact: برای ثبت پول و عددی که با چند ردیف جامانده غلط می‌شود: هیچ ردیفی کم نباشد، و ردیف‌های تازه همین دستگاه
+// کمبود قبلی‌ها را نپوشانند. بدون آن (فقط نمایش صفحه‌ها) تا ۵٪ کمبود پذیرفته است.
 function _tpLocalPartsWhole(keys, { exact = false } = {}) {
   try {
     const map = JSON.parse(localStorage.getItem(_tpLocalWholeKey()) || '{}') || {};
     const parts = keys.filter(key => BUSINESS_PAGINATED_KEYS.includes(key));
+    const known = key => {
+      const since = Number(map['@' + key]) || 0;
+      return since ? (_db?.[key] || []).filter(row => !(Date.parse(row?.created_at) > since)).length : -1;
+    };
     return parts.some(key => _db?.[key]?.length) && parts.every(key =>
-      Number.isInteger(map[key]) && (_db?.[key]?.length || 0) >= map[key] * (exact ? 1 : 0.95));
+      Number.isInteger(map[key]) && (exact ? known(key) >= map[key] : (_db?.[key]?.length || 0) >= map[key] * 0.95));
   } catch (e) { return false; }
 }
 async function _ensureCompleteBusinessParts(collections = []) {
@@ -33435,6 +33448,8 @@ function _financeTabsAllVisible() {
 function _registerToolStatus() {
   const scope = _dailyRegisterDatePredicate('today');
   const open = _dailyRegisterOpenSales(scope);
+  const closed = typeof _registerClosingsOf === 'function' && _tpPartLoaded('register_closings') ? _registerClosingsOf(_registerDayKey('today'))[0] : null;
+  if (closed) return { text: [`بسته شد · ${_registerWhen(closed)}`, open.rows.length ? `${fa(open.rows.length)} فروش باز` : ''].filter(Boolean).join(' · '), level: open.undecided ? 1 : 0 };
   if (open.rows.length) return { text: `${fa(open.rows.length)} فروش باز`, level: open.undecided ? 1 : 0 };
   const sold = (_db.packages || []).some(p => p && !p.opening_balance && !p.sale_return && scope.match(p.start_date || p.date_jalali || p.date));
   return sold ? { text: 'فروش باز ندارد', level: 0 } : null;
@@ -33471,6 +33486,7 @@ async function _fillFinanceToolStatus(overlay) {
     try {
       await _tpEnsureChunk(file);
       if (!fresh()) { try { await _ensureCompleteBusinessParts(parts); } catch (_) { /* آفلاین */ } }
+      if (read === _registerToolStatus) { try { await _ensureOptionalPart('register_closings'); } catch (_) { /* آفلاین */ } }
       await new Promise(resolve => setTimeout(resolve, 0));
       if (!live()) return;
       const status = ready() ? read() : null;
@@ -35944,7 +35960,7 @@ function _mergeLocalPendingChangesIntoOwnerData(localBeforeLoad, ownerData, opti
   if (!localBeforeLoad || !ownerData) return ownerData;
   const collections = [
     'students','packages','payments','sessions','expenses','expense_reminders','financial_accounts','loans','account_transfers','fiscal_year_closings','financial_budgets','families','wallet_tx','reminders','key_events','topics',
-    'assets','staff_roles','staff','staff_payments','staff_reminders','staff_adjustments','staff_monthly','partner_jobs',
+    'assets','register_closings','staff_roles','staff','staff_payments','staff_reminders','staff_adjustments','staff_monthly','partner_jobs',
     'instructions','guide_categories','guide_items','case_forms','todos','lost_demand','sales_history',
     'sale_returns','goals','goal_achievements','habits','habit_logs','stock_moves'
   ];
@@ -35975,6 +35991,7 @@ function _mergeLocalPendingChangesIntoOwnerData(localBeforeLoad, ownerData, opti
         !(key === 'instructions' && typeof _teamCan === 'function' && _teamCan('instructions')) &&
         !(key === 'assets' && typeof _teamCan === 'function' && _teamCan('assets')) &&
         !(key === 'partner_jobs' && _teamPerm('staff')) &&
+        !(key === 'register_closings' && _teamPerm('payments')) &&
         !( _teamCanWriteOwnerStudents() && _TEAM_STUDENT_PENDING_KEYS.includes(key))) return;
     if (!tombstones || typeof tombstones !== 'object') return;
     merged._deletedItems[key] = merged._deletedItems[key] && typeof merged._deletedItems[key] === 'object'
@@ -36018,7 +36035,8 @@ function _mergeLocalPendingChangesIntoOwnerData(localBeforeLoad, ownerData, opti
       (key === 'assets' && typeof _teamCan === 'function' && _teamCan('assets')) ||
       (key === 'lost_demand' && typeof _canLogLostDemand === 'function' && _canLogLostDemand()) ||
       (key === 'partner_jobs' && _teamPerm('staff')) ||
-      (key === 'sale_returns' && _teamPerm('payments'));
+      (key === 'sale_returns' && _teamPerm('payments')) ||
+      (key === 'register_closings' && _teamPerm('payments'));
     if (!allowLocal || !localArr.length) {
       merged[key] = serverArr;
       return;
@@ -36545,8 +36563,24 @@ function _writeDurableBusinessDeltaQueue(list) {
   }
 }
 
+// بعد از بستن صندوق، اگر سند پولی تازه‌ای نقد همان روز را عوض کند، همان لحظه گفته می‌شود (_registerLateNotice در app-finance.js).
+// چند سند پشت سر هم (دریافت و تخفیف و…) یک بار بررسی می‌شوند؛ آفلاین یا بدون دسترسی بی‌صدا رد می‌شود.
+function _registerNudge() {
+  clearTimeout(window._registerNudgeTimer);
+  window._registerNudgeTimer = setTimeout(async () => {
+    try {
+      if (!_teamPerm('payments') && !_teamCan('dashboard')) return;
+      await _ensureOptionalPart('register_closings');
+      if (!_db?.register_closings?.length) return;
+      await _tpEnsureChunk('app-finance.js');
+      await window._registerLateNotice?.();
+    } catch (e) { /* در «صندوق امروز» دیده می‌شود */ }
+  }, 1200);
+}
+
 function _enqueueDurableBusinessDelta(collection, item, operation = 'upsert') {
   if (!collection || !item || item.id == null) return;
+  if (['payments', 'expenses', 'loans'].includes(String(collection)) && typeof _registerNudge === 'function') _registerNudge();
   const id = String(item.id);
   const op = String(operation || 'upsert');
   const list = _readDurableBusinessDeltaQueue().filter(row =>
@@ -50845,6 +50879,13 @@ function addInvoiceLine(line = {}) {
       <span>${t('معاف', 'Exempt')}</span>
     </label>
     <div class="invoice-line-stock" aria-live="polite" hidden></div>
+    <div class="invoice-line-serial"${(_db.package_types?.find(pt => String(pt.id) === String(line.type_id))?.track_serial === true || line.serials?.length) ? '' : ' hidden'}>
+      <div class="np-svc-serial-fields">
+        <input class="form-input invoice-line-serials" dir="ltr" placeholder="🔢 شماره سریال / IMEI (با کاما)" value="${escapeHtml(Array.isArray(line.serials) ? line.serials.join(', ') : '')}" oninput="refreshInvoiceTotals()">
+        <input class="form-input invoice-line-warranty" type="text" data-num inputmode="numeric" maxlength="3" placeholder="گارانتی (ماه)" value="${Number(line.warranty_months || _db.package_types?.find(pt => String(pt.id) === String(line.type_id))?.warranty_months) > 0 ? Number(line.warranty_months || _db.package_types?.find(pt => String(pt.id) === String(line.type_id))?.warranty_months) : ''}" oninput="refreshInvoiceTotals()">
+      </div>
+      <div class="invoice-line-serial-chips"></div>
+    </div>
     <div class="tp-money-words invoice-line-words" hidden></div>`;
   container.appendChild(item);
   // ردیف پیش‌نویسی که کالایش هنوز از فهرست انتخاب نشده، نامش را از دست ندهد.
@@ -51980,13 +52021,21 @@ async function _requestInvoiceAction(action, input) {
     if (!reason) throw new Error('invoice_credit_cancelled');
     return _requestInvoiceAction(action, { ...input, credit_override: { reason } });
   }
-  if (!response.ok) throw Object.assign(new Error(result.error), result.credit ? { credit: result.credit } : {});
+  if (!response.ok) throw Object.assign(new Error(result.error), result.credit ? { credit: result.credit } : {}, result.detail ? { detail: result.detail } : {});
   return result;
 }
 
 function _invoiceError(error) {
   const t = _invoiceText;
+  const d = error.detail || {};
+  const num = value => fmt(Math.max(0, Number(value) || 0));
   return ({
+    invoice_stock_short: t(`موجودی «${d.label}» کافی نیست (موجودی: ${num(d.available)}، درخواست: ${num(d.requested)}). شاید همین حالا روی دستگاه دیگری فروخته شده باشد.`, `Not enough stock of ${d.label} (in stock: ${num(d.available)}, requested: ${num(d.requested)}). It may have just been sold on another device.`),
+    invoice_stock_expired: t(`موجودی سالم «${d.label}» فقط ${num(d.available)} است (${num(d.expired)} منقضی قابل فروش نیست).`, `Only ${num(d.available)} of ${d.label} can be sold; ${num(d.expired)} expired.`),
+    invoice_serial_invalid: t(d.text || 'شماره سریال درست نیست.', `Check the serial numbers of ${d.label}: one is missing, repeated or already sold.`),
+    invoice_below_floor: t(`🛡 قیمت «${d.label}» پایین‌تر از کف قیمت مجاز فروشگاه است و ثبت آن برای پرسنل قفل شده است.`, `The price of ${d.label} is below the allowed floor; only the owner can finalize it.`),
+    invoice_return_serials_required: t(`سریال دستگاه‌های برگشتی «${d.label}» را به تعداد مرجوعی انتخاب کنید.`, `Select the serials of the returned ${d.label}.`),
+    invoice_return_resold: t(`دستگاه با سریال «${d.serial}» بعد از مرجوعی دوباره فروخته شده؛ این مرجوعی قابل لغو نیست.`, `Serial ${d.serial} was sold again after this return, so the return cannot be cancelled.`),
     offline: t('اتصال لازم است. می‌توانید پیش‌نویس را ذخیره کنید.', 'Connect to continue. You can save a draft.'),
     invoice_return_too_many: t('تعداد مرجوعی از تعداد باقی‌مانده این قلم بیشتر است. شاید روی دستگاه دیگری مرجوعی ثبت شده؛ فاکتور را دوباره باز کنید.', 'More than what is left to return on this line. Reopen the invoice.'),
     invalid_invoice_return_line: t('دست‌کم تعداد مرجوعی یک قلم را وارد کنید.', 'Enter a return quantity for at least one item.'),
@@ -52026,7 +52075,7 @@ function _invoiceError(error) {
 
 // با ابطال یا حذف فاکتور همه تعداد فروش به انبار برمی‌گردد؛ مرجوعی‌هایی که قبلاً برگشته بودند نباید دوباره حساب شوند.
 function _undoInvoiceReturnStock(invoice, note) {
-  return (invoice.returns || []).flatMap(row => _stockSyncRef('invoice_return', row.id, [], { reason: 'adjust', note: `${note} · برگشت مرجوعی قبلی`, warn: false }));
+  return (invoice.returns || []).flatMap(row => _stockSyncRef('invoice_return', row.id, [], { reason: 'adjust', note: `${note} · برگشت مرجوعی قبلی`, warn: false, skipSerials: invoiceReturnedSerials(invoice) }));
 }
 
 // ردیف‌های مرجوعیِ لغوشده از این دستگاه هم برداشته می‌شوند تا همگام‌سازی بعدی آن‌ها را برنگرداند.
@@ -52061,20 +52110,21 @@ async function _acceptInvoiceAction(result) {
     for (const row of _db.payments || []) detachPaymentInvoice(row, invoice);
   }
   _dropCancelledReturnRows(invoice);
-  // اگر همکار این فاکتور را قطعی کرده، حرکت‌هایش را سرور ثبت کرده و شاید هنوز به این دستگاه نرسیده باشد.
+  // حرکت انبار فاکتور (قطعی، ابطال، مرجوعی) را سرور در همان تراکنش ثبت کرده؛ اینجا فقط به کاردکس این دستگاه می‌رسد.
   if (_stockWritable() && result.stock_moves?.length) {
     _db.stock_moves = _mergeIdList(_db.stock_moves, result.stock_moves);
     _reconcileStockFromMoves(_db);
   }
-  // پیش‌فاکتور روی موجودی اثری ندارد؛ قطعی کم می‌کند و ابطال برمی‌گرداند.
+  // بعد از ادغام بالا این ثبت معمولاً چیزی اضافه نمی‌کند؛ فقط فاکتورهایی را جبران می‌کند که سرور حرکتشان را نداشته.
   const stockMoves = invoice.status === 'quote' ? [] : _stockSyncRef('invoice', invoice.id, _stockLinesFromInvoice(invoice), {
     warehouse_id: invoice.warehouse_id, reason: 'sale', date_jalali: invoice.date_jalali, refCreatedAt: invoice.finalized_at || invoice.created_at,
-    note: invoice.status === 'void' ? 'ابطال فاکتور' : '' });
+    note: invoice.status === 'void' ? 'ابطال فاکتور' : '', ...(invoice.status === 'void' && invoice.returns?.length ? { skipSerials: invoiceReturnedSerials(invoice) } : {}) });
   if (invoice.status === 'void') stockMoves.push(..._undoInvoiceReturnStock(invoice, 'ابطال فاکتور'));
   await _reloadBusinessFirstPagesFromServer(invoice.status === 'quote' ? ['invoices'] : ['invoices', 'packages', 'payments', 'reminders']);
   _save(false, { scheduleServerSync: false });
   if (stockMoves.length) _save(true, { urgent: true });
   await _refreshInvoiceList();
+  if (invoice.status !== 'quote' && typeof _registerNudge === 'function') _registerNudge();
 }
 
 function _invoiceFormError(message, field) {
@@ -52604,7 +52654,7 @@ function _invoiceReturnsHtml(invoice) {
   return `<div class="detail-section inv-returns"><h3>↩ ${t('مرجوعی‌های این فاکتور', 'Returns on this invoice')}</h3>${invoice.returns.map(row => `
     <div class="inv-return-entry${row.cancelled_at ? ' is-cancelled' : ''}">
       <div class="detail-row"><span>${t('مرجوعی', 'Return')} ${fmt(row.number)} · ${_invoiceDisplayDate(row.date_jalali) || ''}${row.cancelled_at ? ` · <b>${t('لغو شد', 'Cancelled')} ${_invoiceDisplayDate(studentIsoJalali(row.cancelled_at)) || ''}</b>` : ''}</span><span>−${money(row.amount)}</span></div>
-      <small>${(row.lines || []).map(line => `${escapeHtml(line.name || '')} × ${_invoiceQuantityLabel(line)}`).join('، ')}</small>
+      <small>${(row.lines || []).map(line => `${escapeHtml(line.name || '')} × ${_invoiceQuantityLabel(line)}${line.serials?.length ? ` · ${t('سریال', 'Serial')} <bdi dir="ltr">${escapeHtml(line.serials.join(', '))}</bdi>` : ''}`).join('، ')}</small>
       <small>${parts(row)}${row.tax_amount > 0 ? ` · ${t('شامل مالیات', 'incl. VAT')} ${money(row.tax_amount)}` : ''}${row.reason ? ` · ${escapeHtml(row.reason)}` : ''}</small>
       ${canCancel(row) ? `<button type="button" class="btn btn-ghost btn-sm" onclick="cancelInvoiceReturn('${invoice.id}','${row.id}')">✕ ${t('لغو این مرجوعی', 'Cancel this return')}</button>` : ''}
     </div>`).join('')}</div>`;
@@ -52636,6 +52686,7 @@ function openInvoiceReturnModal(id) {
           <small>${codes.get(String(line.type_id)) ? `${t('کد', 'Code')} <bdi dir="ltr">${escapeHtml(codes.get(String(line.type_id)))}</bdi> · ` : ''}${t('قابل مرجوعی', 'Returnable')}: ${_invoiceQuantityLabel({ ...line, quantity: state[i].remaining })}${state[i].returned ? ` ${t('از', 'of')} ${_invoiceQuantityLabel(line)}` : ''}${tracked.has(String(line.type_id)) ? ` · 📦 ${t('به انبار برمی‌گردد', 'goes back to stock')}` : ''}</small></div>
         <input class="form-input" type="text" inputmode="decimal" data-num data-return-line="${i}" placeholder="۰" aria-label="${t('تعداد مرجوعی', 'Return quantity')} ${escapeHtml(line.name || '')}" oninput="_syncInvoiceReturn('${id}')">
         <button type="button" class="btn btn-ghost btn-sm" onclick="_fillInvoiceReturnLine('${id}',${i})">${t('همه', 'All')}</button>
+        ${_returnSerialsHtml(invoiceReturnableSerials(invoice, i), i, `_syncInvoiceReturn('${id}')`)}
         <small class="inv-ret-amount" data-return-amount="${i}"></small>
       </div>` : `<div class="inv-ret-line is-done"><div class="inv-ret-name"><strong>${escapeHtml(line.name || '')}</strong><small>✓ ${t('کامل مرجوع شده', 'Fully returned')}</small></div></div>`).join('')}</div>
     <div class="form-group"><label class="form-label" for="inv-ret-reason">${t('دلیل مرجوعی (اختیاری)', 'Reason (optional)')}</label>
@@ -52660,6 +52711,19 @@ function openInvoiceReturnModal(id) {
 }
 
 // اقلام و مبلغ مرجوعی از روی فرم؛ error وقتی تعدادی نامعتبر یا بیشتر از باقی‌مانده است.
+// انتخاب سریال دستگاه‌های برگشتی؛ فقط وقتی بیش از یک سریال نزد مشتری است، چون وگرنه معلوم است کدام برگشته.
+// key: شماره ردیف فاکتور یا 'sale' برای فروش تکی.
+function _returnSerialsHtml(serials, key, onchange) {
+  if (!(serials.length > 1)) return '';
+  return `<div class="ret-serials" role="group" aria-label="${_invoiceText('سریال دستگاه‌های برگشتی', 'Returned serials')}">
+    <small>🔢 ${_invoiceText('کدام دستگاه برگشته؟ (اگر همه برگشته، لازم نیست)', 'Which ones came back? (not needed if all did)')}</small>
+    ${serials.map(s => `<label class="ret-serial"><input type="checkbox" data-return-serial="${key}" value="${escapeHtml(s)}" onchange="${onchange}"><bdi dir="ltr">${escapeHtml(s)}</bdi></label>`).join('')}</div>`;
+}
+
+function _pickedReturnSerials(key) {
+  return [...document.querySelectorAll(`[data-return-serial="${key}"]`)].filter(el => el.checked).map(el => el.value);
+}
+
 function _invoiceReturnPlan(invoice) {
   const state = invoiceReturnState(invoice);
   const plan = { lines: [], amount: 0, error: '', errorLine: -1 };
@@ -52675,8 +52739,13 @@ function _invoiceReturnPlan(invoice) {
         : _invoiceText(`از «${line.name}» حداکثر ${_invoiceQuantityLabel({ ...line, quantity: state[i].remaining }, false)} قابل مرجوعی است`, `At most ${state[i].remaining} of ${line.name} can be returned`) });
       continue;
     }
+    const serials = pickReturnSerials(invoiceReturnableSerials(invoice, i), quantity, _pickedReturnSerials(i));
+    if (!serials) {
+      Object.assign(plan, { errorLine: i, error: _invoiceError({ message: 'invoice_return_serials_required', detail: { label: line.name } }) });
+      continue;
+    }
     const amount = invoiceReturnAmount(line, state[i], quantity);
-    plan.lines.push({ line: i, quantity, amount });
+    plan.lines.push({ line: i, quantity, amount, ...(serials.length ? { serials } : {}) });
     plan.amount += amount;
     const tax = invoiceReturnTax(line, state[i], quantity);
     if (tax) plan.tax = (plan.tax || 0) + tax;
@@ -52748,7 +52817,7 @@ async function saveInvoiceReturn(id) {
   if (plan.error || !plan.lines.length) return showToast(plan.error || t('تعداد مرجوعی دست‌کم یک قلم را بنویس', 'Enter a return quantity for at least one item'), 'error');
   const settlement = document.querySelector('input[name="inv-ret-mode"]:checked')?.value;
   const request = { id, return_id: _invoiceReturnId, settlement, date_jalali: formatJalali(...todayJalali()),
-    reason: document.getElementById('inv-ret-reason')?.value.trim() || '', lines: plan.lines.map(({ line, quantity }) => ({ line, quantity })),
+    reason: document.getElementById('inv-ret-reason')?.value.trim() || '', lines: plan.lines.map(({ line, quantity, serials }) => ({ line, quantity, ...(serials ? { serials } : {}) })),
     ...(settlement === 'refund' ? { method: document.getElementById('inv-ret-method')?.value, account_id: document.getElementById('inv-ret-account')?.value || null } : {}) };
   _invoiceSubmitting = true;
   const button = document.querySelector('#modals .modal-actions .btn-primary');
@@ -52889,7 +52958,7 @@ async function deleteInvoice(id) {
       }
       if (typeof _stockSyncRef === 'function') {
         stockMoves = _stockSyncRef('invoice', invoice.id, [], {
-          reason: 'sale', date_jalali: invoice.date_jalali, refCreatedAt: invoice.finalized_at || invoice.created_at, note: 'حذف فاکتور',
+          reason: 'sale', date_jalali: invoice.date_jalali, refCreatedAt: invoice.finalized_at || invoice.created_at, note: 'حذف فاکتور', skipSerials: invoiceReturnedSerials(invoice),
         });
         stockMoves.push(..._undoInvoiceReturnStock(invoice, 'حذف فاکتور'));
       }
@@ -54602,6 +54671,7 @@ function openSaleReturnModal(pkgId) {
         <label class="form-label" for="ret-qty">تعداد مرجوعی (حداکثر ${fa(plan.oldQty)})</label>
         <input class="form-input" id="ret-qty" type="text" inputmode="decimal" data-num value="${plan.oldQty}" oninput="_onSaleReturnFormChange(${Number(pkgId)})">
       </div>
+      ${_returnSerialsHtml(parseSerialList(pkg.serials), 'sale', `_onSaleReturnFormChange(${Number(pkgId)})`)}
       <div class="form-group">
         <label class="form-label" for="ret-reason">دلیل مرجوعی (اختیاری)</label>
         <input class="form-input" id="ret-reason" placeholder="مثلاً: سایز نامناسب، تعویض مدل...">
@@ -54661,6 +54731,8 @@ async function saveSaleReturn(pkgId) {
   }
   const plan = _computeSaleReturnPlan(pkg, rawQtyVal, mode);
   if (!plan) { showToast('تعداد مرجوعی معتبر نیست', 'error'); return; }
+  const serials = pickReturnSerials(parseSerialList(pkg.serials), plan.returnQty, _pickedReturnSerials('sale'));
+  if (!serials) { showToast(`سریال ${fa(plan.returnQty)} دستگاه برگشتی را انتخاب کنید`, 'error'); return; }
   const reason = (document.getElementById('ret-reason')?.value || '').trim();
   const pt = (_db.package_types || []).find(t => Number(t.id) === Number(pkg.type_id));
   const itemName = pkg.type_name || pkg.type_label || pt?.label || 'کالا';
@@ -54673,7 +54745,7 @@ async function saveSaleReturn(pkgId) {
     // بدون سند مرجوعی، لغو ممکن نیست؛ دستگاه آفلاینی که این بخش را هرگز نگرفته، مثل قبل فقط مرجوعی را ثبت می‌کند.
     const canRecord = await _ensureOptionalPart('sale_returns');
     const record = { ...(pkg.warehouse_id ? { warehouse_id: pkg.warehouse_id } : {}), package_id: pkg.id, student_id: pkg.student_id, type_id: pkg.type_id, item: itemName, quantity: plan.returnQty, amount: plan.refundAmount,
-      currency: cur, mode: plan.mode, full: plan.fullReturn, reason, date_jalali: today, payment_id: null, note: '' };
+      currency: cur, mode: plan.mode, full: plan.fullReturn, reason, date_jalali: today, payment_id: null, note: '', ...(serials.length ? { serials } : {}) };
     if (plan.fullReturn) {
       Object.assign(record, { sale: _cloneData(pkg), reminders: _cloneData((_db.reminders || []).filter(row => String(row.package_id) === String(pkg.id))) });
       await window.api.packages.delete(pkg.id);
@@ -54686,6 +54758,7 @@ async function saveSaleReturn(pkgId) {
         unit_price: plan.unitPrice,
         total_amount: plan.remainingTotal,
         note: nextNote,
+        ...(serials.length ? { serials: parseSerialList(pkg.serials).filter(s => !serials.includes(s)) } : {}),
       });
     }
     if (plan.mode === 'refund' && plan.refundAmount > 0) {
@@ -54740,8 +54813,24 @@ function _canCancelSaleReturn(row) {
 }
 
 // متن مانع لغو، یا خالی. مرجوعی کامل، فروش را از سند برمی‌گرداند؛ مرجوعی بخشی به خود فروش نیاز دارد.
+// فروش‌های ناسازگار (سریال تکراری، بیش از موجودی) برای تعیین تکلیف. فقط مدیر؛ همکار کاردکس را ندارد.
+function _ownerSaleConflicts() {
+  if (_teamAccessSession() || typeof saleConflicts !== 'function' || !_db) return [];
+  return saleConflicts(_db, { sinceIso: new Date(Date.now() - 30 * 86400000).toISOString() });
+}
+
+// سریالی که الان نزد مشتری دیگری است (طبق کاردکس). همکاری که کاردکس را ندارد چیزی نمی‌بیند.
+function _resoldSerial(typeId, serials) {
+  const list = parseSerialList(serials);
+  if (!list.length) return '';
+  const { bySerial } = computeSerialInventory(_db.stock_moves || [], typeId);
+  return list.find(s => bySerial.get(s.toLowerCase())?.status === 'sold') || '';
+}
+
 function _saleReturnProblem(row) {
   if (!(_db.students || []).some(item => String(item.id) === String(row.student_id))) return 'مشتری این فروش حذف شده و مرجوعی قابل لغو نیست';
+  const resold = _resoldSerial(row.type_id, row.serials || row.sale?.serials);
+  if (resold) return `دستگاه با سریال «${resold}» بعد از مرجوعی دوباره فروخته شده؛ این مرجوعی قابل لغو نیست`;
   if (row.full) return '';
   const sale = (_db.packages || []).find(item => String(item.id) === String(row.package_id));
   if (!sale) return (_db.sale_returns || []).some(item => item.full && !item.cancelled_at && String(item.package_id) === String(row.package_id))
@@ -54803,6 +54892,7 @@ async function cancelSaleReturn(id) {
       const sale = _db.packages.find(item => String(item.id) === String(row.package_id));
       sale.cancelled_returns = [...(sale.cancelled_returns || []), row.id];
       await window.api.packages.update({ id: sale.id, quantity: _packageQuantity(sale) + row.quantity, unit_price: sale.unit_price,
+        ...(row.serials?.length ? { serials: parseSerialList([...(sale.serials || []), ...row.serials]) } : {}),
         total_amount: Number(sale.total_amount || 0) + row.amount, note: String(sale.note || '').replace(row.note, '').split(' · ').filter(Boolean).join(' · ') });
     }
     if (row.payment_id != null && (_db.payments || []).some(item => item.id === row.payment_id)) await window.api.payments.delete(row.payment_id);

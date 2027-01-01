@@ -157,7 +157,7 @@ test('void after a return: goods come back once in total and the customer keeps 
   assert.throws(() => back({ 0: 1 }), /invoice_not_final/);
 
   // برنامه مدیر: ابطال همه تعداد را برمی‌گرداند و مرجوعی قبلی را خنثی می‌کند؛ جمع دو بار حساب نمی‌شود.
-  const ctx = vm.createContext({ _db: { package_types: after.package_types, stock_moves: after.stock_moves }, _todayJalali: () => [1405, 10, 8], _formatJalali: (...p) => p.join('/'), _stockNegativeWarning() {}, console });
+  const ctx = vm.createContext({ ...require('../../app-allocations'), _db: { package_types: after.package_types, stock_moves: after.stock_moves }, _todayJalali: () => [1405, 10, 8], _formatJalali: (...p) => p.join('/'), _stockNegativeWarning() {}, console });
   vm.runInContext(app.match(/const STOCK_MOVE_REASONS = [^\n]+/)[0] + '\n' + ['_stockQty', '_stockMoveId', '_stockToday', '_recordStockMove', '_syncStockForRef', '_stockLinesFromInvoice', '_stockWritable', '_stockSyncRef', '_undoInvoiceReturnStock'].map(n => fn(app, n)).join(''), ctx);
   const voided = after.invoices[0];
   ctx._stockSyncRef('invoice', voided.id, ctx._stockLinesFromInvoice(voided), { reason: 'sale' });
@@ -234,7 +234,7 @@ function client(db, more = {}) {
     _rowsForStudent: (part, id) => _db[part].filter(row => String(row.student_id) === String(id)), _studentRelMaps: () => ({}), DateService: { disp: String }, parseJalali: () => null,
     _teamPerm: () => true, _teamAccessSession: () => null, studentIsoJalali: v => v.slice(0, 10), _moduleEnabled: () => true, _costBook: () => ctx.createCostBook({ types: _db.package_types, packages: _db.packages, purchases: _db.purchases, dayOf: key }), _packageTypeDisplayFields: () => ({ type_label: 'کالا' }), ...more,
   });
-  const names = ['_packagePaymentDueDate', '_packageDefersUntilDue', '_packageChargeDate', '_isPackageChargeable', '_saleBalances', '_settledInvoiceShare', '_invoiceCoverage', '_invoiceReminderBalance', '_packageQuantity', 'invoiceQuantityThousandths', '_invoiceQuantityLabel', '_canRefundMoney', '_invoiceReturnsHtml', '_invoiceReturnPlan', '_dropCancelledReturnRows', '_packageExactKey', '_dedupeExactPackages', 'uniquePaymentPackageOptions'];
+  const names = ['_packagePaymentDueDate', '_packageDefersUntilDue', '_packageChargeDate', '_isPackageChargeable', '_saleBalances', '_settledInvoiceShare', '_invoiceCoverage', '_invoiceReminderBalance', '_packageQuantity', 'invoiceQuantityThousandths', '_invoiceQuantityLabel', '_canRefundMoney', '_invoiceReturnsHtml', '_pickedReturnSerials', '_invoiceReturnPlan', '_dropCancelledReturnRows', '_packageExactKey', '_dedupeExactPackages', 'uniquePaymentPackageOptions'];
   vm.runInContext(allocations + names.map(n => fn(app, n)).join('') + ['_receiptState', '_saleLeft', '_dailyRegisterDatePredicate', '_computeDailyRegisterReport', '_dailyRegisterPlainText', 'salesSummaryFigures', '_partyTxSortKey', '_partyTxPaymentLabel', '_partyTxPublicDesc', '_buildPartyTxItems', '_partyTxPayWord', '_partyTxKindLabel', '_partyTxCellText', '_groupPurchasesHistory'].map(n => fn(finance, n)).join('') +
     finance.match(/\nconst _PARTY_TX_GENERIC_PAY_LABELS[\s\S]*?;\n/)[0], ctx);
   return ctx;

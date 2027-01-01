@@ -49,6 +49,7 @@ test('saveSaleReturn handles exchange (opens new sale), refund (negative payment
   const makeCtx = ({ pkg, qty, mode, accountId = '10', method = 'کارت‌به‌کارت', staff = false }) => {
     const db = { packages: [pkg], package_types: [{ id: 5, label: 'کمربند ایمنی دو قلاب', track_stock: true }] };
     const ctx = vm.createContext({
+      ...require('../../app-allocations'), _pickedReturnSerials: () => [],
       _db: db, _teamAccessSession: () => staff ? { permissions: ['payments'] } : null,
       allStudents: [],
       currentPage: 'payments',
@@ -143,6 +144,7 @@ function returnsApp({ staff = false, confirm = true } = {}) {
   };
   const byId = (key, id) => db[key].find(row => row.id === id);
   const ctx = vm.createContext({
+    ...require('../../app-allocations'), _pickedReturnSerials: () => ctx.picked || [],
     window: { api: {
       packages: {
         delete: async id => { db.packages = db.packages.filter(row => row.id !== id); db.reminders = db.reminders.filter(row => row.package_id !== id); },
@@ -165,7 +167,7 @@ function returnsApp({ staff = false, confirm = true } = {}) {
     _save() {}, _cloneData: v => JSON.parse(JSON.stringify(v)), _nextId: () => ++seq, _enqueueDurableBusinessDelta: (key, row, op) => queue.push([key, row.id, op]),
     _stockLinesFromPackage: row => [{ type_id: row.type_id, qty: -row.quantity }], _stockSyncRef: (...args) => stock.push(args),
   });
-  vm.runInContext(['_canRefundMoney', '_computeSaleReturnPlan', 'saveSaleReturn', '_addSaleReturn', '_canCancelSaleReturn', '_saleReturnProblem', '_restoreReturnedSale', 'cancelSaleReturn', '_saleReturnRowHtml']
+  vm.runInContext(['_canRefundMoney', '_computeSaleReturnPlan', 'saveSaleReturn', '_addSaleReturn', '_canCancelSaleReturn', '_resoldSerial', '_saleReturnProblem', '_restoreReturnedSale', 'cancelSaleReturn', '_saleReturnRowHtml']
     .map(name => extractFn(appSrc, name)).join('\n'), ctx);
   return { ctx, db, queue, toasts, stock, view: v => JSON.parse(JSON.stringify(v)),
     giveBack: async (id, n, how) => { qty = n; mode = how; await ctx.saveSaleReturn(id); return db.sale_returns.at(-1); } };
@@ -252,4 +254,21 @@ test('staff may cancel returns without money; refunds stay with the owner on the
   assert.deepEqual([teamCanReadCollection(['payments'], 'sale_returns'), teamCanReadCollection(['sessions'], 'sale_returns')], [true, false]);
   assert.match(appSrc, /'assets','sale_returns'\]\.forEach/); // پیش‌فرض، همگام‌سازی و ادغام
   assert.equal(appSrc.match(/'sale_returns','goals','goal_achievements'/g).length, 2);
+});
+
+test('serialized goods: a partial return asks which one came back, and cancelling is refused once it is resold', async () => {
+  const { ctx, db, toasts, giveBack } = returnsApp();
+  Object.assign(db.packages[0], { quantity: 2, serials: ['S1', 'S2'] });
+  await giveBack(1, 1, 'credit');
+  assert.match(toasts.at(-1)[1], /سریال 1 دستگاه برگشتی را انتخاب کنید/);
+  assert.equal(db.sale_returns.length, 0);
+  ctx.picked = ['S2'];
+  const row = await giveBack(1, 1, 'credit');
+  assert.deepEqual([[...row.serials], [...db.packages[0].serials]], [['S2'], ['S1']]);
+  db.stock_moves = [{ type_id: 5, delta: 1, serials: ['S2'] }, { type_id: 5, delta: -1, serials: ['S2'], reason: 'sale' }];
+  await ctx.cancelSaleReturn(row.id);
+  assert.match(toasts.at(-1)[1], /S2.*دوباره فروخته شده/);
+  db.stock_moves.pop();
+  await ctx.cancelSaleReturn(row.id);
+  assert.deepEqual([...db.packages[0].serials].sort(), ['S1', 'S2']);
 });

@@ -1,10 +1,10 @@
 'use strict';
 
-// موجودی انبار برای فروشی که همکار ثبت می‌کند. فروش خود مدیر را برنامه‌ی او ثبت می‌کند
-// (_syncStockForRef در app.js)، پس اینجا فقط برای ذخیره‌های همکار صدا زده می‌شود؛ وگرنه
-// یک فروش دوبار کم می‌شود. قاعده‌ها باید با app.js یکی بمانند (staff-sale-stock.test.js).
+// موجودی انبار در سرور: همه فاکتورها (از مدیر و همکار، داخل همان تراکنش فاکتور) و فروش تکی همکار.
+// فروش تکی خود مدیر را برنامه‌ی او ثبت می‌کند (_syncStockForRef در app.js)، پس آن اینجا ثبت نمی‌شود؛
+// وگرنه یک فروش دوبار کم می‌شود. حرکت فاکتور در پاسخ به برنامه مدیر می‌رسد و آنجا دوباره ثبت نمی‌شود. قاعده‌ها باید با app.js یکی بمانند (staff-sale-stock.test.js).
 const { randomBytes } = require('node:crypto');
-const { warehouseOpening, parseSerialList } = require('../../app-allocations');
+const { warehouseOpening, parseSerialList, docMoveSerials, invoiceReturnedSerials } = require('../../app-allocations');
 
 const quantity = value => {
   const n = Number(value);
@@ -50,13 +50,17 @@ function syncStockForRef(stock, refType, refId, lines, opts = {}) {
     if (list.length) serialsById.set(id, parseSerialList([...(serialsById.get(id) || []), ...list]));
   }
   const existing = new Map();
+  const existingMoves = new Map();
   const onHand = new Map();
   for (const move of stock.stock_moves) {
     if (!move || move.type_id == null) continue;
     const id = String(move.type_id);
     const delta = Number(move.delta) || 0;
     onHand.set(id, quantity((onHand.get(id) || 0) + delta));
-    if (move.ref_type === refType && same(move.ref_id, refId)) existing.set(id, quantity((existing.get(id) || 0) + delta));
+    if (move.ref_type === refType && same(move.ref_id, refId)) {
+      existing.set(id, quantity((existing.get(id) || 0) + delta));
+      existingMoves.set(id, [...(existingMoves.get(id) || []), move]);
+    }
   }
   const refTime = Date.parse(opts.refCreatedAt || '');
   const moves = [];
@@ -79,7 +83,8 @@ function syncStockForRef(stock, refType, refId, lines, opts = {}) {
       const opening = warehouseOpening(stock, type);
       if (opening) stock.stock_moves.push(opening);
     }
-    const moveSerials = serialsById.get(id);
+    const skip = new Set((opts.skipSerials || []).map(serial => serial.toLowerCase()));
+    const moveSerials = docMoveSerials(existingMoves.get(id), serialsById.get(id), delta).filter(serial => !skip.has(serial.toLowerCase()));
     const move = {
       ...(warehouse_id ? { warehouse_id } : {}),
       ...(moveSerials?.length ? { serials: moveSerials } : {}),
@@ -158,7 +163,7 @@ function reconcileOwnerStock(previousData, data, loadStock) {
 // مرجوعی فاکتور سند انبار خودش را دارد، پس کالایی هم که پیگیری‌اش بعد از فروش روشن شده درست برمی‌گردد.
 // برخلاف فروش، مرجوعی مدیر را هم سرور ثبت می‌کند (همان تراکنش فاکتور) و برنامه دوباره ثبت نمی‌کند.
 function recordInvoiceReturn(data, invoice, entry) {
-  return syncStockForRef(data, 'invoice_return', entry.id, entry.lines.map(row => ({ type_id: row.type_id, qty: row.quantity })), {
+  return syncStockForRef(data, 'invoice_return', entry.id, entry.lines.map(row => ({ type_id: row.type_id, qty: row.quantity, serials: row.serials })), {
     warehouse_id: invoice.warehouse_id, date_jalali: entry.date_jalali, refCreatedAt: entry.created_at, reason: 'void_return', note: 'مرجوعی فاکتور ' + invoice.number,
   });
 }
@@ -167,10 +172,21 @@ function undoInvoiceReturn(data, invoice, entry) {
   return syncStockForRef(data, 'invoice_return', entry.id, [], { reason: 'void_return', note: 'لغو مرجوعی فاکتور ' + invoice.number });
 }
 
-function recordTeamInvoice(data, invoice) {
+// ابطال یا حذف فاکتور: کل فروش به انبار برمی‌گردد و مرجوعی‌های قبلی خنثی می‌شوند. سریالی که قبلاً با مرجوعی
+// برگشته دست نمی‌خورد، چون شاید همان دستگاه دوباره به کس دیگری فروخته شده باشد.
+function undoInvoiceStock(data, invoice, note) {
+  const skipSerials = invoiceReturnedSerials(invoice);
+  return [
+    ...(invoice.returns || []).flatMap(entry => syncStockForRef(data, 'invoice_return', entry.id, [], { reason: 'adjust', note: `${note} · برگشت مرجوعی قبلی`, skipSerials })),
+    ...syncStockForRef(data, 'invoice', invoice.id, [], { reason: 'void_return', note, skipSerials }),
+  ];
+}
+
+function recordTeamInvoice(data, invoice, { byOwner = false } = {}) {
   return syncStockForRef(data, 'invoice', invoice.id, linesFromInvoice(invoice), {
     warehouse_id: invoice.warehouse_id, date_jalali: invoice.date_jalali, refCreatedAt: invoice.finalized_at || invoice.created_at,
+    ...(byOwner ? { note: 'فاکتور ' + invoice.number } : {}),
   });
 }
 
-module.exports = { syncStockForRef, recordTeamSales, reconcileOwnerStock, recordTeamInvoice, recordInvoiceReturn, undoInvoiceReturn, linesFromPackage, linesFromInvoice };
+module.exports = { syncStockForRef, recordTeamSales, reconcileOwnerStock, recordTeamInvoice, recordInvoiceReturn, undoInvoiceReturn, undoInvoiceStock, todayJalali, linesFromPackage, linesFromInvoice };
